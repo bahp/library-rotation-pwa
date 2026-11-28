@@ -4,7 +4,9 @@ import { ClearableInput } from '../common/ClearableInput.js';
 import { Icon } from '../common/Icon.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { FilterDrawer, LibraryFilterControls } from '../modals/FilterDrawer.js';
+import type { DescriptionFilterMode, RatingSourceFilterMode } from '../modals/FilterDrawer.js';
 import { ReaderFilterSheet } from '../modals/ReaderFilterSheet.js';
+import { BookTypeFilterSheet } from '../modals/BookTypeFilterSheet.js';
 import { AiCollectionSearchSheet } from '../modals/AiCollectionSearchSheet.js';
 import { FoundBookSheet } from '../modals/FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
@@ -20,9 +22,13 @@ import {
   computeOwnerInitials,
   formatBookBinding,
   formatBookCondition,
+  formatBookLanguage,
   formatCollectionStatus,
+  formatReadingStage,
+  getBookUserRating,
   isBookRotatable,
   normalizeBookCondition,
+  normalizeBookLanguageList,
   normalizeCollectionStatus,
   normalizeOwnersList,
 } from '../../types/models.js';
@@ -32,6 +38,21 @@ import {
 } from '../../config/index.js';
 import { computeBookUsageSummary } from '../../features/rotations/usage-insights.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
+import {
+  BOOK_HIGHLIGHT_OPTIONS,
+  DESCRIPTION_FILTER_OPTIONS,
+  INTERACTIVE_BOOK_CATEGORIES,
+  MEDIA_MEMORY_OPTIONS,
+  RATING_SOURCE_OPTIONS,
+  bookHasAttachedImages,
+  bookHasComments,
+  bookHasDescription,
+  bookHasVoiceNotes,
+  bookIsInSeries,
+  matchesInteractiveFeature,
+  matchesStarRatingFilter,
+  resolveSortableBookRating,
+} from '../../features/catalog/library-filters.js';
 
 export const LibraryView: React.FC = () => {
   const {
@@ -52,6 +73,14 @@ export const LibraryView: React.FC = () => {
   );
   const [catalogFilter, setCatalogFilter] = useState('all');
   const [selectedFormats, setSelectedFormats] = useState<string[]>([]);
+  const [selectedInteractive, setSelectedInteractive] = useState<string[]>([]);
+  const [selectedMediaFilters, setSelectedMediaFilters] = useState<string[]>([]);
+  const [descriptionFilter, setDescriptionFilter] = useState<DescriptionFilterMode>('all');
+  const [minStars, setMinStars] = useState<number>(0);
+  const [ratingSource, setRatingSource] = useState<RatingSourceFilterMode>('any');
+  const [selectedStages, setSelectedStages] = useState<string[]>([]);
+  const [selectedLanguages, setSelectedLanguages] = useState<string[]>([]);
+  const [selectedHighlights, setSelectedHighlights] = useState<string[]>([]);
   const [selectedThemes, setSelectedThemes] = useState<string[]>([]);
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [selectedOwners, setSelectedOwners] = useState<string[]>([]);
@@ -60,6 +89,7 @@ export const LibraryView: React.FC = () => {
   const [sortBy, setSortBy] = useState('default');
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
   const [isReaderSheetOpen, setIsReaderSheetOpen] = useState(false);
+  const [isBookTypeSheetOpen, setIsBookTypeSheetOpen] = useState(false);
   const [isAiSearchOpen, setIsAiSearchOpen] = useState(false);
   const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState(true);
   const [isQuickScannerOpen, setIsQuickScannerOpen] = useState(false);
@@ -166,13 +196,20 @@ export const LibraryView: React.FC = () => {
     return [];
   }, [selectedOwners, ownerFilter, activeProfile]);
 
-  // Available themes & custom owners
-  const { availableThemes, ownerChoices } = useMemo(() => {
+  // Available themes, languages & custom owners
+  const { availableThemes, availableLanguages, ownerChoices } = useMemo(() => {
     const themeCounts = new Map<string, number>();
+    const languageCounts = new Map<string, number>();
     const customOwnerMap = new Map<string, string>();
     const profileIdsLower = new Set(state.profiles.map((p) => p.id.toLowerCase()));
 
     for (const book of state.books) {
+      const langs = normalizeBookLanguageList(book.language);
+      const effectiveLangs = langs.length > 0 ? langs : ['english'];
+      for (const langCode of effectiveLangs) {
+        languageCounts.set(langCode, (languageCounts.get(langCode) || 0) + 1);
+      }
+
       for (const rawOwner of normalizeOwnersList(book.owners)) {
         const lower = rawOwner.toLowerCase();
         if (lower !== 'shared' && !profileIdsLower.has(lower) && !customOwnerMap.has(lower)) {
@@ -191,6 +228,14 @@ export const LibraryView: React.FC = () => {
       .slice(0, 18)
       .map(([tag, count]) => ({ tag, count }));
 
+    const languages = Array.from(languageCounts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([code, count]) => ({
+        code,
+        label: formatBookLanguage(code) || code.charAt(0).toUpperCase() + code.slice(1),
+        count,
+      }));
+
     const owners = [
       ...state.profiles.map((p) => ({
         key: p.id,
@@ -207,7 +252,7 @@ export const LibraryView: React.FC = () => {
       })),
     ];
 
-    return { availableThemes: themes, ownerChoices: owners };
+    return { availableThemes: themes, availableLanguages: languages, ownerChoices: owners };
   }, [state.books, state.profiles]);
 
   // Filter books
@@ -252,6 +297,76 @@ export const LibraryView: React.FC = () => {
 
       if (selectedFormats.length > 0 && !selectedFormats.includes(book.format)) {
         return false;
+      }
+
+      if (
+        selectedInteractive.length > 0 &&
+        !selectedInteractive.some((feat) => matchesInteractiveFeature(book, feat))
+      ) {
+        return false;
+      }
+
+      if (selectedMediaFilters.length > 0) {
+        const matchesMedia = selectedMediaFilters.some(
+          (m) =>
+            (m === 'comments' && bookHasComments(book)) ||
+            (m === 'voice' && bookHasVoiceNotes(book)) ||
+            (m === 'images' && bookHasAttachedImages(book))
+        );
+        if (!matchesMedia) return false;
+      }
+
+      if (descriptionFilter === 'has-description' && !bookHasDescription(book)) {
+        return false;
+      }
+      if (descriptionFilter === 'missing-description' && bookHasDescription(book)) {
+        return false;
+      }
+
+      if (minStars > 0 || ratingSource !== 'any') {
+        if (
+          !matchesStarRatingFilter(book, {
+            minStars,
+            ratingSource,
+            profileId: activeProfile?.id,
+          })
+        ) {
+          return false;
+        }
+      }
+
+      if (selectedStages.length > 0 && !selectedStages.includes(book.readingStage)) {
+        return false;
+      }
+
+      if (selectedLanguages.length > 0) {
+        const langs = normalizeBookLanguageList(book.language);
+        const bookLangs = langs.length > 0 ? langs : ['english'];
+        if (!selectedLanguages.some((l) => bookLangs.includes(l))) return false;
+      }
+
+      if (selectedHighlights.length > 0) {
+        const matchesAllHighlights = selectedHighlights.every((hl) => {
+          switch (hl) {
+            case 'in-series':
+              return bookIsInSeries(book);
+            case 'family-memories':
+              return (
+                bookHasComments(book) ||
+                bookHasVoiceNotes(book) ||
+                bookHasAttachedImages(book)
+              );
+            case 'has-cover':
+              return Boolean(book.coverUrl && book.coverUrl.trim());
+            case 'missing-cover':
+              return !book.coverUrl || !book.coverUrl.trim();
+            case 'unrated-by-us':
+              return getBookUserRating(book, activeProfile?.id) <= 0;
+            default:
+              return true;
+          }
+        });
+        if (!matchesAllHighlights) return false;
       }
 
       if (conditionFilter === 'good' && condition !== 'good') {
@@ -306,12 +421,16 @@ export const LibraryView: React.FC = () => {
       }
 
       if (!q) return true;
+      const noteTexts = (book.bookNotes || []).map((n) => n.text || '').join(' ');
       const haystack = [
         book.title,
         book.authors.join(' '),
         book.isbn13 || '',
+        book.seriesName || '',
         book.tags.join(' '),
         book.readingLevelHint || '',
+        book.notes || '',
+        noteTexts,
         formatCollectionStatus(status),
         formatBookCondition(condition),
         ...(book.owners || []),
@@ -321,7 +440,24 @@ export const LibraryView: React.FC = () => {
       return haystack.includes(q);
     });
 
-    if (sortBy === 'longest-off-shelf') {
+    if (sortBy === 'highest-rated') {
+      result.sort((a, b) => {
+        const ra = resolveSortableBookRating(a, activeProfile?.id);
+        const rb = resolveSortableBookRating(b, activeProfile?.id);
+        if (rb !== ra) return rb - ra;
+        const ca = a.ratingsCount || 0;
+        const cb = b.ratingsCount || 0;
+        if (cb !== ca) return cb - ca;
+        return a.title.localeCompare(b.title);
+      });
+    } else if (sortBy === 'recently-added') {
+      result.sort((a, b) => {
+        const aMs = a.addedAt ? Date.parse(a.addedAt) || 0 : 0;
+        const bMs = b.addedAt ? Date.parse(b.addedAt) || 0 : 0;
+        if (bMs !== aMs) return bMs - aMs;
+        return a.title.localeCompare(b.title);
+      });
+    } else if (sortBy === 'longest-off-shelf') {
       result.sort((a, b) => {
         const ua = usageByBookId.get(a.id);
         const ub = usageByBookId.get(b.id);
@@ -355,6 +491,14 @@ export const LibraryView: React.FC = () => {
     showDiscardedSuggestions,
     activeProfile?.id,
     selectedFormats,
+    selectedInteractive,
+    selectedMediaFilters,
+    descriptionFilter,
+    minStars,
+    ratingSource,
+    selectedStages,
+    selectedLanguages,
+    selectedHighlights,
     selectedThemes,
     conditionFilter,
     effectiveOwners,
@@ -373,6 +517,13 @@ export const LibraryView: React.FC = () => {
 
   const activeFilterCount =
     (selectedFormats.length > 0 ? 1 : 0) +
+    (selectedInteractive.length > 0 ? 1 : 0) +
+    (selectedMediaFilters.length > 0 ? 1 : 0) +
+    (descriptionFilter !== 'all' ? 1 : 0) +
+    (minStars > 0 || ratingSource !== 'any' ? 1 : 0) +
+    (selectedStages.length > 0 ? 1 : 0) +
+    (selectedLanguages.length > 0 ? 1 : 0) +
+    (selectedHighlights.length > 0 ? 1 : 0) +
     (selectedThemes.length > 0 ? 1 : 0) +
     (conditionFilter !== 'all' ? 1 : 0) +
     (freshnessFilter !== 'all' ? 1 : 0) +
@@ -383,6 +534,14 @@ export const LibraryView: React.FC = () => {
   const resetAllFilters = () => {
     setCatalogFilter('all');
     setSelectedFormats([]);
+    setSelectedInteractive([]);
+    setSelectedMediaFilters([]);
+    setDescriptionFilter('all');
+    setMinStars(0);
+    setRatingSource('any');
+    setSelectedStages([]);
+    setSelectedLanguages([]);
+    setSelectedHighlights([]);
     setSelectedThemes([]);
     setOwnerFilter('all');
     setSelectedOwners([]);
@@ -450,6 +609,30 @@ export const LibraryView: React.FC = () => {
     if (effectiveOwners.length === 1) return firstLabel;
     return `${firstLabel} +${effectiveOwners.length - 1}`;
   }, [effectiveOwners, profileNameMap]);
+
+  const bookTypePillLabel = useMemo(() => {
+    const labels = [
+      ...selectedFormats.map((fmt) => formatBookBinding(fmt as any)),
+      ...selectedInteractive.map(
+        (id) => INTERACTIVE_BOOK_CATEGORIES.find((c) => c.id === id)?.shortLabel || id
+      ),
+    ];
+    if (labels.length === 0) return 'Book Type';
+    if (labels.length === 1) return labels[0];
+    return `${labels[0]} +${labels.length - 1}`;
+  }, [selectedFormats, selectedInteractive]);
+
+  const toggleBookTypeFormat = (fmt: string) => {
+    setSelectedFormats((prev) =>
+      prev.includes(fmt) ? prev.filter((f) => f !== fmt) : [...prev, fmt]
+    );
+  };
+
+  const toggleBookTypeInteractive = (feat: string) => {
+    setSelectedInteractive((prev) =>
+      prev.includes(feat) ? prev.filter((f) => f !== feat) : [...prev, feat]
+    );
+  };
 
   const handleOpenQuickScanner = () => {
     setPrewarmedStreamPromise(acquireCameraStream('environment'));
@@ -545,7 +728,7 @@ export const LibraryView: React.FC = () => {
             ? 'Library'
             : status === 'wishlist'
               ? 'Wishlist'
-              : 'Suggestions'
+              : 'Discovery'
         }`,
         'success'
       );
@@ -559,6 +742,22 @@ export const LibraryView: React.FC = () => {
     setCatalogFilter,
     selectedFormats,
     setSelectedFormats,
+    selectedInteractive,
+    setSelectedInteractive,
+    selectedMediaFilters,
+    setSelectedMediaFilters,
+    descriptionFilter,
+    setDescriptionFilter,
+    minStars,
+    setMinStars,
+    ratingSource,
+    setRatingSource,
+    selectedStages,
+    setSelectedStages,
+    selectedLanguages,
+    setSelectedLanguages,
+    selectedHighlights,
+    setSelectedHighlights,
     selectedThemes,
     setSelectedThemes,
     ownerFilter,
@@ -572,6 +771,7 @@ export const LibraryView: React.FC = () => {
     sortBy,
     setSortBy,
     availableThemes,
+    availableLanguages,
     ownerChoices,
     effectiveOwners,
   };
@@ -752,7 +952,7 @@ export const LibraryView: React.FC = () => {
                 data-action="set-catalog-filter"
                 data-filter="interested"
                 aria-pressed={catalogFilter === 'interested' ? 'true' : 'false'}
-                aria-label={`Suggestions, ${suggestionsCount} ${suggestionsCount === 1 ? 'book' : 'books'}`}
+                aria-label={`Discovery, ${suggestionsCount} ${suggestionsCount === 1 ? 'book' : 'books'}`}
                 onClick={() =>
                   setCatalogFilter((prev) => (prev === 'interested' ? 'all' : 'interested'))
                 }
@@ -763,7 +963,7 @@ export const LibraryView: React.FC = () => {
                 }`}
               >
                 <Icon name="bookmark" className="w-3.5 h-3.5" />
-                <span>Suggestions</span>
+                <span>Discovery</span>
                 <span className="font-mono-tabular text-[11px] opacity-85">{suggestionsCount}</span>
               </button>
 
@@ -790,36 +990,21 @@ export const LibraryView: React.FC = () => {
                 <span className="font-mono-tabular text-[11px] opacity-85">{lovedCount}</span>
               </button>
 
-              {[
-                { id: 'hardcover', label: 'Hardcover' },
-                { id: 'board-book', label: 'Board Book' },
-                { id: 'paperback', label: 'Paperback' },
-              ].map((fmt) => {
-                const active = selectedFormats.includes(fmt.id);
-                return (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    data-action="toggle-library-format"
-                    data-format={fmt.id}
-                    aria-pressed={active ? 'true' : 'false'}
-                    onClick={() =>
-                      setSelectedFormats((prev) =>
-                        prev.includes(fmt.id)
-                          ? prev.filter((f) => f !== fmt.id)
-                          : [...prev, fmt.id]
-                      )
-                    }
-                    className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-primary text-primary-fg shadow-2xs'
-                        : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                );
-              })}
+              {/* Unified Multi-Select Book Type & Interactive Slide-Up Trigger Pill */}
+              <button
+                type="button"
+                data-action="open-format-filter-sheet"
+                aria-expanded={isBookTypeSheetOpen ? 'true' : 'false'}
+                onClick={() => setIsBookTypeSheetOpen(true)}
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedFormats.length > 0 || selectedInteractive.length > 0
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                <span>{bookTypePillLabel}</span>
+                <Icon name="chevronDown" className="w-3.5 h-3.5 opacity-80" />
+              </button>
 
               <div
                 role="group"
@@ -863,6 +1048,14 @@ export const LibraryView: React.FC = () => {
 
             {/* Active Removable Filter Controls */}
             {(selectedFormats.length > 0 ||
+              selectedInteractive.length > 0 ||
+              selectedMediaFilters.length > 0 ||
+              descriptionFilter !== 'all' ||
+              minStars > 0 ||
+              ratingSource !== 'any' ||
+              selectedStages.length > 0 ||
+              selectedLanguages.length > 0 ||
+              selectedHighlights.length > 0 ||
               selectedThemes.length > 0 ||
               isCustomOwnerScope ||
               conditionFilter !== 'all' ||
@@ -882,6 +1075,137 @@ export const LibraryView: React.FC = () => {
                     <span aria-hidden="true">×</span>
                   </button>
                 ))}
+
+                {selectedInteractive.map((featId) => {
+                  const label =
+                    INTERACTIVE_BOOK_CATEGORIES.find((c) => c.id === featId)?.label || featId;
+                  return (
+                    <button
+                      key={featId}
+                      type="button"
+                      data-action="toggle-library-interactive"
+                      data-interactive={featId}
+                      onClick={() =>
+                        setSelectedInteractive((prev) => prev.filter((f) => f !== featId))
+                      }
+                      className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
+                    >
+                      <span>{label}</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  );
+                })}
+
+                {selectedMediaFilters.map((mediaId) => {
+                  const label =
+                    MEDIA_MEMORY_OPTIONS.find((m) => m.id === mediaId)?.label || mediaId;
+                  return (
+                    <button
+                      key={mediaId}
+                      type="button"
+                      data-action="toggle-library-media"
+                      data-media={mediaId}
+                      onClick={() =>
+                        setSelectedMediaFilters((prev) => prev.filter((m) => m !== mediaId))
+                      }
+                      className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
+                    >
+                      <span>{label}</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  );
+                })}
+
+                {descriptionFilter !== 'all' && (
+                  <button
+                    type="button"
+                    data-action="set-library-description-filter"
+                    data-description-filter="all"
+                    onClick={() => setDescriptionFilter('all')}
+                    className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {DESCRIPTION_FILTER_OPTIONS.find((o) => o.id === descriptionFilter)?.label ||
+                        descriptionFilter}
+                    </span>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                )}
+
+                {(minStars > 0 || ratingSource !== 'any') && (
+                  <button
+                    type="button"
+                    data-action="reset-library-stars"
+                    onClick={() => {
+                      setMinStars(0);
+                      setRatingSource('any');
+                    }}
+                    className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {minStars > 0 ? `${minStars}+ ★` : 'Rated'}
+                      {ratingSource !== 'any'
+                        ? ` · ${
+                            RATING_SOURCE_OPTIONS.find((s) => s.id === ratingSource)?.label ||
+                            ratingSource
+                          }`
+                        : ''}
+                    </span>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                )}
+
+                {selectedStages.map((stageId) => (
+                  <button
+                    key={stageId}
+                    type="button"
+                    data-action="toggle-library-stage"
+                    data-stage={stageId}
+                    onClick={() =>
+                      setSelectedStages((prev) => prev.filter((s) => s !== stageId))
+                    }
+                    className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
+                  >
+                    <span>{formatReadingStage(stageId as any)}</span>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+
+                {selectedLanguages.map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    data-action="toggle-library-language"
+                    data-language={lang}
+                    onClick={() =>
+                      setSelectedLanguages((prev) => prev.filter((l) => l !== lang))
+                    }
+                    className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
+                  >
+                    <span>{lang.charAt(0).toUpperCase() + lang.slice(1)}</span>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+
+                {selectedHighlights.map((hlId) => {
+                  const label =
+                    BOOK_HIGHLIGHT_OPTIONS.find((h) => h.id === hlId)?.label || hlId;
+                  return (
+                    <button
+                      key={hlId}
+                      type="button"
+                      data-action="toggle-library-highlight"
+                      data-highlight={hlId}
+                      onClick={() =>
+                        setSelectedHighlights((prev) => prev.filter((h) => h !== hlId))
+                      }
+                      className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
+                    >
+                      <span>{label}</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  );
+                })}
 
                 {selectedThemes.map((th) => (
                   <button
@@ -1092,8 +1416,8 @@ export const LibraryView: React.FC = () => {
                           e.stopPropagation();
                           void store.restoreDiscardedBook(book.id, activeProfile?.id);
                         }}
-                        aria-label={`Restore ${book.title} to Suggestions`}
-                        title="Restore suggestion"
+                        aria-label={`Restore ${book.title} to Discovery`}
+                        title="Restore to Discovery"
                         className="absolute top-1.5 right-1.5 z-30 min-h-[28px] px-2 py-0.5 rounded-md bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-[10px] font-semibold text-ink shadow-xs transition-colors cursor-pointer"
                       >
                         Restore
@@ -1105,7 +1429,7 @@ export const LibraryView: React.FC = () => {
                           e.stopPropagation();
                           void store.discardSuggestedBook(book, activeProfile?.id);
                         }}
-                        aria-label={`Hide ${book.title} from suggestions`}
+                        aria-label={`Hide ${book.title} from Discovery`}
                         title="Not interested"
                         className="absolute top-0.5 right-0.5 z-30 min-h-[36px] min-w-[36px] flex items-start justify-end p-1.5 cursor-pointer"
                       >
@@ -1225,6 +1549,21 @@ export const LibraryView: React.FC = () => {
         effectiveOwners={effectiveOwners}
         onToggleOwner={toggleOwnerFilter}
         onSelectAll={selectAllReaders}
+        filteredCount={filteredBooks.length}
+      />
+
+      {/* Multi-Select Book Type & Interactive Slide-Up Sheet */}
+      <BookTypeFilterSheet
+        isOpen={isBookTypeSheetOpen}
+        onClose={() => setIsBookTypeSheetOpen(false)}
+        selectedFormats={selectedFormats}
+        onToggleFormat={toggleBookTypeFormat}
+        selectedInteractive={selectedInteractive}
+        onToggleInteractive={toggleBookTypeInteractive}
+        onSelectAll={() => {
+          setSelectedFormats([]);
+          setSelectedInteractive([]);
+        }}
         filteredCount={filteredBooks.length}
       />
 

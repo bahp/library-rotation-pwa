@@ -42,17 +42,20 @@ import {
   isWindDownEveningWindow,
   planHomeDiscoveryShelves,
   scoreSimilarBooksForAnchor,
+  getSeriesAndAuthorTargets,
 } from '../src/features/tagging/recommendations.js';
 import {
   computeTasteProfileVectors,
   cosineSimilarity,
   embedTextsLocal,
   ensureBookVectors,
+  selectClusterDiverseStarterBooks,
 } from '../src/features/tagging/vector-store.js';
 import {
   expandDiscoveryQueriesLocal,
   isBookDiscardedForProfile,
   isDiscoveryCandidateEligible,
+  rankStoredSuggestionsForShelf,
   rerankDiscoveryCandidates,
   runTwoStageDiscoveryPipeline,
 } from '../src/features/tagging/discovery-engine.js';
@@ -1282,6 +1285,163 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
     assert.equal(customPlan[0].key, 'ext-discover-award-modern');
     assert.equal(customPlan.some((s) => s.key === 'mood-bedtime'), false);
     assert.equal(customPlan.some((s) => s.key === 'ext-discover-bedtime'), false);
+  });
+
+  it('selectClusterDiverseStarterBooks selects diverse books across clusters and honors exclusions', () => {
+    /** @type {any[]} */
+    const catalog = [
+      { id: 'c1', title: 'Sleepy Moon Bedtime', authors: ['A'], tags: ['bedtime', 'sleep'], readingStage: 'board-toddler' },
+      { id: 'c2', title: 'Goodnight Starry Bedtime', authors: ['A2'], tags: ['bedtime', 'moon'], readingStage: 'board-toddler' },
+      { id: 'c3', title: 'Dinosaurs Roar Encyclopedia', authors: ['B'], tags: ['dinosaurs', 'science'], readingStage: 'picture-book' },
+      { id: 'c4', title: 'Rocket Ships to Mars', authors: ['C'], tags: ['space', 'stem'], readingStage: 'picture-book' },
+      { id: 'c5', title: 'Feeling Brave and Kind', authors: ['D'], tags: ['feelings', 'kindness'], readingStage: 'picture-book' },
+      { id: 'c6', title: 'Bakers Count Ten Muffins', authors: ['E'], tags: ['counting', 'food'], readingStage: 'early-reader' },
+      { id: 'c7', title: 'Ocean Whale Adventure', authors: ['F'], tags: ['ocean', 'animals'], readingStage: 'picture-book' },
+    ];
+
+    const firstPick = selectClusterDiverseStarterBooks(catalog, { count: 4 });
+    assert.equal(firstPick.length, 4);
+    const uniqueIds = new Set(firstPick.map((b) => b.id));
+    assert.equal(uniqueIds.size, 4);
+
+    // Refresh batch excludes previously shown IDs
+    const secondPick = selectClusterDiverseStarterBooks(catalog, {
+      count: 3,
+      excludeBookIds: firstPick.map((b) => b.id),
+    });
+    assert.equal(secondPick.length, 3);
+    assert.equal(secondPick.some((b) => uniqueIds.has(b.id)), false);
+  });
+
+  it('ranks stored Suggestions locally for series/author/taste shelves and tracks per-profile cooldown & calibration votes', async () => {
+    const storage = createStorageAdapter({ forceMemory: true });
+    const store = createAppStore(storage);
+    await store.init();
+
+    const activeProfileId = store.getState().activeProfileId;
+
+    // Seed a loved series anchor book
+    const anchor = await store.addManualBook({
+      isbn: '9780000012340',
+      title: 'Questioneers: Rosie Revere, Engineer',
+      seriesName: 'The Questioneers',
+      authors: ['Andrea Beaty'],
+      format: 'hardcover',
+      readingStage: 'picture-book',
+      tags: ['stem', 'inventions'],
+      loved: true,
+      collectionStatus: 'owned',
+    });
+
+    // Save queried suggestions with aiEnrichmentOptIn disabled (must stay strictly local rule-based)
+    await store.updateSettings({ aiEnrichmentOptIn: false });
+    await store.saveQueriedBookSuggestions(
+      [
+        {
+          candidateKey: 'ol:/works/OL_Q2W',
+          isbn13: '',
+          title: 'Sofia Valdez, Future Prez',
+          seriesName: 'The Questioneers',
+          authors: ['Andrea Beaty'],
+          format: 'hardcover',
+          ageMin: 4,
+          ageMax: 8,
+          readingStage: 'picture-book',
+          tags: ['stem'],
+          spineColor: 'teal',
+          publishedYear: 2019,
+          summary: 'Curious young civic leader designs a community park project.',
+          sources: [],
+        },
+        {
+          candidateKey: 'ol:/works/OL_OTHERW',
+          isbn13: '',
+          title: 'Random Truck Sticker Parade',
+          authors: ['Other Writer'],
+          format: 'paperback',
+          ageMin: 4,
+          ageMax: 7,
+          readingStage: 'picture-book',
+          tags: ['trucks'],
+          spineColor: 'amber',
+          publishedYear: 2020,
+          summary: 'Colorful construction trucks rolling down the highway.',
+          sources: [],
+        },
+      ],
+      { shelfKey: 'ext-discover-series-test' }
+    );
+
+    const targets = getSeriesAndAuthorTargets(store.getState().books, store.getState().profiles[0]);
+    assert.equal(targets.topSeries?.seriesName, 'The Questioneers');
+    assert.equal(targets.topAuthor?.author, 'Andrea Beaty');
+
+    const shelfPlan = planHomeDiscoveryShelves({
+      books: store.getState().books,
+      profile: store.getState().profiles[0],
+      rotations: store.getState().rotations,
+      presets: DEFAULT_ROTATION_PRESETS,
+    });
+    assert.ok(shelfPlan.some((s) => s.intent === 'series'));
+    assert.ok(shelfPlan.some((s) => s.intent === 'author'));
+
+    // Offline stored suggestion ranking finds series hit first without network calls
+    const storedRank = rankStoredSuggestionsForShelf({
+      books: store.getState().books,
+      profile: store.getState().profiles[0],
+      intent: 'series',
+      seedBook: anchor,
+      seriesName: 'The Questioneers',
+      limit: 6,
+    });
+    assert.equal(storedRank.totalAvailable, 1);
+    assert.equal(storedRank.items[0].candidate.title, 'Sofia Valdez, Future Prez');
+
+    // Taste calibration votes persist loved favorites and discarded suggestions
+    const otherBook = store.getState().books.find((b) => b.title === 'Random Truck Sticker Parade');
+    assert.ok(otherBook);
+    await store.applyTasteCalibrationVotes(activeProfileId, [
+      { book: anchor, vote: 'like' },
+      { book: otherBook, vote: 'dislike' },
+    ]);
+    const reloadedOther = store.getState().books.find((b) => b.id === otherBook.id);
+    assert.equal(isBookDiscardedForProfile(reloadedOther, activeProfileId), true);
+
+    // Per-profile discovery timestamp tracks each reader independently
+    await store.markProfileDiscoveryQueried(activeProfileId);
+    const ts = store.getState().discoveryQueryStateByProfile?.[activeProfileId]?.lastAutoQueryAt;
+    assert.ok(ts && !Number.isNaN(Date.parse(ts)));
+
+    // Language shelf splits sorted multi-language strings ('english, spanish') cleanly
+    const multiLangShelf = getLanguageShelf({
+      books: [
+        /** @type {any} */ ({
+          id: 'b_multi_1',
+          title: 'Bilingual Story One',
+          authors: ['Author A'],
+          collectionStatus: 'owned',
+          condition: 'good',
+          language: 'english, spanish',
+          tags: ['animals'],
+          owners: ['shared'],
+        }),
+        /** @type {any} */ ({
+          id: 'b_multi_2',
+          title: 'Bilingual Story Two',
+          authors: ['Author B'],
+          collectionStatus: 'owned',
+          condition: 'good',
+          language: 'spanish',
+          tags: ['bedtime'],
+          owners: ['shared'],
+        }),
+      ],
+      profile: store.getState().profiles[0],
+      rotations: [],
+      minItems: 2,
+    });
+    assert.ok(multiLangShelf);
+    assert.equal(multiLangShelf.items.length, 2);
   });
 });
 

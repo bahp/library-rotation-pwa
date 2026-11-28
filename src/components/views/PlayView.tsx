@@ -101,7 +101,7 @@ export const PlayView: React.FC = () => {
   const quickTopics = ['bedtime', 'trucks', 'animals', 'winter', 'space', 'dinosaurs', 'funny'];
 
   return (
-    <div className="space-y-6 text-left max-w-6xl mx-auto pb-12">
+    <div className="space-y-6 text-left w-full pb-12">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>

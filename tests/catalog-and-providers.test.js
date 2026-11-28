@@ -20,8 +20,17 @@ import {
   sanitizeCoverUrl,
   cleanBookDescription,
   cleanProviderCategories,
+  splitDescriptionParagraphs,
+  extractLocalDescriptionHighlights,
+  extractSeriesNameFromTitle,
 } from '../src/features/catalog/normalizer.js';
-import { formatCollectionStatus } from '../src/types/models.js';
+import {
+  formatBookLanguage,
+  formatCollectionStatus,
+  normalizeBookLanguage,
+  normalizeBookLanguageList,
+} from '../src/types/models.js';
+import { migrateState } from '../src/core/storage.js';
 import { createHttpClient } from '../src/features/catalog/providers/http-client.js';
 import { createGoogleBooksProvider } from '../src/features/catalog/providers/google-books-provider.js';
 import { createOpenLibraryProvider } from '../src/features/catalog/providers/open-library-provider.js';
@@ -92,7 +101,7 @@ describe('Catalog & Metadata Providers Suite', () => {
     assert.equal(candidate.isbn13, '9780140501735');
     assert.equal(candidate.isbn10, '0140501738');
     assert.equal(candidate.publishedYear, 1976);
-    assert.equal(candidate.language, 'en');
+    assert.equal(candidate.language, 'english');
     assert.deepEqual(candidate.dimensions, { height: '22 cm', width: '22 cm' });
     assert.equal(candidate.averageRating, 4.8);
     assert.equal(candidate.ratingsCount, 350);
@@ -356,7 +365,7 @@ describe('Catalog & Metadata Providers Suite', () => {
     assert.deepEqual(book.categories, ['Social Themes', 'Friendship']);
     assert.equal(book.ageMin, undefined);
     assert.equal(book.ageMax, undefined);
-    assert.equal(formatCollectionStatus('interested'), 'Suggestions');
+    assert.equal(formatCollectionStatus('interested'), 'Discovery');
   });
 
   it('Google Books supports maxResults=40 pagination (>40) and Open Library supports 100/page + editionCount', async () => {
@@ -420,6 +429,104 @@ describe('Catalog & Metadata Providers Suite', () => {
     assert.ok(olUrls[0].includes('edition_count'));
     assert.ok(olUrls[1].includes('page=2'));
     assert.equal(olResults[0].editionCount, 14);
+  });
+
+  it('formats multi-paragraph descriptions, extracts highlights/series, and preserves rating provenance', () => {
+    const html = '<p>A gentle mouse sets off through the woods to find a missing acorn.</p><p>Along the way, she meets kind woodland neighbors. Warm watercolor scenes end in a cozy burrow sleep.</p>';
+    const paragraphs = splitDescriptionParagraphs(html);
+    assert.equal(paragraphs.length, 2);
+    assert.ok(paragraphs[0].includes('gentle mouse'));
+    assert.ok(paragraphs[1].includes('woodland neighbors'));
+
+    const highlights = extractLocalDescriptionHighlights(html, {
+      tags: ['animals', 'friendship'],
+      readingLevelHint: 'Picture book read-aloud',
+      seriesName: 'Woodland Tales',
+    });
+    assert.ok(highlights.length >= 2);
+    assert.ok(highlights.length <= 4);
+
+    assert.equal(extractSeriesNameFromTitle('The Gruffalo (Julia Donaldson Classics #2)'), 'Julia Donaldson Classics');
+    assert.equal(extractSeriesNameFromTitle('Llama Llama Red Pajama: A Llama Llama Book'), 'Llama Llama');
+    assert.equal(extractSeriesNameFromTitle('Dinosaurs Before Dark', ['series: Magic Tree House']), 'Magic Tree House');
+
+    const olCand = normalizeOpenLibrarySearchDoc({
+      key: '/works/OL999W',
+      title: 'El Monstruo de Colores (Colección Emociones #1)',
+      author_name: ['Anna Llenas'],
+      language: ['spa'],
+      ratings_average: 4.6,
+      ratings_count: 142,
+      first_publish_year: 2015,
+    });
+    assert.ok(olCand);
+    assert.equal(olCand.language, 'spanish');
+    assert.equal(olCand.averageRating, 4.6);
+    assert.equal(olCand.ratingsCount, 142);
+    assert.equal(olCand.averageRatingProvider, 'open-library');
+    assert.equal(olCand.seriesName, 'Colección Emociones');
+
+    const gbCand = normalizeGoogleBooksItem({
+      id: 'gb_rate_1',
+      volumeInfo: {
+        title: 'Ada Twist, Scientist',
+        authors: ['Andrea Beaty'],
+        averageRating: 4.8,
+        ratingsCount: 310,
+      },
+    });
+    assert.ok(gbCand);
+    assert.equal(gbCand.averageRatingProvider, 'google-books');
+  });
+
+  it('standardizes book languages, suppresses spurious Open Library french tags, and normalizes multi-language lists', () => {
+    // Open Library work doc listing ['fre', 'eng'] for an English edition must not invent 'french' language or tag
+    const olEnglishWork = normalizeOpenLibrarySearchDoc({
+      key: '/works/OL_ENG_WORK',
+      title: 'The Very Hungry Caterpillar',
+      author_name: ['Eric Carle'],
+      language: ['fre', 'eng'],
+      isbn: ['9780399226908'],
+      subject: ['Caterpillars', 'French'],
+    });
+    assert.ok(olEnglishWork);
+    assert.equal(olEnglishWork.language, 'english');
+    assert.equal(olEnglishWork.tags.includes('french'), false);
+    assert.equal(olEnglishWork.tagOrigins?.french, undefined);
+
+    // Canonical alphabetical multi-language normalization drops 'Bilingual' and 'en'/'es' codes
+    assert.equal(normalizeBookLanguage('es, English, Bilingual'), 'english, spanish');
+    assert.equal(formatBookLanguage('es, en, bilingual'), 'English, Spanish');
+    assert.deepEqual(normalizeBookLanguageList('fre, en, Spanish'), ['english', 'french', 'spanish']);
+
+    // migrateState upgrades legacy short codes ('en' -> 'english', 'es' -> 'spanish')
+    const migrated = migrateState(
+      /** @type {any} */ ({
+        schemaVersion: 1,
+        profiles: [{ id: 'p1', name: 'Leo', age: 4 }],
+        books: [
+          {
+            id: 'b1',
+            title: 'Legacy EN',
+            authors: ['A'],
+            language: 'en',
+            tags: [],
+            owners: ['shared'],
+          },
+          {
+            id: 'b2',
+            title: 'Legacy ES',
+            authors: ['B'],
+            language: 'es, Bilingual',
+            tags: [],
+            owners: ['shared'],
+          },
+        ],
+        rotations: [],
+      })
+    );
+    assert.equal(migrated.books[0].language, 'english');
+    assert.equal(migrated.books[1].language, 'spanish');
   });
 });
 

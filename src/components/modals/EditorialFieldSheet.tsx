@@ -3,8 +3,11 @@ import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import {
   formatBookCondition,
+  formatBookLanguage,
   formatCollectionStatus,
   formatReadingStage,
+  normalizeBookLanguage,
+  normalizeBookLanguageList,
   normalizeCollectionStatus,
   type Book,
   type BookCondition,
@@ -66,13 +69,14 @@ const POPULAR_GENRE_PILLS = [
   'Poetry',
 ];
 
-const LANGUAGE_SUGGESTIONS = [
+export const LANGUAGE_SUGGESTIONS = [
   'English',
   'Spanish',
   'Italian',
   'French',
   'German',
-  'Bilingual',
+  'Portuguese',
+  'Catalan',
 ];
 
 const FORMAT_OPTIONS: Array<{ id: BookFormat; label: string; desc: string; icon: string }> = [
@@ -197,7 +201,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
         setTextValue(book.edition || '');
         break;
       case 'language':
-        setTextValue(book.language || '');
+        setTextValue(formatBookLanguage(book.language) || '');
         break;
       case 'pageCount':
         setTextValue(book.pageCount ? String(book.pageCount) : '');
@@ -327,7 +331,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
         await commitAndClose({ edition: textValue.trim() });
         return;
       case 'language':
-        await commitAndClose({ language: textValue.trim().toLowerCase() });
+        await commitAndClose({ language: normalizeBookLanguage(textValue) });
         return;
       case 'dimensions':
         await commitAndClose({ dimensions: textValue.trim() });
@@ -784,39 +788,57 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
               </div>
             )}
 
-            {field === 'language' && (
-              <div className="space-y-4 py-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {LANGUAGE_SUGGESTIONS.map((lang) => {
-                    const active = textValue.trim().toLowerCase() === lang.toLowerCase();
-                    return (
-                      <button
-                        key={lang}
-                        type="button"
-                        onClick={() => setTextValue(lang.toLowerCase())}
-                        className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-primary text-primary-fg'
-                            : 'bg-surface-subtle border border-edge text-ink hover:border-primary/50'
-                        }`}
-                      >
-                        {lang}
-                      </button>
-                    );
-                  })}
+            {field === 'language' && (() => {
+              const selectedLangList = normalizeBookLanguageList(textValue);
+              const selectedSet = new Set(selectedLangList);
+              const toggleLanguagePill = (langLabel: string) => {
+                const token = langLabel.toLowerCase();
+                const nextList = selectedSet.has(token)
+                  ? selectedLangList.filter((item) => item !== token)
+                  : [...selectedLangList, token];
+                setTextValue(formatBookLanguage(nextList));
+              };
+              return (
+                <div className="space-y-4 py-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {LANGUAGE_SUGGESTIONS.map((lang) => {
+                      const active = selectedSet.has(lang.toLowerCase());
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          data-action="toggle-language-pill"
+                          data-language={lang.toLowerCase()}
+                          aria-pressed={active}
+                          onClick={() => toggleLanguagePill(lang)}
+                          className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-primary text-primary-fg'
+                              : 'bg-surface-subtle border border-edge text-ink hover:border-primary/50'
+                          }`}
+                        >
+                          {active && <Icon name="check" className="w-3 h-3" />}
+                          <span>{lang}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="border-b-2 border-primary/80 pb-1.5">
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      value={textValue}
+                      onChange={(e) => setTextValue(e.target.value)}
+                      placeholder="e.g. English, Spanish"
+                      className="w-full bg-transparent text-lg font-display text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:italic focus:outline-none"
+                    />
+                  </div>
+                  <p className="text-[11px] text-ink-muted leading-relaxed">
+                    Select one or more languages, or type comma-separated names. Languages are sorted alphabetically on save.
+                  </p>
                 </div>
-                <div className="border-b-2 border-primary/80 pb-1.5">
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={textValue}
-                    onChange={(e) => setTextValue(e.target.value)}
-                    placeholder="e.g. English, Spanish, Bilingual"
-                    className="w-full bg-transparent text-lg font-display text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:italic focus:outline-none capitalize"
-                  />
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {field === 'estimatedValue' && (
               <div className="space-y-4 py-2">

@@ -186,6 +186,8 @@
  * @property {string[]} [owners] - Assigned owners (ChildProfile IDs, 'shared', or custom labels like "Cousin Maya" / "Grandma's House")
  * @property {string} [coverUrl] - Optional verified cover image URL or data URL
  * @property {string} [description] - Optional book synopsis / publisher blurb for matching & reading context
+ * @property {string[]} [descriptionHighlights] - Short takeaway bullet highlights summarizing the book description
+ * @property {string} [seriesName] - Optional series or collection name when part of a series
  * @property {string} [dominantColor] - Optional #RRGGBB hex extracted from cover art for dynamic card tinting
  * @property {string[]} [dominantColorSwatches] - Pre-sampled #RRGGBB palette swatches for instant inspector swatches
  * @property {DynamicCoverTintMode} [dominantColorMode] - Extraction mode used when sampling dominantColor
@@ -205,6 +207,7 @@
  * @property {string} [listPriceCurrency] - ISO currency code for catalog list price
  * @property {number} [averageRating] - Average rating from provider (e.g. 4.5)
  * @property {number} [ratingsCount] - Total number of ratings/votes
+ * @property {'google-books' | 'open-library'} [averageRatingProvider] - Metadata source supplying community rating
  * @property {number} [editionCount] - Total editions known by provider (used for modern/popularity filtering)
  * @property {string} [publisher] - Publisher name
  * @property {string} [previewLink] - Preview URL
@@ -399,6 +402,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {boolean} useFlashQueryExpansion - Use Gemini Flash to expand queries/subjects with local fallback
  * @property {boolean} autoSaveQueriedAsSuggestions - Persist queried discovery/search candidates under Suggestions
  * @property {DiscoveryRecencyPreference} recencyPreference - Modern recency vs classic catalog balance
+ * @property {number} [refreshIntervalHours] - Minimum hours between automatic Home discovery queries per profile (24 daily default, 12, 6, 0 always, -1 manual only)
  * @property {string[]} pinnedShelfKeys - Home discovery shelf keys pinned near the top
  * @property {string[]} disabledShelfKeys - Home discovery shelf keys hidden by the user
  */
@@ -475,11 +479,12 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {number} [staleBookDays] - Days on active shelf without being marked read before spotlight triggers (3-60, default: 10)
  * @property {boolean} [searchWhileTyping] - Enable live provider search as you type in Scan & Search (default: false)
  * @property {'server-gemini' | 'cloudflare-worker' | 'byok-gemini' | 'byok-openai'} [llmProvider] - LLM provider ('server-gemini' | 'cloudflare-worker' | 'byok-gemini' | 'byok-openai')
- * @property {string} [llmModel] - Model identifier (e.g. 'gemini-3.8-flash', 'llama-3.3-70b-versatile')
+ * @property {string} [llmModel] - Model identifier (e.g. 'gemini-4-hydrogen', 'llama-3.3-70b-versatile')
  * @property {string} [llmCloudflareUrl] - User-configured Cloudflare Worker URL for Gemini
  * @property {string} [llmBaseUrl] - Custom base URL for OpenAI-compatible endpoints
  * @property {string} [llmApiKey] - Personal API key for BYOK or protected proxy
  * @property {string} [llmCustomPromptHint] - Optional parenting / curriculum style guidelines (e.g. Montessori, bilingual)
+ * @property {Record<string, string>} [llmPrompts] - Editable prompt templates keyed by task ID (bookEnrichment, discoveryExpansion, rotationCuration, libraryRecommendations, presetIllustration)
  * @property {string[]} [enabledGiftStores] - Enabled bookstores for Gift or Buy links ('bookshop' | 'amazon')
  * @property {string} [amazonDomain] - Preferred Amazon store domain (e.g. 'amazon.com', 'amazon.co.uk', 'amazon.es')
  * @property {string} [customGiftStoreName] - Optional custom/local bookstore label
@@ -558,6 +563,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} [aiRecommendationsPrompt] - Active custom prompt/mood query for AI recommendations
  * @property {string} [aiRecommendationsGoal] - Selected recommendation goal ('gaps' | 'similar-favorites' | 'next-stage' | 'custom')
  * @property {string} [aiRecommendationsGeneratedAt] - ISO timestamp when current recommendations were generated
+ * @property {Record<string, { lastAutoQueryAt?: string }>} [discoveryQueryStateByProfile] - Per-profile timestamps for automatic Home discovery throttling
  * @property {AppSettings} settings - User preferences
  * @property {string} updatedAt - Last state persistence ISO timestamp
  */
@@ -835,6 +841,183 @@ export function computeIsbn10FromIsbn13(isbn13) {
   return `${core9}${check}`;
 }
 
+/** @type {Record<string, string>} */
+const CANONICAL_LANGUAGE_MAP = {
+  en: 'english',
+  eng: 'english',
+  english: 'english',
+  ingles: 'english',
+  inglese: 'english',
+  es: 'spanish',
+  spa: 'spanish',
+  spanish: 'spanish',
+  espanol: 'spanish',
+  castellano: 'spanish',
+  spagnolo: 'spanish',
+  fr: 'french',
+  fre: 'french',
+  fra: 'french',
+  french: 'french',
+  francais: 'french',
+  frances: 'french',
+  francese: 'french',
+  it: 'italian',
+  ita: 'italian',
+  italian: 'italian',
+  italiano: 'italian',
+  de: 'german',
+  ger: 'german',
+  deu: 'german',
+  german: 'german',
+  deutsch: 'german',
+  aleman: 'german',
+  tedesco: 'german',
+  pt: 'portuguese',
+  por: 'portuguese',
+  portuguese: 'portuguese',
+  portugues: 'portuguese',
+  portoghese: 'portuguese',
+  ca: 'catalan',
+  cat: 'catalan',
+  catalan: 'catalan',
+  catala: 'catalan',
+  nl: 'dutch',
+  dut: 'dutch',
+  nld: 'dutch',
+  dutch: 'dutch',
+  ja: 'japanese',
+  jpn: 'japanese',
+  japanese: 'japanese',
+  zh: 'chinese',
+  chi: 'chinese',
+  zho: 'chinese',
+  chinese: 'chinese',
+  ko: 'korean',
+  kor: 'korean',
+  korean: 'korean',
+  ar: 'arabic',
+  ara: 'arabic',
+  arabic: 'arabic',
+  ru: 'russian',
+  rus: 'russian',
+  russian: 'russian',
+  sv: 'swedish',
+  swe: 'swedish',
+  swedish: 'swedish',
+  pl: 'polish',
+  pol: 'polish',
+  polish: 'polish',
+  la: 'latin',
+  lat: 'latin',
+  latin: 'latin',
+};
+
+const OMITTED_LANGUAGE_TOKENS = new Set([
+  '',
+  'bilingual',
+  'bilingue',
+  'multilingual',
+  'und',
+  'unknown',
+  'zxx',
+  'mul',
+]);
+
+/**
+ * Normalizes a single raw language code or label (`'en'`, `'spa'`, `'/languages/fre'`, `'English'`)
+ * to a canonical lowercase language name (`'english'`, `'spanish'`, `'french'`).
+ * Drops non-language placeholders such as `'bilingual'` or `'und'`.
+ * @param {unknown} rawToken
+ * @returns {string}
+ */
+export function normalizeLanguageToken(rawToken) {
+  if (typeof rawToken !== 'string') return '';
+  const cleaned = rawToken
+    .trim()
+    .toLowerCase()
+    .replace(/^\/languages\//, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+  if (!cleaned || OMITTED_LANGUAGE_TOKENS.has(cleaned)) return '';
+  if (CANONICAL_LANGUAGE_MAP[cleaned]) {
+    return CANONICAL_LANGUAGE_MAP[cleaned];
+  }
+  const subtag = cleaned.split(/[-_]/)[0];
+  if (CANONICAL_LANGUAGE_MAP[subtag]) {
+    return CANONICAL_LANGUAGE_MAP[subtag];
+  }
+  if (/^[a-z][a-z\s-]{1,28}$/.test(cleaned) && !OMITTED_LANGUAGE_TOKENS.has(cleaned)) {
+    return cleaned;
+  }
+  return '';
+}
+
+/**
+ * Parses a raw language field (string, comma-delimited string, or array of codes/Open Library objects)
+ * into a deduplicated, alphabetically sorted list of canonical lowercase language names.
+ * @param {unknown} rawLanguage
+ * @returns {string[]}
+ */
+export function normalizeBookLanguageList(rawLanguage) {
+  /** @type {string[]} */
+  const rawTokens = [];
+  const pushString = (/** @type {string} */ value) => {
+    for (const part of value.split(/[,;/&|\n]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) rawTokens.push(trimmed);
+    }
+  };
+
+  if (typeof rawLanguage === 'string') {
+    pushString(rawLanguage);
+  } else if (Array.isArray(rawLanguage)) {
+    for (const entry of rawLanguage) {
+      if (typeof entry === 'string') {
+        pushString(entry);
+      } else if (entry && typeof entry === 'object' && typeof entry.key === 'string') {
+        pushString(entry.key);
+      }
+    }
+  }
+
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const tok of rawTokens) {
+    const normalized = normalizeLanguageToken(tok);
+    if (normalized) out.add(normalized);
+  }
+  return Array.from(out).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Normalizes a raw language value into a canonical sorted comma-separated string
+ * (e.g. `'english'`, `'english, spanish'`, or `''`).
+ * @param {unknown} rawLanguage
+ * @returns {string}
+ */
+export function normalizeBookLanguage(rawLanguage) {
+  return normalizeBookLanguageList(rawLanguage).join(', ');
+}
+
+/**
+ * Formats a book's canonical language string into display labels (`'English'`, `'French, Spanish'`, `''`).
+ * @param {unknown} rawLanguage
+ * @returns {string}
+ */
+export function formatBookLanguage(rawLanguage) {
+  const list = normalizeBookLanguageList(rawLanguage);
+  if (list.length === 0) return '';
+  return list
+    .map((lang) =>
+      lang
+        .split(/\s+/)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ')
+    )
+    .join(', ');
+}
+
 /**
  * Infers a normalized non-English language tag from an ISBN-13 registration group prefix
  * (e.g. `978-84` Spain, `978-607`/`978-950` LatAm -> `'spanish'`; `978-88`/`979-12` Italy -> `'italian'`).
@@ -969,7 +1152,7 @@ export function formatCollectionStatus(status) {
     case 'wishlist':
       return 'Wishlist';
     case 'interested':
-      return 'Suggestions';
+      return 'Discovery';
     case 'library':
       return 'Library Loan';
     case 'owned':

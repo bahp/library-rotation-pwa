@@ -11,6 +11,7 @@ import {
   isBookRotatable,
   normalizeBirthDate,
   normalizeBookCondition,
+  normalizeBookLanguage,
   normalizeCollectionStatus,
   normalizeIsbn,
   normalizeOwnersList,
@@ -35,6 +36,7 @@ import {
   cleanBookDescription,
   cleanProviderCategories,
   cleanProviderExternalId,
+  extractSeriesNameFromTitle,
   sanitizeCoverUrl,
 } from '../features/catalog/normalizer.js';
 import {
@@ -697,6 +699,9 @@ export function createAppStore(storage, deps = {}) {
    *   dominantColorSwatches?: string[],
    *   dominantColorMode?: import('../types/models.js').DynamicCoverTintMode,
    *   description?: string,
+   *   descriptionHighlights?: string[],
+   *   seriesName?: string,
+   *   language?: string,
    *   notes?: string,
    *   needsScanReview?: boolean,
    *   sources?: import('../types/models.js').ProviderSource[]
@@ -802,6 +807,8 @@ export function createAppStore(storage, deps = {}) {
       ai: enriched.aiAddedTags,
     });
 
+    const normalizedLanguage = normalizeBookLanguage(input.language);
+
     /** @type {import('../types/models.js').Book} */
     const book = {
       id: createId('book'),
@@ -813,6 +820,18 @@ export function createAppStore(storage, deps = {}) {
       ...(pages ? { pageCount: pages } : {}),
       ...(cleanCover ? { coverUrl: cleanCover } : {}),
       ...(cleanDescription ? { description: cleanDescription } : {}),
+      ...(Array.isArray(input.descriptionHighlights) && input.descriptionHighlights.length > 0
+        ? {
+            descriptionHighlights: input.descriptionHighlights
+              .map((h) => String(h || '').trim())
+              .filter(Boolean)
+              .slice(0, 5),
+          }
+        : {}),
+      ...(typeof input.seriesName === 'string' && input.seriesName.trim()
+        ? { seriesName: input.seriesName.trim() }
+        : {}),
+      ...(normalizedLanguage ? { language: normalizedLanguage } : {}),
       format: input.format || 'hardcover',
       ...(typeof enriched.ageMin === 'number' ? { ageMin: enriched.ageMin } : {}),
       ...(typeof enriched.ageMax === 'number' ? { ageMax: enriched.ageMax } : {}),
@@ -1035,7 +1054,10 @@ export function createAppStore(storage, deps = {}) {
    *   estimatedCurrency?: string | null,
    *   listPriceAmount?: number | null,
    *   listPriceCurrency?: string | null,
-   *   dimensions?: string | Record<string, unknown> | null
+   *   dimensions?: string | Record<string, unknown> | null,
+   *   descriptionHighlights?: string[],
+   *   seriesName?: string | null,
+   *   averageRatingProvider?: 'google-books' | 'open-library' | null
    * }} patch
    */
   async function updateBook(bookId, patch) {
@@ -1199,6 +1221,20 @@ export function createAppStore(storage, deps = {}) {
       patch.description !== undefined
         ? cleanBookDescription(patch.description || '') || undefined
         : existing.description;
+    const nextDescriptionHighlights =
+      patch.descriptionHighlights !== undefined
+        ? Array.isArray(patch.descriptionHighlights) && patch.descriptionHighlights.length > 0
+          ? patch.descriptionHighlights.map((/** @type {unknown} */ h) => String(h || '').trim()).filter(Boolean).slice(0, 5)
+          : undefined
+        : existing.descriptionHighlights;
+    const nextSeriesName =
+      patch.seriesName !== undefined
+        ? String(patch.seriesName || '').trim() || undefined
+        : existing.seriesName;
+    const nextAverageRatingProvider =
+      patch.averageRatingProvider !== undefined
+        ? patch.averageRatingProvider || undefined
+        : existing.averageRatingProvider;
 
     const nextExcludeFromRotations =
       patch.excludeFromRotations !== undefined
@@ -1218,8 +1254,8 @@ export function createAppStore(storage, deps = {}) {
         : existing.verifiedAt;
     const nextLanguage =
       patch.language !== undefined
-        ? String(patch.language || '').trim() || undefined
-        : existing.language;
+        ? normalizeBookLanguage(patch.language) || undefined
+        : normalizeBookLanguage(existing.language) || undefined;
     const nextPublisher =
       patch.publisher !== undefined
         ? String(patch.publisher || '').trim() || undefined
@@ -1314,6 +1350,10 @@ export function createAppStore(storage, deps = {}) {
       ...(nextOwners && nextOwners.length > 0 ? { owners: nextOwners } : {}),
       ...(nextCoverUrl ? { coverUrl: nextCoverUrl } : {}),
       ...(nextDescription ? { description: nextDescription } : {}),
+      ...(nextDescriptionHighlights && nextDescriptionHighlights.length > 0
+        ? { descriptionHighlights: nextDescriptionHighlights }
+        : {}),
+      ...(nextSeriesName ? { seriesName: nextSeriesName } : {}),
       ...(nextDominantColor ? { dominantColor: nextDominantColor } : {}),
       ...(nextDominantColor && nextDominantColorSource
         ? { dominantColorSource: nextDominantColorSource }
@@ -1334,6 +1374,7 @@ export function createAppStore(storage, deps = {}) {
         : {}),
       ...(typeof existing.averageRating === 'number' ? { averageRating: existing.averageRating } : {}),
       ...(typeof existing.ratingsCount === 'number' ? { ratingsCount: existing.ratingsCount } : {}),
+      ...(nextAverageRatingProvider ? { averageRatingProvider: nextAverageRatingProvider } : {}),
       ...(nextPublisher ? { publisher: nextPublisher } : {}),
       ...(nextEdition ? { edition: nextEdition } : {}),
       ...(nextEstimatedValue !== undefined ? { estimatedValue: nextEstimatedValue } : {}),
@@ -2045,7 +2086,7 @@ export function createAppStore(storage, deps = {}) {
   /**
    * Applies user-approved or LLM tags & metadata to a catalog book.
    * @param {string} bookId
-   * @param {{ tags?: string[], readingStage?: import('../types/models.js').ReadingStage, readingLevelHint?: string }} patch
+   * @param {{ tags?: string[], readingStage?: import('../types/models.js').ReadingStage, readingLevelHint?: string, descriptionHighlights?: string[], seriesName?: string }} patch
    */
   async function applyLlmTagsToBook(bookId, patch = {}) {
     const target = state.books.find((b) => b.id === bookId);
@@ -2067,12 +2108,21 @@ export function createAppStore(storage, deps = {}) {
     const hasAiProvider = target.sources.some(
       (s) => String(s?.provider || '').toLowerCase() === aiProviderKey.toLowerCase()
     );
+    const nextHighlights = Array.isArray(patch.descriptionHighlights)
+      ? patch.descriptionHighlights.map((h) => String(h || '').trim()).filter(Boolean).slice(0, 5)
+      : target.descriptionHighlights;
+    const nextSeries =
+      typeof patch.seriesName === 'string' && patch.seriesName.trim()
+        ? patch.seriesName.trim()
+        : target.seriesName;
     const updatedBook = {
       ...target,
       tags: mergedTags,
       ...(nextTagOrigins ? { tagOrigins: nextTagOrigins } : {}),
       ...(patch.readingStage ? { readingStage: patch.readingStage } : {}),
       ...(patch.readingLevelHint ? { readingLevelHint: patch.readingLevelHint } : {}),
+      ...(nextHighlights && nextHighlights.length > 0 ? { descriptionHighlights: nextHighlights } : {}),
+      ...(nextSeries ? { seriesName: nextSeries } : {}),
       sources: hasAiProvider
         ? target.sources
         : [
@@ -2291,7 +2341,7 @@ export function createAppStore(storage, deps = {}) {
 
     /** @type {import('../types/models.js').Book[]} */
     const createdBooks = [];
-    const ruleOnlySettings = { ...state.settings, aiEnrichmentEnabled: false };
+    const ruleOnlySettings = { ...state.settings, aiEnrichmentOptIn: false };
 
     for (const candidate of slice) {
       if (!candidate || !candidate.title) continue;
@@ -2425,7 +2475,7 @@ export function createAppStore(storage, deps = {}) {
         books: state.books.map((b) => (b.id === existing.id ? updatedBook : b)),
       });
       scheduleVectorIndexing([updatedBook]);
-      notify(`Hid "${updatedBook.title}" from suggestions.`, 'info', {
+      notify(`Hid "${updatedBook.title}" from Discovery.`, 'info', {
         actionLabel: 'Undo',
         onAction: () => {
           void restoreDiscardedBook(updatedBook.id, effectiveProfileId, {
@@ -2457,7 +2507,7 @@ export function createAppStore(storage, deps = {}) {
       books: [...state.books, createdDiscarded],
     });
     scheduleVectorIndexing([createdDiscarded]);
-    notify(`Hid "${createdDiscarded.title}" from suggestions.`, 'info', {
+    notify(`Hid "${createdDiscarded.title}" from Discovery.`, 'info', {
       actionLabel: 'Undo',
       onAction: () => {
         void restoreDiscardedBook(createdDiscarded.id, effectiveProfileId);
@@ -2467,7 +2517,7 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Restores a previously discarded book so it returns to Suggestions and recommendation eligibility.
+   * Restores a previously discarded book so it returns to Discovery and recommendation eligibility.
    * @param {string} bookId
    * @param {string} [profileId]
    * @param {{ prevDiscardedAt?: string, prevProfiles?: string[] }} [restoreSnapshot]
@@ -2504,7 +2554,7 @@ export function createAppStore(storage, deps = {}) {
       ...state,
       books: state.books.map((b) => (b.id === bookId ? restoredBook : b)),
     });
-    notify(`Restored "${restoredBook.title}" to suggestions.`, 'success');
+    notify(`Restored "${restoredBook.title}" to Discovery.`, 'success');
     return restoredBook;
   }
 
@@ -2521,6 +2571,8 @@ export function createAppStore(storage, deps = {}) {
    *   topic?: string,
    *   anchorBookId?: string,
    *   language?: string,
+   *   seriesName?: string,
+   *   author?: string,
    *   page?: number,
    *   candidatePoolSize?: number,
    *   limit?: number,
@@ -2535,6 +2587,8 @@ export function createAppStore(storage, deps = {}) {
     topic = '',
     anchorBookId = '',
     language = '',
+    seriesName = '',
+    author = '',
     page = 1,
     candidatePoolSize,
     limit = 12,
@@ -2557,6 +2611,8 @@ export function createAppStore(storage, deps = {}) {
       candidatePoolSize,
       page,
       language,
+      seriesName,
+      author,
       limit,
       signal,
     });
@@ -2601,6 +2657,145 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
+   * Records the timestamp of the last live auto-discovery query run for a reader profile
+   * so Home honors per-reader refresh cooldown intervals.
+   * @param {string} profileId
+   */
+  async function markProfileDiscoveryQueried(profileId) {
+    if (!profileId) return;
+    const nowIso = new Date().toISOString();
+    const prevMap = state.discoveryQueryStateByProfile || {};
+    await commit({
+      ...state,
+      discoveryQueryStateByProfile: {
+        ...prevMap,
+        [profileId]: {
+          ...(prevMap[profileId] || {}),
+          lastAutoQueryAt: nowIso,
+        },
+      },
+    });
+  }
+
+  /**
+   * Persists cluster-diverse starter book votes ("Love" / "Not interested") during onboarding
+   * or profile creation so recommendations learn a reader's tastes immediately.
+   * @param {string} profileId
+   * @param {Array<{ book: import('../types/models.js').Book, vote: 'like' | 'dislike' }>} votes
+   */
+  async function applyTasteCalibrationVotes(profileId, votes = []) {
+    if (!profileId || !Array.isArray(votes) || votes.length === 0) return;
+    const targetProfile = state.profiles.find((p) => p.id === profileId);
+    if (!targetProfile) return;
+
+    const nowIso = new Date().toISOString();
+    let nextBooks = [...state.books];
+    /** @type {import('../types/models.js').Book[]} */
+    const touchedBooks = [];
+    /** @type {Map<string, number>} */
+    const likedTagCounts = new Map();
+
+    const normTitleAuthor = (/** @type {import('../types/models.js').Book} */ b) =>
+      `${String(b.title || '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${String(b.authors?.[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+
+    for (const entry of votes) {
+      const sample = entry?.book;
+      const vote = entry?.vote;
+      if (!sample || !sample.title || (vote !== 'like' && vote !== 'dislike')) continue;
+
+      const sampleKey = normTitleAuthor(sample);
+      const existingIdx = nextBooks.findIndex(
+        (b) =>
+          b.id === sample.id ||
+          (sample.isbn13 && b.isbn13 === sample.isbn13) ||
+          normTitleAuthor(b) === sampleKey
+      );
+
+      if (vote === 'like') {
+        for (const t of sample.tags || []) {
+          const cleanT = String(t || '').trim().toLowerCase();
+          if (cleanT && !['picture-book', 'board-book', 'early-reader', 'chapter-book'].includes(cleanT)) {
+            likedTagCounts.set(cleanT, (likedTagCounts.get(cleanT) || 0) + 1);
+          }
+        }
+      }
+
+      if (existingIdx >= 0) {
+        const existing = nextBooks[existingIdx];
+        if (vote === 'like') {
+          const nextRatings = { ...(existing.userRatings || {}), [profileId]: 5 };
+          const nextDiscardedIds = Array.isArray(existing.discardedByProfileIds)
+            ? existing.discardedByProfileIds.filter((pid) => pid !== profileId)
+            : [];
+          const updated = {
+            ...existing,
+            userRatings: nextRatings,
+            ...(nextDiscardedIds.length > 0 ? { discardedByProfileIds: nextDiscardedIds } : {}),
+          };
+          if (nextDiscardedIds.length === 0) {
+            delete updated.discardedByProfileIds;
+            if (normalizeCollectionStatus(updated.collectionStatus) === 'interested') {
+              delete updated.discardedAt;
+            }
+          }
+          nextBooks[existingIdx] = updated;
+          touchedBooks.push(updated);
+        } else {
+          const nextDiscardedIds = Array.from(
+            new Set([...(existing.discardedByProfileIds || []), profileId])
+          );
+          const updated = {
+            ...existing,
+            discardedAt: existing.discardedAt || nowIso,
+            discardedByProfileIds: nextDiscardedIds,
+          };
+          nextBooks[existingIdx] = updated;
+          touchedBooks.push(updated);
+        }
+      } else {
+        /** @type {import('../types/models.js').Book} */
+        const created = {
+          ...sample,
+          id: createId('book'),
+          collectionStatus: 'interested',
+          discoveredAt: nowIso,
+          discoveryQuery: 'taste-calibration',
+          owners: ['shared'],
+          loved: false,
+          addedAt: nowIso,
+          ...(vote === 'like'
+            ? { userRatings: { [profileId]: 5 } }
+            : { discardedAt: nowIso, discardedByProfileIds: [profileId] }),
+        };
+        nextBooks.push(created);
+        touchedBooks.push(created);
+      }
+    }
+
+    // Merge top inferred tags from liked books into reader's favoriteTopics
+    const sortedLikedTags = [...likedTagCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([tag]) => tag)
+      .slice(0, 3);
+    const mergedTopics = Array.from(
+      new Set([...(targetProfile.favoriteTopics || []), ...sortedLikedTags])
+    ).slice(0, 10);
+
+    const nextProfiles = state.profiles.map((p) =>
+      p.id === profileId ? { ...p, favoriteTopics: mergedTopics } : p
+    );
+
+    await commit({
+      ...state,
+      books: nextBooks,
+      profiles: nextProfiles,
+    });
+    if (touchedBooks.length > 0) {
+      scheduleVectorIndexing(touchedBooks);
+    }
+  }
+
+  /**
    * 1-tap converts an AI recommendation into a saved 'wishlist' book in the user's library.
    * @param {{ title: string, author?: string, ageRange?: string, readingStage?: string, category?: string, reason?: string, gapFilled?: string }} rec
    * @param {string} [profileId]
@@ -2628,7 +2823,7 @@ export function createAppStore(storage, deps = {}) {
     /** @type {import('../types/models.js').ReadingStage} */
     const stage =
       rec.readingStage &&
-      ['board-toddler', 'picture-book', 'early-reader', 'chapter-book'].includes(rec.readingStage)
+      ['board-toddler', 'picture-book', 'early-reader', 'chapter-book', 'middle-grade', 'teen-ya', 'adult'].includes(rec.readingStage)
         ? /** @type {import('../types/models.js').ReadingStage} */ (rec.readingStage)
         : 'picture-book';
 
@@ -2861,11 +3056,18 @@ export function createAppStore(storage, deps = {}) {
         addedDescriptionsCount += 1;
       }
 
-      const nextLanguage = book.language || matchedCandidate.language;
+      const nextLanguage =
+        normalizeBookLanguage(book.language) || normalizeBookLanguage(matchedCandidate.language);
       const nextPublisher = book.publisher || matchedCandidate.publisher;
+      const nextSeriesName =
+        book.seriesName || matchedCandidate.seriesName || extractSeriesNameFromTitle(book.title) || undefined;
       const nextDimensions = book.dimensions || matchedCandidate.dimensions;
       const nextAverageRating = book.averageRating ?? matchedCandidate.averageRating;
       const nextRatingsCount = book.ratingsCount ?? matchedCandidate.ratingsCount;
+      const nextAverageRatingProvider =
+        book.averageRatingProvider || matchedCandidate.averageRatingProvider;
+      const nextDescriptionHighlights =
+        book.descriptionHighlights || matchedCandidate.descriptionHighlights;
       const nextPreviewLink = book.previewLink || matchedCandidate.previewLink;
       const nextListPriceAmount = book.listPriceAmount ?? matchedCandidate.listPriceAmount;
       const nextListPriceCurrency = book.listPriceCurrency || matchedCandidate.listPriceCurrency;
@@ -2964,11 +3166,16 @@ export function createAppStore(storage, deps = {}) {
         ...(nextPageCount ? { pageCount: nextPageCount } : {}),
         ...(nextCoverUrl ? { coverUrl: nextCoverUrl } : {}),
         ...(nextDescription ? { description: nextDescription } : {}),
+        ...(nextDescriptionHighlights && nextDescriptionHighlights.length > 0
+          ? { descriptionHighlights: nextDescriptionHighlights }
+          : {}),
+        ...(nextSeriesName ? { seriesName: nextSeriesName } : {}),
         ...(nextLanguage ? { language: nextLanguage } : {}),
         ...(nextPublisher ? { publisher: nextPublisher } : {}),
         ...(nextDimensions ? { dimensions: nextDimensions } : {}),
         ...(nextAverageRating !== undefined ? { averageRating: nextAverageRating } : {}),
         ...(nextRatingsCount !== undefined ? { ratingsCount: nextRatingsCount } : {}),
+        ...(nextAverageRatingProvider ? { averageRatingProvider: nextAverageRatingProvider } : {}),
         ...(nextPreviewLink ? { previewLink: nextPreviewLink } : {}),
         ...(nextListPriceAmount !== undefined ? { listPriceAmount: nextListPriceAmount } : {}),
         ...(nextListPriceCurrency ? { listPriceCurrency: nextListPriceCurrency } : {}),
@@ -5473,6 +5680,8 @@ export function createAppStore(storage, deps = {}) {
     discardSuggestedBook,
     restoreDiscardedBook,
     runHomeDiscoveryShelfQuery,
+    markProfileDiscoveryQueried,
+    applyTasteCalibrationVotes,
     importBackupJson,
     resetToSeedData,
   };

@@ -85,6 +85,86 @@ export function createDefaultOnboardingState(overrides = {}) {
 export const DEFAULT_PRESET_ILLUSTRATION_PROMPT =
   'Subtle editorial storybook watercolor spot illustration in the top-right corner on a clean solid #FAF6EE warm cream background for "{title}" ({description}). Delicate hand-painted matte botanical and literary charm, generous empty margin across bottom-left for seamless blending, zero text, zero borders.';
 
+export const DEFAULT_LLM_PROMPTS = Object.freeze({
+  bookEnrichment:
+    'Analyze this book in a SINGLE JSON response. Classify interactiveFormats, developmentalThemes, concepts, and freeform storyline tags, estimate readingStage & read-aloud pacing (readingLevelHint), write 2-4 crisp bullet takeaways (descriptionHighlights, <= 12 words each) summarizing what makes the book special, and identify seriesName if part of a book series.',
+  discoveryExpansion:
+    'Act as an expert children librarian & book curator. Given the target reader profile, seed book/series/author, or mood, generate 3-4 targeted search queries (preserving language and modern publication recency), subject keywords, terms to exclude, and a 1-sentence rationale.',
+  rotationCuration:
+    'Select the best books strictly from the numbered catalog that honor age, reading stage, cooldown days since last rotation, unread bonus, variety across authors/formats, and the parent objective.',
+  libraryRecommendations:
+    'Compare the household library against reader ages, stages, loved favorites, and reading topics to recommend 5-8 specific books the family does not own yet, explaining the gap or similarity each fills.',
+  presetIllustration: DEFAULT_PRESET_ILLUSTRATION_PROMPT,
+});
+
+export const LLM_PROMPT_CATALOG = Object.freeze([
+  {
+    id: 'bookEnrichment',
+    title: 'Unified Book Tagging, Takeaways & Series Detection',
+    purpose:
+      'Runs tags (4 categories), reading stage/pacing, short key takeaways for "About This Book", and series detection in a single combined request.',
+    whenItRuns: 'When tapping "AI Tag Assistant" inside Book Details or Library.',
+  },
+  {
+    id: 'discoveryExpansion',
+    title: 'Home Discovery Query Strategist',
+    purpose:
+      'Expands a reader profile, loved book, author, or series into focused Google Books / Open Library search queries for candidate generation.',
+    whenItRuns: 'When a Home discovery shelf refreshes automatically or when clicking "Query more books".',
+  },
+  {
+    id: 'rotationCuration',
+    title: 'Smart Shelf Rotation Curator',
+    purpose:
+      'Curates balanced shelf lineups from your owned books using read history, cooldown windows, variety, and parenting goals.',
+    whenItRuns: 'When clicking "AI Curate Shelf" in the Rotations view.',
+  },
+  {
+    id: 'libraryRecommendations',
+    title: 'Library Gap & Next-Read Advisor',
+    purpose:
+      'Identifies missing themes, series completions, or next-stage titles based on reader ratings and library composition.',
+    whenItRuns: 'When requesting "AI Picks" from Home or the AI Recommendations modal.',
+  },
+  {
+    id: 'presetIllustration',
+    title: 'Collection Preset Spot Watercolor Art',
+    purpose:
+      'Directs image generation to create cohesive matte cream-corner botanical/literary illustrations for rotation presets.',
+    whenItRuns: 'When clicking "Generate Art" while creating or editing a Rotation Preset.',
+  },
+]);
+
+/**
+ * Returns a fresh copy of default configurable LLM prompts.
+ * @returns {Record<string, string>}
+ */
+export function createDefaultLlmPrompts() {
+  return { ...DEFAULT_LLM_PROMPTS };
+}
+
+/**
+ * Normalizes editable LLM prompt templates while guaranteeing safe defaults.
+ * @param {unknown} raw
+ * @param {unknown} [legacyPresetTemplate]
+ * @returns {Record<string, string>}
+ */
+export function normalizeLlmPrompts(raw, legacyPresetTemplate) {
+  const src = raw && typeof raw === 'object' ? /** @type {Record<string, any>} */ (raw) : {};
+  const defaults = createDefaultLlmPrompts();
+  /** @type {Record<string, string>} */
+  const normalized = {};
+  for (const [key, fallback] of Object.entries(defaults)) {
+    const val = typeof src[key] === 'string' && src[key].trim() ? src[key].trim().slice(0, 1200) : '';
+    if (key === 'presetIllustration' && !val && typeof legacyPresetTemplate === 'string' && legacyPresetTemplate.trim()) {
+      normalized[key] = legacyPresetTemplate.trim().slice(0, 1200);
+    } else {
+      normalized[key] = val || fallback;
+    }
+  }
+  return normalized;
+}
+
 /** @type {readonly import('../types/models.js').BookCardMetaField[]} */
 export const DEFAULT_BOOK_CARD_FIELDS = Object.freeze([
   'title',
@@ -351,11 +431,12 @@ export function createDefaultAppSettings() {
     aiEndpointUrl: '',
     aiTimeoutMs: NUMERIC_BOUNDS.aiTimeoutDefaultMs,
     llmProvider: 'server-gemini',
-    llmModel: 'gemini-2.5-flash',
+    llmModel: 'gemini-4-hydrogen',
     llmCloudflareUrl: '',
     llmBaseUrl: '',
     llmApiKey: '',
     llmCustomPromptHint: '',
+    llmPrompts: createDefaultLlmPrompts(),
     enabledGiftStores: ['bookshop', 'amazon'],
     amazonDomain: 'amazon.com',
     customGiftStoreName: '',
@@ -690,6 +771,7 @@ export const DEFAULT_DISCOVERY_SETTINGS = Object.freeze({
   useFlashQueryExpansion: true,
   autoSaveQueriedAsSuggestions: true,
   recencyPreference: 'modern',
+  refreshIntervalHours: 24,
   pinnedShelfKeys: /** @type {string[]} */ ([]),
   disabledShelfKeys: /** @type {string[]} */ ([]),
 });
@@ -719,7 +801,7 @@ const VALID_RECENCY_PREFERENCES = new Set([
 ]);
 
 /**
- * Normalizes discovery pool size, embedding engine, recency preference, and Home shelf pin/hide rules.
+ * Normalizes discovery pool size, embedding engine, recency preference, cadence, and shelf pin/hide rules.
  * @param {unknown} raw
  * @returns {import('../types/models.js').DiscoverySettings}
  */
@@ -746,6 +828,13 @@ export function normalizeDiscoverySettings(raw) {
     ? /** @type {import('../types/models.js').DiscoveryRecencyPreference} */ (rawRecency)
     : DEFAULT_DISCOVERY_SETTINGS.recencyPreference;
 
+  const parsedInterval = Number(src.refreshIntervalHours);
+  const refreshIntervalHours = Number.isFinite(parsedInterval)
+    ? parsedInterval < 0
+      ? -1
+      : Math.max(0, Math.min(168, Math.round(parsedInterval)))
+    : DEFAULT_DISCOVERY_SETTINGS.refreshIntervalHours;
+
   const sanitizeShelfKeys = (/** @type {unknown} */ val) =>
     Array.isArray(val)
       ? Array.from(
@@ -763,6 +852,7 @@ export function normalizeDiscoverySettings(raw) {
     useFlashQueryExpansion: src.useFlashQueryExpansion !== false,
     autoSaveQueriedAsSuggestions: src.autoSaveQueriedAsSuggestions !== false,
     recencyPreference,
+    refreshIntervalHours,
     pinnedShelfKeys: sanitizeShelfKeys(src.pinnedShelfKeys),
     disabledShelfKeys: sanitizeShelfKeys(src.disabledShelfKeys),
   };

@@ -13,12 +13,17 @@ import {
   buildBookEmbeddingText,
   computeTasteProfileVectors,
   cosineSimilarity,
+  embedTextsLocal,
   embedTextsWithEngine,
   ensureBookVectors,
   resolveVectorEntityKey,
 } from './vector-store.js';
-import { normalizeCollectionStatus } from '../../types/models.js';
-import { cleanBookDescription } from '../catalog/normalizer.js';
+import {
+  getBookUserRating,
+  normalizeBookLanguageList,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
+import { cleanBookDescription, extractSeriesNameFromTitle } from '../catalog/normalizer.js';
 import { inferLocalTopicTags } from './rule-tagger.js';
 
 const NON_CHILDREN_NOISE_REGEX =
@@ -50,6 +55,8 @@ export function isBookDiscardedForProfile(book, profileId) {
  *   seedBook?: import('../../types/models.js').Book | null,
  *   profile?: import('../../types/models.js').ChildProfile | null,
  *   language?: string,
+ *   seriesName?: string,
+ *   author?: string,
  *   page?: number,
  *   recencyPreference?: 'modern' | 'balanced' | 'include-classics'
  * }} params
@@ -66,6 +73,8 @@ export function expandDiscoveryQueriesLocal({
   seedBook = null,
   profile = null,
   language = '',
+  seriesName = '',
+  author = '',
   recencyPreference = 'modern',
 }) {
   const stage = seedBook?.readingStage || profile?.readingStage || 'picture-book';
@@ -93,16 +102,44 @@ export function expandDiscoveryQueriesLocal({
   /** @type {string[]} */
   const subjects = [];
 
-  if (seedBook) {
-    const primaryAuthor = seedBook.authors?.[0] && seedBook.authors[0] !== 'Unknown Author'
+  const targetSeries = String(
+    seriesName || seedBook?.seriesName || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
+  ).trim();
+  const seedAuthor =
+    seedBook?.authors?.[0] && seedBook.authors[0] !== 'Unknown Author'
       ? seedBook.authors[0]
       : '';
+  const targetAuthor = String(author || seedAuthor || '').trim();
+
+  if (intent === 'series' && (targetSeries || cleanTopic)) {
+    const sTerm = targetSeries || cleanTopic;
+    queries.push(`"${sTerm}" series books ${stagePhrase}`);
+    if (targetAuthor) {
+      queries.push(`${sTerm} ${targetAuthor} books`);
+    }
+    queries.push(`${sTerm} children series`);
+    subjects.push(sTerm.toLowerCase());
+  } else if (intent === 'author' && (targetAuthor || cleanTopic)) {
+    const aTerm = targetAuthor || cleanTopic;
+    queries.push(`"${aTerm}" ${stagePhrase}`);
+    queries.push(`books by ${aTerm} children`);
+    if (favTopics[0]) {
+      queries.push(`${aTerm} ${favTopics[0]} book`);
+    }
+    subjects.push(aTerm.toLowerCase());
+  }
+
+  if (seedBook && intent !== 'series' && intent !== 'author') {
     const seedTags = (seedBook.tags || [])
       .filter((t) => !['picture-book', 'board-book', 'early-reader', 'chapter-book'].includes(t))
       .slice(0, 3)
       .map((t) => t.replace(/-/g, ' '));
-    if (primaryAuthor) {
-      queries.push(`${primaryAuthor} ${stagePhrase}`);
+    if (seedAuthor) {
+      queries.push(`${seedAuthor} ${stagePhrase}`);
+    }
+    if (targetSeries) {
+      queries.push(`"${targetSeries}" series ${stagePhrase}`);
+      subjects.push(targetSeries.toLowerCase());
     }
     if (seedTags.length > 0) {
       queries.push(`${seedTags.join(' ')} ${stagePhrase}`);
@@ -111,7 +148,7 @@ export function expandDiscoveryQueriesLocal({
     queries.push(`"${seedBook.title.split(/[:(]/)[0].trim()}" similar ${stagePhrase}`);
   }
 
-  if (cleanTopic) {
+  if (cleanTopic && intent !== 'series' && intent !== 'author') {
     queries.push(`${cleanTopic} ${stagePhrase}`);
     queries.push(`illustrated ${cleanTopic} children story`);
     subjects.push(cleanTopic);
@@ -132,7 +169,7 @@ export function expandDiscoveryQueriesLocal({
   } else if (intent === 'seasonal' && cleanTopic) {
     queries.push(`${cleanTopic} celebration ${stagePhrase}`);
     subjects.push(cleanTopic);
-  } else if (favTopics.length > 0) {
+  } else if (intent !== 'series' && intent !== 'author' && favTopics.length > 0) {
     queries.push(`${favTopics[0]} ${stagePhrase}`);
     if (favTopics[1]) {
       queries.push(`${favTopics[1]} illustrated ${stagePhrase}`);
@@ -145,7 +182,7 @@ export function expandDiscoveryQueriesLocal({
     queries.push(`read aloud illustrated ${stagePhrase}`);
   }
 
-  if (recencyPreference === 'modern' && queries.length < 5) {
+  if (recencyPreference === 'modern' && queries.length < 5 && intent !== 'series' && intent !== 'author') {
     queries.push(`new illustrated ${cleanTopic || favTopics[0] || 'nature'} ${stagePhrase}`);
   }
 
@@ -153,9 +190,14 @@ export function expandDiscoveryQueriesLocal({
     queries: Array.from(new Set(queries.map((q) => q.trim()).filter(Boolean))).slice(0, 6),
     subjects: Array.from(new Set(subjects.map((s) => s.trim().toLowerCase()).filter(Boolean))).slice(0, 4),
     avoidTerms: ['catalog', 'textbook', 'workbook', 'study guide'],
-    rationale: cleanTopic
-      ? `Targeted ${stagePhrase} picks centered on ${cleanTopic}.`
-      : `Tailored ${stagePhrase} picks for ${profile?.name || 'your reader'}.`,
+    rationale:
+      intent === 'series' && targetSeries
+        ? `Missing installments from the ${targetSeries} series.`
+        : intent === 'author' && targetAuthor
+          ? `More stories by ${targetAuthor} matched to ${profile?.name || 'your reader'}.`
+          : cleanTopic
+            ? `Targeted ${stagePhrase} picks centered on ${cleanTopic}.`
+            : `Tailored ${stagePhrase} picks for ${profile?.name || 'your reader'}.`,
   };
 }
 
@@ -170,6 +212,8 @@ export function expandDiscoveryQueriesLocal({
  *   profile?: import('../../types/models.js').ChildProfile | null,
  *   books?: import('../../types/models.js').Book[],
  *   language?: string,
+ *   seriesName?: string,
+ *   author?: string,
  *   recencyPreference?: 'modern' | 'balanced' | 'include-classics',
  *   settings?: import('../../types/models.js').AppSettings | null
  * }} params
@@ -189,6 +233,8 @@ export async function expandDiscoveryQueries({
   profile = null,
   books = [],
   language = '',
+  seriesName = '',
+  author = '',
   recencyPreference = 'modern',
   settings = null,
 }) {
@@ -198,6 +244,8 @@ export async function expandDiscoveryQueries({
     seedBook,
     profile,
     language,
+    seriesName,
+    author,
     recencyPreference,
   });
 
@@ -219,7 +267,7 @@ export async function expandDiscoveryQueries({
   try {
     const llmOut = await queryDiscoveryExpansionWithLlm({
       intent,
-      topic,
+      topic: seriesName || author || topic,
       seedBook,
       profile,
       lovedTitles,
@@ -502,7 +550,9 @@ export async function fetchDiscoveryCandidatePool({
  *   settings?: import('../../types/models.js').AppSettings | null,
  *   recencyPreference?: 'modern' | 'balanced' | 'include-classics',
  *   language?: string,
- *   topic?: string
+ *   topic?: string,
+ *   seriesName?: string,
+ *   author?: string
  * }} params
  * @returns {Promise<{
  *   ranked: Array<{
@@ -524,15 +574,17 @@ export async function rerankDiscoveryCandidates({
   recencyPreference = 'modern',
   language = '',
   topic = '',
+  seriesName = '',
+  author = '',
 }) {
   if (!Array.isArray(candidates) || candidates.length === 0) {
     return { ranked: [], engineUsed: engine };
   }
 
-  // 1. Ensure vectors for library books (loved + read + discarded) using the configured engine
+  // 1. Ensure vectors for library books (loved + read + wishlist + discarded) using the configured engine
   const libraryContextBooks = (existingBooks || []).filter((b) => {
     const st = normalizeCollectionStatus(b.collectionStatus);
-    return st !== 'interested' || Boolean(b.discardedAt) || Boolean(b.loved);
+    return st !== 'interested' || Boolean(b.discardedAt) || Boolean(b.loved) || (getBookUserRating(b, profile?.id) ?? 0) >= 4;
   });
 
   const { vectorsByBookKey, engineUsed: libEngineUsed } = await ensureBookVectors({
@@ -550,6 +602,33 @@ export async function rerankDiscoveryCandidates({
   });
 
   const seedVector = seedBook ? vectorsByBookKey.get(resolveVectorEntityKey(seedBook)) || null : null;
+
+  // Build affinity sets for loved/wishlisted/high-rated series & authors
+  /** @type {Set<string>} */
+  const likedSeries = new Set();
+  /** @type {Set<string>} */
+  const likedAuthors = new Set();
+  for (const b of existingBooks || []) {
+    if (isBookDiscardedForProfile(b, profile?.id)) continue;
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    const rating = getBookUserRating(b, profile?.id) ?? 0;
+    if (b.loved || rating >= 4 || st === 'wishlist') {
+      const sName = String(b.seriesName || extractSeriesNameFromTitle(b.title) || '').trim().toLowerCase();
+      if (sName) likedSeries.add(sName);
+      for (const a of b.authors || []) {
+        const cleanA = String(a || '').trim().toLowerCase();
+        if (cleanA && cleanA !== 'unknown author' && cleanA !== 'unknown') {
+          likedAuthors.add(cleanA);
+        }
+      }
+    }
+  }
+  const targetSeriesLower = String(
+    seriesName || seedBook?.seriesName || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
+  )
+    .trim()
+    .toLowerCase();
+  const targetAuthorLower = String(author || '').trim().toLowerCase();
 
   // 2. Embed candidate books on the fly in a single batch
   const candidateTexts = candidates.map((c) => buildBookEmbeddingText(c));
@@ -586,6 +665,23 @@ export async function rerankDiscoveryCandidates({
     /** @type {string[]} */
     const reasons = [];
 
+    // Series continuation boost (missing books from a liked/wishlisted series)
+    const candSeriesRaw = String(
+      candidate.seriesName || extractSeriesNameFromTitle(candidate.title) || ''
+    ).trim();
+    const candSeriesLower = candSeriesRaw.toLowerCase();
+    const titleLower = String(candidate.title || '').toLowerCase();
+    if (
+      targetSeriesLower &&
+      (candSeriesLower === targetSeriesLower || titleLower.includes(targetSeriesLower))
+    ) {
+      score += 26;
+      reasons.push(`${seriesName || seedBook?.seriesName || candSeriesRaw} series`);
+    } else if (candSeriesLower && likedSeries.has(candSeriesLower)) {
+      score += 22;
+      reasons.push(`${candSeriesRaw} series`);
+    }
+
     if (seedBook && seedCos >= 0.25) {
       reasons.push(`Similar vibe to ${seedBook.title}`);
     } else if (posCos >= 0.22) {
@@ -612,12 +708,13 @@ export async function rerankDiscoveryCandidates({
     }
 
     // Language boost
+    const candLangs = normalizeBookLanguageList(candidate.language);
     if (targetLang && targetLang !== 'english') {
-      if (String(candidate.language || '').toLowerCase() === targetLang) {
+      if (candLangs.includes(targetLang)) {
         score += 18;
         reasons.push(`${targetLang.charAt(0).toUpperCase()}${targetLang.slice(1)}`);
       }
-    } else if (candidate.language && candidate.language !== 'english') {
+    } else if (candLangs.length > 0 && !candLangs.every((l) => l === 'english')) {
       // Gently downrank non-English books in default English shelves unless household reads them
       score -= 6;
     }
@@ -639,12 +736,15 @@ export async function rerankDiscoveryCandidates({
       score += Math.min(20, matchedTopics * 8);
     }
 
-    // Author feedback (loved vs discarded)
+    // Author feedback (loved/wishlisted vs discarded)
     const candAuthorsLower = (candidate.authors || []).map((a) => String(a).trim().toLowerCase());
     if (candAuthorsLower.some((a) => taste.dislikedAuthors.has(a))) {
       score -= 30;
-    } else if (candAuthorsLower.some((a) => taste.lovedAuthors.has(a))) {
-      score += 12;
+    } else if (targetAuthorLower && candAuthorsLower.some((a) => a === targetAuthorLower)) {
+      score += 24;
+      reasons.unshift(`By ${candidate.authors[0]}`);
+    } else if (candAuthorsLower.some((a) => likedAuthors.has(a) || taste.lovedAuthors.has(a))) {
+      score += 18;
       reasons.push(`By ${candidate.authors[0]}`);
     }
 
@@ -713,6 +813,8 @@ export async function rerankDiscoveryCandidates({
  *   candidatePoolSize?: number,
  *   page?: number,
  *   language?: string,
+ *   seriesName?: string,
+ *   author?: string,
  *   limit?: number,
  *   signal?: AbortSignal
  * }} params
@@ -728,6 +830,8 @@ export async function runTwoStageDiscoveryPipeline({
   candidatePoolSize,
   page = 1,
   language = '',
+  seriesName = '',
+  author = '',
   limit = 16,
   signal,
 }) {
@@ -743,6 +847,8 @@ export async function runTwoStageDiscoveryPipeline({
     profile,
     books: existingBooks,
     language,
+    seriesName,
+    author,
     recencyPreference,
     settings,
   });
@@ -772,6 +878,8 @@ export async function runTwoStageDiscoveryPipeline({
     recencyPreference,
     language,
     topic,
+    seriesName,
+    author,
   });
 
   return {
@@ -783,5 +891,297 @@ export async function runTwoStageDiscoveryPipeline({
     usedFlash: expansion.usedFlash,
     engineUsed: reranked.engineUsed,
     providerErrors: fetched.providerErrors,
+  };
+}
+
+/**
+ * Converts a stored Suggestion `Book` record back into a `BookCandidate`-shaped object
+ * for Home discovery carousels & FoundBookSheet display without redundant external API calls.
+ * @param {import('../../types/models.js').Book} book
+ * @returns {import('../catalog/normalizer.js').BookCandidate}
+ */
+function savedBookToCandidate(book) {
+  const primarySrc = (book.sources || [])[0];
+  return {
+    candidateKey:
+      (primarySrc?.provider && primarySrc?.externalId
+        ? `${primarySrc.provider}:${primarySrc.externalId}`
+        : '') ||
+      (book.isbn13 ? `isbn:${book.isbn13}` : `book:${book.id}`),
+    isbn13: book.isbn13 || '',
+    ...(book.isbn10 ? { isbn10: book.isbn10 } : {}),
+    title: book.title,
+    authors: book.authors || ['Unknown Author'],
+    ...(book.publishedYear ? { publishedYear: book.publishedYear } : {}),
+    ...(book.pageCount ? { pageCount: book.pageCount } : {}),
+    format: book.format || 'hardcover',
+    ...(typeof book.ageMin === 'number' ? { ageMin: book.ageMin } : {}),
+    ...(typeof book.ageMax === 'number' ? { ageMax: book.ageMax } : {}),
+    readingStage: book.readingStage || 'picture-book',
+    ...(book.readingLevelHint ? { readingLevelHint: book.readingLevelHint } : {}),
+    ...(book.seriesName ? { seriesName: book.seriesName } : {}),
+    ...(book.categories ? { categories: book.categories } : {}),
+    tags: book.tags || [],
+    ...(book.tagOrigins ? { tagOrigins: book.tagOrigins } : {}),
+    collectionStatus: 'interested',
+    condition: book.condition || 'good',
+    loved: Boolean(book.loved),
+    owners: book.owners || ['shared'],
+    ...(book.coverUrl ? { coverUrl: book.coverUrl } : {}),
+    ...(book.description ? { summary: book.description, description: book.description } : {}),
+    ...(book.language ? { language: book.language } : {}),
+    ...(book.publisher ? { publisher: book.publisher } : {}),
+    ...(typeof book.averageRating === 'number' ? { averageRating: book.averageRating } : {}),
+    ...(typeof book.ratingsCount === 'number' ? { ratingsCount: book.ratingsCount } : {}),
+    ...(book.averageRatingProvider ? { averageRatingProvider: book.averageRatingProvider } : {}),
+    ...(book.previewLink ? { previewLink: book.previewLink } : {}),
+    ...(typeof book.editionCount === 'number' ? { editionCount: book.editionCount } : {}),
+    ...(book.discoveryQuery ? { discoveryQuery: book.discoveryQuery } : {}),
+    ...(book.discoveryShelfKey ? { discoveryShelfKey: book.discoveryShelfKey } : {}),
+    spineColor: book.spineColor || 'teal',
+    sources: book.sources || [],
+  };
+}
+
+/**
+ * Ranks unreviewed `interested` (Suggestions) books already saved locally for a specific
+ * Home discovery shelf so revisiting Home or switching readers reuses stored unreviewed books
+ * before spending external API / LLM quota.
+ *
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   profile?: import('../../types/models.js').ChildProfile | null,
+ *   shelfKey?: string,
+ *   intent?: string,
+ *   topic?: string,
+ *   seedBook?: import('../../types/models.js').Book | null,
+ *   seriesName?: string,
+ *   author?: string,
+ *   language?: string,
+ *   recencyPreference?: 'modern' | 'balanced' | 'include-classics',
+ *   limit?: number
+ * }} params
+ */
+export function rankStoredSuggestionsForShelf({
+  books = [],
+  profile = null,
+  shelfKey = '',
+  intent = 'profile',
+  topic = '',
+  seedBook = null,
+  seriesName = '',
+  author = '',
+  language = '',
+  recencyPreference = 'modern',
+  limit = 12,
+}) {
+  const nonSuggestionBooks = (books || []).filter((b) => {
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    return st !== 'interested' || Boolean(b.discardedAt) || Boolean(b.loved);
+  });
+  const ownedOrWishlistBooks = (books || []).filter((b) => {
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    return st === 'owned' || st === 'library' || st === 'wishlist';
+  });
+
+  const pool = (books || []).filter((b) => {
+    if (normalizeCollectionStatus(b.collectionStatus) !== 'interested') return false;
+    if (isBookDiscardedForProfile(b, profile?.id)) return false;
+    const cand = savedBookToCandidate(b);
+    const libMatch = matchCandidateInLibrary(cand, ownedOrWishlistBooks, profile?.id);
+    if (libMatch.alreadyInLibrary) return false;
+    if (NON_CHILDREN_NOISE_REGEX.test(`${b.title} ${b.description || ''}`)) return false;
+    if (
+      recencyPreference === 'modern' &&
+      typeof b.publishedYear === 'number' &&
+      b.publishedYear > 0 &&
+      b.publishedYear < 1975 &&
+      (b.editionCount || 0) < 12
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (pool.length === 0) {
+    return { items: [], totalAvailable: 0 };
+  }
+
+  const allDocs = [
+    ...nonSuggestionBooks,
+    ...(seedBook ? [seedBook] : []),
+    ...pool,
+  ];
+  const vectors = embedTextsLocal(allDocs.map((d) => buildBookEmbeddingText(d)));
+  /** @type {Map<string, number[]>} */
+  const vectorsByBookKey = new Map();
+  allDocs.forEach((doc, idx) => {
+    const k = resolveVectorEntityKey(doc);
+    if (k && vectors[idx]) vectorsByBookKey.set(k, vectors[idx]);
+  });
+
+  const taste = computeTasteProfileVectors({
+    books: nonSuggestionBooks,
+    profile,
+    vectorsByBookKey,
+  });
+  const seedVec = seedBook ? vectorsByBookKey.get(resolveVectorEntityKey(seedBook)) || null : null;
+
+  const targetSeriesLower = String(
+    seriesName || seedBook?.seriesName || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
+  )
+    .trim()
+    .toLowerCase();
+  const targetAuthorLower = String(author || '').trim().toLowerCase();
+  const targetTopicLower = String(topic || '').trim().toLowerCase();
+  const targetLang = String(language || '').trim().toLowerCase();
+  const targetAge = typeof profile?.age === 'number' ? profile.age : null;
+  const targetStage = seedBook?.readingStage || profile?.readingStage || 'picture-book';
+  const favTopics = new Set((profile?.favoriteTopics || []).map((t) => String(t).toLowerCase().trim()));
+  if (targetTopicLower) favTopics.add(targetTopicLower);
+
+  const scored = pool.map((book) => {
+    const vec = vectorsByBookKey.get(resolveVectorEntityKey(book)) || null;
+    const posCos = vec && taste.positiveVector ? cosineSimilarity(vec, taste.positiveVector) : 0;
+    const negCos = vec && taste.negativeVector ? cosineSimilarity(vec, taste.negativeVector) : 0;
+    const seedCos = vec && seedVec ? cosineSimilarity(vec, seedVec) : 0;
+
+    const semanticScore = Math.round((posCos * 42 + seedCos * 30 - negCos * 36) * 10) / 10;
+    let score = semanticScore;
+    /** @type {string[]} */
+    const reasons = [];
+
+    if (shelfKey && book.discoveryShelfKey === shelfKey) {
+      score += 10;
+    }
+
+    const candSeriesRaw = String(
+      book.seriesName || extractSeriesNameFromTitle(book.title) || ''
+    ).trim();
+    const candSeriesLower = candSeriesRaw.toLowerCase();
+    const titleLower = String(book.title || '').toLowerCase();
+    const bookAuthorsLower = (book.authors || []).map((a) => String(a).trim().toLowerCase());
+
+    if (
+      intent === 'series' &&
+      targetSeriesLower &&
+      (candSeriesLower === targetSeriesLower || titleLower.includes(targetSeriesLower))
+    ) {
+      score += 36;
+      reasons.push(`${candSeriesRaw || seriesName} series`);
+    } else if (intent === 'series' && targetSeriesLower) {
+      score -= 12;
+    }
+
+    if (
+      intent === 'author' &&
+      targetAuthorLower &&
+      bookAuthorsLower.some((a) => a === targetAuthorLower)
+    ) {
+      score += 34;
+      reasons.push(`By ${book.authors[0]}`);
+    } else if (intent === 'author' && targetAuthorLower) {
+      score -= 12;
+    }
+
+    if (intent === 'bedtime') {
+      const isBedtime =
+        (book.tags || []).some((t) => t === 'bedtime' || t === 'sleep' || t === 'calm') ||
+        /\b(bedtime|sleep|goodnight|moon|lullaby|night)\b/i.test(`${book.title} ${book.description || ''}`);
+      if (isBedtime) {
+        score += 24;
+        reasons.push('Bedtime pick');
+      } else {
+        score -= 8;
+      }
+    }
+
+    if (targetAge !== null && typeof book.ageMin === 'number') {
+      const ageMax = typeof book.ageMax === 'number' ? book.ageMax : book.ageMin + 3;
+      if (targetAge >= book.ageMin && targetAge <= ageMax) {
+        score += 16;
+        reasons.push(`Ages ${book.ageMin}–${ageMax}`);
+      } else if (book.ageMin > targetAge + 4) {
+        score -= 18;
+      }
+    }
+
+    if (book.readingStage === targetStage) {
+      score += 12;
+    }
+
+    const bookLangs = normalizeBookLanguageList(book.language);
+    if (targetLang && targetLang !== 'english') {
+      if (bookLangs.includes(targetLang)) {
+        score += 22;
+        reasons.push(`${targetLang.charAt(0).toUpperCase()}${targetLang.slice(1)}`);
+      } else {
+        score -= 15;
+      }
+    }
+
+    const bookTags = new Set((book.tags || []).map((t) => String(t).toLowerCase()));
+    let matchedTopics = 0;
+    for (const tag of bookTags) {
+      if (favTopics.has(tag)) matchedTopics += 1;
+      if (taste.dislikedTags.has(tag)) score -= 10;
+    }
+    if (matchedTopics > 0) {
+      score += Math.min(20, matchedTopics * 8);
+    }
+    if (targetTopicLower && bookTags.has(targetTopicLower)) {
+      score += 14;
+      reasons.push(targetTopicLower.replace(/-/g, ' '));
+    }
+
+    if (bookAuthorsLower.some((a) => taste.dislikedAuthors.has(a))) {
+      score -= 30;
+    } else if (bookAuthorsLower.some((a) => taste.lovedAuthors.has(a))) {
+      score += 14;
+      reasons.push(`By ${book.authors[0]}`);
+    }
+
+    if (book.coverUrl) score += 8;
+    if (cleanBookDescription(book.description || '').length >= 40) score += 5;
+
+    if (reasons.length === 0) {
+      if (seedBook && seedCos >= 0.2) {
+        reasons.push(`Similar to ${seedBook.title}`);
+      } else if (posCos >= 0.18) {
+        reasons.push('Matches your taste');
+      } else {
+        reasons.push('Discovery pick');
+      }
+    }
+
+    return {
+      candidate: savedBookToCandidate(book),
+      savedBook: book,
+      score: Math.round(score * 10) / 10,
+      semanticScore,
+      matchReasons: reasons.slice(0, 2),
+    };
+  });
+
+  // For highly specific shelves (series/author/language), only keep actual relevant hits
+  const filtered = scored.filter((item) => {
+    if (intent === 'series' && targetSeriesLower) {
+      const s = String(item.savedBook.seriesName || extractSeriesNameFromTitle(item.savedBook.title) || '').toLowerCase();
+      return s === targetSeriesLower || item.savedBook.title.toLowerCase().includes(targetSeriesLower);
+    }
+    if (intent === 'author' && targetAuthorLower) {
+      return (item.savedBook.authors || []).some((a) => String(a).trim().toLowerCase() === targetAuthorLower);
+    }
+    if (targetLang && targetLang !== 'english') {
+      return normalizeBookLanguageList(item.savedBook.language).includes(targetLang);
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => b.score - a.score);
+
+  return {
+    items: filtered.slice(0, limit),
+    totalAvailable: filtered.length,
   };
 }

@@ -17,6 +17,7 @@ import {
   escapeHtml,
   formatBookBinding,
   formatBookCondition,
+  formatBookLanguage,
   formatCollectionStatus,
   formatReadingStage,
   getBookUserRating,
@@ -1034,7 +1035,7 @@ export function renderBookInspectorModal({
                   formatBookBinding(book.format),
                   book.pageCount ? `${book.pageCount} pp` : null,
                   book.publishedYear ? `${book.publishedYear}` : null,
-                  book.language && book.language !== 'english' ? book.language : null,
+                  formatBookLanguage(book.language) || null,
                   book.publisher ? escapeHtml(book.publisher) : null,
                 ].filter(Boolean);
 

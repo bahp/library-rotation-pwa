@@ -7,6 +7,8 @@
 import {
   createId,
   inferLanguageTagFromIsbn,
+  normalizeBookLanguage,
+  normalizeBookLanguageList,
   normalizeIsbn,
 } from '../../types/models.js';
 import {
@@ -19,24 +21,6 @@ import {
 
 const SPINE_COLORS = ['teal', 'indigo', 'amber', 'rose', 'emerald'];
 
-/** @type {Record<string, string>} */
-const LANGUAGE_CODE_MAP = {
-  es: 'spanish',
-  spa: 'spanish',
-  it: 'italian',
-  ita: 'italian',
-  fr: 'french',
-  fre: 'french',
-  fra: 'french',
-  de: 'german',
-  ger: 'german',
-  deu: 'german',
-  pt: 'portuguese',
-  por: 'portuguese',
-  ca: 'catalan',
-  cat: 'catalan',
-};
-
 /**
  * @typedef {Omit<import('../../types/models.js').Book, 'id' | 'addedAt'> & {
  *   candidateKey: string,
@@ -47,38 +31,30 @@ const LANGUAGE_CODE_MAP = {
  */
 
 /**
- * Resolves a normalized non-English language tag (`'spanish'`, `'italian'`, etc.)
+ * Resolves a canonical sorted language string (`'english'`, `'spanish'`, `'english, spanish'`)
  * from provider ISO-639 codes or ISBN-13 registration group prefixes.
+ * When `isWorkLanguageList` is true (Open Library `search.json` returns all languages across
+ * every edition of a work, e.g. `['fre', 'eng']`), avoids mislabeling English editions as French.
  * @param {unknown} rawLanguage
  * @param {string} [isbn13]
+ * @param {{ isWorkLanguageList?: boolean }} [options]
  * @returns {string}
  */
-export function resolveLanguageTag(rawLanguage, isbn13 = '') {
-  /** @type {string[]} */
-  const codes = [];
-  if (typeof rawLanguage === 'string') {
-    codes.push(rawLanguage);
-  } else if (Array.isArray(rawLanguage)) {
-    for (const entry of rawLanguage) {
-      if (typeof entry === 'string') {
-        codes.push(entry);
-      } else if (entry && typeof entry === 'object' && typeof entry.key === 'string') {
-        codes.push(entry.key);
-      }
-    }
+export function resolveLanguageTag(rawLanguage, isbn13 = '', options = {}) {
+  const isbnLang = inferLanguageTagFromIsbn(isbn13);
+  const normalizedList = normalizeBookLanguageList(rawLanguage);
+
+  if (options.isWorkLanguageList && normalizedList.length > 1) {
+    if (isbnLang) return isbnLang;
+    if (normalizedList.includes('english')) return 'english';
+    return '';
   }
 
-  for (const raw of codes) {
-    const token = raw
-      .trim()
-      .toLowerCase()
-      .replace(/^\/languages\//, '')
-      .split(/[-_]/)[0];
-    if (token === 'en' || token === 'eng') return '';
-    if (LANGUAGE_CODE_MAP[token]) return LANGUAGE_CODE_MAP[token];
+  if (normalizedList.length > 0) {
+    return normalizedList.join(', ');
   }
 
-  return inferLanguageTagFromIsbn(isbn13);
+  return isbnLang;
 }
 
 /**
@@ -287,12 +263,12 @@ export function buildCandidateKey(isbn13, title, authors) {
 }
 
 /**
- * Strips basic HTML markup & entities from provider book descriptions into plain prose.
+ * Strips basic HTML markup & entities from provider book descriptions while preserving clean paragraph breaks.
  * @param {unknown} raw
  * @param {number} [maxLen]
  * @returns {string}
  */
-export function cleanBookDescription(raw, maxLen = 1200) {
+export function cleanBookDescription(raw, maxLen = 1800) {
   if (!raw) return '';
   let text = '';
   if (typeof raw === 'string') {
@@ -301,28 +277,179 @@ export function cleanBookDescription(raw, maxLen = 1200) {
     text = raw
       .map((entry) => (typeof entry === 'string' ? entry : entry?.value || ''))
       .filter(Boolean)
-      .join(' ');
+      .join('\n\n');
   } else if (typeof raw === 'object') {
     const obj = /** @type {Record<string, unknown>} */ (raw);
     if (typeof obj.value === 'string') text = obj.value;
     else if (typeof obj.text === 'string') text = obj.text;
   }
   if (!text) return '';
-  const cleaned = text
-    .replace(/<\s*br\s*\/?>/gi, ' ')
-    .replace(/<\/p>/gi, ' ')
+  const withBreaks = text
+    .replace(/\r\n/g, '\n')
+    .replace(/<\s*br\s*\/?>\s*<\s*br\s*\/?>/gi, '\n\n')
+    .replace(/<\/(?:p|div|li|blockquote|h[1-6])>\s*<(?:p|div|li|blockquote|h[1-6])[^>]*>/gi, '\n\n')
+    .replace(/<\/(?:p|div|li|blockquote|h[1-6])>/gi, '\n\n')
+    .replace(/<\s*li[^>]*>/gi, '\n• ')
+    .replace(/<\s*br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#39;|&apos;|&#8217;|&rsquo;/gi, "'")
+    .replace(/&#8216;|&lsquo;/gi, "'")
+    .replace(/&#8220;|&ldquo;|&#8221;|&rdquo;/gi, '"')
+    .replace(/&#8212;|&mdash;/gi, '—')
+    .replace(/&#8211;|&ndash;/gi, '–')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/&nbsp;/gi, ' ');
+
+  const paragraphs = withBreaks
+    .split(/\n{2,}/)
+    .map((para) =>
+      para
+        .split('\n')
+        .map((line) => line.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join(' ')
+    )
+    .filter(Boolean);
+
+  const cleaned = paragraphs.join('\n\n').trim();
   if (!cleaned) return '';
   if (cleaned.length <= maxLen) return cleaned;
   return `${cleaned.slice(0, maxLen - 1).trim()}…`;
+}
+
+/**
+ * Splits a book description into clean readable paragraphs.
+ * If the text is a single long wall of text (> 340 chars) with multiple sentences,
+ * groups sentences into balanced 2-3 sentence paragraphs for comfortable reading.
+ *
+ * @param {string | undefined | null} rawText
+ * @returns {string[]}
+ */
+export function splitDescriptionParagraphs(rawText) {
+  const cleaned = cleanBookDescription(rawText, 3200);
+  if (!cleaned) return [];
+  const explicit = cleaned
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (explicit.length > 1 || cleaned.length <= 340) {
+    return explicit;
+  }
+
+  const sentences = cleaned
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9"“‘(\[])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length <= 2) return [cleaned];
+
+  /** @type {string[]} */
+  const grouped = [];
+  for (let i = 0; i < sentences.length; i += 2) {
+    const chunk = sentences.slice(i, i + 2).join(' ').trim();
+    if (chunk) grouped.push(chunk);
+  }
+  return grouped.length > 0 ? grouped : [cleaned];
+}
+
+/**
+ * Extracts 2-4 crisp bullet takeaways from a book's description (or metadata fallback)
+ * when LLM-generated descriptionHighlights are not yet stored.
+ *
+ * @param {string | undefined | null} rawText
+ * @param {{ readingLevelHint?: string, tags?: string[], seriesName?: string }} [meta]
+ * @returns {string[]}
+ */
+export function extractLocalDescriptionHighlights(rawText, meta = {}) {
+  const cleaned = cleanBookDescription(rawText, 2400);
+  /** @type {string[]} */
+  const highlights = [];
+  const seen = new Set();
+
+  const pushHighlight = (/** @type {string} */ item) => {
+    const clean = String(item || '')
+      .replace(/^[•\-*\u2022]\s*/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[,:;]+$/, '');
+    if (clean.length < 16 || clean.length > 110) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    highlights.push(clean);
+  };
+
+  if (cleaned) {
+    // Prefer explicit awards/accolades/bulleted phrases first
+    const sentences = cleaned
+      .replace(/\n+/g, ' ')
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const sentence of sentences) {
+      if (highlights.length >= 3) break;
+      const concise =
+        sentence.length > 96
+          ? `${sentence.slice(0, 92).replace(/\s+\S*$/, '').trim()}…`
+          : sentence.replace(/[.]+$/, '');
+      if (concise.length >= 18) {
+        pushHighlight(concise);
+      }
+    }
+  }
+
+  if (highlights.length < 2 && meta?.seriesName) {
+    pushHighlight(`Part of the ${meta.seriesName} series`);
+  }
+  if (highlights.length < 3 && meta?.readingLevelHint) {
+    pushHighlight(meta.readingLevelHint);
+  }
+
+  return highlights.slice(0, 4);
+}
+
+/**
+ * Extracts a likely book series/collection name from catalog title or subject tags.
+ *
+ * @param {string | undefined | null} title
+ * @param {string[]} [subjects]
+ * @returns {string | undefined}
+ */
+export function extractSeriesNameFromTitle(title, subjects = []) {
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle) {
+    // Patterns like "Title (Series Name, Book 2)" or "Title (Series Name #3)"
+    const parenMatch = cleanTitle.match(
+      /\(([^()]{3,60}?)(?:,?\s*(?:#|book|vol\.?|volume|part)\s*\d+|\s+series)\)/i
+    );
+    if (parenMatch && parenMatch[1]) {
+      const candidate = parenMatch[1].replace(/[,\-:]+$/, '').trim();
+      if (candidate.length >= 3 && !/illustrated|anniversary|edition|reprint/i.test(candidate)) {
+        return candidate;
+      }
+    }
+    // Patterns like "Title: A Llama Llama Book" or "Series Name: Title"
+    const aBookMatch = cleanTitle.match(/:\s+(?:An?\s+)([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s+(?:Book|Story|Adventure)$/i);
+    if (aBookMatch && aBookMatch[1]) {
+      const candidate = aBookMatch[1].trim();
+      if (candidate.length >= 3 && !/picture|board|chapter|reading/i.test(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  for (const subj of subjects || []) {
+    const s = String(subj || '').trim();
+    const match = s.match(/^series\s*:\s*(.+)$/i);
+    if (match && match[1]) {
+      const clean = match[1].trim().slice(0, 60);
+      if (clean.length >= 3) return clean;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -397,18 +524,9 @@ export function normalizeGoogleBooksItem(item, options = {}) {
       links.smallThumbnail
   );
 
-  const langTag = resolveLanguageTag(info.language, isbn13);
-  const tags = extractNormalizedTags(
-    categories,
-    description,
-    title,
-    langTag ? [langTag] : []
-  );
-  const tagOrigins = buildCandidateTagOrigins(
-    tags,
-    categories,
-    langTag ? [langTag] : []
-  );
+  const language = resolveLanguageTag(info.language, isbn13);
+  const tags = extractNormalizedTags(categories, description, title);
+  const tagOrigins = buildCandidateTagOrigins(tags, categories);
   const readingLevelHint = inferReadingLevelHint({
     readingStage,
     format,
@@ -418,7 +536,6 @@ export function normalizeGoogleBooksItem(item, options = {}) {
   });
 
   const cleanGoogleId = cleanProviderExternalId(typeof item.id === 'string' ? item.id : undefined);
-  const language = resolveLanguageTag(info.language, isbn13) || (typeof info.language === 'string' ? info.language.trim() : undefined);
   const dimensions = info.dimensions;
   const averageRating = typeof info.averageRating === 'number' ? info.averageRating : undefined;
   const ratingsCount = typeof info.ratingsCount === 'number' ? Math.trunc(info.ratingsCount) : undefined;
@@ -438,6 +555,8 @@ export function normalizeGoogleBooksItem(item, options = {}) {
     salePriceObj && typeof salePriceObj.currencyCode === 'string' && salePriceObj.currencyCode.trim()
       ? salePriceObj.currencyCode.trim().toUpperCase()
       : undefined;
+
+  const seriesName = extractSeriesNameFromTitle(title, categories);
 
   /** @type {import('../../types/models.js').ProviderSource} */
   const source = {
@@ -465,12 +584,13 @@ export function normalizeGoogleBooksItem(item, options = {}) {
     tagOrigins,
     ...(coverUrl ? { coverUrl } : {}),
     ...(description ? { summary: description } : {}),
+    ...(seriesName ? { seriesName } : {}),
     ...(categories.length ? { subjects: categories.slice(0, 12) } : {}),
     ...(language ? { language } : {}),
     ...(dimensions ? { dimensions } : {}),
     ...(listPriceAmount !== undefined ? { listPriceAmount } : {}),
     ...(listPriceCurrency ? { listPriceCurrency } : {}),
-    ...(averageRating !== undefined ? { averageRating } : {}),
+    ...(averageRating !== undefined ? { averageRating, averageRatingProvider: 'google-books' } : {}),
     ...(ratingsCount !== undefined ? { ratingsCount } : {}),
     ...(publisher ? { publisher } : {}),
     ...(previewLink ? { previewLink } : {}),
@@ -545,12 +665,8 @@ export function normalizeOpenLibraryDataRecord(record, options = {}) {
   const coverUrl = sanitizeCoverUrl(coverObj.large || coverObj.medium || coverObj.small);
 
   const langTag = resolveLanguageTag(record.languages, isbn13);
-  const tags = extractNormalizedTags(subjects, '', title, langTag ? [langTag] : []);
-  const tagOrigins = buildCandidateTagOrigins(
-    tags,
-    subjects,
-    langTag ? [langTag] : []
-  );
+  const tags = extractNormalizedTags(subjects, '', title);
+  const tagOrigins = buildCandidateTagOrigins(tags, subjects);
   const readingLevelHint = inferReadingLevelHint({
     readingStage,
     format,
@@ -576,6 +692,8 @@ export function normalizeOpenLibraryDataRecord(record, options = {}) {
     ...(options.retainRaw ? { rawPayload: record } : {}),
   };
 
+  const seriesName = extractSeriesNameFromTitle(title, subjects);
+
   return {
     candidateKey: buildCandidateKey(isbn13, title, authors),
     isbn13,
@@ -594,7 +712,9 @@ export function normalizeOpenLibraryDataRecord(record, options = {}) {
     tagOrigins,
     ...(coverUrl ? { coverUrl } : {}),
     ...(olDescription ? { summary: olDescription } : {}),
+    ...(seriesName ? { seriesName } : {}),
     ...(subjects.length ? { subjects: subjects.slice(0, 12) } : {}),
+    ...(langTag ? { language: langTag } : {}),
     spineColor: pickDeterministicSpineColor(isbn13 || title),
     sources: [source],
   };
@@ -665,13 +785,9 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
       ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`
       : undefined;
 
-  const langTag = resolveLanguageTag(doc.language, isbn13);
-  const tags = extractNormalizedTags(subjects, '', title, langTag ? [langTag] : []);
-  const tagOrigins = buildCandidateTagOrigins(
-    tags,
-    subjects,
-    langTag ? [langTag] : []
-  );
+  const langTag = resolveLanguageTag(doc.language, isbn13, { isWorkLanguageList: true });
+  const tags = extractNormalizedTags(subjects, '', title);
+  const tagOrigins = buildCandidateTagOrigins(tags, subjects);
   const readingLevelHint = inferReadingLevelHint({
     readingStage,
     format,
@@ -704,6 +820,8 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
     ...(options.retainRaw ? { rawPayload: doc } : {}),
   };
 
+  const seriesName = extractSeriesNameFromTitle(title, subjects);
+
   return {
     candidateKey: buildCandidateKey(isbn13, title, authors),
     isbn13,
@@ -722,9 +840,11 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
     tagOrigins,
     ...(coverUrl ? { coverUrl } : {}),
     ...(searchSummary ? { summary: searchSummary } : {}),
+    ...(seriesName ? { seriesName } : {}),
     ...(subjects.length ? { subjects: subjects.slice(0, 12) } : {}),
+    ...(langTag ? { language: langTag } : {}),
     ...(editionCount !== undefined ? { editionCount } : {}),
-    ...(averageRating !== undefined ? { averageRating } : {}),
+    ...(averageRating !== undefined ? { averageRating, averageRatingProvider: 'open-library' } : {}),
     ...(ratingsCount !== undefined ? { ratingsCount } : {}),
     spineColor: pickDeterministicSpineColor(isbn13 || title),
     sources: [source],
@@ -753,10 +873,20 @@ export function mergeBookCandidates(primary, secondary) {
   const pageCount = primary.pageCount || secondary.pageCount;
   const summary = primary.summary || secondary.summary;
   const readingLevelHint = primary.readingLevelHint || secondary.readingLevelHint;
-  const language = primary.language || secondary.language;
+  const language =
+    normalizeBookLanguage(primary.language || secondary.language) || undefined;
   const dimensions = primary.dimensions || secondary.dimensions;
   const averageRating = primary.averageRating !== undefined ? primary.averageRating : secondary.averageRating;
+  const averageRatingProvider =
+    primary.averageRating !== undefined
+      ? primary.averageRatingProvider
+      : secondary.averageRatingProvider;
   const ratingsCount = primary.ratingsCount !== undefined ? primary.ratingsCount : secondary.ratingsCount;
+  const seriesName = primary.seriesName || secondary.seriesName;
+  const descriptionHighlights =
+    Array.isArray(primary.descriptionHighlights) && primary.descriptionHighlights.length > 0
+      ? primary.descriptionHighlights
+      : secondary.descriptionHighlights;
   const editionCount =
     typeof primary.editionCount === 'number' && typeof secondary.editionCount === 'number'
       ? Math.max(primary.editionCount, secondary.editionCount)
@@ -802,6 +932,8 @@ export function mergeBookCandidates(primary, secondary) {
     ...(pageCount ? { pageCount } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     ...(summary ? { summary } : {}),
+    ...(descriptionHighlights?.length ? { descriptionHighlights } : {}),
+    ...(seriesName ? { seriesName } : {}),
     ...(readingLevelHint ? { readingLevelHint } : {}),
     ...(typeof mergedAgeMin === 'number' ? { ageMin: mergedAgeMin } : {}),
     ...(typeof mergedAgeMax === 'number' ? { ageMax: mergedAgeMax } : {}),
@@ -814,6 +946,7 @@ export function mergeBookCandidates(primary, secondary) {
     ...(listPriceCurrency ? { listPriceCurrency } : {}),
     ...(editionCount !== undefined ? { editionCount } : {}),
     ...(averageRating !== undefined ? { averageRating } : {}),
+    ...(averageRatingProvider ? { averageRatingProvider } : {}),
     ...(ratingsCount !== undefined ? { ratingsCount } : {}),
     ...(publisher ? { publisher } : {}),
     ...(previewLink ? { previewLink } : {}),
@@ -880,7 +1013,13 @@ export function candidateToBook(candidate, options = {}) {
     ...(resolvedStatus ? { collectionStatus: resolvedStatus } : {}),
     ...(candidate.coverUrl ? { coverUrl: candidate.coverUrl } : {}),
     ...(description ? { description } : {}),
-    ...(candidate.language ? { language: candidate.language } : {}),
+    ...(Array.isArray(candidate.descriptionHighlights) && candidate.descriptionHighlights.length > 0
+      ? { descriptionHighlights: candidate.descriptionHighlights }
+      : {}),
+    ...(candidate.seriesName ? { seriesName: candidate.seriesName } : {}),
+    ...(normalizeBookLanguage(candidate.language)
+      ? { language: normalizeBookLanguage(candidate.language) }
+      : {}),
     ...(candidate.dimensions ? { dimensions: candidate.dimensions } : {}),
     ...(candidate.edition ? { edition: candidate.edition } : {}),
     ...(candidate.listPriceAmount !== undefined
@@ -889,6 +1028,9 @@ export function candidateToBook(candidate, options = {}) {
     ...(candidate.listPriceCurrency ? { listPriceCurrency: candidate.listPriceCurrency } : {}),
     ...(candidate.editionCount !== undefined ? { editionCount: candidate.editionCount } : {}),
     ...(candidate.averageRating !== undefined ? { averageRating: candidate.averageRating } : {}),
+    ...(candidate.averageRatingProvider
+      ? { averageRatingProvider: candidate.averageRatingProvider }
+      : {}),
     ...(candidate.ratingsCount !== undefined ? { ratingsCount: candidate.ratingsCount } : {}),
     ...(candidate.publisher ? { publisher: candidate.publisher } : {}),
     ...(candidate.previewLink ? { previewLink: candidate.previewLink } : {}),

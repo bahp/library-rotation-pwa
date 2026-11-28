@@ -6,9 +6,22 @@
  * 3. Smart Library Recommendations: Identifies collection gaps or recommends next-read acquisitions based on reader profile.
  */
 
-import { sanitizeTagList } from '../tagging/rule-tagger.js';
+import { sanitizeTagList, VALID_READING_STAGES } from '../tagging/rule-tagger.js';
+import { DEFAULT_LLM_PROMPTS } from '../../config/defaults.js';
 import { isBookRotatable } from '../../types/models.js';
 import { queryLogger } from '../telemetry/query-logger.js';
+
+/**
+ * @param {unknown} rawModel
+ * @returns {string}
+ */
+function resolveDefaultGeminiModel(rawModel) {
+  const clean = typeof rawModel === 'string' ? rawModel.trim() : '';
+  if (!clean || clean === 'gemini-2.5-flash' || clean === 'gemini-3.8-flash') {
+    return 'gemini-4-hydrogen';
+  }
+  return clean;
+}
 
 export const INTERACTIVE_FORMAT_CATEGORIES = Object.freeze([
   { id: 'lift-the-flap', label: 'Lift-the-Flap' },
@@ -121,7 +134,7 @@ export async function testLlmConnection(settings) {
     prompt: 'Reply ONLY with JSON: {"status":"connected","provider":"ok"}',
     systemInstruction: 'You are a test probe. Respond with compact JSON.',
     provider,
-    model: settings.llmModel || 'gemini-2.5-flash',
+    model: resolveDefaultGeminiModel(settings.llmModel),
     endpointUrl:
       provider === 'cloudflare-worker'
         ? settings.llmCloudflareUrl
@@ -214,7 +227,7 @@ async function dispatchLlmQuery(settings, queryParams) {
   const provider = settings.llmProvider || 'server-gemini';
   const service = provider === 'byok-openai' ? 'openai' : 'gemini';
   const taskName = String(queryParams.task || 'generate');
-  const modelName = String(settings.llmModel || 'gemini-2.5-flash');
+  const modelName = resolveDefaultGeminiModel(settings.llmModel);
   const endpointLabel = `${taskName} (${modelName})`;
   const startTime = Date.now();
 
@@ -228,7 +241,7 @@ async function dispatchLlmQuery(settings, queryParams) {
   const body = {
     ...queryParams,
     provider,
-    model: settings.llmModel || 'gemini-2.5-flash',
+    model: modelName,
     endpointUrl,
     apiKey: settings.llmApiKey || '',
     jsonMode: queryParams.jsonMode !== false,
@@ -312,6 +325,7 @@ async function dispatchLlmQuery(settings, queryParams) {
  * @param {import('../../types/models.js').AppSettings} settings
  */
 export async function queryBookCategorizedTags(book, settings) {
+  const rawDesc = String((/** @type {any} */ (book).description || /** @type {any} */ (book).summary || '')).slice(0, 700);
   const prompt = JSON.stringify({
     title: book.title,
     authors: book.authors || [],
@@ -319,28 +333,33 @@ export async function queryBookCategorizedTags(book, settings) {
     pageCount: book.pageCount || null,
     publishedYear: book.publishedYear || null,
     existingTags: book.tags || [],
-    summary: (/** @type {any} */ (book).summary || '').slice(0, 400),
-    subjects: (/** @type {any} */ (book).subjects || []).slice(0, 8),
+    existingSeries: /** @type {any} */ (book).seriesName || null,
+    description: rawDesc,
+    subjects: (/** @type {any} */ (book).subjects || book.categories || []).slice(0, 8),
   });
 
   const formatList = INTERACTIVE_FORMAT_CATEGORIES.map((c) => c.id).join(', ');
   const themeList = DEVELOPMENTAL_THEME_CATEGORIES.map((c) => c.id).join(', ');
   const conceptList = CONCEPT_CATEGORIES.map((c) => c.id).join(', ');
+  const customDirective = String(settings?.llmPrompts?.bookEnrichment || DEFAULT_LLM_PROMPTS.bookEnrichment).trim();
 
-  const systemInstruction = `You are a specialist children's book librarian cataloging books for young readers.
-Analyze the provided book metadata and return a JSON object with:
+  const systemInstruction = `You are a specialist children's & family librarian cataloging books.
+${customDirective}
+Analyze the provided book metadata in ONE consolidated response and return valid JSON with:
 1. "interactiveFormats": Array of applicable format/sensory tags selected ONLY from [${formatList}]. Omit if none apply.
 2. "developmentalThemes": Array of emotional/social/routine tags selected ONLY from [${themeList}].
 3. "concepts": Array of early learning concept tags selected ONLY from [${conceptList}].
-4. "freeform": Array of 2 to 5 specific, high-value, lowercase hyphenated topic tags (e.g. "woodland-animals", "bedtime-rituals", "snowy-day", "ocean-creatures", "toddler-humor").
-5. "readingStage": One of ["board-toddler", "picture-book", "early-reader", "chapter-book"].
+4. "freeform": Array of 2 to 5 specific, high-value, lowercase hyphenated topic tags (e.g. "woodland-animals", "bedtime-rituals", "snowy-day", "ocean-creatures").
+5. "readingStage": One of ["board-toddler", "picture-book", "early-reader", "chapter-book", "middle-grade", "teen-ya", "adult"].
 6. "readingLevelHint": Concise read-aloud pacing note (e.g. "Sensory & Interactive · ~3–5 min" or "Storytime Read-Aloud · Rhyming verse · ~5–7 min").
+7. "descriptionHighlights": Array of 2 to 4 crisp, engaging bullet-point takeaways (each <= 12 words, plain text) summarizing what makes this book appealing and what themes/readers love it.
+8. "seriesName": Official series/collection name if this book belongs to a series, or empty string "" if standalone.
 
-Respond ONLY with valid JSON. Keep tags concise and normalized.`;
+Respond ONLY with valid JSON.`;
 
   const response = await dispatchLlmQuery(settings, {
     task: 'book-tagging',
-    prompt: `Analyze and tag this children's book: ${prompt}`,
+    prompt: `Analyze, tag, and summarize this book in one JSON response: ${prompt}`,
     systemInstruction,
     jsonMode: true,
   });
@@ -356,14 +375,36 @@ Respond ONLY with valid JSON. Keep tags concise and normalized.`;
     12
   );
 
+  const validStage =
+    typeof result.readingStage === 'string' && VALID_READING_STAGES.has(result.readingStage)
+      ? result.readingStage
+      : book.readingStage || 'picture-book';
+
+  const descriptionHighlights = Array.isArray(result.descriptionHighlights)
+    ? Array.from(
+        new Set(
+          result.descriptionHighlights
+            .map((/** @type {unknown} */ h) => String(h || '').replace(/^[•\-*]\s*/, '').trim().slice(0, 110))
+            .filter((/** @type {string} */ h) => h.length >= 6)
+        )
+      ).slice(0, 4)
+    : [];
+
+  const seriesName =
+    typeof result.seriesName === 'string' && result.seriesName.trim()
+      ? result.seriesName.trim().slice(0, 80)
+      : '';
+
   return {
     interactiveFormats,
     developmentalThemes,
     concepts,
     freeform,
     allTags: combinedTags,
-    readingStage: result.readingStage || book.readingStage || 'picture-book',
+    readingStage: validStage,
     readingLevelHint: typeof result.readingLevelHint === 'string' ? result.readingLevelHint : '',
+    descriptionHighlights,
+    seriesName,
   };
 }
 
@@ -453,7 +494,9 @@ export async function querySmartRotationPlan(params) {
     activeBookIds
   );
 
+  const rotationDirective = String(settings?.llmPrompts?.rotationCuration || DEFAULT_LLM_PROMPTS.rotationCuration).trim();
   const systemInstruction = `You are an expert children's librarian and rotation curator designing a balanced home bookshelf for a child reader.
+${rotationDirective}
 Reader: ${profile.name}, Age ${profile.age} years old (${profile.readingStage}).
 Favorite Topics: ${(profile.favoriteTopics || []).join(', ') || 'general children topics'}.
 Target Shelf Count: ${targetCount} books.
@@ -595,7 +638,9 @@ export async function queryLibraryRecommendations(params) {
       break;
   }
 
+  const recsDirective = String(settings?.llmPrompts?.libraryRecommendations || DEFAULT_LLM_PROMPTS.libraryRecommendations).trim();
   const systemInstruction = `You are an acclaimed children's literature advisor and family library consultant.
+${recsDirective}
 You must recommend ${targetCount} REAL, published, widely available children's books. Do NOT invent fictional books.
 Child Reader: ${profile.name}, Age ${profile.age} years old (${profile.readingStage}).
 Favorite Topics: ${(profile.favoriteTopics || []).join(', ') || 'early childhood topics'}.
@@ -855,8 +900,18 @@ export async function queryDiscoveryExpansionWithLlm({
         ? 'Mix modern contemporary picture/children books (1990–present) with enduring mid-century classics.'
         : 'Include timeless classics alongside modern children literature.';
 
+  const discoveryDirective = String(settings?.llmPrompts?.discoveryExpansion || DEFAULT_LLM_PROMPTS.discoveryExpansion).trim();
+  const intentHint =
+    intent === 'series'
+      ? `Focus specifically on finding other books and missing installments in the "${topic || seedBook?.seriesName || seedBook?.title || ''}" series or collection.`
+      : intent === 'author'
+        ? `Focus specifically on acclaimed books by author "${topic || seedBook?.authors?.[0] || ''}" matching this reader's age and stage.`
+        : '';
+
   const systemInstruction = `You are a children's book discovery query strategist.
-Given a reader profile and shelf theme, output 4–6 targeted search queries and 3–4 catalog subjects that return real, modern, beloved children's books in Google Books and Open Library.
+${discoveryDirective}
+${intentHint}
+Given a reader profile and shelf theme, output 4–6 targeted search queries and 3–4 catalog subjects that return real, modern, beloved books in Google Books and Open Library.
 Reader: ${profile?.name || 'Child reader'}, ${ageLabel}.
 Favorite topics: ${favTopics}.
 ${langInstruction}
@@ -870,6 +925,7 @@ Avoid academic textbooks, workbooks, literary criticism, adult non-fiction, and 
     seedBook: seedBook
       ? {
           title: seedBook.title,
+          seriesName: seedBook.seriesName || undefined,
           authors: seedBook.authors,
           tags: seedBook.tags,
           readingStage: seedBook.readingStage,
@@ -888,10 +944,7 @@ Avoid academic textbooks, workbooks, literary criticism, adult non-fiction, and 
 
   const discoverySettings = {
     ...settings,
-    llmModel:
-      isGemini && (!settings?.llmModel || settings.llmModel === 'gemini-2.5-flash')
-        ? 'gemini-4-hydrogen'
-        : settings?.llmModel || 'gemini-4-hydrogen',
+    llmModel: resolveDefaultGeminiModel(settings?.llmModel),
   };
 
   const response = await dispatchLlmQuery(discoverySettings, {

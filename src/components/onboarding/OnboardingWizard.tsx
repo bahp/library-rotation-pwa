@@ -1,12 +1,15 @@
-import React, { useEffect, useReducer, useRef } from 'react';
+import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
+import { BookCover } from '../common/BookCover.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { ToggleSwitch } from '../common/ToggleSwitch.js';
 import { OnboardingLibraryStep } from './OnboardingLibraryStep.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { resolvePublicAssetUrl } from '../../ui/preset-artwork.js';
+import { createSeedState } from '../../data/seed.js';
+import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 import {
   AVATAR_TONES,
   AVATAR_TONE_BORDER_STYLES,
@@ -26,6 +29,7 @@ import {
   formatReadingStage,
   getEffectiveProfileAge,
   inferReadingStageFromAge,
+  type Book,
   type BookCardSize,
   type BookDetailStyle,
   type BookFormat,
@@ -161,6 +165,8 @@ interface WizardState {
   activeTopicsReaderId: string;
   customTopicDraft: string;
   customTopicsByReaderId: Record<string, string[]>;
+  tasteVotesByReaderId: Record<string, Record<string, 'like' | 'dislike'>>;
+  tasteExcludedByReaderId: Record<string, string[]>;
   step3Error: string;
   selectedBookTypes: string[];
   finishing: boolean;
@@ -233,6 +239,8 @@ export const OnboardingWizard: React.FC = () => {
     activeTopicsReaderId: state.profiles[0]?.id || '',
     customTopicDraft: '',
     customTopicsByReaderId: {},
+    tasteVotesByReaderId: {},
+    tasteExcludedByReaderId: {},
     step3Error: '',
     selectedBookTypes: initialBookTypes,
     finishing: false,
@@ -512,6 +520,73 @@ export const OnboardingWizard: React.FC = () => {
     (p) => !p.favoriteTopics || p.favoriteTopics.length === 0
   );
 
+  const starterBookPool = useMemo(() => {
+    const seedBooks = createSeedState().books;
+    const seen = new Set<string>();
+    const combined: Book[] = [];
+    for (const b of [...state.books, ...seedBooks]) {
+      const k = b.isbn13 ? `isbn:${b.isbn13}` : `ta:${b.title.toLowerCase()}|${(b.authors?.[0] || '').toLowerCase()}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      combined.push(b);
+    }
+    return combined;
+  }, [state.books]);
+
+  const activeCalibrationReader =
+    state.profiles.find((p) => p.id === wizard.activeTopicsReaderId) || state.profiles[0] || null;
+  const activeReaderExcludedIds = activeCalibrationReader
+    ? wizard.tasteExcludedByReaderId[activeCalibrationReader.id] || []
+    : [];
+
+  const calibrationBooks = useMemo(() => {
+    if (!activeCalibrationReader) return [];
+    const age = getEffectiveProfileAge(activeCalibrationReader);
+    return selectClusterDiverseStarterBooks(starterBookPool, {
+      count: 6,
+      age,
+      readingStage: activeCalibrationReader.readingStage,
+      excludeBookIds: activeReaderExcludedIds,
+    });
+  }, [starterBookPool, activeCalibrationReader, activeReaderExcludedIds]);
+
+  const handleToggleCalibrationVote = (
+    readerId: string,
+    bookId: string,
+    vote: 'like' | 'dislike'
+  ) => {
+    const currentReaderVotes = wizard.tasteVotesByReaderId[readerId] || {};
+    const nextReaderVotes = { ...currentReaderVotes };
+    if (nextReaderVotes[bookId] === vote) {
+      delete nextReaderVotes[bookId];
+    } else {
+      nextReaderVotes[bookId] = vote;
+    }
+    dispatch({
+      type: 'SET_FIELD',
+      field: 'tasteVotesByReaderId',
+      value: {
+        ...wizard.tasteVotesByReaderId,
+        [readerId]: nextReaderVotes,
+      },
+    });
+  };
+
+  const handleRefreshCalibrationBooks = (readerId: string, displayedIds: string[]) => {
+    const prevExcluded = wizard.tasteExcludedByReaderId[readerId] || [];
+    const nextExcluded = Array.from(new Set([...prevExcluded, ...displayedIds]));
+    // Wrap around if fewer than 4 candidates remain
+    const remainingCount = starterBookPool.filter((b) => !nextExcluded.includes(b.id)).length;
+    dispatch({
+      type: 'SET_FIELD',
+      field: 'tasteExcludedByReaderId',
+      value: {
+        ...wizard.tasteExcludedByReaderId,
+        [readerId]: remainingCount >= 4 ? nextExcluded : [],
+      },
+    });
+  };
+
   const handleStep3Continue = async () => {
     if (missingTopicsProfile) {
       dispatch({
@@ -523,6 +598,20 @@ export const OnboardingWizard: React.FC = () => {
       });
       return;
     }
+
+    const poolById = new Map(starterBookPool.map((b) => [b.id, b]));
+    for (const [readerId, voteMap] of Object.entries(wizard.tasteVotesByReaderId)) {
+      const entries = Object.entries(voteMap || {})
+        .map(([bookId, vote]) => {
+          const book = poolById.get(bookId);
+          return book ? { book, vote } : null;
+        })
+        .filter((x): x is { book: Book; vote: 'like' | 'dislike' } => Boolean(x));
+      if (entries.length > 0) {
+        await store.applyTasteCalibrationVotes(readerId, entries);
+      }
+    }
+
     await goToStep(4, 3);
   };
 
@@ -1718,6 +1807,114 @@ export const OnboardingWizard: React.FC = () => {
                                 {t('onboarding.addBtn')}
                               </button>
                             </div>
+
+                            {/* Quick Book Taste Check (Cluster-Diverse Picks) */}
+                            {topicsTargetProfile && calibrationBooks.length > 0 && (
+                              <div
+                                data-taste-calibration="onboarding"
+                                className="pt-3 border-t border-edge-subtle space-y-2.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div>
+                                    <p className="text-xs font-semibold text-ink">
+                                      Quick Book Taste Check (Optional)
+                                    </p>
+                                    <p className="text-[11px] text-ink-secondary">
+                                      Rate a few diverse titles so recommendations match {topicsTargetProfile.name} right away.
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleRefreshCalibrationBooks(
+                                        topicsTargetProfile.id,
+                                        calibrationBooks.map((b) => b.id)
+                                      )
+                                    }
+                                    className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                  >
+                                    <Icon name="refresh" className="w-3 h-3" />
+                                    <span>Refresh picks</span>
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {calibrationBooks.map((book) => {
+                                    const currentVote =
+                                      wizard.tasteVotesByReaderId[topicsTargetProfile.id]?.[book.id];
+                                    const topTag = book.tags?.[0]?.replace(/-/g, ' ');
+                                    return (
+                                      <div
+                                        key={book.id}
+                                        className={`rounded-xl border p-2 flex items-center gap-2.5 transition-colors ${
+                                          currentVote === 'like'
+                                            ? 'bg-primary/8 border-primary/50'
+                                            : currentVote === 'dislike'
+                                              ? 'bg-surface-subtle/60 border-edge opacity-65'
+                                              : 'bg-surface border-edge'
+                                        }`}
+                                      >
+                                        <div className="w-10 h-12 rounded-md overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
+                                          <BookCover book={book} size="xs" aspectRatio="portrait" />
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <p className="text-xs font-semibold text-ink leading-tight line-clamp-1">
+                                            {book.title}
+                                          </p>
+                                          <p className="text-[10px] text-ink-secondary truncate">
+                                            {book.authors?.[0] || 'Classic'}
+                                            {topTag ? ` · ${topTag}` : ''}
+                                          </p>
+                                          <div className="mt-1.5 flex items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              aria-pressed={currentVote === 'like'}
+                                              onClick={() =>
+                                                handleToggleCalibrationVote(
+                                                  topicsTargetProfile.id,
+                                                  book.id,
+                                                  'like'
+                                                )
+                                              }
+                                              className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                                currentVote === 'like'
+                                                  ? 'bg-primary text-primary-fg'
+                                                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
+                                              }`}
+                                            >
+                                              <Icon
+                                                name={currentVote === 'like' ? 'heartFilled' : 'heart'}
+                                                className="w-2.5 h-2.5"
+                                              />
+                                              <span>Love</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              aria-pressed={currentVote === 'dislike'}
+                                              onClick={() =>
+                                                handleToggleCalibrationVote(
+                                                  topicsTargetProfile.id,
+                                                  book.id,
+                                                  'dislike'
+                                                )
+                                              }
+                                              className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                                currentVote === 'dislike'
+                                                  ? 'bg-danger-solid text-danger-solid-fg'
+                                                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
+                                              }`}
+                                            >
+                                              <Icon name="eyeOff" className="w-2.5 h-2.5" />
+                                              <span>Not interested</span>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
                           </>
                         ) : (
                           <div className="rounded-xl bg-surface border border-edge p-4 space-y-2.5">

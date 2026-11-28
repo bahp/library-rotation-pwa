@@ -20,7 +20,15 @@ import type {
   ReadingStage,
   ScanMode,
 } from '../../types/models.js';
-import { formatBookBinding, formatCollectionStatus, normalizeIsbn } from '../../types/models.js';
+import {
+  formatBookBinding,
+  formatBookLanguage,
+  formatCollectionStatus,
+  normalizeBookLanguage,
+  normalizeBookLanguageList,
+  normalizeIsbn,
+} from '../../types/models.js';
+import { LANGUAGE_SUGGESTIONS } from '../modals/EditorialFieldSheet.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 
 const SCAN_MODES: Record<
@@ -85,6 +93,7 @@ export const ScanView: React.FC = () => {
     String(Math.max(1, (activeProfile?.age || 4) - 1))
   );
   const [manualAgeMax, setManualAgeMax] = useState(String((activeProfile?.age || 4) + 2));
+  const [manualLanguage, setManualLanguage] = useState('');
   const [manualTags, setManualTags] = useState('');
   const [manualError, setManualError] = useState('');
 
@@ -371,6 +380,7 @@ export const ScanView: React.FC = () => {
         pageCount: manualPages ? Number(manualPages) : undefined,
         format: manualFormat,
         readingStage: manualStage,
+        language: normalizeBookLanguage(manualLanguage) || undefined,
         ageMin: Number(manualAgeMin),
         ageMax: Number(manualAgeMax),
         tags,
@@ -381,6 +391,7 @@ export const ScanView: React.FC = () => {
       setManualIsbn('');
       setManualYear('');
       setManualPages('');
+      setManualLanguage('');
       setManualTags('');
       store.notify('Book saved to your library!', 'success');
     } catch (err) {
@@ -417,7 +428,7 @@ export const ScanView: React.FC = () => {
             ? 'Library'
             : status === 'wishlist'
               ? 'Wishlist'
-              : 'Suggestions'
+              : 'Discovery'
         }`,
         'success'
       );
@@ -533,7 +544,7 @@ export const ScanView: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6 text-left max-w-6xl mx-auto">
+    <div className="space-y-6 text-left w-full">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex items-start gap-3.5">
@@ -1155,6 +1166,46 @@ export const ScanView: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-ink-secondary mb-1">
+                  Language (Optional, multi-select supported)
+                </label>
+                <input
+                  type="text"
+                  value={manualLanguage}
+                  onChange={(e) => setManualLanguage(e.target.value)}
+                  placeholder="e.g. English, Spanish"
+                  className="w-full h-11 px-3 rounded-lg bg-surface-subtle border border-edge text-base sm:text-xs text-ink placeholder:text-ink-muted"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {LANGUAGE_SUGGESTIONS.map((lang) => {
+                    const selected = normalizeBookLanguageList(manualLanguage);
+                    const langNorm = normalizeBookLanguage(lang);
+                    const active = selected.includes(langNorm);
+                    return (
+                      <button
+                        key={lang}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          const next = active
+                            ? selected.filter((item) => item !== langNorm)
+                            : [...selected, langNorm];
+                          setManualLanguage(formatBookLanguage(next.join(', ')));
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-primary text-primary-fg'
+                            : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
+                        }`}
+                      >
+                        {lang}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-ink-secondary mb-1">
                   Tags (comma-separated)
                 </label>
                 <input
@@ -1422,6 +1473,7 @@ export const ScanView: React.FC = () => {
           setManualYear(cand.publishedYear ? String(cand.publishedYear) : '');
           setManualPages(cand.pageCount ? String(cand.pageCount) : '');
           setManualFormat(cand.format || 'hardcover');
+          setManualLanguage(formatBookLanguage(cand.language));
           setManualAgeMin(String(cand.ageMin || 2));
           setManualAgeMax(String(cand.ageMax || 6));
           setFoundCandidate(null);

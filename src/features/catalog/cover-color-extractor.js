@@ -343,8 +343,61 @@ function mixRgb(a, b, t) {
 }
 
 /**
+ * Converts `[r, g, b]` in 0..255 to `[h, s, l]` where h is in `[0, 1]`, s in `[0, 1]`, l in `[0, 1]`.
+ * @param {[number, number, number]} rgb
+ * @returns {[number, number, number]}
+ */
+function rgbToHsl(rgb) {
+  const r = rgb[0] / 255;
+  const g = rgb[1] / 255;
+  const b = rgb[2] / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+/**
+ * Converts `[h, s, l]` in `[0, 1]` back to `[r, g, b]` in `0..255`.
+ * @param {number} h
+ * @param {number} s
+ * @param {number} l
+ * @returns {[number, number, number]}
+ */
+function hslToRgb(h, s, l) {
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (/** @type {number} */ p, /** @type {number} */ q, /** @type {number} */ t) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+  ];
+}
+
+/**
  * Computes WCAG-AA contrast-safe CSS accent palette tokens (`accent`, `accentHover`, `accentFg`, `accentInk`)
  * from an extracted cover `#RRGGBB` color for Book Details buttons, pills, and icons.
+ * Keeps hue vibrancy even for light pastel covers by deepening lightness in HSL space rather than muddy charcoal mixing.
  *
  * @param {string | undefined | null} rawHex
  * @param {boolean} [isDark]
@@ -355,51 +408,62 @@ export function resolveAccessibleAccentTokens(rawHex, isDark = false) {
   if (!baseRgb) return null;
 
   const whiteRgb = /** @type {[number, number, number]} */ ([255, 255, 255]);
-  const darkInkRgb = /** @type {[number, number, number]} */ ([19, 24, 23]);
   const lightBgRgb = /** @type {[number, number, number]} */ ([250, 248, 245]);
   const darkBgRgb = /** @type {[number, number, number]} */ ([21, 27, 25]);
-  const deepCharcoalRgb = /** @type {[number, number, number]} */ ([14, 18, 17]);
-  const lightTextTargetRgb = /** @type {[number, number, number]} */ ([16, 22, 20]);
+  const [baseH, baseS, baseL] = rgbToHsl(baseRgb);
+  // Preserve chroma on colorful covers so pastel yellows/corals/blues deepen to rich amber/terracotta/cobalt
+  const vibrantS = baseS >= 0.08 ? Math.max(baseS, Math.min(0.84, baseS + 0.14)) : baseS;
 
-  // 1. Button / solid-fill accent + crisp foreground text (>= 4.5:1)
+  // 1. Button / solid-fill accent + crisp white foreground text (>= 4.5:1)
   /** @type {[number, number, number]} */
   let fillRgb = [baseRgb[0], baseRgb[1], baseRgb[2]];
+  let fillHslL = baseL;
   const whiteContrast = contrastRatio(fillRgb, whiteRgb);
-  const darkContrast = contrastRatio(fillRgb, darkInkRgb);
 
-  let accentFg = '#FFFFFF';
-  if (whiteContrast >= 4.5) {
-    accentFg = '#FFFFFF';
-  } else if (darkContrast >= 5.2 && relativeLuminance(fillRgb) > 0.38) {
-    accentFg = '#131817';
-  } else {
-    // Deepen slightly toward charcoal until white text passes WCAG AA 4.5:1
-    for (let step = 1; step <= 18; step += 1) {
-      const candidate = mixRgb(baseRgb, deepCharcoalRgb, step * 0.045);
-      if (contrastRatio(candidate, whiteRgb) >= 4.55) {
-        fillRgb = candidate;
-        accentFg = '#FFFFFF';
+  const accentFg = '#FFFFFF';
+  if (whiteContrast < 4.55) {
+    // Search HSL lightness downward while keeping rich hue saturation so buttons never turn dull black
+    let found = false;
+    for (let step = 1; step <= 40; step += 1) {
+      const candidateL = Math.max(0.16, baseL - step * 0.018);
+      const candidateRgb = hslToRgb(baseH, vibrantS, candidateL);
+      if (contrastRatio(candidateRgb, whiteRgb) >= 4.6) {
+        fillRgb = candidateRgb;
+        fillHslL = candidateL;
+        found = true;
         break;
       }
     }
+    if (!found) {
+      fillRgb = hslToRgb(baseH, vibrantS, 0.24);
+      fillHslL = 0.24;
+    }
   }
 
-  const hoverRgb =
-    accentFg === '#FFFFFF'
-      ? mixRgb(fillRgb, deepCharcoalRgb, 0.14)
-      : mixRgb(fillRgb, darkInkRgb, 0.12);
+  const hoverRgb = hslToRgb(baseH, vibrantS, Math.max(0.12, fillHslL - 0.06));
 
   // 2. Text / icon accent ink readable against surface background (>= 4.5:1)
   /** @type {[number, number, number]} */
   let inkRgb = [baseRgb[0], baseRgb[1], baseRgb[2]];
   const surfaceRef = isDark ? darkBgRgb : lightBgRgb;
   if (contrastRatio(inkRgb, surfaceRef) < 4.5) {
-    const target = isDark ? whiteRgb : lightTextTargetRgb;
-    for (let step = 1; step <= 22; step += 1) {
-      const candidate = mixRgb(baseRgb, target, step * 0.045);
-      if (contrastRatio(candidate, surfaceRef) >= 4.6) {
-        inkRgb = candidate;
-        break;
+    if (isDark) {
+      for (let step = 1; step <= 32; step += 1) {
+        const candidateL = Math.min(0.86, baseL + step * 0.022);
+        const candidateRgb = hslToRgb(baseH, baseS >= 0.08 ? Math.max(baseS, 0.45) : baseS, candidateL);
+        if (contrastRatio(candidateRgb, surfaceRef) >= 4.6) {
+          inkRgb = candidateRgb;
+          break;
+        }
+      }
+    } else {
+      for (let step = 1; step <= 38; step += 1) {
+        const candidateL = Math.max(0.16, baseL - step * 0.018);
+        const candidateRgb = hslToRgb(baseH, vibrantS, candidateL);
+        if (contrastRatio(candidateRgb, surfaceRef) >= 4.6) {
+          inkRgb = candidateRgb;
+          break;
+        }
       }
     }
   }

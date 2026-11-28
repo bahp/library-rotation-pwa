@@ -16,11 +16,17 @@ import { normalizeIsbn, escapeHtml } from '../src/types/models.js';
 import { parseHashRoute } from '../src/core/router.js';
 import {
   createStorageAdapter,
+  deleteBookAudioBlob,
   getDetailedStorageBreakdown,
   isValidAppState,
   migrateState,
   saveBookAudioBlob,
 } from '../src/core/storage.js';
+import {
+  clearVectorCache,
+  clearVectorCacheByEngine,
+  saveVectorRecords,
+} from '../src/features/tagging/vector-store.js';
 import { createAppStore } from '../src/core/store.js';
 import { createDefaultAppSettings, NUMERIC_BOUNDS } from '../src/config/defaults.js';
 
@@ -293,7 +299,8 @@ describe('Core Foundation & Storage Suite', () => {
     assert.equal(new Set(presetIds).size, presetIds.length);
   });
 
-  it('getDetailedStorageBreakdown separates cover photos, audio blobs, catalog metadata, and aux localStorage', async () => {
+  it('getDetailedStorageBreakdown tracks cover photos, note photos, audio blobs, semantic embeddings, and metadata accurately', async () => {
+    await clearVectorCache();
     const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
@@ -302,21 +309,77 @@ describe('Core Foundation & Storage Suite', () => {
     await store.updateBook(firstBook.id, {
       coverUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
     });
+    const savedNote = await store.addBookNote(firstBook.id, {
+      text: 'Bedtime drawing page',
+      imageDataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/',
+    });
     await saveBookAudioBlob('audio_test_1', new Blob(['hello-voice-note'], { type: 'audio/webm' }));
+
+    await saveVectorRecords([
+      {
+        key: `local-tfidf::${firstBook.id}`,
+        bookKey: firstBook.id,
+        engine: 'local-tfidf',
+        textHash: 'hash-1',
+        vector: [0.5, 0.5, 0.5, 0.5],
+        updatedAt: '2026-11-28T00:00:00.000Z',
+      },
+      {
+        key: `gemini-embedding-2::${firstBook.id}`,
+        bookKey: firstBook.id,
+        engine: 'gemini-embedding-2',
+        textHash: 'hash-1',
+        vector: [0.6, 0.8, 0.0],
+        updatedAt: '2026-11-28T00:00:00.000Z',
+      },
+    ]);
 
     const breakdown = await getDetailedStorageBreakdown(store.getState());
     assert.ok(breakdown.coverPhotoCount >= 1);
     assert.ok(breakdown.coverPhotoBytes > 0);
+    assert.ok(breakdown.notePhotoCount >= 1);
+    assert.ok(breakdown.notePhotoBytes > 0);
+    assert.equal(breakdown.photoCount, breakdown.coverPhotoCount + breakdown.notePhotoCount);
+    assert.equal(breakdown.photoBytes, breakdown.coverPhotoBytes + breakdown.notePhotoBytes);
     assert.ok(breakdown.audioClipCount >= 1);
     assert.ok(breakdown.audioBytes > 0);
+    assert.ok((breakdown.audioSizesById['audio_test_1'] || 0) > 0);
+    assert.equal(breakdown.embeddingCount, 2);
+    assert.ok(breakdown.embeddingBytes > 0);
+    assert.equal(breakdown.embeddingByEngine.length, 2);
     assert.ok(breakdown.catalogMetadataBytes > 0);
     assert.equal(
       breakdown.totalAppBytes,
       breakdown.coverPhotoBytes +
+        breakdown.notePhotoBytes +
         breakdown.audioBytes +
+        breakdown.embeddingBytes +
         breakdown.customPresetArtBytes +
         breakdown.catalogMetadataBytes +
         breakdown.auxLocalStorageBytes
     );
+
+    // Clearing a single embedding engine leaves the other engine intact
+    const removedLocal = await clearVectorCacheByEngine('local-tfidf');
+    assert.equal(removedLocal, 1);
+    const afterEngineClear = await getDetailedStorageBreakdown(store.getState());
+    assert.equal(afterEngineClear.embeddingCount, 1);
+    assert.equal(afterEngineClear.embeddingByEngine[0].engine, 'gemini-embedding-2');
+
+    // Individual media removal keeps note text intact when clearing note imageDataUrl
+    await store.updateBookNote(firstBook.id, savedNote.id, { imageDataUrl: '' });
+    await store.updateBook(firstBook.id, { coverUrl: '' });
+    await deleteBookAudioBlob('audio_test_1');
+    await clearVectorCache();
+
+    const updatedBook = store.getState().books.find((b) => b.id === firstBook.id);
+    const keptNote = updatedBook?.bookNotes?.find((n) => n.id === savedNote.id);
+    assert.equal(keptNote?.text, 'Bedtime drawing page');
+    assert.equal(keptNote?.imageDataUrl, undefined);
+
+    const afterCleanup = await getDetailedStorageBreakdown(store.getState());
+    assert.equal(afterCleanup.notePhotoCount, 0);
+    assert.equal(afterCleanup.embeddingCount, 0);
+    assert.equal(afterCleanup.audioSizesById['audio_test_1'], undefined);
   });
 });

@@ -7,12 +7,14 @@ import {
   CURRENT_SCHEMA_VERSION,
   getEffectiveProfileAge,
   normalizeBirthDate,
+  normalizeBookLanguage,
 } from '../types/models.js';
 import { createSeedState } from '../data/seed.js';
 import { normalizeRotationPresetInput } from '../features/rotations/rotation-presets.js';
 import {
   DEFAULT_DARK_THEME_PRESET,
   DEFAULT_LIGHT_THEME_PRESET,
+  DEFAULT_LLM_PROMPTS,
   DEFAULT_PRESET_ILLUSTRATION_PROMPT,
   NUMERIC_BOUNDS,
   detectDeviceLanguage,
@@ -27,11 +29,13 @@ import {
   normalizeDiscoverySettings,
   normalizeHomeActiveRotationStyle,
   normalizeLanguage,
+  normalizeLlmPrompts,
   normalizeMatchingWeights,
   normalizeSidebarDividerStyle,
   normalizeTaggingRulesConfig,
   normalizeThemePresetId,
 } from '../config/index.js';
+import { getVectorCacheStorageStats } from '../features/tagging/vector-store.js';
 
 const DB_NAME = 'library_rotation_db';
 const DB_VERSION = 2;
@@ -176,13 +180,14 @@ export function formatStorageBytes(bytes) {
 
 /**
  * Deterministically computes the UTF-8 memory/storage footprint of the current app state
- * (including any inline `data:image/` cover photos and device preference keys).
+ * (including inline `data:image/` cover & note photos and device preference keys).
  * @param {import('../types/models.js').AppState} state
  * @returns {{
  *   stateBytes: number,
  *   auxBytes: number,
  *   totalBytes: number,
  *   coverDataUrlBytes: number,
+ *   notePhotoDataUrlBytes: number,
  *   formatted: string
  * }}
  */
@@ -199,10 +204,18 @@ export function estimateAppStorageUsage(state) {
   }
 
   let coverDataUrlBytes = 0;
+  let notePhotoDataUrlBytes = 0;
   if (state && Array.isArray(state.books)) {
     for (const book of state.books) {
       if (typeof book.coverUrl === 'string' && book.coverUrl.startsWith('data:image/')) {
         coverDataUrlBytes += book.coverUrl.length;
+      }
+      if (Array.isArray(book.bookNotes)) {
+        for (const note of book.bookNotes) {
+          if (typeof note?.imageDataUrl === 'string' && note.imageDataUrl.startsWith('data:image/')) {
+            notePhotoDataUrlBytes += note.imageDataUrl.length;
+          }
+        }
       }
     }
   }
@@ -227,20 +240,29 @@ export function estimateAppStorageUsage(state) {
     auxBytes,
     totalBytes,
     coverDataUrlBytes,
+    notePhotoDataUrlBytes,
     formatted: formatStorageBytes(totalBytes),
   };
 }
 
 /**
- * Inspects IndexedDB audio blobs, inline cover photos, catalog metadata, local preferences,
- * and browser cache storage to produce a detailed category breakdown.
- * Safe in non-browser/Node test environments.
+ * Inspects IndexedDB audio blobs, inline cover & note photos, semantic embeddings,
+ * catalog metadata, local preferences, and browser cache storage to produce a detailed
+ * category breakdown. Safe in non-browser/Node test environments.
  * @param {import('../types/models.js').AppState} state
  * @returns {Promise<{
  *   coverPhotoBytes: number,
  *   coverPhotoCount: number,
+ *   notePhotoBytes: number,
+ *   notePhotoCount: number,
+ *   photoBytes: number,
+ *   photoCount: number,
  *   audioBytes: number,
  *   audioClipCount: number,
+ *   audioSizesById: Record<string, number>,
+ *   embeddingBytes: number,
+ *   embeddingCount: number,
+ *   embeddingByEngine: Array<{ engine: string, count: number, dimensions: number, bytes: number }>,
  *   customPresetArtBytes: number,
  *   catalogMetadataBytes: number,
  *   auxLocalStorageBytes: number,
@@ -254,10 +276,18 @@ export async function getDetailedStorageBreakdown(state) {
   const base = estimateAppStorageUsage(state);
 
   let coverPhotoCount = 0;
+  let notePhotoCount = 0;
   if (state && Array.isArray(state.books)) {
     for (const book of state.books) {
       if (typeof book.coverUrl === 'string' && book.coverUrl.startsWith('data:image/')) {
         coverPhotoCount += 1;
+      }
+      if (Array.isArray(book.bookNotes)) {
+        for (const note of book.bookNotes) {
+          if (typeof note?.imageDataUrl === 'string' && note.imageDataUrl.startsWith('data:image/')) {
+            notePhotoCount += 1;
+          }
+        }
       }
     }
   }
@@ -280,6 +310,8 @@ export async function getDetailedStorageBreakdown(state) {
 
   let audioBytes = 0;
   let audioClipCount = 0;
+  /** @type {Record<string, number>} */
+  const audioSizesById = {};
   try {
     const db = await openIndexedDb();
     const idbStats = await new Promise((resolve) => {
@@ -289,51 +321,72 @@ export async function getDetailedStorageBreakdown(state) {
         const req = store.openCursor();
         let bytes = 0;
         let count = 0;
+        /** @type {Record<string, number>} */
+        const sizes = {};
         req.onsuccess = () => {
           const cursor = req.result;
           if (cursor) {
             count += 1;
             const val = cursor.value;
-            if (val && typeof val.size === 'number') {
-              bytes += val.size;
+            const sz = val && typeof val.size === 'number' ? val.size : 0;
+            bytes += sz;
+            if (typeof cursor.primaryKey === 'string') {
+              sizes[cursor.primaryKey] = sz;
             }
             cursor.continue();
           } else {
-            resolve({ bytes, count });
+            resolve({ bytes, count, sizes });
           }
         };
-        req.onerror = () => resolve({ bytes: 0, count: 0 });
+        req.onerror = () => resolve({ bytes: 0, count: 0, sizes: {} });
       } catch (_) {
-        resolve({ bytes: 0, count: 0 });
+        resolve({ bytes: 0, count: 0, sizes: {} });
       }
     });
     db.close();
     audioBytes = idbStats.bytes;
     audioClipCount = idbStats.count;
+    Object.assign(audioSizesById, idbStats.sizes);
   } catch (_) {
     // Fallback to memoryAudioBlobs
-    for (const blob of memoryAudioBlobs.values()) {
+    for (const [recId, blob] of memoryAudioBlobs.entries()) {
       audioClipCount += 1;
-      if (blob && typeof blob.size === 'number') {
-        audioBytes += blob.size;
-      }
+      const sz = blob && typeof blob.size === 'number' ? blob.size : 0;
+      audioBytes += sz;
+      audioSizesById[recId] = sz;
     }
   }
 
   if (audioClipCount === 0 && memoryAudioBlobs.size > 0) {
-    for (const blob of memoryAudioBlobs.values()) {
+    for (const [recId, blob] of memoryAudioBlobs.entries()) {
       audioClipCount += 1;
-      if (blob && typeof blob.size === 'number') {
-        audioBytes += blob.size;
-      }
+      const sz = blob && typeof blob.size === 'number' ? blob.size : 0;
+      audioBytes += sz;
+      audioSizesById[recId] = sz;
     }
   }
 
+  let embeddingBytes = 0;
+  let embeddingCount = 0;
+  /** @type {Array<{ engine: string, count: number, dimensions: number, bytes: number }>} */
+  let embeddingByEngine = [];
+  try {
+    const vecStats = await getVectorCacheStorageStats();
+    embeddingBytes = vecStats.vectorBytes;
+    embeddingCount = vecStats.vectorCount;
+    embeddingByEngine = vecStats.byEngine;
+  } catch (_) {}
+
+  const coverPhotoBytes = base.coverDataUrlBytes;
+  const notePhotoBytes = base.notePhotoDataUrlBytes;
+  const photoBytes = coverPhotoBytes + notePhotoBytes;
+  const photoCount = coverPhotoCount + notePhotoCount;
+
   const catalogMetadataBytes = Math.max(
     0,
-    base.stateBytes - base.coverDataUrlBytes - customPresetArtBytes
+    base.stateBytes - coverPhotoBytes - notePhotoBytes - customPresetArtBytes
   );
-  const totalAppBytes = base.totalBytes + audioBytes;
+  const totalAppBytes = base.totalBytes + audioBytes + embeddingBytes;
 
   /** @type {string[]} */
   let cacheNames = [];
@@ -358,10 +411,18 @@ export async function getDetailedStorageBreakdown(state) {
   } catch (_) {}
 
   return {
-    coverPhotoBytes: base.coverDataUrlBytes,
+    coverPhotoBytes,
     coverPhotoCount,
+    notePhotoBytes,
+    notePhotoCount,
+    photoBytes,
+    photoCount,
     audioBytes,
     audioClipCount,
+    audioSizesById,
+    embeddingBytes,
+    embeddingCount,
+    embeddingByEngine,
     customPresetArtBytes,
     catalogMetadataBytes,
     auxLocalStorageBytes: base.auxBytes,
@@ -536,15 +597,22 @@ export function createSafeDefaultSettings(overrides = {}) {
           ? overrides.llmProvider
           : 'server-gemini',
       llmModel:
-        typeof overrides.llmModel === 'string' && overrides.llmModel.trim()
+        typeof overrides.llmModel === 'string' &&
+        overrides.llmModel.trim() &&
+        overrides.llmModel.trim() !== 'gemini-2.5-flash' &&
+        overrides.llmModel.trim() !== 'gemini-3.8-flash'
           ? overrides.llmModel.trim()
-          : 'gemini-2.5-flash',
+          : 'gemini-4-hydrogen',
       llmCloudflareUrl:
         typeof overrides.llmCloudflareUrl === 'string' ? overrides.llmCloudflareUrl.trim() : '',
       llmBaseUrl: typeof overrides.llmBaseUrl === 'string' ? overrides.llmBaseUrl.trim() : '',
       llmApiKey: typeof overrides.llmApiKey === 'string' ? overrides.llmApiKey.trim() : '',
       llmCustomPromptHint:
         typeof overrides.llmCustomPromptHint === 'string' ? overrides.llmCustomPromptHint.trim() : '',
+      llmPrompts: normalizeLlmPrompts(
+        overrides.llmPrompts,
+        cleanPromptTemplate || DEFAULT_LLM_PROMPTS.presetIllustration
+      ),
       enabledGiftStores: Array.isArray(overrides.enabledGiftStores)
         ? Array.from(
             new Set(
@@ -777,6 +845,14 @@ export function migrateState(state, referenceDate = new Date()) {
     ? state.books.map((book) => {
         if (!book || typeof book !== 'object') return book;
         const nextBook = { ...book };
+        if (book.language !== undefined) {
+          const normalizedLang = normalizeBookLanguage(book.language);
+          if (normalizedLang) {
+            nextBook.language = normalizedLang;
+          } else {
+            delete nextBook.language;
+          }
+        }
         if (book.userRatings && typeof book.userRatings === 'object') {
           /** @type {Record<string, number>} */
           const cleanRatings = {};
@@ -820,10 +896,19 @@ export function migrateState(state, referenceDate = new Date()) {
         }
         if (Array.isArray(book.bookNotes)) {
           const cleanNotes = book.bookNotes
-            .filter((n) => n && typeof n === 'object' && typeof n.text === 'string' && n.text.trim())
+            .filter(
+              (n) =>
+                n &&
+                typeof n === 'object' &&
+                ((typeof n.text === 'string' && n.text.trim().length > 0) ||
+                  (typeof n.imageDataUrl === 'string' && n.imageDataUrl.startsWith('data:image/')))
+            )
             .map((n) => ({
               id: String(n.id || `note_${book.id}`),
-              text: n.text.trim().slice(0, 1500),
+              text: typeof n.text === 'string' ? n.text.trim().slice(0, 1500) : '',
+              ...(typeof n.imageDataUrl === 'string' && n.imageDataUrl.startsWith('data:image/')
+                ? { imageDataUrl: n.imageDataUrl }
+                : {}),
               ...(typeof n.authorProfileId === 'string' && n.authorProfileId
                 ? { authorProfileId: n.authorProfileId }
                 : {}),
@@ -975,6 +1060,32 @@ export function migrateState(state, referenceDate = new Date()) {
     }
   }
 
+  /** @type {Record<string, { lastAutoQueryAt?: string }>} */
+  const normalizedQueryState = {};
+  const legacySettingsMap =
+    state.settings && typeof state.settings === 'object'
+      ? /** @type {Record<string, any>} */ (state.settings).discoveryQueryStateByProfile
+      : null;
+  const rawQueryStateSource =
+    state.discoveryQueryStateByProfile && typeof state.discoveryQueryStateByProfile === 'object'
+      ? state.discoveryQueryStateByProfile
+      : legacySettingsMap && typeof legacySettingsMap === 'object'
+        ? legacySettingsMap
+        : null;
+  if (rawQueryStateSource) {
+    for (const [pid, rawEntry] of Object.entries(rawQueryStateSource)) {
+      if (!pid || !rawEntry || typeof rawEntry !== 'object') continue;
+      const cleanPid = String(pid).trim();
+      const lastAutoQueryAt =
+        typeof rawEntry.lastAutoQueryAt === 'string' && rawEntry.lastAutoQueryAt.trim()
+          ? rawEntry.lastAutoQueryAt.trim()
+          : undefined;
+      if (cleanPid && lastAutoQueryAt) {
+        normalizedQueryState[cleanPid] = { lastAutoQueryAt };
+      }
+    }
+  }
+
   return {
     ...state,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -985,6 +1096,7 @@ export function migrateState(state, referenceDate = new Date()) {
     customPresets: normalizedCustomPresets,
     presetOverrides: normalizedPresetOverrides,
     notifications: normalizedNotifications,
+    discoveryQueryStateByProfile: normalizedQueryState,
     settings: safeSettings,
   };
 }

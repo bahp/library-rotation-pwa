@@ -115,10 +115,14 @@ async function executeGeminiSdkQuery(
     };
   }
 
-  const requestedModel = payload.model?.trim() || 'gemini-2.5-flash';
+  const rawRequested = payload.model?.trim() || '';
+  const requestedModel =
+    !rawRequested || rawRequested === 'gemini-2.5-flash' || rawRequested === 'gemini-3.8-flash'
+      ? 'gemini-4-hydrogen'
+      : rawRequested;
   const modelsToTry = [requestedModel];
-  if (requestedModel !== 'gemini-2.5-flash') {
-    modelsToTry.push('gemini-2.5-flash');
+  if (requestedModel !== 'gemini-4-hydrogen') {
+    modelsToTry.push('gemini-4-hydrogen');
   }
   if (!modelsToTry.includes('gemini-3.1-flash-lite')) {
     modelsToTry.push('gemini-3.1-flash-lite');
@@ -182,9 +186,12 @@ async function executeGeminiSdkQuery(
       const errorObj = err as { status?: number; code?: string | number; message?: string };
       const errMsg = String(errorObj?.message || err);
 
-      const isTemporaryCapacityOrTimeout =
+      const isTemporaryCapacityOrMissingModel =
+        errorObj?.status === 404 ||
         errorObj?.status === 503 ||
         errorObj?.status === 504 ||
+        errMsg.includes('404') ||
+        errMsg.includes('NOT_FOUND') ||
         errMsg.includes('503') ||
         errMsg.includes('504') ||
         errMsg.includes('UNAVAILABLE') ||
@@ -195,9 +202,9 @@ async function executeGeminiSdkQuery(
         errMsg.includes('timed out') ||
         errMsg.includes('ETIMEDOUT');
 
-      // If temporary capacity spike or timeout and we have another model candidate, try next model
-      if (isTemporaryCapacityOrTimeout && model !== modelsToTry[modelsToTry.length - 1]) {
-        console.log(`[llm-service] Model ${model} busy/timed out, automatically failing over to next model...`);
+      // If temporary capacity spike, timeout, or retired model 404 and another candidate exists, try next model
+      if (isTemporaryCapacityOrMissingModel && model !== modelsToTry[modelsToTry.length - 1]) {
+        console.log(`[llm-service] Model ${model} unavailable/timed out, failing over to next model...`);
         continue;
       }
       break;
@@ -273,7 +280,7 @@ async function executeProxyQuery(
         task: payload.task || 'custom',
         prompt: payload.prompt,
         systemInstruction: payload.systemInstruction,
-        model: payload.model || 'gemini-2.5-flash',
+        model: payload.model || 'gemini-4-hydrogen',
         jsonMode: payload.jsonMode !== false,
       }),
     });

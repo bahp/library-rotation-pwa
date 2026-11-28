@@ -248,7 +248,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
       : status === 'library'
         ? 'Loan'
         : status === 'interested'
-          ? 'Suggestion'
+          ? 'Discovery'
           : condition !== 'good'
             ? condition === 'torn'
               ? 'Torn'
@@ -505,7 +505,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
           data-cover-catalog-badge="saved"
           className={`${COVER_BADGE_SLOTS.catalogState.positionClass} px-1.5 py-0.5 rounded-[var(--radius-badge)] ${COVER_CATALOG_BADGE_STYLES.saved} text-[9px] font-bold tracking-wide shadow-2xs`}
         >
-          Saved
+          Discovery
         </span>
       );
     } else if (condition !== 'good') {

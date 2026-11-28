@@ -3,12 +3,39 @@ import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import {
+  BOOK_HIGHLIGHT_OPTIONS,
+  DESCRIPTION_FILTER_OPTIONS,
+  INTERACTIVE_BOOK_CATEGORIES,
+  MEDIA_MEMORY_OPTIONS,
+  MIN_STAR_OPTIONS,
+  RATING_SOURCE_OPTIONS,
+} from '../../features/catalog/library-filters.js';
+
+export type DescriptionFilterMode = 'all' | 'has-description' | 'missing-description';
+export type RatingSourceFilterMode = 'any' | 'yours' | 'google-books' | 'open-library';
 
 export interface LibraryFilterControlsProps {
   catalogFilter: string;
   setCatalogFilter: (filter: string) => void;
   selectedFormats: string[];
   setSelectedFormats: React.Dispatch<React.SetStateAction<string[]>>;
+  selectedInteractive: string[];
+  setSelectedInteractive: React.Dispatch<React.SetStateAction<string[]>>;
+  selectedMediaFilters: string[];
+  setSelectedMediaFilters: React.Dispatch<React.SetStateAction<string[]>>;
+  descriptionFilter: DescriptionFilterMode;
+  setDescriptionFilter: (mode: DescriptionFilterMode) => void;
+  minStars: number;
+  setMinStars: (stars: number) => void;
+  ratingSource: RatingSourceFilterMode;
+  setRatingSource: (src: RatingSourceFilterMode) => void;
+  selectedStages: string[];
+  setSelectedStages: React.Dispatch<React.SetStateAction<string[]>>;
+  selectedLanguages: string[];
+  setSelectedLanguages: React.Dispatch<React.SetStateAction<string[]>>;
+  selectedHighlights: string[];
+  setSelectedHighlights: React.Dispatch<React.SetStateAction<string[]>>;
   selectedThemes: string[];
   setSelectedThemes: React.Dispatch<React.SetStateAction<string[]>>;
   ownerFilter: string;
@@ -22,6 +49,7 @@ export interface LibraryFilterControlsProps {
   sortBy: string;
   setSortBy: (sort: string) => void;
   availableThemes: Array<{ tag: string; count: number }>;
+  availableLanguages: Array<{ code: string; label: string; count: number }>;
   ownerChoices: Array<{ key: string; label: string; initial: string; tone: string }>;
   effectiveOwners: string[];
 }
@@ -31,6 +59,22 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   setCatalogFilter,
   selectedFormats,
   setSelectedFormats,
+  selectedInteractive,
+  setSelectedInteractive,
+  selectedMediaFilters,
+  setSelectedMediaFilters,
+  descriptionFilter,
+  setDescriptionFilter,
+  minStars,
+  setMinStars,
+  ratingSource,
+  setRatingSource,
+  selectedStages,
+  setSelectedStages,
+  selectedLanguages,
+  setSelectedLanguages,
+  selectedHighlights,
+  setSelectedHighlights,
   selectedThemes,
   setSelectedThemes,
   ownerFilter,
@@ -44,6 +88,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   sortBy,
   setSortBy,
   availableThemes,
+  availableLanguages,
   ownerChoices,
   effectiveOwners,
 }) => {
@@ -55,7 +100,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
     { id: 'all', label: 'All Books' },
     { id: 'owned', label: 'Owned' },
     { id: 'wishlist', label: 'Wishlist' },
-    { id: 'interested', label: 'Suggestions' },
+    { id: 'interested', label: 'Discovery' },
     { id: 'loved', label: 'Loved' },
   ];
 
@@ -63,6 +108,16 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
     { id: 'board-book', label: 'Board Book' },
     { id: 'paperback', label: 'Paperback' },
     { id: 'hardcover', label: 'Hardcover' },
+  ];
+
+  const stageOptions = [
+    { id: 'board-toddler', label: 'Board (0–3)' },
+    { id: 'picture-book', label: 'Picture (3–6)' },
+    { id: 'early-reader', label: 'Early Reader (5–8)' },
+    { id: 'chapter-book', label: 'Chapter (7–12)' },
+    { id: 'middle-grade', label: 'Middle Grade' },
+    { id: 'teen-ya', label: 'Teen / YA' },
+    { id: 'adult', label: 'Adult' },
   ];
 
   const freshnessOptions = [
@@ -76,8 +131,14 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
 
   const sortOptions = [
     { id: 'default', label: 'Library Default' },
-    { id: 'longest-off-shelf', label: 'Longest Off-Shelf First' },
-    { id: 'recently-rotated', label: 'Recently Rotated First' },
+    { id: 'highest-rated', label: 'Highest Rated' },
+    { id: 'recently-added', label: 'Recently Added' },
+    ...(showRotationHistory
+      ? [
+          { id: 'longest-off-shelf', label: 'Longest Off-Shelf First' },
+          { id: 'recently-rotated', label: 'Recently Rotated First' },
+        ]
+      : []),
     { id: 'title', label: 'Title (A–Z)' },
   ];
 
@@ -87,18 +148,19 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
     { id: 'needs-care', label: 'Needs Care (Torn / Broken / Retired)' },
   ];
 
-  const toggleFormat = (fmt: string) => {
-    setSelectedFormats((prev) =>
-      prev.includes(fmt) ? prev.filter((f) => f !== fmt) : [...prev, fmt]
-    );
-  };
-
-  const toggleTheme = (thm: string) => {
-    setSelectedThemes((prev) => {
-      const lower = thm.toLowerCase();
-      return prev.some((t) => t.toLowerCase() === lower)
-        ? prev.filter((t) => t.toLowerCase() !== lower)
-        : [...prev, thm];
+  const toggleItem = (
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    val: string,
+    caseInsensitive = false
+  ) => {
+    setter((prev) => {
+      if (caseInsensitive) {
+        const lower = val.toLowerCase();
+        return prev.some((x) => x.toLowerCase() === lower)
+          ? prev.filter((x) => x.toLowerCase() !== lower)
+          : [...prev, val];
+      }
+      return prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val];
     });
   };
 
@@ -176,7 +238,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
         </div>
       </section>
 
-      {/* Group 2: Format / Type (Multi-select) */}
+      {/* Group 2: Format / Binding (Multi-select) */}
       <section
         aria-labelledby="filter-group-format"
         className="pt-4 border-t border-edge-subtle space-y-2"
@@ -200,7 +262,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="toggle-library-format"
                 data-format={fmt.id}
                 aria-pressed={active ? 'true' : 'false'}
-                onClick={() => toggleFormat(fmt.id)}
+                onClick={() => toggleItem(setSelectedFormats, fmt.id)}
                 className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg shadow-2xs'
@@ -214,7 +276,192 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
         </div>
       </section>
 
-      {/* Group 3: Owner / Reader */}
+      {/* Group 3: Interactive & Sensory Features */}
+      <section
+        aria-labelledby="filter-group-interactive"
+        className="pt-4 border-t border-edge-subtle space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3
+            id="filter-group-interactive"
+            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          >
+            Interactive &amp; Sensory
+          </h3>
+          <span className="text-[11px] text-ink-muted">Multi-select</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {INTERACTIVE_BOOK_CATEGORIES.map((feat) => {
+            const active = selectedInteractive.includes(feat.id);
+            return (
+              <button
+                key={feat.id}
+                type="button"
+                data-action="toggle-library-interactive"
+                data-interactive={feat.id}
+                aria-pressed={active ? 'true' : 'false'}
+                onClick={() => toggleItem(setSelectedInteractive, feat.id)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                {feat.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Group 4: Family Memories & Media */}
+      <section
+        aria-labelledby="filter-group-media"
+        className="pt-4 border-t border-edge-subtle space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3
+            id="filter-group-media"
+            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          >
+            Memories &amp; Media
+          </h3>
+          <span className="text-[11px] text-ink-muted">Multi-select</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {MEDIA_MEMORY_OPTIONS.map((opt) => {
+            const active = selectedMediaFilters.includes(opt.id);
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-action="toggle-library-media"
+                data-media={opt.id}
+                aria-pressed={active ? 'true' : 'false'}
+                onClick={() => toggleItem(setSelectedMediaFilters, opt.id)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Group 5: Star Ratings (Family vs Google Books / Open Library) */}
+      <section
+        aria-labelledby="filter-group-stars"
+        className="pt-4 border-t border-edge-subtle space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3
+            id="filter-group-stars"
+            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          >
+            Stars &amp; Ratings
+          </h3>
+          {(minStars > 0 || ratingSource !== 'any') && (
+            <button
+              type="button"
+              onClick={() => {
+                setMinStars(0);
+                setRatingSource('any');
+              }}
+              className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {MIN_STAR_OPTIONS.map((opt) => {
+            const active = minStars === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-action="set-library-min-stars"
+                data-stars={opt.value}
+                aria-pressed={active ? 'true' : 'false'}
+                onClick={() => setMinStars(opt.value)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="space-y-1">
+          <p className="text-[10px] font-medium text-ink-muted">Rating Source</p>
+          <div className="flex flex-wrap gap-1.5">
+            {RATING_SOURCE_OPTIONS.map((src) => {
+              const active = ratingSource === src.id;
+              return (
+                <button
+                  key={src.id}
+                  type="button"
+                  data-action="set-library-rating-source"
+                  data-rating-source={src.id}
+                  aria-pressed={active ? 'true' : 'false'}
+                  onClick={() => setRatingSource(src.id)}
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                  }`}
+                >
+                  {src.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Group 6: Description & Catalog Details */}
+      <section
+        aria-labelledby="filter-group-description"
+        className="pt-4 border-t border-edge-subtle space-y-2"
+      >
+        <h3
+          id="filter-group-description"
+          className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+        >
+          Description
+        </h3>
+        <div className="flex flex-wrap gap-1.5">
+          {DESCRIPTION_FILTER_OPTIONS.map((opt) => {
+            const active = descriptionFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-action="set-library-description-filter"
+                data-description-filter={opt.id}
+                aria-pressed={active ? 'true' : 'false'}
+                onClick={() => setDescriptionFilter(opt.id)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Group 7: Owner / Reader */}
       <section
         aria-labelledby="filter-group-owner"
         className="pt-4 border-t border-edge-subtle space-y-2"
@@ -276,7 +523,124 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
         </div>
       </section>
 
-      {/* Group 4: Themes & Topics */}
+      {/* Group 8: Reading Stage */}
+      <section
+        aria-labelledby="filter-group-stage"
+        className="pt-4 border-t border-edge-subtle space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3
+            id="filter-group-stage"
+            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          >
+            Reading Stage
+          </h3>
+          <span className="text-[11px] text-ink-muted">Multi-select</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {stageOptions.map((st) => {
+            const active = selectedStages.includes(st.id);
+            return (
+              <button
+                key={st.id}
+                type="button"
+                data-action="toggle-library-stage"
+                data-stage={st.id}
+                aria-pressed={active ? 'true' : 'false'}
+                onClick={() => toggleItem(setSelectedStages, st.id)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                {st.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Group 9: Language (when multiple languages exist) */}
+      {availableLanguages.length > 1 && (
+        <section
+          aria-labelledby="filter-group-language"
+          className="pt-4 border-t border-edge-subtle space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              id="filter-group-language"
+              className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+            >
+              Language
+            </h3>
+            <span className="text-[11px] text-ink-muted">Multi-select</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {availableLanguages.map((lang) => {
+              const active = selectedLanguages.includes(lang.code);
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  data-action="toggle-library-language"
+                  data-language={lang.code}
+                  aria-pressed={active ? 'true' : 'false'}
+                  onClick={() => toggleItem(setSelectedLanguages, lang.code)}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                  }`}
+                >
+                  <span>{lang.label}</span>
+                  <span className="text-[10px] font-mono-tabular opacity-75">{lang.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Group 10: Quick Library Highlights */}
+      <section
+        aria-labelledby="filter-group-highlights"
+        className="pt-4 border-t border-edge-subtle space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3
+            id="filter-group-highlights"
+            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+          >
+            Quick Highlights
+          </h3>
+          <span className="text-[11px] text-ink-muted">Multi-select</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {BOOK_HIGHLIGHT_OPTIONS.map((hl) => {
+            const active = selectedHighlights.includes(hl.id);
+            return (
+              <button
+                key={hl.id}
+                type="button"
+                data-action="toggle-library-highlight"
+                data-highlight={hl.id}
+                aria-pressed={active ? 'true' : 'false'}
+                onClick={() => toggleItem(setSelectedHighlights, hl.id)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                {hl.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Group 11: Themes & Topics */}
       {availableThemes.length > 0 && (
         <section
           aria-labelledby="filter-group-themes"
@@ -303,7 +667,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   data-action="toggle-library-theme"
                   data-theme-tag={item.tag}
                   aria-pressed={active ? 'true' : 'false'}
-                  onClick={() => toggleTheme(item.tag)}
+                  onClick={() => toggleItem(setSelectedThemes, item.tag, true)}
                   className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-primary text-primary-fg shadow-2xs'
@@ -319,80 +683,79 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
         </section>
       )}
 
-      {/* Group 5: Freshness & Group 6: Sort Order */}
+      {/* Group 12: Freshness (when Rotation History enabled) */}
       {showRotationHistory && (
-        <>
-          <section
-            aria-labelledby="filter-group-freshness"
-            className="pt-4 border-t border-edge-subtle space-y-2"
+        <section
+          aria-labelledby="filter-group-freshness"
+          className="pt-4 border-t border-edge-subtle space-y-2"
+        >
+          <h3
+            id="filter-group-freshness"
+            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
           >
-            <h3
-              id="filter-group-freshness"
-              className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-            >
-              Shelf Freshness
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {freshnessOptions.map((opt) => {
-                const active = freshnessFilter === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-action="set-library-freshness"
-                    data-freshness={opt.id}
-                    aria-pressed={active ? 'true' : 'false'}
-                    onClick={() => setFreshnessFilter(opt.id)}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-primary text-primary-fg shadow-2xs'
-                        : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section
-            aria-labelledby="filter-group-sort"
-            className="pt-4 border-t border-edge-subtle space-y-2"
-          >
-            <h3
-              id="filter-group-sort"
-              className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-            >
-              Sort Order
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {sortOptions.map((opt) => {
-                const active = sortBy === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-action="set-library-sort"
-                    data-sort={opt.id}
-                    aria-pressed={active ? 'true' : 'false'}
-                    onClick={() => setSortBy(opt.id)}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-primary text-primary-fg shadow-2xs'
-                        : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        </>
+            Shelf Freshness
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {freshnessOptions.map((opt) => {
+              const active = freshnessFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-action="set-library-freshness"
+                  data-freshness={opt.id}
+                  aria-pressed={active ? 'true' : 'false'}
+                  onClick={() => setFreshnessFilter(opt.id)}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
-      {/* Group 7: Book Care / Condition */}
+      {/* Group 13: Sort Order */}
+      <section
+        aria-labelledby="filter-group-sort"
+        className="pt-4 border-t border-edge-subtle space-y-2"
+      >
+        <h3
+          id="filter-group-sort"
+          className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+        >
+          Sort Order
+        </h3>
+        <div className="flex flex-wrap gap-1.5">
+          {sortOptions.map((opt) => {
+            const active = sortBy === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-action="set-library-sort"
+                data-sort={opt.id}
+                aria-pressed={active ? 'true' : 'false'}
+                onClick={() => setSortBy(opt.id)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Group 14: Book Care / Condition */}
       <section
         aria-labelledby="filter-group-condition"
         className="pt-4 border-t border-edge-subtle space-y-2"

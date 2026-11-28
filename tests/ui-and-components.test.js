@@ -23,6 +23,17 @@ import { resolveBookCardTintHex } from '../src/features/catalog/cover-color-extr
 import { getBookUserRating, resolveBookTagOrigin } from '../src/types/models.js';
 import { normalizeGoogleBooksItem } from '../src/features/catalog/normalizer.js';
 import { SUPPORTED_LANGUAGES, t } from '../src/config/i18n.js';
+import {
+  bookHasAttachedImages,
+  bookHasComments,
+  bookHasDescription,
+  bookHasVoiceNotes,
+  bookIsInSeries,
+  matchesInteractiveFeature,
+  matchesStarRatingFilter,
+  resolveBookCommunityRatingProvider,
+  resolveSortableBookRating,
+} from '../src/features/catalog/library-filters.js';
 
 const DEFAULT_PWA_STATUS = {
   isInstallable: false,
@@ -470,5 +481,150 @@ describe('UI & Components Suite', () => {
 
     const invalidDomain = createSafeDefaultSettings({ amazonDomain: 'evil.example' });
     assert.equal(invalidDomain.amazonDomain, 'amazon.com');
+  });
+
+  it('Library filter helpers match comments, voice notes, attached photos, descriptions, series, interactive categories, and star rating sources', () => {
+    /** @type {import('../src/types/models.js').Book} */
+    const noteWithImageBook = {
+      id: 'b1',
+      isbn13: '9780140504200',
+      spineColor: 'teal',
+      addedAt: '2026-01-01T00:00:00.000Z',
+      sources: [],
+      title: 'Where Is Spot? (Spot, Book 1)',
+      authors: ['Eric Hill'],
+      format: 'board-book',
+      readingStage: 'board-toddler',
+      tags: ['lift-the-flap', 'animals'],
+      description: 'Lift the flaps to discover friendly farm animals.',
+      bookNotes: [
+        {
+          id: 'n1',
+          text: 'Loved opening every single flap before bedtime.',
+          imageDataUrl: 'data:image/png;base64,AAA',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      recordings: [
+        {
+          id: 'r1',
+          durationSec: 6.5,
+          mimeType: 'audio/webm',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      userRatings: { reader_1: 5, reader_2: 3 },
+      averageRating: 4.2,
+      averageRatingProvider: 'google-books',
+    };
+
+    /** @type {import('../src/types/models.js').Book} */
+    const soundAndSliderBook = {
+      id: 'b2',
+      isbn13: '9781474940009',
+      spineColor: 'amber',
+      addedAt: '2026-01-01T00:00:00.000Z',
+      title: 'Noisy Woodland Push and Pull Sliders',
+      authors: ['Sam Taplin'],
+      format: 'board-book',
+      readingStage: 'board-toddler',
+      tags: ['woodland'],
+      description: 'Press the button sound book with tactile furry patches and peek-through holes.',
+      seriesName: 'Little Sounds',
+      averageRating: 4.6,
+      sources: [{ provider: 'open-library', fetchedAt: '2026-01-01T00:00:00.000Z' }],
+    };
+
+    /** @type {import('../src/types/models.js').Book} */
+    const plainBook = {
+      id: 'b3',
+      isbn13: '9780000000003',
+      spineColor: 'sage',
+      addedAt: '2026-01-01T00:00:00.000Z',
+      sources: [],
+      title: 'Quiet Picture Story',
+      authors: ['Jane Writer'],
+      format: 'hardcover',
+      readingStage: 'picture-book',
+      tags: ['bedtime'],
+      notes: '  ',
+      description: '',
+    };
+
+    assert.equal(bookHasComments(noteWithImageBook), true);
+    assert.equal(bookHasComments(plainBook), false);
+    assert.equal(bookHasVoiceNotes(noteWithImageBook), true);
+    assert.equal(bookHasVoiceNotes(soundAndSliderBook), false);
+    assert.equal(bookHasAttachedImages(noteWithImageBook), true);
+    assert.equal(bookHasAttachedImages(plainBook), false);
+
+    assert.equal(bookHasDescription(noteWithImageBook), true);
+    assert.equal(bookHasDescription(plainBook), false);
+    assert.equal(bookIsInSeries(noteWithImageBook), true);
+    assert.equal(bookIsInSeries(soundAndSliderBook), true);
+    assert.equal(bookIsInSeries(plainBook), false);
+
+    assert.equal(matchesInteractiveFeature(noteWithImageBook, 'lift-the-flap'), true);
+    assert.equal(matchesInteractiveFeature(noteWithImageBook, 'any-interactive'), true);
+    assert.equal(matchesInteractiveFeature(soundAndSliderBook, 'sound-music-book'), true);
+    assert.equal(matchesInteractiveFeature(soundAndSliderBook, 'slide-and-see'), true);
+    assert.equal(matchesInteractiveFeature(soundAndSliderBook, 'touch-and-feel'), true);
+    assert.equal(matchesInteractiveFeature(soundAndSliderBook, 'search-and-find'), true);
+    assert.equal(matchesInteractiveFeature(plainBook, 'any-interactive'), false);
+
+    assert.equal(resolveBookCommunityRatingProvider(noteWithImageBook), 'google-books');
+    assert.equal(resolveBookCommunityRatingProvider(soundAndSliderBook), 'open-library');
+
+    assert.equal(
+      matchesStarRatingFilter(noteWithImageBook, {
+        minStars: 4.5,
+        ratingSource: 'yours',
+        profileId: 'reader_1',
+      }),
+      true
+    );
+    assert.equal(
+      matchesStarRatingFilter(noteWithImageBook, {
+        minStars: 4,
+        ratingSource: 'yours',
+        profileId: 'reader_2',
+      }),
+      false
+    );
+    assert.equal(
+      matchesStarRatingFilter(noteWithImageBook, {
+        minStars: 4,
+        ratingSource: 'google-books',
+        profileId: 'reader_1',
+      }),
+      true
+    );
+    assert.equal(
+      matchesStarRatingFilter(noteWithImageBook, {
+        minStars: 4,
+        ratingSource: 'open-library',
+        profileId: 'reader_1',
+      }),
+      false
+    );
+    assert.equal(
+      matchesStarRatingFilter(soundAndSliderBook, {
+        minStars: 4.5,
+        ratingSource: 'open-library',
+        profileId: 'reader_1',
+      }),
+      true
+    );
+    assert.equal(
+      matchesStarRatingFilter(plainBook, {
+        minStars: 3,
+        ratingSource: 'any',
+        profileId: 'reader_1',
+      }),
+      false
+    );
+
+    assert.equal(resolveSortableBookRating(noteWithImageBook, 'reader_1'), 5);
+    assert.equal(resolveSortableBookRating(soundAndSliderBook, 'reader_1'), 4.6);
   });
 });

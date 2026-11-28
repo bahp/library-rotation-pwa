@@ -354,9 +354,9 @@ const ICON_LEGEND_GROUPS: LegendGroup[] = [
       },
       {
         id: 'sparkles',
-        label: 'Sparkles — New / Suggestions / AI Tags',
+        label: 'Sparkles — New / Discovery / AI Tags',
         description:
-          'Highlights never-rotated “New” books, age-matched suggestions on Home, or smart topic tagging.',
+          'Highlights never-rotated “New” books, age-matched discovery picks on Home, or smart topic tagging.',
         where: 'Cover badge · Home · Library',
         renderPreview: () => (
           <span className="w-9 h-9 rounded-lg bg-surface-subtle border border-edge text-primary flex items-center justify-center">

@@ -398,7 +398,7 @@ export const Header: React.FC = () => {
             ? 'Library'
             : status === 'wishlist'
               ? 'Wishlist'
-              : 'Suggestions'
+              : 'Discovery'
         }`,
         'success'
       );
@@ -481,7 +481,7 @@ export const Header: React.FC = () => {
             : 'bg-surface border-b border-edge-subtle'
         } pt-safe px-safe transition-[left,background-color,border-color] duration-200 ease-out`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-4">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-4">
           {/* Zone 1 (Mobile/Tablet): Bunko / Theme Emblem + Wordmark + Tagline or Household */}
           <a
             href="#/home"
@@ -509,7 +509,7 @@ export const Header: React.FC = () => {
           {/* Zone 1 (Desktop lg+): Global Live Search Bar + QR Scanner + Manual Add */}
           <div
             ref={desktopSearchWrapperRef}
-            className="hidden lg:flex items-center gap-1.5 flex-1 max-w-xl relative"
+            className="hidden lg:flex items-center gap-1.5 flex-1 max-w-xl xl:max-w-2xl relative"
           >
             <form
               onSubmit={handleSearchSubmit}
@@ -730,7 +730,7 @@ export const Header: React.FC = () => {
                               : matchedStatus === 'library'
                                 ? 'Loan'
                                 : matchedStatus === 'interested'
-                                  ? 'Suggestion'
+                                  ? 'Discovery'
                                   : 'In Library';
                           const openEntry = () => {
                             setIsDesktopDropdownOpen(false);

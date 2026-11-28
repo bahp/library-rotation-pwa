@@ -7,6 +7,7 @@
 import {
   getBookUserRating,
   isBookRotatable,
+  normalizeBookLanguageList,
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import {
@@ -16,6 +17,7 @@ import {
 import { countRotationsSinceLastSeen } from '../rotations/usage-insights.js';
 import { normalizeMatchingWeights } from '../../config/defaults.js';
 import { isBookDiscardedForProfile } from './discovery-engine.js';
+import { extractSeriesNameFromTitle } from '../catalog/normalizer.js';
 
 /**
  * @typedef {Object} ScoreFactorBreakdown
@@ -1030,6 +1032,78 @@ export function getMoreByAuthorShelf(input) {
 }
 
 /**
+ * Extracts top loved/wishlisted/high-rated series and authors from a reader's library
+ * so Home external discovery shelves can hunt for missing series installments and author works.
+ *
+ * @param {import('../../types/models.js').Book[]} books
+ * @param {import('../../types/models.js').ChildProfile | null | undefined} profile
+ * @returns {{
+ *   topSeries: { seriesName: string, anchorBook: import('../../types/models.js').Book, score: number } | null,
+ *   topAuthor: { author: string, anchorBook: import('../../types/models.js').Book, score: number } | null
+ * }}
+ */
+export function getSeriesAndAuthorTargets(books, profile) {
+  /** @type {Map<string, { seriesName: string, anchorBook: import('../../types/models.js').Book, score: number }>} */
+  const seriesMap = new Map();
+  /** @type {Map<string, { author: string, anchorBook: import('../../types/models.js').Book, score: number }>} */
+  const authorMap = new Map();
+
+  for (const book of books || []) {
+    if (isBookDiscardedForProfile(book, profile?.id)) continue;
+    const status = normalizeCollectionStatus(book.collectionStatus);
+    if (status === 'interested') continue;
+
+    const rating = profile ? (getBookUserRating(book, profile.id) ?? 0) : 0;
+    const isLoved = book.loved === true;
+    const isWishlist = status === 'wishlist';
+    if (!isLoved && rating < 4 && !isWishlist) continue;
+
+    const weight = (isLoved ? 28 : 0) + (rating >= 4 ? rating * 5 : 0) + (isWishlist ? 18 : 0);
+
+    const rawSeries = String(
+      book.seriesName || extractSeriesNameFromTitle(book.title) || ''
+    ).trim();
+    if (rawSeries && rawSeries.length >= 3) {
+      const sKey = rawSeries.toLowerCase();
+      const prev = seriesMap.get(sKey);
+      if (!prev || prev.score < weight) {
+        seriesMap.set(sKey, {
+          seriesName: rawSeries,
+          anchorBook: book,
+          score: (prev?.score || 0) + weight,
+        });
+      } else {
+        prev.score += weight;
+      }
+    }
+
+    for (const rawAuthor of book.authors || []) {
+      const cleanAuthor = String(rawAuthor || '').trim();
+      const aKey = cleanAuthor.toLowerCase();
+      if (!aKey || aKey === 'unknown author' || aKey === 'unknown') continue;
+      const prev = authorMap.get(aKey);
+      if (!prev) {
+        authorMap.set(aKey, {
+          author: cleanAuthor,
+          anchorBook: book,
+          score: weight,
+        });
+      } else {
+        prev.score += weight;
+        if (weight > 28) prev.anchorBook = book;
+      }
+    }
+  }
+
+  const topSeries =
+    [...seriesMap.values()].sort((a, b) => b.score - a.score)[0] || null;
+  const topAuthor =
+    [...authorMap.values()].sort((a, b) => b.score - a.score)[0] || null;
+
+  return { topSeries, topAuthor };
+}
+
+/**
  * Surfaces owned books in a specific non-English language present in the household catalog
  * (e.g. "In Spanish Today", "In Italian Today"), rotating daily if multiple languages exist.
  *
@@ -1058,11 +1132,13 @@ export function getLanguageShelf(input) {
   const byLanguage = new Map();
   for (const book of books) {
     if (!isBookOwnedAndRotatable(book) || isBookDiscardedForProfile(book, profile.id)) continue;
-    const rawLang = String(book.language || '').trim().toLowerCase();
-    if (!rawLang || rawLang === 'english' || rawLang === 'en') continue;
-    const bucket = byLanguage.get(rawLang) || [];
-    bucket.push(book);
-    byLanguage.set(rawLang, bucket);
+    const langs = normalizeBookLanguageList(book.language);
+    for (const rawLang of langs) {
+      if (!rawLang || rawLang === 'english') continue;
+      const bucket = byLanguage.get(rawLang) || [];
+      bucket.push(book);
+      byLanguage.set(rawLang, bucket);
+    }
   }
 
   const eligibleLangs = [...byLanguage.entries()]
@@ -1515,6 +1591,45 @@ export function planHomeDiscoveryShelves(input) {
     },
     76
   );
+
+  // Missing books from a loved / wishlisted series & more books by favorite author
+  const { topSeries, topAuthor } = getSeriesAndAuthorTargets(books, profile);
+
+  if (topSeries) {
+    registerExternalCandidate(
+      {
+        key: `ext-discover-series-${topSeries.seriesName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        title: `More from the ${topSeries.seriesName} Series`,
+        subtitle: 'Missing installments & companion stories',
+        badgeText: 'Series',
+        intent: 'series',
+        seriesName: topSeries.seriesName,
+        anchorBookId: topSeries.anchorBook.id,
+        topic: topSeries.seriesName,
+        size: 'regular',
+        contextReason: `From your ${topSeries.seriesName} interest`,
+      },
+      74
+    );
+  }
+
+  if (topAuthor) {
+    registerExternalCandidate(
+      {
+        key: `ext-discover-author-${topAuthor.author.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        title: `Discover More by ${topAuthor.author}`,
+        subtitle: 'Books outside your shelf by a favorite author',
+        badgeText: 'Author',
+        intent: 'author',
+        author: topAuthor.author,
+        anchorBookId: topAuthor.anchorBook.id,
+        topic: topAuthor.author,
+        size: 'regular',
+        contextReason: `Loved author: ${topAuthor.author}`,
+      },
+      69
+    );
+  }
 
   // External anchor similarity shelf ("Discover Books Like ...")
   if (topLovedBook) {

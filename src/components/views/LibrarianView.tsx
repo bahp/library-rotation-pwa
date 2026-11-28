@@ -47,7 +47,7 @@ export const LibrarianView: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-3xl mx-auto space-y-8 pb-8">
+    <div className="w-full space-y-8 pb-8">
       {/* Editorial Header */}
       <header className="space-y-2.5 pt-1">
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">

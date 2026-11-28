@@ -22,8 +22,16 @@ import {
   resolveEffectiveThemeConfig,
   resolveBookCardDisplayConfig,
 } from '../../config/index.js';
-import { clearVectorCache } from '../../features/tagging/vector-store.js';
-import { DEFAULT_PRESET_ILLUSTRATION_PROMPT } from '../../config/defaults.js';
+import {
+  clearVectorCache,
+  clearVectorCacheByEngine,
+} from '../../features/tagging/vector-store.js';
+import {
+  DEFAULT_LLM_PROMPTS,
+  DEFAULT_PRESET_ILLUSTRATION_PROMPT,
+  LLM_PROMPT_CATALOG,
+  createDefaultLlmPrompts,
+} from '../../config/defaults.js';
 import {
   BookCoverCard,
   BookCoverGrid,
@@ -59,6 +67,7 @@ import {
   estimateAppStorageUsage,
   getDetailedStorageBreakdown,
   formatStorageBytes,
+  deleteBookAudioBlob,
 } from '../../core/storage.js';
 import { FIELD_HELP_COPY } from '../../ui/components/field-help.js';
 import { GOOGLE_CLOUD_CONSOLE_CREDENTIALS_URL } from '../../ui/components/welcome-setup-modal.js';
@@ -77,6 +86,7 @@ import {
 } from './settings/SettingsInfoSections.js';
 import { QueryUsageSubView } from './settings/QueryUsageSubView.js';
 import { MatchingRulesSubView } from './settings/MatchingRulesSubView.js';
+import { StorageMediaSheet, type StorageMediaMode } from './settings/StorageMediaSheet.js';
 import { queryLogger } from '../../features/telemetry/query-logger.js';
 import { ArtworkPickerModal } from '../presets/ArtworkPickerModal.js';
 import {
@@ -125,7 +135,7 @@ const CLOUDFLARE_WORKER_SAMPLE_SCRIPT = [
   '    try {',
   '      const body = await request.json();',
   "      const apiKey = env.GEMINI_API_KEY || request.headers.get('x-api-key');",
-  "      const model = body.model || 'gemini-2.5-flash';",
+  "      const model = body.model || 'gemini-4-hydrogen';",
   "      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey || '');",
   '',
   '      const res = await fetch(url, {',
@@ -190,6 +200,7 @@ export const SettingsView: React.FC = () => {
     navigate,
     activeProfile,
     hasQaSnapshot,
+    setInspectedBookId,
     setIsWelcomeModalOpen,
     t,
   } = useApp();
@@ -299,12 +310,22 @@ export const SettingsView: React.FC = () => {
   );
   const [llmCloudflareUrl, setLlmCloudflareUrl] = useState(state.settings.llmCloudflareUrl || '');
   const [llmBaseUrl, setLlmBaseUrl] = useState(state.settings.llmBaseUrl || '');
-  const [llmModel, setLlmModel] = useState(state.settings.llmModel || 'gemini-2.5-flash');
+  const [llmModel, setLlmModel] = useState(state.settings.llmModel || 'gemini-4-hydrogen');
   const [llmApiKey, setLlmApiKey] = useState(state.settings.llmApiKey || '');
   const [showLlmApiKey, setShowLlmApiKey] = useState(false);
   const [llmCustomPromptHint, setLlmCustomPromptHint] = useState(
     state.settings.llmCustomPromptHint || ''
   );
+  const [llmPromptsDraft, setLlmPromptsDraft] = useState<Record<string, string>>(() => ({
+    ...createDefaultLlmPrompts(),
+    ...(state.settings.llmPrompts || {}),
+  }));
+  useEffect(() => {
+    setLlmPromptsDraft({
+      ...createDefaultLlmPrompts(),
+      ...(state.settings.llmPrompts || {}),
+    });
+  }, [state.settings.llmPrompts]);
   const [testingLlm, setTestingLlm] = useState(false);
   const [llmReport, setLlmReport] = useState('');
   const [llmTone, setLlmTone] = useState<'idle' | 'success' | 'error'>('idle');
@@ -334,6 +355,8 @@ export const SettingsView: React.FC = () => {
 
   // Storage and sync metrics
   const storageUsage = useMemo(() => estimateAppStorageUsage(state), [state]);
+  const [storageRefreshTick, setStorageRefreshTick] = useState(0);
+  const [storageMediaMode, setStorageMediaMode] = useState<StorageMediaMode>(null);
   const [detailedStorage, setDetailedStorage] = useState<Awaited<
     ReturnType<typeof getDetailedStorageBreakdown>
   > | null>(null);
@@ -351,7 +374,7 @@ export const SettingsView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeSection, state]);
+  }, [activeSection, state, storageRefreshTick]);
   const adapterDiagnostics = useMemo(
     () => store.getTaggingService().getAdapterDiagnostics(state.settings),
     [store, state.settings]
@@ -796,6 +819,21 @@ export const SettingsView: React.FC = () => {
     store.notify('Saved AI Assistant connection preferences.', 'success');
   };
 
+  const handleSaveLlmPrompts = async () => {
+    await store.updateSettings({
+      llmPrompts: llmPromptsDraft,
+    });
+    store.notify('Saved AI prompt instructions.', 'success');
+  };
+
+  const handleResetSingleLlmPrompt = async (promptId: string) => {
+    const fallback = (DEFAULT_LLM_PROMPTS as Record<string, string>)[promptId] || '';
+    const next = { ...llmPromptsDraft, [promptId]: fallback };
+    setLlmPromptsDraft(next);
+    await store.updateSettings({ llmPrompts: next });
+    store.notify('Restored default prompt.', 'info');
+  };
+
   const handleTestLlm = async () => {
     setTestingLlm(true);
     setLlmReport('');
@@ -955,15 +993,36 @@ export const SettingsView: React.FC = () => {
     });
   };
 
+  const [clearingEngine, setClearingEngine] = useState<string | null>(null);
+
   const handleClearVectorCache = async () => {
     setClearingVectorCache(true);
     try {
       await clearVectorCache();
+      setStorageRefreshTick((v) => v + 1);
       store.notify('Cleared local semantic vector cache. Vectors will rebuild automatically.', 'info');
     } catch {
       store.notify('Could not clear local vector cache.', 'error');
     } finally {
       setClearingVectorCache(false);
+    }
+  };
+
+  const handleClearVectorEngine = async (engine: string) => {
+    setClearingEngine(engine);
+    try {
+      const removedCount = await clearVectorCacheByEngine(engine);
+      setStorageRefreshTick((v) => v + 1);
+      store.notify(
+        removedCount > 0
+          ? `Cleared ${removedCount} cached ${engine} ${removedCount === 1 ? 'vector' : 'vectors'}.`
+          : `No cached ${engine} vectors found.`,
+        'info'
+      );
+    } catch {
+      store.notify(`Could not clear cached ${engine} vectors.`, 'error');
+    } finally {
+      setClearingEngine(null);
     }
   };
 
@@ -1006,6 +1065,7 @@ export const SettingsView: React.FC = () => {
       if (typeof window !== 'undefined' && 'caches' in window) {
         await window.caches.delete('book-cover-thumbnails');
       }
+      setStorageRefreshTick((v) => v + 1);
       store.notify(
         'Cleared cached offline cover thumbnails. Your library & profiles are untouched.',
         'info'
@@ -3973,13 +4033,14 @@ export const SettingsView: React.FC = () => {
                           onChange={(e) => setLlmModel(e.target.value)}
                           className="w-full h-11 px-3 rounded-lg bg-canvas border border-edge text-xs font-semibold text-ink focus:outline-2 focus:outline-primary"
                         >
-                          <option value="gemini-2.5-flash">
-                            gemini-2.5-flash (Recommended · Fast &amp; Reliable)
+                          <option value="gemini-4-hydrogen">
+                            gemini-4-hydrogen (Recommended · Fast &amp; Balanced)
                           </option>
                           <option value="gemini-3.1-flash-lite">
                             gemini-3.1-flash-lite (Ultra low latency)
                           </option>
-                          <option value="gemini-3.8-flash">gemini-3.8-flash (Gemini 3)</option>
+                          <option value="gemini-4-neon">gemini-4-neon (Gemini 4 Reasoning)</option>
+                          <option value="gemini-4-argon">gemini-4-argon (Gemini 4 Flagship)</option>
                         </select>
                       </div>
                     )}
@@ -4103,15 +4164,89 @@ export const SettingsView: React.FC = () => {
                     <p className="font-semibold text-ink">
                       Quota-Conscious Design:
                     </p>
-                    <p>
-                      All queries use compact, token-minimized prompts and cache recommendations locally.
-                      If you encounter a <code>RESOURCE_EXHAUSTED (429)</code> quota error, simply wait
-                      60 seconds for the free tier per-minute window to reset, or deploy the Cloudflare
-                      Worker above for dedicated quota.
-                    </p>
+                      <p>
+                        All queries use compact, token-minimized prompts and cache recommendations locally.
+                        If you encounter a <code>RESOURCE_EXHAUSTED (429)</code> quota error, simply wait
+                        60 seconds for the free tier per-minute window to reset, or deploy the Cloudflare
+                        Worker above for dedicated quota.
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </section>
+
+                  {/* Configured AI Prompts & Purpose Audit */}
+                  <details className="group rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5">
+                    <summary className="cursor-pointer list-none min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-primary">
+                      <span>AI Prompts &amp; Query Efficiency ({LLM_PROMPT_CATALOG.length} active templates)</span>
+                      <span className="text-ink-secondary transition-transform group-open:rotate-180">
+                        <Icon name="chevronDown" className="w-4 h-4" />
+                      </span>
+                    </summary>
+
+                    <div className="pt-3 mt-2 border-t border-edge-subtle space-y-3">
+                      <p className="text-[11px] text-ink-secondary leading-relaxed">
+                        Tagging, reading-stage estimation, key takeaways, and series detection are consolidated into a single request so AI features stay fast and low-quota. Customize any prompt below or restore its default.
+                      </p>
+
+                      <div className="space-y-3">
+                        {LLM_PROMPT_CATALOG.map((item) => {
+                          const defaultVal =
+                            (DEFAULT_LLM_PROMPTS as Record<string, string>)[item.id] || '';
+                          const currentVal = llmPromptsDraft[item.id] ?? defaultVal;
+                          const isModified = currentVal.trim() !== defaultVal.trim();
+                          return (
+                            <div
+                              key={item.id}
+                              data-prompt-editor={item.id}
+                              className="rounded-lg bg-surface border border-edge p-3 space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-ink">{item.title}</p>
+                                  <p className="text-[11px] text-ink-secondary mt-0.5 leading-snug">
+                                    {item.purpose}
+                                  </p>
+                                  <p className="text-[10px] font-medium text-primary mt-1">
+                                    Runs: {item.whenItRuns}
+                                  </p>
+                                </div>
+                                {isModified && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleResetSingleLlmPrompt(item.id)}
+                                    className="min-h-[32px] px-2.5 py-1 rounded-md border border-edge bg-surface-subtle hover:bg-surface-elevated text-[11px] font-semibold text-ink-secondary hover:text-ink shrink-0 cursor-pointer"
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                              </div>
+                              <textarea
+                                rows={3}
+                                value={currentVal}
+                                aria-label={`${item.title} prompt template`}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  setLlmPromptsDraft((prev) => ({ ...prev, [item.id]: nextVal }));
+                                }}
+                                className="w-full px-3 py-2 rounded-lg bg-canvas border border-edge text-xs text-ink font-sans leading-relaxed focus:outline-2 focus:outline-primary"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveLlmPrompts()}
+                          className="min-h-[40px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Icon name="check" className="w-3.5 h-3.5" />
+                          <span>Save Prompt Templates</span>
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                </section>
 
               {/* Tagging & Pluggable AI Enrichment */}
               <section
@@ -4562,7 +4697,52 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Flash Query Expansion & Auto-Save Suggestions Switches */}
+                {/* Discovery Refresh Cadence per Reader Profile */}
+                <div className="pt-3 border-t border-edge-subtle space-y-2">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">
+                      Home Discovery Refresh Cadence
+                    </p>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Controls how often each reader&apos;s Home feed queries Google Books &amp; Open Library automatically. Between refreshes, Home reranks your saved unreviewed Discovery picks locally.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {(
+                      [
+                        { hours: 24, label: 'Once daily', sub: 'Every 24h' },
+                        { hours: 12, label: 'Twice daily', sub: 'Every 12h' },
+                        { hours: 6, label: 'Every 6h', sub: '4× / day' },
+                        { hours: 0, label: 'Every visit', sub: 'Always fresh' },
+                        { hours: -1, label: 'Manual only', sub: 'Button tap' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (discoverySettings.refreshIntervalHours ?? 24) === opt.hours;
+                      return (
+                        <button
+                          key={opt.hours}
+                          type="button"
+                          data-action="set-discovery-refresh-hours"
+                          data-hours={opt.hours}
+                          aria-pressed={active}
+                          onClick={() => {
+                            void updateDiscoverySettings({ refreshIntervalHours: opt.hours });
+                          }}
+                          className={`text-left rounded-lg px-3 py-2 border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-surface-elevated border-primary'
+                              : 'bg-surface-subtle border-edge hover:border-primary/50'
+                          }`}
+                        >
+                          <span className="block text-xs font-semibold text-ink">{opt.label}</span>
+                          <span className="block text-[10px] text-ink-muted">{opt.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Flash Query Expansion & Auto-Save Discovery Switches */}
                 <div className="pt-3 border-t border-edge-subtle flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <p
@@ -4594,10 +4774,10 @@ export const SettingsView: React.FC = () => {
                       id="label-autosave-suggestions"
                       className="text-sm font-semibold text-ink"
                     >
-                      Auto-Save Queried Books to Suggestions
+                      Auto-Save Queried Books to Discovery
                     </p>
                     <p className="text-xs text-ink-secondary mt-0.5">
-                      Stores discovered &amp; searched books under Library → Suggestions while keeping your Owned shelves tidy.
+                      Stores discovered &amp; searched books under Library → Discovery while keeping your Owned shelves tidy.
                     </p>
                   </div>
                   <ToggleSwitch
@@ -4855,24 +5035,50 @@ export const SettingsView: React.FC = () => {
                 {(() => {
                   const ds = detailedStorage;
                   const totalAppBytes = ds ? ds.totalAppBytes : storageUsage.totalBytes;
-                  const rows = [
+                  const inlinePhotoFallbackBytes =
+                    storageUsage.coverDataUrlBytes + storageUsage.notePhotoDataUrlBytes;
+                  const rows: Array<{
+                    id: string;
+                    icon: string;
+                    label: string;
+                    detail: string;
+                    bytes: number;
+                    actionMode?: Exclude<StorageMediaMode, null>;
+                  }> = [
                     {
                       id: 'photos',
                       icon: 'photo',
-                      label: t('settings.photosLabel') || 'Cover Photos',
+                      label: 'Photos',
                       detail: ds
-                        ? `${ds.coverPhotoCount} saved ${ds.coverPhotoCount === 1 ? 'photo' : 'photos'}`
-                        : 'Inline device cover photos',
-                      bytes: ds ? ds.coverPhotoBytes : storageUsage.coverDataUrlBytes,
+                        ? `${ds.photoCount} saved ${ds.photoCount === 1 ? 'photo' : 'photos'}${
+                            ds.coverPhotoCount > 0 && ds.notePhotoCount > 0
+                              ? ` (${ds.coverPhotoCount} covers · ${ds.notePhotoCount} notes)`
+                              : ds.notePhotoCount > 0
+                                ? ' (book notes)'
+                                : ''
+                          } · Tap to view & manage`
+                        : 'Inline cover & note photos · Tap to view & manage',
+                      bytes: ds ? ds.photoBytes : inlinePhotoFallbackBytes,
+                      actionMode: 'photos',
                     },
                     {
                       id: 'audio',
                       icon: 'mic',
                       label: 'Voice Notes & Read-Alouds',
                       detail: ds
-                        ? `${ds.audioClipCount} audio ${ds.audioClipCount === 1 ? 'clip' : 'clips'} (IndexedDB)`
-                        : 'Private IndexedDB recordings',
+                        ? `${ds.audioClipCount} audio ${ds.audioClipCount === 1 ? 'clip' : 'clips'} (IndexedDB) · Tap to play & manage`
+                        : 'Private IndexedDB recordings · Tap to play & manage',
                       bytes: ds ? ds.audioBytes : 0,
+                      actionMode: 'audio',
+                    },
+                    {
+                      id: 'embeddings',
+                      icon: 'sparkles',
+                      label: 'Semantic Embeddings',
+                      detail: ds
+                        ? `${ds.embeddingCount} cached ${ds.embeddingCount === 1 ? 'vector' : 'vectors'} (${ds.embeddingByEngine.length} ${ds.embeddingByEngine.length === 1 ? 'engine' : 'engines'})`
+                        : 'Local similarity & taste vectors (IndexedDB)',
+                      bytes: ds ? ds.embeddingBytes : 0,
                     },
                     {
                       id: 'catalog',
@@ -4881,7 +5087,7 @@ export const SettingsView: React.FC = () => {
                       detail: `${state.books.length} books · ${state.profiles.length} readers · ${state.rotations.length} shelves`,
                       bytes: ds
                         ? ds.catalogMetadataBytes
-                        : Math.max(0, storageUsage.stateBytes - storageUsage.coverDataUrlBytes),
+                        : Math.max(0, storageUsage.stateBytes - inlinePhotoFallbackBytes),
                     },
                     {
                       id: 'artwork',
@@ -4902,23 +5108,55 @@ export const SettingsView: React.FC = () => {
                   return (
                     <div className="rounded-lg border border-edge-subtle bg-surface-subtle/60 overflow-hidden">
                       <div className="divide-y divide-edge-subtle">
-                        {rows.map((row) => (
-                          <div
-                            key={row.id}
-                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <Icon name={row.icon} className="w-4 h-4 text-ink-secondary shrink-0" />
-                              <div className="min-w-0">
-                                <p className="font-semibold text-ink truncate">{row.label}</p>
-                                <p className="text-[11px] text-ink-muted truncate">{row.detail}</p>
+                        {rows.map((row) =>
+                          row.actionMode ? (
+                            <button
+                              key={row.id}
+                              type="button"
+                              data-action={`open-storage-${row.id}`}
+                              onClick={() => setStorageMediaMode(row.actionMode!)}
+                              className="w-full px-3.5 py-2.5 min-h-[52px] flex items-center justify-between gap-3 text-xs text-left hover:bg-surface-elevated/70 active:bg-surface-elevated transition-colors cursor-pointer group"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Icon
+                                  name={row.icon}
+                                  className="w-4 h-4 text-primary shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-ink group-hover:text-primary transition-colors truncate">
+                                    {row.label}
+                                  </p>
+                                  <p className="text-[11px] text-ink-muted truncate">{row.detail}</p>
+                                </div>
                               </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="font-mono-tabular font-semibold text-ink">
+                                  {formatStorageBytes(row.bytes)}
+                                </span>
+                                <Icon
+                                  name="chevronRight"
+                                  className="w-3.5 h-3.5 text-ink-muted group-hover:text-ink transition-colors shrink-0"
+                                />
+                              </div>
+                            </button>
+                          ) : (
+                            <div
+                              key={row.id}
+                              className="px-3.5 py-2.5 min-h-[48px] flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Icon name={row.icon} className="w-4 h-4 text-ink-secondary shrink-0" />
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-ink truncate">{row.label}</p>
+                                  <p className="text-[11px] text-ink-muted truncate">{row.detail}</p>
+                                </div>
+                              </div>
+                              <span className="font-mono-tabular font-semibold text-ink shrink-0">
+                                {formatStorageBytes(row.bytes)}
+                              </span>
                             </div>
-                            <span className="font-mono-tabular font-semibold text-ink shrink-0">
-                              {formatStorageBytes(row.bytes)}
-                            </span>
-                          </div>
-                        ))}
+                          )
+                        )}
                       </div>
 
                       <div className="px-3.5 py-2.5 bg-surface-elevated/70 border-t border-edge-subtle flex items-center justify-between gap-3 text-xs">
@@ -4994,6 +5232,128 @@ export const SettingsView: React.FC = () => {
                     {t('settings.clearCoverCache')}
                   </button>
                 </div>
+              </section>
+
+              {/* Semantic Embeddings Storage Section */}
+              <section
+                aria-labelledby="embeddings-storage-heading"
+                className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-2.5 border-b border-edge-subtle">
+                  <div>
+                    <h2
+                      id="embeddings-storage-heading"
+                      className="font-display text-lg font-semibold text-ink"
+                    >
+                      Semantic Embeddings
+                    </h2>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Cached book vectors powering similarity shelves and taste matching on this device.
+                    </p>
+                  </div>
+                  <div className="sm:text-right shrink-0">
+                    <span className="text-xs font-mono-tabular text-ink-secondary whitespace-nowrap">
+                      {detailedStorage ? detailedStorage.embeddingCount : 0}{' '}
+                      {(detailedStorage?.embeddingCount ?? 0) === 1 ? 'vector' : 'vectors'}
+                      <span aria-hidden="true" className="mx-1">
+                        ·
+                      </span>
+                      <strong className="font-semibold text-ink">
+                        {formatStorageBytes(detailedStorage ? detailedStorage.embeddingBytes : 0)}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                {(() => {
+                  const engineLabel = (id: string) => {
+                    if (id === 'gemini-embedding-2') return 'Gemini Embedding';
+                    if (id === 'transformers-browser') return 'Browser Transformers (ONNX)';
+                    if (id === 'local-tfidf') return 'Local TF-IDF';
+                    return id;
+                  };
+                  const activeEngineLabel = engineLabel(discoverySettings.embeddingEngine);
+                  const byEngine = detailedStorage?.embeddingByEngine || [];
+                  const modelCacheNames = (detailedStorage?.cacheNames || []).filter((name) =>
+                    /transformers|huggingface|onnx|models/i.test(name)
+                  );
+
+                  return (
+                    <>
+                      <p className="text-xs text-ink-secondary">
+                        Active engine:{' '}
+                        <strong className="font-semibold text-ink">{activeEngineLabel}</strong>
+                      </p>
+
+                      {byEngine.length > 0 ? (
+                        <div className="rounded-lg border border-edge-subtle bg-surface-subtle/60 divide-y divide-edge-subtle overflow-hidden">
+                          {byEngine.map((entry) => {
+                            const isBusy = clearingEngine === entry.engine || clearingVectorCache;
+                            return (
+                              <div
+                                key={entry.engine}
+                                data-embedding-engine-row={entry.engine}
+                                className="px-3.5 py-2.5 min-h-[50px] flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-ink truncate">
+                                    {engineLabel(entry.engine)}
+                                  </p>
+                                  <p className="text-[11px] font-mono-tabular text-ink-muted truncate">
+                                    {entry.count} {entry.count === 1 ? 'vector' : 'vectors'} ·{' '}
+                                    {entry.dimensions > 0 ? `${entry.dimensions}-D · ` : ''}
+                                    {formatStorageBytes(entry.bytes)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  data-action={`clear-embedding-engine-${entry.engine}`}
+                                  onClick={() => handleClearVectorEngine(entry.engine)}
+                                  className="min-h-[40px] px-3 py-1.5 rounded-lg border border-edge bg-surface hover:bg-surface-elevated disabled:opacity-50 text-xs font-semibold text-ink-secondary hover:text-ink transition-colors shrink-0 cursor-pointer"
+                                >
+                                  {clearingEngine === entry.engine ? 'Clearing…' : 'Clear'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-edge-subtle bg-surface-subtle/40 px-3.5 py-3 text-xs text-ink-secondary">
+                          No cached semantic vectors yet. Vectors are created automatically as you browse discovery shelves or tag books.
+                        </div>
+                      )}
+
+                      {modelCacheNames.length > 0 && (
+                        <p className="text-[11px] text-ink-muted">
+                          <span className="font-semibold text-ink-secondary">
+                            Browser model cache detected:
+                          </span>{' '}
+                          <span className="font-mono">{modelCacheNames.join(', ')}</span> (included in Browser Origin Storage above).
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <span className="text-xs text-ink-secondary">
+                          Clearing embeddings keeps your books and ratings safe; vectors rebuild on demand.
+                        </span>
+
+                        <button
+                          type="button"
+                          disabled={clearingVectorCache || (detailedStorage?.embeddingCount ?? 0) === 0}
+                          data-action="clear-all-embeddings"
+                          onClick={handleClearVectorCache}
+                          className="min-h-[44px] px-4 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated disabled:opacity-50 border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Icon name="database" className="w-3.5 h-3.5 text-ink-secondary" />
+                          <span>
+                            {clearingVectorCache ? 'Clearing…' : 'Clear All Embeddings'}
+                          </span>
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
               </section>
             </>
           );
@@ -5459,9 +5819,7 @@ export const SettingsView: React.FC = () => {
       <>
         <div
           key={`subview-${activeSection}`}
-          className={`w-full space-y-5 text-left ${
-            activeSection === 'profiles' ? 'max-w-5xl' : 'max-w-3xl'
-          } mx-auto pb-12 animate-slide-in-right`}
+          className="w-full space-y-5 text-left pb-12 animate-slide-in-right"
         >
           {renderSubViewBody()}
         </div>
@@ -5482,6 +5840,38 @@ export const SettingsView: React.FC = () => {
           }}
           onClose={() => setIsSidebarArtworkPickerOpen(false)}
         />
+
+        <StorageMediaSheet
+          mode={storageMediaMode}
+          onClose={() => setStorageMediaMode(null)}
+          books={state.books}
+          profiles={state.profiles}
+          audioSizesById={detailedStorage?.audioSizesById || {}}
+          onRemoveCoverPhoto={async (bookId) => {
+            await store.updateBook(bookId, { coverUrl: '' });
+            setStorageRefreshTick((v) => v + 1);
+            store.notify('Removed cover photo.', 'info');
+          }}
+          onRemoveNotePhoto={async (bookId, noteId, hasText) => {
+            if (hasText) {
+              await store.updateBookNote(bookId, noteId, { imageDataUrl: '' });
+            } else {
+              await store.deleteBookNote(bookId, noteId);
+            }
+            setStorageRefreshTick((v) => v + 1);
+            store.notify('Removed note photo.', 'info');
+          }}
+          onRemoveAudio={async (bookId, recordingId) => {
+            await store.deleteBookRecording(bookId, recordingId);
+            setStorageRefreshTick((v) => v + 1);
+          }}
+          onRemoveOrphanAudio={async (recordingId) => {
+            await deleteBookAudioBlob(recordingId);
+            setStorageRefreshTick((v) => v + 1);
+            store.notify('Removed unlinked audio clip.', 'info');
+          }}
+          onOpenBook={(bookId) => setInspectedBookId(bookId)}
+        />
       </>
     );
   }
@@ -5494,7 +5884,7 @@ export const SettingsView: React.FC = () => {
   return (
     <div
       key="settings-root"
-      className={`w-full space-y-6 text-left max-w-4xl mx-auto pb-12 ${rootAnimClass}`}
+      className={`w-full space-y-6 text-left pb-12 ${rootAnimClass}`}
     >
       {/* Header & Eyebrow */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">

@@ -30,6 +30,7 @@ import {
 import {
   isBookDiscardedForProfile,
   matchCandidateInLibrary,
+  rankStoredSuggestionsForShelf,
 } from '../../features/tagging/discovery-engine.js';
 import { getAllRotationPresets } from '../../features/rotations/rotation-presets.js';
 import { computeRotationSchedule } from '../../features/rotations/rotation-schedule.js';
@@ -119,6 +120,8 @@ type DiscoveryShelfDescriptor =
       topic?: string;
       anchorBookId?: string;
       language?: string;
+      seriesName?: string;
+      author?: string;
       size: BookCardSize;
       contextReason?: string;
       isPinned?: boolean;
@@ -148,6 +151,11 @@ export const HomeView: React.FC = () => {
   const [visibleShelfCount, setVisibleShelfCount] = useState(5);
   const [externalFeeds, setExternalFeeds] = useState<Record<string, ExternalFeedState>>({});
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+  const sessionRefreshDecisionRef = useRef<{
+    key: string;
+    withinCooldown: boolean;
+    markedQueried: boolean;
+  } | null>(null);
 
   const bookMap = useMemo(() => {
     return new Map(state.books.map((b: Book) => [b.id, b]));
@@ -329,10 +337,12 @@ export const HomeView: React.FC = () => {
     engine: state.settings?.discoverySettings?.embeddingEngine || 'gemini-with-fallback',
     flash: state.settings?.discoverySettings?.useFlashQueryExpansion !== false,
     recency: state.settings?.discoverySettings?.recencyPreference || 'modern',
+    refreshHours: state.settings?.discoverySettings?.refreshIntervalHours ?? 24,
   });
 
   useEffect(() => {
     setExternalFeeds({});
+    sessionRefreshDecisionRef.current = null;
   }, [discoverySettingsKey]);
 
   const discoveryShelves = useMemo<DiscoveryShelfDescriptor[]>(() => {
@@ -395,16 +405,75 @@ export const HomeView: React.FC = () => {
     [discoveryShelves, visibleShelfCount]
   );
 
-  // Lazy-load Two-Stage External Discovery shelves as they enter the viewport window
+  // Lazy-load Two-Stage External Discovery shelves: prefer stored unreviewed Suggestions and honor per-profile cooldown
   useEffect(() => {
+    const refreshHours = state.settings?.discoverySettings?.refreshIntervalHours ?? 24;
+    if (
+      !sessionRefreshDecisionRef.current ||
+      sessionRefreshDecisionRef.current.key !== discoverySettingsKey
+    ) {
+      const lastAutoQueryAt = activeProfile?.id
+        ? state.discoveryQueryStateByProfile?.[activeProfile.id]?.lastAutoQueryAt
+        : undefined;
+      const parsedLast = lastAutoQueryAt ? Date.parse(lastAutoQueryAt) : NaN;
+      const msSinceLast = Number.isFinite(parsedLast) ? Date.now() - parsedLast : Infinity;
+      const withinCooldown =
+        refreshHours < 0 || (refreshHours > 0 && msSinceLast < refreshHours * 3600 * 1000);
+      sessionRefreshDecisionRef.current = {
+        key: discoverySettingsKey,
+        withinCooldown,
+        markedQueried: false,
+      };
+    }
+
+    const sessionDecision = sessionRefreshDecisionRef.current;
     const windowSlice = discoveryShelves.slice(
       0,
       Math.min(discoveryShelves.length, visibleShelfCount + 1)
     );
+
     for (const shelf of windowSlice) {
       if (shelf.kind !== 'external-discovery') continue;
       const current = externalFeeds[shelf.key];
       if (current?.loading || current?.loaded) continue;
+
+      const storedRanked = rankStoredSuggestionsForShelf({
+        books: state.books,
+        profile: activeProfile,
+        shelfKey: shelf.key,
+        intent: shelf.intent,
+        topic: shelf.topic || '',
+        seedBook: shelf.anchorBookId ? bookMap.get(shelf.anchorBookId) || null : null,
+        seriesName: shelf.seriesName || '',
+        author: shelf.author || '',
+        language: shelf.language || '',
+        recencyPreference: state.settings?.discoverySettings?.recencyPreference || 'modern',
+        limit: 12,
+      });
+
+      if (sessionDecision.withinCooldown || storedRanked.totalAvailable >= 6) {
+        setExternalFeeds((prev) => {
+          if (prev[shelf.key]?.loading || prev[shelf.key]?.loaded) return prev;
+          return {
+            ...prev,
+            [shelf.key]: {
+              loading: false,
+              loadingMore: false,
+              loaded: true,
+              page: 0,
+              hasMore: true,
+              engineUsed: 'local-stored',
+              items: storedRanked.items,
+            },
+          };
+        });
+        continue;
+      }
+
+      if (!sessionDecision.markedQueried && activeProfile?.id) {
+        sessionDecision.markedQueried = true;
+        void store.markProfileDiscoveryQueried(activeProfile.id);
+      }
 
       setExternalFeeds((prev) => {
         if (prev[shelf.key]?.loading || prev[shelf.key]?.loaded) return prev;
@@ -430,6 +499,8 @@ export const HomeView: React.FC = () => {
           topic: shelf.topic || '',
           anchorBookId: shelf.anchorBookId || '',
           language: shelf.language || '',
+          seriesName: shelf.seriesName || '',
+          author: shelf.author || '',
           page: 1,
           limit: 12,
         })
@@ -457,12 +528,25 @@ export const HomeView: React.FC = () => {
               loaded: true,
               page: 1,
               hasMore: false,
-              items: prev[shelf.key]?.items || [],
+              items: storedRanked.items.length > 0 ? storedRanked.items : prev[shelf.key]?.items || [],
             },
           }));
         });
     }
-  }, [discoveryShelves, visibleShelfCount, catalogService, store, externalFeeds]);
+  }, [
+    discoveryShelves,
+    visibleShelfCount,
+    catalogService,
+    store,
+    externalFeeds,
+    discoverySettingsKey,
+    activeProfile,
+    bookMap,
+    state.books,
+    state.settings?.discoverySettings?.recencyPreference,
+    state.settings?.discoverySettings?.refreshIntervalHours,
+    state.discoveryQueryStateByProfile,
+  ]);
 
   const handleQueryMoreForShelf = async (shelf: DiscoveryShelfDescriptor) => {
     const current = externalFeeds[shelf.key];
@@ -488,6 +572,8 @@ export const HomeView: React.FC = () => {
             topic: shelf.topic || '',
             anchorBookId: shelf.anchorBookId || '',
             language: shelf.language || '',
+            seriesName: shelf.seriesName || '',
+            author: shelf.author || '',
           }
         : shelf.anchorBook
           ? {
@@ -495,9 +581,11 @@ export const HomeView: React.FC = () => {
               topic: shelf.anchorBook.tags?.[0] || '',
               anchorBookId: shelf.anchorBook.id,
               language: '',
+              seriesName: shelf.anchorBook.seriesName || '',
+              author: shelf.anchorBook.authors?.[0] || '',
             }
           : shelf.key === 'mood-bedtime'
-            ? { intent: 'bedtime', topic: 'bedtime', anchorBookId: '', language: '' }
+            ? { intent: 'bedtime', topic: 'bedtime', anchorBookId: '', language: '', seriesName: '', author: '' }
             : {
                 intent: 'profile',
                 topic:
@@ -506,6 +594,8 @@ export const HomeView: React.FC = () => {
                   '',
                 anchorBookId: '',
                 language: '',
+                seriesName: '',
+                author: '',
               };
 
     try {
@@ -556,7 +646,7 @@ export const HomeView: React.FC = () => {
         store.notify(
           addedCount > 0
             ? `Found ${addedCount} more ${addedCount === 1 ? 'book' : 'books'} (queried ${res.allFetchedCount} candidates).`
-            : `All ${res.allFetchedCount} candidates saved to Suggestions.`,
+            : `All ${res.allFetchedCount} candidates saved to Discovery.`,
           'info'
         );
       } else {
@@ -712,7 +802,7 @@ export const HomeView: React.FC = () => {
             ? 'Library'
             : status === 'wishlist'
               ? 'Wishlist'
-              : 'Suggestions'
+              : 'Discovery'
         }`,
         'success'
       );
@@ -848,7 +938,7 @@ export const HomeView: React.FC = () => {
           e.stopPropagation();
           void store.discardSuggestedBook(book, activeProfile?.id);
         }}
-        aria-label={`Hide ${book.title} from suggestions`}
+        aria-label={`Hide ${book.title} from Discovery`}
         title="Not interested"
         className="absolute top-0.5 right-0.5 z-30 min-h-[36px] min-w-[36px] flex items-start justify-end p-1.5 cursor-pointer"
       >
@@ -857,6 +947,19 @@ export const HomeView: React.FC = () => {
         </span>
       </button>
     );
+
+    const colStatus = normalizeCollectionStatus(book.collectionStatus);
+    const reason = matchReasons[0] || '';
+    const ownershipPrefix =
+      colStatus === 'wishlist'
+        ? 'On Wishlist'
+        : colStatus === 'library'
+          ? 'On Loan'
+          : 'Owned';
+    const recMetaLine =
+      reason && !reason.toLowerCase().includes(ownershipPrefix.toLowerCase())
+        ? `${ownershipPrefix} · ${reason}`
+        : reason || ownershipPrefix;
 
     return (
       <BookCoverCard
@@ -874,7 +977,7 @@ export const HomeView: React.FC = () => {
         showUsageAdorno={false}
         fields={suggestedCardConfig.fields}
         rankNumber={rankNumber}
-        customMetaLine={matchReasons[0] || 'Fresh pick'}
+        customMetaLine={recMetaLine}
         onInspect={(b) => setInspectedBookId(b.id)}
         topRightCoverAction={discardButton}
         bottomRightCoverAction={addAction}
@@ -909,12 +1012,18 @@ export const HomeView: React.FC = () => {
       tags: candidate.tags || [],
     };
 
-    const metaHint = matchedBook && matchedStatus && matchedStatus !== 'interested'
-      ? matchedStatus === 'wishlist'
-        ? 'On Wishlist'
-        : `${formatCollectionStatus(matchedBook.collectionStatus)}`
-      : matchReasons?.[0] ||
-        (candidate.publishedYear ? `${candidate.publishedYear} · Discovery` : 'Discovery pick');
+    const discoveryReason =
+      matchReasons?.[0] || (candidate.publishedYear ? String(candidate.publishedYear) : '');
+    const metaHint =
+      matchedBook && matchedStatus && matchedStatus !== 'interested'
+        ? matchedStatus === 'wishlist'
+          ? 'On Wishlist'
+          : matchedStatus === 'library'
+            ? 'On Loan'
+            : `${formatCollectionStatus(matchedBook.collectionStatus)}`
+        : discoveryReason
+          ? `New Pick · ${discoveryReason}`
+          : 'New Pick';
 
     const discardButton = (
       <button
@@ -924,7 +1033,7 @@ export const HomeView: React.FC = () => {
           e.stopPropagation();
           void store.discardSuggestedBook(matchedBook || candidate, activeProfile?.id);
         }}
-        aria-label={`Hide ${candidate.title} from suggestions`}
+        aria-label={`Hide ${candidate.title} from Discovery`}
         title="Not interested"
         className="absolute top-0.5 right-0.5 z-30 min-h-[36px] min-w-[36px] flex items-start justify-end p-1.5 cursor-pointer"
       >
@@ -973,20 +1082,47 @@ export const HomeView: React.FC = () => {
       suggestedCardConfig.customWidth,
       suggestedCardConfig.infoPlacement
     );
+    const sizeTier = widthTokens.effectiveTier;
+    const isCoverOnly = suggestedCardConfig.infoPlacement === 'cover-only';
+    const isOverlay = suggestedCardConfig.infoPlacement === 'overlay';
+    const isBorderless = suggestedCardConfig.cardFrame === 'borderless' || isCoverOnly;
     const coverAspectClass =
       suggestedCardConfig.aspectRatio === 'portrait' ? 'aspect-[3/4]' : 'aspect-square';
+    const cardPaddingClass =
+      !isBorderless && !isOverlay
+        ? sizeTier === 'compact'
+          ? 'p-1.5 sm:p-2'
+          : sizeTier === 'large'
+            ? 'p-3 sm:p-3.5'
+            : 'p-2 sm:p-2.5'
+        : '';
+    const outerTileClass = isCoverOnly
+      ? 'group isolate relative min-w-0 transition-transform lr-book-slide-card'
+      : isOverlay
+        ? isBorderless
+          ? 'group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden lr-cover-shadow transition-all lr-book-slide-card'
+          : 'group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden bg-surface-subtle border border-edge hover:border-secondary lr-card transition-all lr-book-slide-card'
+        : isBorderless
+          ? 'group isolate flex flex-col justify-between min-w-0 transition-transform lr-book-slide-card'
+          : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border border-edge hover:border-secondary ${cardPaddingClass} lr-card transition-all lr-book-slide-card`;
+    const ctaTitle = isLoadingMore
+      ? 'Querying...'
+      : hasLoadedBefore || shelf.kind === 'external-discovery'
+        ? 'Query more books'
+        : 'Discover more online';
 
     return (
-      <div
+      <article
         key={`${shelf.key}-query-more`}
         data-book-card={`${shelf.key}-query-more`}
+        data-card-frame={isBorderless ? 'borderless' : 'framed'}
         style={
           {
             '--lr-card-min-sm': `${widthTokens.sm}px`,
             '--lr-card-min-lg': `${widthTokens.lg}px`,
           } as React.CSSProperties
         }
-        className="lr-carousel-item flex flex-col self-stretch"
+        className={outerTileClass}
       >
         <button
           type="button"
@@ -995,7 +1131,7 @@ export const HomeView: React.FC = () => {
           disabled={isLoadingMore}
           onClick={() => void handleQueryMoreForShelf(shelf)}
           aria-label={`Query more books for ${shelf.title}`}
-          className={`w-full ${coverAspectClass} rounded-[var(--radius-cover)] border border-dashed border-edge hover:border-primary/65 bg-surface-subtle/75 hover:bg-surface-elevated p-3 flex flex-col items-center justify-center text-center gap-2 transition-colors disabled:opacity-60 cursor-pointer`}
+          className={`relative block w-full ${coverAspectClass} rounded-[var(--radius-cover)] border border-dashed border-edge hover:border-primary/65 bg-surface-subtle/75 hover:bg-surface-elevated p-2.5 flex flex-col items-center justify-center text-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer`}
         >
           <span className="w-9 h-9 rounded-full bg-surface border border-edge text-primary flex items-center justify-center shadow-2xs">
             <Icon
@@ -1003,20 +1139,45 @@ export const HomeView: React.FC = () => {
               className={`w-4 h-4 ${isLoadingMore ? 'animate-spin' : ''}`}
             />
           </span>
-          <span className="text-xs font-semibold text-ink leading-tight">
-            {isLoadingMore
-              ? 'Querying...'
-              : hasLoadedBefore
-                ? 'Query more books'
-                : shelf.kind === 'external-discovery'
-                  ? 'Query more books'
-                  : 'Discover more online'}
-          </span>
-          <span className="text-[10px] text-ink-muted leading-tight line-clamp-2">
-            {isLoadingMore ? 'Ranking fresh matches' : 'Save & rank new picks'}
-          </span>
+          {(isCoverOnly || isOverlay) && (
+            <>
+              <span className="text-xs font-semibold text-ink leading-tight">{ctaTitle}</span>
+              <span className="text-[10px] text-ink-muted leading-tight line-clamp-2">
+                {isLoadingMore ? 'Ranking fresh matches' : 'Save & rank new picks'}
+              </span>
+            </>
+          )}
         </button>
-      </div>
+
+        {suggestedCardConfig.infoPlacement === 'below' && (
+          <button
+            type="button"
+            disabled={isLoadingMore}
+            onClick={() => void handleQueryMoreForShelf(shelf)}
+            className={`mt-1.5 ${
+              isBorderless ? 'px-0 pb-0' : 'px-0.5 pb-0.5'
+            } text-left min-w-0 flex-1 flex flex-col justify-between rounded cursor-pointer disabled:opacity-60`}
+          >
+            <div className="min-w-0 w-full">
+              <p className="font-sans text-[11px] sm:text-xs font-semibold text-ink leading-tight line-clamp-2 group-hover:text-primary transition-colors">
+                {ctaTitle}
+              </p>
+              <p className="text-[11px] text-ink-secondary truncate leading-tight mt-0.5">
+                {isLoadingMore ? 'Ranking matches…' : 'Open Library & Google'}
+              </p>
+            </div>
+            <div
+              className={`mt-1 pt-1 border-t ${
+                isBorderless ? 'border-edge-subtle/60' : 'border-edge-subtle'
+              } w-full min-w-0`}
+            >
+              <p className="text-[10px] font-semibold text-primary truncate leading-tight">
+                {isLoadingMore ? 'Fetching books' : 'Saves to Discovery'}
+              </p>
+            </div>
+          </button>
+        )}
+      </article>
     );
   };
 

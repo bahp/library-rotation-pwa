@@ -566,7 +566,7 @@ export const SearchModal: React.FC = () => {
             ? 'Library'
             : status === 'wishlist'
               ? 'Wishlist'
-              : 'Suggestions'
+              : 'Discovery'
         }`,
         'success'
       );
@@ -1026,7 +1026,7 @@ export const SearchModal: React.FC = () => {
                             : matchedStatus === 'library'
                               ? 'Loan'
                               : matchedStatus === 'interested'
-                                ? 'Suggestion'
+                                ? 'Discovery'
                                 : 'In Library';
                         const openEntry = () => {
                           recordRecentSearch(trimmedQuery);

@@ -29,6 +29,11 @@ import {
   resolveAccessibleAccentTokens,
   resolveBookCardTintHex,
 } from '../../features/catalog/cover-color-extractor.js';
+import {
+  extractLocalDescriptionHighlights,
+  extractSeriesNameFromTitle,
+  splitDescriptionParagraphs,
+} from '../../features/catalog/normalizer.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import {
   computeBookUsageSummary,
@@ -40,6 +45,7 @@ import {
   formatBookAgeLabel,
   formatBookBinding,
   formatBookCondition,
+  formatBookLanguage,
   formatCollectionStatus,
   formatReadingStage,
   getBookUserRating,
@@ -699,10 +705,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const aiSources = (book.sources || []).filter((s) =>
     String(s?.provider || '').toLowerCase().startsWith('ai:')
   );
+  const formattedBookLanguage = formatBookLanguage(book.language);
   const editionSpecs = [
     book.pageCount ? `${book.pageCount} pp` : '',
     book.publishedYear ? String(book.publishedYear) : '',
-    book.language && book.language !== 'english' ? book.language : '',
+    formattedBookLanguage,
     book.publisher || '',
   ].filter(Boolean);
   const readerRating = getBookUserRating(book, effectiveReader?.id);
@@ -750,6 +757,19 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     : isbnVal
       ? `https://openlibrary.org/isbn/${encodeURIComponent(isbnVal)}`
       : `https://openlibrary.org/search?q=${encodeURIComponent(titleAuthorQuery)}`;
+  const ratingProvider =
+    book.averageRatingProvider ||
+    (gbSource && !olSource
+      ? 'google-books'
+      : olSource && !gbSource
+        ? 'open-library'
+        : gbSource
+          ? 'google-books'
+          : 'open-library');
+  const ratingSourceUrl = ratingProvider === 'open-library' ? openLibraryUrl : googleBooksUrl;
+  const ratingSourceLabel = ratingProvider === 'open-library' ? 'Open Library' : 'Google Books';
+  const displaySeriesName = book.seriesName || extractSeriesNameFromTitle(book.title) || '';
+
   const catalogLinks = [
     {
       id: 'google-books',
@@ -820,7 +840,14 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const totalNotesAndVoiceCount = displayedNotes.length + recordingsList.length;
 
   const cleanDesc = typeof book.description === 'string' ? book.description.trim() : '';
-  const isLongDesc = cleanDesc.length > 220;
+  const descriptionParagraphs = splitDescriptionParagraphs(cleanDesc);
+  const descriptionTakeaways =
+    Array.isArray(book.descriptionHighlights) && book.descriptionHighlights.length > 0
+      ? book.descriptionHighlights
+      : cleanDesc
+        ? extractLocalDescriptionHighlights(cleanDesc, book)
+        : [];
+  const isLongDesc = cleanDesc.length > 260 || descriptionParagraphs.length > 2;
 
   // Book Description / Synopsis section
   const descriptionSection = (
@@ -857,14 +884,44 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
       {!descriptionHidden &&
         (cleanDesc ? (
-          <div className="rounded-2xl bg-surface-subtle/85 border border-edge/85 p-3.5 space-y-1.5">
-            <p
-              className={`text-xs sm:text-[13px] text-ink-secondary leading-relaxed ${
-                !descriptionExpanded && isLongDesc ? 'line-clamp-4' : ''
+          <div className="rounded-2xl bg-surface-subtle/85 border border-edge/85 p-3.5 space-y-3">
+            {descriptionTakeaways.length > 0 && (
+              <div
+                data-description-highlights="true"
+                className="rounded-xl bg-surface/85 border border-edge-subtle px-3 py-2.5 space-y-1.5"
+              >
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-primary">
+                  <Icon name="sparkles" className="w-3 h-3" />
+                  <span>Key Highlights</span>
+                </span>
+                <ul className="space-y-1 text-[11px] sm:text-xs text-ink-secondary leading-snug">
+                  {descriptionTakeaways.map((point, idx) => (
+                    <li key={idx} className="flex items-start gap-1.5">
+                      <span aria-hidden="true" className="text-primary font-bold mt-0.5">
+                        •
+                      </span>
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div
+              className={`space-y-2.5 ${
+                !descriptionExpanded && isLongDesc ? 'line-clamp-5' : ''
               }`}
             >
-              {cleanDesc}
-            </p>
+              {descriptionParagraphs.map((para, idx) => (
+                <p
+                  key={idx}
+                  className="text-xs sm:text-[13px] text-ink-secondary leading-relaxed text-justify hyphens-auto"
+                >
+                  {para}
+                </p>
+              ))}
+            </div>
+
             {isLongDesc && (
               <button
                 type="button"
@@ -1600,7 +1657,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/90 hover:bg-surface-elevated border border-primary/40 text-[11px] font-semibold text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Icon name="check" className="w-3.5 h-3.5" />
-                      <span>Restore suggestion</span>
+                      <span>Restore to Discovery</span>
                     </button>
                   ) : (
                     (currentStatus === 'interested' || currentStatus === 'wishlist') && (
@@ -1617,10 +1674,15 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   )}
                 </div>
 
-                {hintParts.length > 0 && (
-                  <p className="text-[11px] text-ink-muted font-medium">
-                    {hintParts.join(' · ')}
-                  </p>
+                {(hintParts.length > 0 || displaySeriesName) && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-ink-muted font-medium">
+                    {displaySeriesName && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-surface-subtle/90 border border-edge text-ink-secondary">
+                        Series: <strong className="text-ink">{displaySeriesName}</strong>
+                      </span>
+                    )}
+                    {hintParts.length > 0 && <span>{hintParts.join(' · ')}</span>}
+                  </div>
                 )}
               </div>
             </div>
@@ -1870,8 +1932,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         <span>Language</span>
                       </span>
                       <span className="inline-flex items-center gap-1.5 font-medium">
-                        <span className={book.language ? 'text-ink capitalize' : 'italic text-ink-muted'}>
-                          {book.language || 'Add language'}
+                        <span className={formattedBookLanguage ? 'text-ink' : 'italic text-ink-muted'}>
+                          {formattedBookLanguage || 'Add language'}
                         </span>
                         <Icon name="chevronRight" className="w-3.5 h-3.5 text-ink-muted shrink-0" />
                       </span>
@@ -2002,7 +2064,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 className="lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 overflow-hidden text-xs"
               >
                 {book.averageRating ? (
-                  <div className="px-4 py-2 border-b border-edge-subtle flex items-center justify-center gap-1.5 font-mono-tabular font-semibold text-ink">
+                  <a
+                    href={ratingSourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`View community ratings on ${ratingSourceLabel}`}
+                    className="px-4 py-2 border-b border-edge-subtle flex items-center justify-center gap-1.5 font-mono-tabular font-semibold text-ink hover:text-primary hover:bg-surface-elevated/40 transition-colors"
+                  >
                     <span className="text-accent">★</span>
                     <span>{book.averageRating}</span>
                     {book.ratingsCount ? (
@@ -2010,7 +2078,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         ({book.ratingsCount})
                       </span>
                     ) : null}
-                  </div>
+                    <span className="text-ink-muted font-sans font-medium text-[11px]">
+                      · {ratingSourceLabel} ↗
+                    </span>
+                  </a>
                 ) : null}
 
                 <div className="grid grid-cols-3 divide-x divide-edge-subtle">
@@ -2175,7 +2246,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     className="min-h-[40px] px-4 py-1.5 rounded-lg text-xs font-semibold text-primary hover:bg-primary/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Icon name="check" className="w-3.5 h-3.5" />
-                    <span>Restore to suggestions</span>
+                    <span>Restore to Discovery</span>
                   </button>
                 ) : (
                   (currentStatus === 'interested' || currentStatus === 'wishlist') && (
@@ -2228,7 +2299,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           </div>
         </div>
 
-        {sharedOverlaySheets}
+        <div
+          className="contents lr-book-accent-scope"
+          data-book-accent={coverAccentTokens ? 'cover' : undefined}
+          style={dialogTintStyle}
+        >
+          {sharedOverlaySheets}
+        </div>
       </div>
     );
   }
@@ -2368,16 +2445,19 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </span>
                 )}
                 {book.averageRating ? (
-                  <span
-                    className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-mono-tabular text-ink-muted"
-                    title="Catalog community rating"
+                  <a
+                    href={ratingSourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-mono-tabular text-ink-muted hover:text-primary hover:underline"
+                    title={`View community ratings on ${ratingSourceLabel}`}
                   >
                     <span className="text-accent">★</span>
                     <span>
                       {book.averageRating}
-                      {book.ratingsCount ? ` (${book.ratingsCount})` : ''}
+                      {book.ratingsCount ? ` (${book.ratingsCount})` : ''} · {ratingSourceLabel} ↗
                     </span>
-                  </span>
+                  </a>
                 ) : null}
               </div>
             </div>
@@ -2579,9 +2659,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {(editionSpecs.length > 0 || hintParts.length > 0 || isbnVal) && (
                 <div className="mt-2.5 space-y-1">
-                  {(book.publisher || (book.language && book.language !== 'english')) && (
+                  {(book.publisher || formattedBookLanguage) && (
                     <p className="text-xs text-ink-secondary">
-                      {[book.publisher, book.language && book.language !== 'english' ? book.language : '']
+                      {[book.publisher, formattedBookLanguage]
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
@@ -3002,7 +3082,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         </div>
       </div>
 
-      {sharedOverlaySheets}
+      <div
+        className="contents lr-book-accent-scope"
+        data-book-accent={coverAccentTokens ? 'cover' : undefined}
+        style={dialogTintStyle}
+      >
+        {sharedOverlaySheets}
+      </div>
     </div>
   );
 };

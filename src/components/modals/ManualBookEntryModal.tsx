@@ -2,7 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
-import type { BookFormat, CollectionStatus, ReadingStage } from '../../types/models.js';
+import {
+  formatBookLanguage,
+  normalizeBookLanguage,
+  normalizeBookLanguageList,
+  type BookFormat,
+  type CollectionStatus,
+  type ReadingStage,
+} from '../../types/models.js';
+import { LANGUAGE_SUGGESTIONS } from './EditorialFieldSheet.js';
 
 export const ManualBookEntryModal: React.FC = () => {
   const { manualAddModal, closeManualAddModal, activeProfile, store } = useApp();
@@ -15,6 +23,7 @@ export const ManualBookEntryModal: React.FC = () => {
   const [collectionStatus, setCollectionStatus] = useState<CollectionStatus>('owned');
   const [format, setFormat] = useState<BookFormat>('hardcover');
   const [stage, setStage] = useState<ReadingStage>('picture-book');
+  const [language, setLanguage] = useState('');
   const [ageMin, setAgeMin] = useState('');
   const [ageMax, setAgeMax] = useState('');
   const [year, setYear] = useState('');
@@ -33,6 +42,7 @@ export const ManualBookEntryModal: React.FC = () => {
     setCollectionStatus('owned');
     setFormat('hardcover');
     setStage('picture-book');
+    setLanguage('');
     setAgeMin('');
     setAgeMax('');
     setYear('');
@@ -93,6 +103,7 @@ export const ManualBookEntryModal: React.FC = () => {
         pageCount: pages ? Number(pages) : undefined,
         format,
         readingStage: stage,
+        language: normalizeBookLanguage(language) || undefined,
         ...(parsedAgeMin !== undefined && Number.isFinite(parsedAgeMin)
           ? { ageMin: parsedAgeMin }
           : {}),
@@ -110,7 +121,7 @@ export const ManualBookEntryModal: React.FC = () => {
         collectionStatus === 'wishlist'
           ? `Added "${title.trim()}" to Wishlist.`
           : collectionStatus === 'interested'
-            ? `Saved "${title.trim()}" to Suggestions.`
+            ? `Saved "${title.trim()}" to Discovery.`
             : `Saved "${title.trim()}" to your library!`,
         'success'
       );
@@ -211,7 +222,7 @@ export const ManualBookEntryModal: React.FC = () => {
                     : 'text-ink-secondary hover:text-ink'
                 }`}
               >
-                Suggestions
+                Discovery
               </button>
             </div>
           </div>
@@ -356,6 +367,47 @@ export const ManualBookEntryModal: React.FC = () => {
                 placeholder="e.g. 32"
                 className="w-full h-11 px-3 rounded-lg bg-surface-subtle border border-edge text-base sm:text-xs font-mono-tabular text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
               />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="manual-modal-language" className="block font-semibold text-ink-secondary mb-1">
+                Language (Optional, multi-select supported)
+              </label>
+              <input
+                id="manual-modal-language"
+                type="text"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                placeholder="e.g. English, Spanish"
+                className="w-full h-11 px-3 rounded-lg bg-surface-subtle border border-edge text-base sm:text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {LANGUAGE_SUGGESTIONS.map((lang) => {
+                  const selected = normalizeBookLanguageList(language);
+                  const langNorm = normalizeBookLanguage(lang);
+                  const active = selected.includes(langNorm);
+                  return (
+                    <button
+                      key={lang}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next = active
+                          ? selected.filter((item) => item !== langNorm)
+                          : [...selected, langNorm];
+                        setLanguage(formatBookLanguage(next.join(', ')));
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-primary text-primary-fg'
+                          : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
+                      }`}
+                    >
+                      {lang}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="sm:col-span-2">

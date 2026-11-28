@@ -387,7 +387,7 @@ export function createSeedState() {
       coverUrl: 'https://covers.openlibrary.org/b/id/13574628-L.jpg',
       dominantColor: '#D6B7AA',
       dominantColorSource: 'auto',
-      language: 'es',
+      language: 'spanish',
       format: 'hardcover',
       ageMin: 4,
       ageMax: 8,

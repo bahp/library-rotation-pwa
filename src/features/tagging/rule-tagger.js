@@ -37,6 +37,13 @@ const NOISE_WORDS = new Set([
   'juvenile fiction',
   'juvenile literature',
   'english',
+  'spanish',
+  'french',
+  'italian',
+  'german',
+  'portuguese',
+  'catalan',
+  'bilingual',
   'american',
   'united states',
   'readers',
@@ -285,6 +292,9 @@ export const VALID_READING_STAGES = new Set([
   'picture-book',
   'early-reader',
   'chapter-book',
+  'middle-grade',
+  'teen-ya',
+  'adult',
 ]);
 
 /**
@@ -744,14 +754,7 @@ export function enrichBookWithLocalRules(bookInput, options = {}) {
     separateCategories: Boolean(options.separateCategories),
   });
 
-  // Include non-English language tag or structural baseline tag if no topic matched
-  const extraRuleTags = [];
-  const rawLang = sanitizeTag(String(bookInput.language || ''), extraNoiseSet);
-  if (rawLang && rawLang !== 'en' && rawLang !== 'english') {
-    extraRuleTags.push(rawLang);
-  }
-
-  let tags = sanitizeTagList([...inferred, ...extraRuleTags], maxTags, extraNoiseSet);
+  let tags = sanitizeTagList(inferred, maxTags, extraNoiseSet);
 
   const hints = [
     bookInput.title || '',

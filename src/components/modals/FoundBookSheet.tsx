@@ -48,11 +48,12 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
   onRescan,
   onClose,
 }) => {
-  const { state, store, activeProfile, setInspectedBookId } = useApp();
+  const { state, store, activeProfile, setInspectedBookId, setIsSearchOpen } = useApp();
 
   const [intakeLoved, setIntakeLoved] = useState(false);
   const [intakeCondition, setIntakeCondition] = useState<BookCondition>('good');
   const [targetStatus] = useState<CollectionStatus>('owned');
+  const [isOpeningDetails, setIsOpeningDetails] = useState(false);
   const [intakeOwners, setIntakeOwners] = useState<string[]>(() => {
     return activeProfile ? [activeProfile.id, 'shared'] : ['shared'];
   });
@@ -169,6 +170,35 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     onClose();
   };
 
+  const handleOpenBookDetails = async () => {
+    if (isOpeningDetails) return;
+    if (existingBook) {
+      onClose();
+      setIsSearchOpen(false);
+      setInspectedBookId(existingBook.id);
+      return;
+    }
+    setIsOpeningDetails(true);
+    try {
+      const saved = await store.addBookFromCandidate(candidate, {
+        collectionStatus: 'interested',
+        condition: intakeCondition,
+        owners: intakeOwners,
+        loved: intakeLoved,
+        ...precomputedTint,
+      });
+      onClose();
+      setIsSearchOpen(false);
+      if (saved?.id) {
+        setInspectedBookId(saved.id);
+      }
+    } catch (err) {
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setIsOpeningDetails(false);
+    }
+  };
+
   const primaryAuthor = candidate.authors[0] || 'Unknown Author';
   const candidateAgeLabel = formatBookAgeLabel(candidate.ageMin, candidate.ageMax);
 
@@ -221,9 +251,17 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {/* Cover & Book Details Header */}
-          <div className="flex gap-4 items-start">
-            <div className="w-20 aspect-[3/4] rounded-lg overflow-hidden shrink-0 shadow-md border border-edge-subtle">
+          {/* Clickable Cover & Book Details Header (opens full BookInspectorModal) */}
+          <button
+            type="button"
+            data-action="inspect-found-book"
+            data-book-id={existingBook?.id || candidate.candidateKey}
+            disabled={isOpeningDetails}
+            onClick={() => void handleOpenBookDetails()}
+            aria-label={`Open full details for ${candidate.title}`}
+            className="group w-full flex gap-3.5 items-center text-left rounded-xl p-2 -mx-2 hover:bg-surface-subtle border border-transparent hover:border-edge transition-all cursor-pointer disabled:opacity-60"
+          >
+            <div className="w-20 aspect-[3/4] rounded-lg overflow-hidden shrink-0 shadow-md border border-edge-subtle group-hover:shadow-lg transition-shadow">
               <BookCover
                 book={pseudoBook as any}
                 size="md"
@@ -233,7 +271,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
             </div>
 
             <div className="flex-1 min-w-0">
-              <h3 className="font-display text-lg font-semibold text-ink line-clamp-2 leading-snug">
+              <h3 className="font-display text-lg font-semibold text-ink group-hover:text-primary line-clamp-2 leading-snug transition-colors">
                 {candidate.title}
               </h3>
               <p className="text-xs text-ink-secondary mt-0.5 truncate">
@@ -268,7 +306,17 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                 </div>
               )}
             </div>
-          </div>
+
+            <span
+              aria-hidden="true"
+              className="shrink-0 self-center inline-flex flex-col items-center justify-center gap-0.5 pl-1 pr-0.5 text-ink-muted group-hover:text-primary transition-colors"
+            >
+              <span className="w-8 h-8 rounded-full bg-surface-subtle group-hover:bg-primary/12 border border-edge group-hover:border-primary/35 flex items-center justify-center transition-colors">
+                <Icon name="chevronRight" className="w-4 h-4" />
+              </span>
+              <span className="text-[9px] font-semibold uppercase tracking-wider">Details</span>
+            </span>
+          </button>
 
           {existingBook ? (
             <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-3">
@@ -277,13 +325,13 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                   {existingStatus === 'owned'
                     ? 'Already in your Family Library'
                     : isExistingDiscarded
-                      ? 'Hidden from Suggestions (Not interested)'
+                      ? 'Hidden from Discovery (Not interested)'
                       : `Currently saved in ${formatCollectionStatus(existingStatus || 'wishlist')}`}
                 </p>
                 <p className="text-[11px] text-ink-secondary">
                   {existingStatus === 'interested'
-                    ? 'Queried matches stay in Suggestions so your Library stays tidy. Promote it anytime or mark Not interested.'
-                    : 'Tap Open Book to view and edit details.'}
+                    ? 'Queried matches stay in Discovery so your Library stays tidy. Tap the cover above for full details, or promote it below.'
+                    : 'Tap the cover above to view and edit full book details.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -317,7 +365,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     className="min-h-[42px] px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-primary inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Icon name="check" className="w-3.5 h-3.5" />
-                    <span>Restore suggestion</span>
+                    <span>Restore to Discovery</span>
                   </button>
                 ) : (
                   (existingStatus === 'interested' || existingStatus === 'wishlist') && (
@@ -332,18 +380,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     </button>
                   )
                 )}
-                <button
-                  type="button"
-                  data-action="inspect-book"
-                  data-book-id={existingBook.id}
-                  onClick={() => {
-                    onClose();
-                    setInspectedBookId(existingBook.id);
-                  }}
-                  className="min-h-[42px] px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  Open Book
-                </button>
               </div>
             </div>
           ) : (
@@ -397,12 +433,12 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     <button
                       type="button"
                       data-action="save-found-suggestion"
-                      aria-label={`Save ${candidate.title} to Suggestions`}
+                      aria-label={`Save ${candidate.title} to Discovery`}
                       onClick={handleSaveSuggestion}
                       className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-surface-subtle/75 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Icon name="bookmark" className="w-3.5 h-3.5 text-primary" />
-                      <span>Save to Suggestions</span>
+                      <span>Save to Discovery</span>
                     </button>
                   )}
                   <button

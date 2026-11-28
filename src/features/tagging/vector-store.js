@@ -499,6 +499,111 @@ export async function clearVectorCache() {
 }
 
 /**
+ * Clears cached vectors belonging to a specific embedding engine namespace.
+ * @param {string} engine
+ * @returns {Promise<number>} Number of deleted records
+ */
+export async function clearVectorCacheByEngine(engine) {
+  if (!engine) return 0;
+  const cache = await loadVectorCache();
+  /** @type {string[]} */
+  const keysToDelete = [];
+  for (const [key, rec] of cache.entries()) {
+    if (rec?.engine === engine) {
+      keysToDelete.push(key);
+      memoryVectorStore.delete(key);
+    }
+  }
+  if (keysToDelete.length === 0) return 0;
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const lsMap = readLocalStorageVectors();
+      let changed = false;
+      for (const key of keysToDelete) {
+        if (key in lsMap) {
+          delete lsMap[key];
+          changed = true;
+        }
+      }
+      if (changed) writeLocalStorageVectors(lsMap);
+    }
+  } catch (_) {}
+
+  try {
+    const db = await openVectorDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(VECTOR_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(VECTOR_STORE_NAME);
+      for (const key of keysToDelete) {
+        store.delete(key);
+      }
+      tx.oncomplete = () => resolve(undefined);
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {}
+
+  return keysToDelete.length;
+}
+
+/**
+ * Measures cached semantic vector count, byte footprint, and per-engine breakdown
+ * from IndexedDB `bunko_vectors_v1`, localStorage fallback, and memory cache.
+ *
+ * @returns {Promise<{
+ *   vectorCount: number,
+ *   vectorBytes: number,
+ *   byEngine: Array<{ engine: string, count: number, dimensions: number, bytes: number }>
+ * }>}
+ */
+export async function getVectorCacheStorageStats() {
+  const cache = await loadVectorCache();
+  const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  const byteSize = (/** @type {string} */ str) =>
+    encoder ? encoder.encode(str).length : str.length;
+
+  let vectorCount = 0;
+  let vectorBytes = 0;
+  /** @type {Map<string, { engine: string, count: number, dimensions: number, bytes: number }>} */
+  const byEngineMap = new Map();
+
+  for (const [key, rec] of cache.entries()) {
+    if (!rec || !Array.isArray(rec.vector)) continue;
+    let recBytes = 0;
+    try {
+      recBytes = byteSize(JSON.stringify(rec)) + byteSize(String(key)) + 2;
+    } catch (_) {
+      recBytes = rec.vector.length * 8 + 96;
+    }
+    vectorCount += 1;
+    vectorBytes += recBytes;
+
+    const eng = String(rec.engine || 'unknown');
+    const prev = byEngineMap.get(eng);
+    if (prev) {
+      prev.count += 1;
+      prev.bytes += recBytes;
+      if (!prev.dimensions && rec.vector.length > 0) {
+        prev.dimensions = rec.vector.length;
+      }
+    } else {
+      byEngineMap.set(eng, {
+        engine: eng,
+        count: 1,
+        dimensions: rec.vector.length,
+        bytes: recBytes,
+      });
+    }
+  }
+
+  const byEngine = Array.from(byEngineMap.values()).sort(
+    (a, b) => b.bytes - a.bytes || b.count - a.count || a.engine.localeCompare(b.engine)
+  );
+
+  return { vectorCount, vectorBytes, byEngine };
+}
+
+/**
  * Ensures vectors exist for a list of books (reusing cached vectors matching `textHash` + `engine`).
  *
  * @param {{
@@ -741,3 +846,113 @@ export function computeTasteProfileVectors({ books, profile = null, vectorsByBoo
     lovedAuthors: likedAuthors,
   };
 }
+
+/**
+ * Selects a compact, high-information set of starter books spanning distinct thematic clusters
+ * (using local TF-IDF vectors and greedy farthest-point diversity selection) so early Love/Not-interested
+ * votes quickly disambiguate a reader's taste during onboarding or adding a new reader.
+ *
+ * @param {Array<import('../../types/models.js').Book>} candidates
+ * @param {{
+ *   count?: number,
+ *   age?: number | null,
+ *   readingStage?: import('../../types/models.js').ReadingStage | string,
+ *   excludeBookIds?: string[]
+ * }} [options]
+ * @returns {Array<import('../../types/models.js').Book>}
+ */
+export function selectClusterDiverseStarterBooks(candidates, options = {}) {
+  const count = Math.max(2, Math.min(12, Math.trunc(options.count || 6)));
+  const targetStage = options.readingStage || '';
+  const targetAge = typeof options.age === 'number' && Number.isFinite(options.age) ? options.age : null;
+  const excludeSet = new Set(options.excludeBookIds || []);
+
+  const pool = (candidates || []).filter(
+    (b) => b && b.title && !excludeSet.has(b.id)
+  );
+  if (pool.length <= count) return pool.slice(0, count);
+
+  const stageFitScore = (/** @type {import('../../types/models.js').Book} */ book) => {
+    let fit = 0;
+    if (targetStage && book.readingStage === targetStage) fit += 2.5;
+    if (targetAge !== null && typeof book.ageMin === 'number') {
+      const ageMax = typeof book.ageMax === 'number' ? book.ageMax : book.ageMin + 3;
+      if (targetAge >= book.ageMin && targetAge <= ageMax) fit += 2.0;
+      else if (Math.min(Math.abs(targetAge - book.ageMin), Math.abs(targetAge - ageMax)) <= 2) {
+        fit += 0.8;
+      } else {
+        fit -= 1.2;
+      }
+    }
+    if (book.coverUrl) fit += 0.4;
+    if ((book.tags || []).length >= 2) fit += 0.3;
+    return fit;
+  };
+
+  const vectors = embedTextsLocal(pool.map((b) => buildBookEmbeddingText(b)));
+
+  // Pick initial anchor with highest age/stage fit (tie-break by tag richness)
+  let firstIdx = 0;
+  let bestFirst = -Infinity;
+  for (let i = 0; i < pool.length; i++) {
+    const score = stageFitScore(pool[i]);
+    if (score > bestFirst) {
+      bestFirst = score;
+      firstIdx = i;
+    }
+  }
+
+  /** @type {number[]} */
+  const selectedIndices = [firstIdx];
+  const selectedSet = new Set([firstIdx]);
+  const usedAuthors = new Set(
+    (pool[firstIdx].authors || []).map((a) => String(a).trim().toLowerCase())
+  );
+  const usedPrimaryTags = new Set(
+    (pool[firstIdx].tags || []).slice(0, 1).map((t) => String(t).toLowerCase())
+  );
+
+  // Greedy farthest-point sampling in vector space weighted lightly with stage relevance
+  while (selectedIndices.length < count && selectedIndices.length < pool.length) {
+    let bestIdx = -1;
+    let bestObjective = -Infinity;
+
+    for (let i = 0; i < pool.length; i++) {
+      if (selectedSet.has(i)) continue;
+      const candVec = vectors[i];
+
+      let maxSimToSelected = -1;
+      for (const sIdx of selectedIndices) {
+        const sim = cosineSimilarity(candVec, vectors[sIdx]);
+        if (sim > maxSimToSelected) maxSimToSelected = sim;
+      }
+
+      const distanceFromClusters = 1 - Math.max(0, maxSimToSelected);
+      const fitBonus = stageFitScore(pool[i]) * 0.16;
+      const primaryAuthor = String(pool[i].authors?.[0] || '').trim().toLowerCase();
+      const authorPenalty = primaryAuthor && usedAuthors.has(primaryAuthor) ? -0.45 : 0;
+      const primaryTag = String(pool[i].tags?.[0] || '').toLowerCase();
+      const tagNovelty = primaryTag && !usedPrimaryTags.has(primaryTag) ? 0.14 : 0;
+
+      const objective = distanceFromClusters + fitBonus + authorPenalty + tagNovelty;
+      if (objective > bestObjective) {
+        bestObjective = objective;
+        bestIdx = i;
+      }
+    }
+
+    if (bestIdx < 0) break;
+    selectedIndices.push(bestIdx);
+    selectedSet.add(bestIdx);
+    for (const a of pool[bestIdx].authors || []) {
+      const cleanA = String(a || '').trim().toLowerCase();
+      if (cleanA) usedAuthors.add(cleanA);
+    }
+    if (pool[bestIdx].tags?.[0]) {
+      usedPrimaryTags.add(String(pool[bestIdx].tags[0]).toLowerCase());
+    }
+  }
+
+  return selectedIndices.map((idx) => pool[idx]);
+}
+

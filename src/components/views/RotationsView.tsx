@@ -473,14 +473,14 @@ export const RotationsView: React.FC = () => {
 
   if (isPresetsTab) {
     return (
-      <div className="text-left max-w-6xl mx-auto">
+      <div className="text-left w-full">
         <PresetsView embedded onBack={() => navigate('rotations')} />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 text-left max-w-6xl mx-auto pb-16 sm:pb-8">
+    <div className="space-y-6 text-left w-full pb-16 sm:pb-8">
 
       {/* 1. Active Rotations */}
       <section aria-labelledby="active-rotations-heading" className="space-y-2.5">

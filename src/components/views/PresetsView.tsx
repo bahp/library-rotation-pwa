@@ -471,7 +471,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
       className={
         embedded
           ? 'space-y-4 text-left pb-20 sm:pb-16'
-          : 'space-y-5 text-left max-w-6xl mx-auto pb-20 sm:pb-16'
+          : 'space-y-5 text-left w-full pb-20 sm:pb-16'
       }
     >
       {/* Integrated Sticky Back Link + Search + Category + Month Filter Bar */}

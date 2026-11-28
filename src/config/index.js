@@ -17,6 +17,8 @@
 export {
   NUMERIC_BOUNDS,
   DEFAULT_PRESET_ILLUSTRATION_PROMPT,
+  DEFAULT_LLM_PROMPTS,
+  LLM_PROMPT_CATALOG,
   DEFAULT_BOOK_CARD_FIELDS,
   ALL_BOOK_CARD_FIELDS,
   VALID_BOOK_CARD_SECTIONS,
@@ -31,6 +33,8 @@ export {
   normalizeMatchingWeights,
   normalizeTaggingRulesConfig,
   normalizeDiscoverySettings,
+  normalizeLlmPrompts,
+  createDefaultLlmPrompts,
   createDefaultMatchingWeights,
   createDefaultTaggingRulesConfig,
   createDefaultDiscoverySettings,

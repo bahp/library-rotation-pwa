@@ -8,6 +8,12 @@ import {
 } from '../../features/llm/llm-client.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { AiTagsSkeleton } from '../common/SkeletonLoaders.js';
+import {
+  normalizeHexColor,
+  resolveAccessibleAccentTokens,
+  resolveBookCardTintHex,
+} from '../../features/catalog/cover-color-extractor.js';
+import { DARK_THEME_PRESET_IDS } from '../../config/index.js';
 
 interface AiTaggingModalProps {
   bookId: string | null;
@@ -29,6 +35,8 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
     allTags?: string[];
     readingStage?: string;
     readingLevelHint?: string;
+    descriptionHighlights?: string[];
+    seriesName?: string;
   } | null>(null);
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
 
@@ -76,12 +84,35 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
         tags: tagsToSave,
         readingStage: (tagResults?.readingStage as any) || undefined,
         readingLevelHint: tagResults?.readingLevelHint || undefined,
+        descriptionHighlights: tagResults?.descriptionHighlights || undefined,
+        seriesName: tagResults?.seriesName || undefined,
       });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  const activeThemePreset =
+    state.settings?.themePreset || (state.settings?.theme === 'dark' ? 'forest-brass' : 'bunko');
+  const isDarkTheme =
+    state.settings?.theme === 'dark' || DARK_THEME_PRESET_IDS.includes(activeThemePreset);
+  const dynamicCoverTint = Boolean(state.settings?.dynamicCoverTint);
+  const activeTintSourceHex = dynamicCoverTint
+    ? normalizeHexColor(book.dominantColor) || resolveBookCardTintHex(book)
+    : null;
+  const coverAccentTokens =
+    dynamicCoverTint && state.settings?.dynamicCoverTintAccent && activeTintSourceHex
+      ? resolveAccessibleAccentTokens(activeTintSourceHex, isDarkTheme)
+      : null;
+  const dialogTintStyle = coverAccentTokens
+    ? ({
+        '--lr-book-accent': coverAccentTokens.accent,
+        '--lr-book-accent-hover': coverAccentTokens.accentHover,
+        '--lr-book-accent-fg': coverAccentTokens.accentFg,
+        '--lr-book-accent-ink': coverAccentTokens.accentInk,
+      } as React.CSSProperties)
+    : undefined;
 
   const formatLabels = new Map(INTERACTIVE_FORMAT_CATEGORIES.map((c) => [c.id, c.label]));
   const themeLabels = new Map(DEVELOPMENTAL_THEME_CATEGORIES.map((c) => [c.id, c.label]));
@@ -121,7 +152,9 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full max-w-lg sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+        style={dialogTintStyle}
+        data-book-accent={coverAccentTokens ? 'cover' : undefined}
+        className="lr-book-accent-scope animate-sheet-up w-full max-w-lg sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
       >
         <div className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden" />
         {/* Top bar */}
@@ -191,6 +224,34 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
                   <span className="text-ink-secondary">
                     {tagResults.readingLevelHint}
                   </span>
+                </div>
+              )}
+
+              {(tagResults.seriesName ||
+                (tagResults.descriptionHighlights && tagResults.descriptionHighlights.length > 0)) && (
+                <div className="p-3 rounded-lg bg-surface-subtle border border-edge space-y-2">
+                  {tagResults.seriesName && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                        Series:
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-primary/12 text-primary font-semibold text-[11px]">
+                        {tagResults.seriesName}
+                      </span>
+                    </div>
+                  )}
+                  {tagResults.descriptionHighlights && tagResults.descriptionHighlights.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="font-semibold text-ink block text-[11px]">
+                        Key Highlights Extracted:
+                      </span>
+                      <ul className="space-y-1 text-ink-secondary list-disc list-inside">
+                        {tagResults.descriptionHighlights.map((hl, idx) => (
+                          <li key={idx}>{hl}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
 

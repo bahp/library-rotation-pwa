@@ -411,21 +411,49 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
     assert.equal(defaults.dynamicCoverTintAccent, false);
     assert.equal(defaults.autoInferAgeRange, false);
 
-    // Pale yellow cover tint switches foreground text/ink to accessible dark/high-contrast values
+    const lum = (/** @type {string} */ hex) => {
+      const m = /^#([0-9a-f]{6})$/i.exec(hex);
+      assert.ok(m);
+      const n = parseInt(m[1], 16);
+      const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    };
+    const ratio = (/** @type {string} */ a, /** @type {string} */ b) => {
+      const l1 = lum(a);
+      const l2 = lum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    // Pale yellow cover deepens in HSL so accent stays colorful while keeping crisp white foreground (>= 4.5:1)
     const lightYellowLight = resolveAccessibleAccentTokens('#F6E58D', false);
     assert.ok(lightYellowLight);
-    assert.equal(lightYellowLight.accentFg, '#131817');
-    assert.notEqual(lightYellowLight.accentInk, '#F6E58D');
+    assert.equal(lightYellowLight.accentFg, '#FFFFFF');
+    assert.notEqual(lightYellowLight.accent.toUpperCase(), '#F6E58D');
+    assert.ok(ratio(lightYellowLight.accent, lightYellowLight.accentFg) >= 4.5);
+    assert.ok(ratio(lightYellowLight.accentInk, '#FAF8F5') >= 4.5);
 
     const lightYellowDark = resolveAccessibleAccentTokens('#F6E58D', true);
     assert.ok(lightYellowDark);
-    assert.equal(lightYellowDark.accentFg, '#131817');
+    assert.equal(lightYellowDark.accentFg, '#FFFFFF');
+    assert.ok(ratio(lightYellowDark.accent, lightYellowDark.accentFg) >= 4.5);
+    assert.ok(ratio(lightYellowDark.accentInk, '#151B19') >= 4.5);
 
     // Deep navy cover tint keeps white button foreground and lightens ink for dark surfaces
     const navyDark = resolveAccessibleAccentTokens('#192A56', true);
     assert.ok(navyDark);
     assert.equal(navyDark.accentFg, '#FFFFFF');
     assert.notEqual(navyDark.accentInk, '#192A56');
+    assert.ok(ratio(navyDark.accentInk, '#151B19') >= 4.5);
+
+    // Very bright pastel mint deepens in HSL while keeping white foreground readable
+    const pastelMintLight = resolveAccessibleAccentTokens('#D8F8E8', false);
+    assert.ok(pastelMintLight);
+    assert.equal(pastelMintLight.accentFg, '#FFFFFF');
+    assert.notEqual(pastelMintLight.accent.toUpperCase(), '#D8F8E8');
+    assert.ok(ratio(pastelMintLight.accent, pastelMintLight.accentFg) >= 4.5);
 
     assert.equal(resolveAccessibleAccentTokens('invalid-hex', false), null);
 

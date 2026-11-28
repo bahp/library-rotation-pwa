@@ -19,7 +19,7 @@ import {
 } from '../src/features/llm/llm-client.js';
 import { createStorageAdapter } from '../src/core/storage.js';
 import { createAppStore } from '../src/core/store.js';
-import { createDefaultAppSettings } from '../src/config/defaults.js';
+import { createDefaultAppSettings, LLM_PROMPT_CATALOG } from '../src/config/defaults.js';
 
 describe('LLM Free / BYOK Features Suite', () => {
   it('extractJsonFromText reliably extracts JSON from raw text and markdown fences', () => {
@@ -117,16 +117,25 @@ describe('LLM Free / BYOK Features Suite', () => {
       tags: ['lift-the-flap', 'touch-and-feel', 'farm-animals', 'bedtime'],
       readingStage: 'board-toddler',
       readingLevelHint: 'Sensory & Interactive Lap Read-Aloud',
+      descriptionHighlights: ['Lift-the-flap farm surprises', 'Calm bedtime ending'],
+      seriesName: 'Barnyard Bedtime',
     });
 
     assert.ok(updated.tags.includes('lift-the-flap'));
     assert.ok(updated.tags.includes('farm-animals'));
     assert.equal(updated.readingStage, 'board-toddler');
     assert.equal(updated.readingLevelHint, 'Sensory & Interactive Lap Read-Aloud');
+    assert.deepEqual(updated.descriptionHighlights, [
+      'Lift-the-flap farm surprises',
+      'Calm bedtime ending',
+    ]);
+    assert.equal(updated.seriesName, 'Barnyard Bedtime');
 
     // Confirm state in store was updated
     const freshBook = store.getState().books.find((b) => b.id === book.id);
     assert.deepEqual(freshBook?.tags, updated.tags);
+    assert.deepEqual(freshBook?.descriptionHighlights, updated.descriptionHighlights);
+    assert.equal(freshBook?.seriesName, 'Barnyard Bedtime');
   });
 
   it('store integration: saves and activates an AI-curated rotation', async () => {
@@ -186,15 +195,29 @@ describe('LLM Free / BYOK Features Suite', () => {
     assert.equal(dupe.id, added.id);
     const countAfterDupe = store.getState().books.filter((b) => b.collectionStatus === 'wishlist').length;
     assert.equal(countAfterDupe, newWishlistCount);
+
+    // Supports all 7 reading stages including middle-grade, teen-ya, and adult
+    const mg = await store.addRecommendedBookToWishlist({
+      title: 'The Wild Robot',
+      author: 'Peter Brown',
+      readingStage: 'middle-grade',
+      category: 'nature',
+      reason: 'Engaging illustrated chapter adventure for ages 8-12.',
+    });
+    assert.equal(mg.readingStage, 'middle-grade');
   });
 
-  it('AppSettings preserves all LLM configuration fields safely', () => {
+  it('AppSettings preserves Gemini 4 model defaults and editable prompt templates', () => {
     const defaults = createDefaultAppSettings();
     assert.equal(defaults.llmProvider, 'server-gemini');
-    assert.equal(defaults.llmModel, 'gemini-2.5-flash');
+    assert.equal(defaults.llmModel, 'gemini-4-hydrogen');
     assert.equal(defaults.llmCloudflareUrl, '');
     assert.equal(defaults.llmBaseUrl, '');
     assert.equal(defaults.llmApiKey, '');
     assert.equal(defaults.llmCustomPromptHint, '');
+    assert.ok(defaults.llmPrompts);
+    for (const item of LLM_PROMPT_CATALOG) {
+      assert.ok(defaults.llmPrompts[item.id]?.trim().length > 10);
+    }
   });
 });

@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
+import { BookCover } from '../common/BookCover.js';
 import { PROFILE_AVATAR_TONE_OPTIONS, AVATAR_TONES } from '../../config/index.js';
 import {
   computeAgeFromBirthDate,
   inferReadingStageFromAge,
 } from '../../types/models.js';
-import type { ReadingStage } from '../../types/models.js';
+import type { Book, ReadingStage } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { createSeedState } from '../../data/seed.js';
+import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 
 interface ProfileFormSheetProps {
   isOpen: boolean;
@@ -53,6 +56,8 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
   const [customTopicDraft, setCustomTopicDraft] = useState('');
   const [defaultRotationSize, setDefaultRotationSize] = useState(5);
   const [cooldownDays, setCooldownDays] = useState(14);
+  const [tasteVotes, setTasteVotes] = useState<Record<string, 'like' | 'dislike'>>({});
+  const [excludedStarterIds, setExcludedStarterIds] = useState<string[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -76,15 +81,40 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
       setWizardMode(state.settings?.showMiniWizards !== false);
       setWizardStep(1);
     }
+    setTasteVotes({});
+    setExcludedStarterIds([]);
     setCustomTopicDraft('');
     setError('');
   }, [existingProfile, isOpen, state.settings?.showMiniWizards]);
 
   useBodyScrollLock(isOpen);
 
-  if (!isOpen) return null;
-
   const computedAge = birthDate ? computeAgeFromBirthDate(birthDate) : null;
+
+  const starterPool = useMemo(() => {
+    const seedBooks = createSeedState().books;
+    const seen = new Set<string>();
+    const combined: Book[] = [];
+    for (const b of [...state.books, ...seedBooks]) {
+      const k = b.isbn13 ? `isbn:${b.isbn13}` : `ta:${b.title.toLowerCase()}|${(b.authors?.[0] || '').toLowerCase()}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      combined.push(b);
+    }
+    return combined;
+  }, [state.books]);
+
+  const calibrationBooks = useMemo(() => {
+    if (existingProfile) return [];
+    return selectClusterDiverseStarterBooks(starterPool, {
+      count: 6,
+      age: computedAge,
+      readingStage,
+      excludeBookIds: excludedStarterIds,
+    });
+  }, [existingProfile, starterPool, computedAge, readingStage, excludedStarterIds]);
+
+  if (!isOpen) return null;
   const isGuidedSteps = canUseWizard && wizardMode;
 
   const handleBirthDateChange = (val: string) => {
@@ -125,6 +155,11 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
     e.preventDefault();
     setError('');
 
+    if (isGuidedSteps && wizardStep === 1) {
+      handleWizardNext();
+      return;
+    }
+
     if (!name.trim()) {
       setError('Please enter a reader name.');
       if (isGuidedSteps) setWizardStep(1);
@@ -143,7 +178,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
           cooldownDays: Number(cooldownDays),
         });
       } else {
-        await store.addProfile({
+        const created = await store.addProfile({
           name: name.trim(),
           birthDate: birthDate || undefined,
           readingStage,
@@ -152,11 +187,39 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
           defaultRotationSize: Number(defaultRotationSize),
           cooldownDays: Number(cooldownDays),
         });
+        if (created?.id) {
+          const poolById = new Map(starterPool.map((b) => [b.id, b]));
+          const voteEntries = Object.entries(tasteVotes)
+            .map(([bookId, vote]) => {
+              const book = poolById.get(bookId);
+              return book ? { book, vote } : null;
+            })
+            .filter((x): x is { book: Book; vote: 'like' | 'dislike' } => Boolean(x));
+          if (voteEntries.length > 0) {
+            await store.applyTasteCalibrationVotes(created.id, voteEntries);
+          }
+        }
       }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const handleToggleTasteVote = (bookId: string, vote: 'like' | 'dislike') => {
+    setTasteVotes((prev) => {
+      const next = { ...prev };
+      if (next[bookId] === vote) delete next[bookId];
+      else next[bookId] = vote;
+      return next;
+    });
+  };
+
+  const handleRefreshStarterBooks = () => {
+    const displayedIds = calibrationBooks.map((b) => b.id);
+    const nextExcluded = Array.from(new Set([...excludedStarterIds, ...displayedIds]));
+    const remaining = starterPool.filter((b) => !nextExcluded.includes(b.id)).length;
+    setExcludedStarterIds(remaining >= 4 ? nextExcluded : []);
   };
 
   const allTopicOptions = Array.from(new Set([...COMMON_TOPICS, ...favoriteTopics]));
@@ -332,6 +395,92 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
           />
         </div>
       </div>
+
+      {!existingProfile && calibrationBooks.length > 0 && (
+        <div
+          data-taste-calibration="profile-form"
+          className="pt-3 border-t border-edge-subtle space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                Quick Book Taste Check
+              </p>
+              <p className="text-[11px] text-ink-secondary">
+                Mark a few diverse books so recommendations adapt immediately.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleRefreshStarterBooks}
+              className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Icon name="refresh" className="w-3 h-3" />
+              <span>Refresh</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {calibrationBooks.map((book) => {
+              const vote = tasteVotes[book.id];
+              return (
+                <div
+                  key={book.id}
+                  className={`rounded-lg border p-2 flex items-center gap-2 transition-colors ${
+                    vote === 'like'
+                      ? 'bg-primary/8 border-primary/50'
+                      : vote === 'dislike'
+                        ? 'bg-surface-subtle/60 border-edge opacity-65'
+                        : 'bg-surface-subtle/40 border-edge'
+                  }`}
+                >
+                  <div className="w-9 h-11 rounded overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
+                    <BookCover book={book} size="xs" aspectRatio="portrait" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-ink leading-tight line-clamp-1">
+                      {book.title}
+                    </p>
+                    <p className="text-[10px] text-ink-secondary truncate">
+                      {book.authors?.[0] || 'Classic'}
+                    </p>
+                    <div className="mt-1 flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-pressed={vote === 'like'}
+                        onClick={() => handleToggleTasteVote(book.id, 'like')}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          vote === 'like'
+                            ? 'bg-primary text-primary-fg'
+                            : 'bg-surface border border-edge text-ink hover:bg-surface-elevated'
+                        }`}
+                      >
+                        <Icon
+                          name={vote === 'like' ? 'heartFilled' : 'heart'}
+                          className="w-2.5 h-2.5"
+                        />
+                        <span>Love</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={vote === 'dislike'}
+                        onClick={() => handleToggleTasteVote(book.id, 'dislike')}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          vote === 'dislike'
+                            ? 'bg-danger-solid text-danger-solid-fg'
+                            : 'bg-surface border border-edge text-ink-secondary hover:bg-surface-elevated'
+                        }`}
+                      >
+                        <Icon name="eyeOff" className="w-2.5 h-2.5" />
+                        <span>Skip</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -436,6 +585,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
 
               {isGuidedSteps && wizardStep === 1 ? (
                 <button
+                  key="wizard-next-step"
                   type="button"
                   onClick={handleWizardNext}
                   className="min-h-[44px] sm:min-h-[38px] px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shadow-xs transition-all active:scale-[0.98] cursor-pointer"
@@ -444,6 +594,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
                 </button>
               ) : (
                 <button
+                  key="wizard-submit-profile"
                   type="submit"
                   className="min-h-[44px] sm:min-h-[38px] px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shadow-xs transition-all active:scale-[0.98] cursor-pointer"
                 >
