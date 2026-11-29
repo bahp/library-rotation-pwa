@@ -468,16 +468,11 @@ export const Header: React.FC = () => {
       <header
         data-top-header="true"
         data-translucent-top={translucentTopBar ? 'true' : 'false'}
-        style={
-          translucentTopBar
-            ? { backgroundColor: 'color-mix(in srgb, var(--surface) 78%, transparent)' }
-            : undefined
-        }
         className={`${currentRoute === 'librarian' ? 'hidden lg:block ' : ''}fixed top-0 left-0 right-0 ${
           sidebarCollapsed ? 'lg:left-[76px]' : 'lg:left-64'
         } z-30 ${
           translucentTopBar
-            ? 'backdrop-blur-xl border-b border-edge/60 shadow-nav-top'
+            ? 'lr-top-bar-translucent border-b border-edge/70 shadow-2xs'
             : 'bg-surface border-b border-edge-subtle'
         } pt-safe px-safe transition-[left,background-color,border-color] duration-200 ease-out`}
       >

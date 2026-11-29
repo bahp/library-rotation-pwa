@@ -763,10 +763,20 @@ export const LibrarianView: React.FC = () => {
         ? activeConversation?.title || 'Bunko'
         : 'Bunko';
 
+  const translucentTopBar =
+    state.settings?.translucentTopBar ?? (state.settings?.nativeAppStyle !== false);
+
   return (
     <div className="flex-1 min-h-0 flex flex-col w-full pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-2">
       {/* Minimal Top Bar */}
-      <div className="shrink-0 h-13 sm:h-14 flex items-center justify-between gap-2 border-b border-edge-subtle/80 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-safe bg-canvas/85 backdrop-blur-md">
+      <div
+        className={`shrink-0 -mx-4 sm:-mx-6 lg:-mx-8 pt-safe lg:pt-0 border-b ${
+          translucentTopBar
+            ? 'lr-top-bar-translucent border-edge/70'
+            : 'bg-surface border-edge-subtle'
+        }`}
+      >
+        <div className="h-13 sm:h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {mode !== 'landing' ? (
             <button
@@ -847,6 +857,7 @@ export const LibrarianView: React.FC = () => {
           >
             <Icon name="settings" className="w-5 h-5" />
           </button>
+        </div>
         </div>
       </div>
 
