@@ -530,7 +530,7 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
- * @typedef {'preset-upcoming' | 'swap-due' | 'system'} NotificationKind
+ * @typedef {'preset-upcoming' | 'swap-due' | 'taste-calibration' | 'system'} NotificationKind
  */
 
 /**
@@ -550,6 +550,81 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
+ * @typedef {Object} LibrarianProfileMemory
+ * @property {string} profileId - Owning ChildProfile ID
+ * @property {boolean} [memoryEnabled] - Whether Bunko actively learns from feedback for this profile (default true)
+ * @property {string[]} likedBookIds - Book IDs positively rated or liked with Bunko
+ * @property {string[]} dislikedBookIds - Book IDs disliked or skipped with Bunko
+ * @property {string[]} acceptedBookIds - Book IDs added to library/wishlist/rotation from Bunko
+ * @property {string[]} rejectedBookIds - Book IDs dismissed from Bunko suggestions
+ * @property {string[]} exploredTopics - Topics/moods explored in Bunko conversations
+ * @property {string[]} preferredAuthors - Authors reinforced by positive interactions
+ * @property {string[]} preferredGenres - Genres/tags reinforced by positive interactions
+ * @property {string[]} preferredTones - Mood/tone descriptors that resonated
+ * @property {string[]} avoidedTopics - Topics/tags downweighted from dislikes/dismissals
+ * @property {string[]} resonatingSuggestionStyles - Suggestion formats (e.g. 'unexpected-pairing', 'reading-path') that received positive feedback
+ * @property {string} updatedAt - ISO-8601 timestamp
+ */
+
+/**
+ * @typedef {Object} LibrarianBookPick
+ * @property {string} key - Stable unique item key within message
+ * @property {string} [bookId] - Existing library Book ID when grounded in household catalog
+ * @property {string} title - Book title
+ * @property {string[]} authors - Author names
+ * @property {string} [coverUrl] - Cover image URL
+ * @property {string} [spineColor] - Fallback spine color
+ * @property {string} [format] - Book binding format
+ * @property {string} [readingStage] - Reading stage
+ * @property {number} [ageMin]
+ * @property {number} [ageMax]
+ * @property {number} [pageCount]
+ * @property {number} [publishedYear]
+ * @property {string[]} [tags]
+ * @property {string} [seriesName]
+ * @property {'owned' | 'wishlist' | 'interested' | 'library' | 'external'} matchSource
+ * @property {string} whyText - Concise Bunko rationale tying back to reader/collection
+ * @property {'liked' | 'disliked' | null} [feedback] - User feedback recorded on this pick
+ * @property {Record<string, any>} [candidate] - Optional external BookCandidate payload for one-tap wishlist/library add
+ */
+
+/**
+ * @typedef {Object} LibrarianMessage
+ * @property {string} id
+ * @property {'user' | 'bunko'} role
+ * @property {string} text
+ * @property {string} createdAt
+ * @property {string} [intent]
+ * @property {string} [category]
+ * @property {string} [styleTag]
+ * @property {LibrarianBookPick[]} [bookCards]
+ * @property {{ title: string, explanation: string, sharedThread: string, books: LibrarianBookPick[] }} [unexpectedPairing]
+ * @property {{ title: string, summary: string, steps: Array<{ stepNumber: number, label: string, book: LibrarianBookPick, why: string }> }} [readingPath]
+ * @property {{ bookA: LibrarianBookPick, bookB: LibrarianBookPick, dimensions: Array<{ label: string, valueA: string, valueB: string }>, verdict: string }} [comparison]
+ * @property {{ title: string, description: string, objective: string, bookIds: string[], preferredTags: string[], swapDays: number, cooldownDays: number, reasonsByBookId: Record<string, string>, appliedRotationId?: string }} [rotationProposal]
+ * @property {{ title: string, books: LibrarianBookPick[] }} [wishlistProposal]
+ * @property {{ totalOwned: number, unreadCount: number, forgottenCount: number, wishlistCount: number, topThemes: Array<{ tag: string, count: number }>, formatBreakdown: Array<{ label: string, count: number }>, gaps: string[], patterns: string[], seriesGaps: Array<{ seriesName: string, ownedTitles: string[] }> }} [libraryStats]
+ * @property {{ prompt: string, query: string, targetAction: string, options: Array<{ id: string, label: string, sublabel?: string, bookId?: string, kind: 'book' | 'author' | 'genre' }> }} [disambiguation]
+ * @property {string[]} [followUpSuggestions]
+ * @property {string} [offlineNotice]
+ * @property {boolean} [isEmptyLibraryState]
+ * @property {boolean} [isZeroMatchState]
+ * @property {boolean} [isErrorState]
+ * @property {'liked' | 'disliked' | null} [messageFeedback]
+ */
+
+/**
+ * @typedef {Object} LibrarianConversation
+ * @property {string} id
+ * @property {string} profileId
+ * @property {string} title
+ * @property {string} [category]
+ * @property {LibrarianMessage[]} messages
+ * @property {string} createdAt
+ * @property {string} updatedAt
+ */
+
+/**
  * @typedef {Object} AppState
  * @property {number} schemaVersion - Storage schema version
  * @property {string} activeProfileId - Currently selected ChildProfile ID
@@ -564,6 +639,8 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} [aiRecommendationsGoal] - Selected recommendation goal ('gaps' | 'similar-favorites' | 'next-stage' | 'custom')
  * @property {string} [aiRecommendationsGeneratedAt] - ISO timestamp when current recommendations were generated
  * @property {Record<string, { lastAutoQueryAt?: string }>} [discoveryQueryStateByProfile] - Per-profile timestamps for automatic Home discovery throttling
+ * @property {Record<string, LibrarianProfileMemory>} [librarianMemoryByProfile] - Per-profile Bunko AI Librarian learned taste memory
+ * @property {Record<string, LibrarianConversation[]>} [librarianConversationsByProfile] - Per-profile Bunko conversation history
  * @property {AppSettings} settings - User preferences
  * @property {string} updatedAt - Last state persistence ISO timestamp
  */

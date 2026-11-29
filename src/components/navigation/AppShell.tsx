@@ -17,7 +17,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const { state, pwaStatus, sidebarCollapsed, currentRoute } = useApp();
   const translucentTopBar =
     state.settings?.translucentTopBar ?? (state.settings?.nativeAppStyle !== false);
-  const isLockedScrollRoute = currentRoute === 'library';
+  const isLockedScrollRoute = currentRoute === 'library' || currentRoute === 'librarian';
 
   return (
     <div
@@ -62,7 +62,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         <Header />
 
         {/* Spacer matching fixed top header + env(safe-area-inset-top) */}
-        <div aria-hidden="true" data-header-spacer="true" className="w-full shrink-0 pt-safe">
+        <div
+          aria-hidden="true"
+          data-header-spacer="true"
+          className={`${currentRoute === 'librarian' ? 'hidden lg:block ' : ''}w-full shrink-0 pt-safe`}
+        >
           <div className="h-14 sm:h-16" />
         </div>
 

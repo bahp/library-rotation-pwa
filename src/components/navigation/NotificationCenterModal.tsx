@@ -11,6 +11,7 @@ export const NotificationCenterModal: React.FC = () => {
     navigate,
     isNotificationCenterOpen,
     setIsNotificationCenterOpen,
+    openTasteCalibration,
   } = useApp();
 
   useBodyScrollLock(isNotificationCenterOpen);
@@ -56,6 +57,7 @@ export const NotificationCenterModal: React.FC = () => {
   const getKindIcon = (kind: AppNotification['kind']) => {
     if (kind === 'preset-upcoming') return 'sparkles';
     if (kind === 'swap-due') return 'rotations';
+    if (kind === 'taste-calibration') return 'heart';
     return 'info';
   };
 
@@ -63,7 +65,7 @@ export const NotificationCenterModal: React.FC = () => {
     if (kind === 'preset-upcoming') {
       return 'bg-surface-elevated text-accent border border-accent/40';
     }
-    if (kind === 'swap-due') {
+    if (kind === 'swap-due' || kind === 'taste-calibration') {
       return 'bg-surface-elevated text-primary border border-primary/35';
     }
     return 'bg-surface-subtle text-ink-secondary border border-edge';
@@ -138,6 +140,24 @@ export const NotificationCenterModal: React.FC = () => {
                 >
                   <Icon name="rotations" className="w-3 h-3" />
                   <span>Rotate Shelf</span>
+                </button>
+              )}
+
+              {item.kind === 'taste-calibration' && (
+                <button
+                  type="button"
+                  data-action="open-taste-arena"
+                  onClick={async () => {
+                    if (!item.readAt) {
+                      await store.markNotificationRead(item.id);
+                    }
+                    closeModal();
+                    openTasteCalibration(item.profileId);
+                  }}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Icon name="heart" className="w-3 h-3" />
+                  <span>Calibrate Taste</span>
                 </button>
               )}
 

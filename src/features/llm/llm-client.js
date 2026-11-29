@@ -8,6 +8,7 @@
 
 import { sanitizeTagList, VALID_READING_STAGES } from '../tagging/rule-tagger.js';
 import { DEFAULT_LLM_PROMPTS } from '../../config/defaults.js';
+import { filterNonRedundantHighlights } from '../catalog/normalizer.js';
 import { isBookRotatable } from '../../types/models.js';
 import { queryLogger } from '../telemetry/query-logger.js';
 
@@ -352,7 +353,7 @@ Analyze the provided book metadata in ONE consolidated response and return valid
 4. "freeform": Array of 2 to 5 specific, high-value, lowercase hyphenated topic tags (e.g. "woodland-animals", "bedtime-rituals", "snowy-day", "ocean-creatures").
 5. "readingStage": One of ["board-toddler", "picture-book", "early-reader", "chapter-book", "middle-grade", "teen-ya", "adult"].
 6. "readingLevelHint": Concise read-aloud pacing note (e.g. "Sensory & Interactive · ~3–5 min" or "Storytime Read-Aloud · Rhyming verse · ~5–7 min").
-7. "descriptionHighlights": Array of 2 to 4 crisp, engaging bullet-point takeaways (each <= 12 words, plain text) summarizing what makes this book appealing and what themes/readers love it.
+7. "descriptionHighlights": Array of 2 to 3 concise editorial takeaways (each <= 12 words, plain text) ONLY when the description is long (>280 chars). NEVER copy or paraphrase sentences from the description — summarize read-aloud appeal, tone, or educational value instead, or return [].
 8. "seriesName": Official series/collection name if this book belongs to a series, or empty string "" if standalone.
 
 Respond ONLY with valid JSON.`;
@@ -380,7 +381,7 @@ Respond ONLY with valid JSON.`;
       ? result.readingStage
       : book.readingStage || 'picture-book';
 
-  const descriptionHighlights = Array.isArray(result.descriptionHighlights)
+  const rawHighlights = Array.isArray(result.descriptionHighlights)
     ? Array.from(
         new Set(
           result.descriptionHighlights
@@ -389,6 +390,7 @@ Respond ONLY with valid JSON.`;
         )
       ).slice(0, 4)
     : [];
+  const descriptionHighlights = filterNonRedundantHighlights(rawHighlights, rawDesc);
 
   const seriesName =
     typeof result.seriesName === 'string' && result.seriesName.trim()
@@ -999,5 +1001,143 @@ Avoid academic textbooks, workbooks, literary criticism, adult non-fiction, and 
     modelUsed: response.modelUsed,
   };
 }
+
+/**
+ * Generates warm, library-aware Bunko companion responses and optional external book recommendations
+ * from an anonymized library & taste context (zero reader names, birth dates, or personal notes).
+ *
+ * @param {{
+ *   userPrompt: string,
+ *   anonymizedContext: Record<string, any>,
+ *   promptMode?: 'chat' | 'discover' | 'taste' | 'wishlist' | 'series' | 'rotation',
+ *   settings?: import('../../types/models.js').AppSettings
+ * }} params
+ * @returns {Promise<{
+ *   replyText: string,
+ *   whyHighlight: string,
+ *   recommendedExternalTitles: Array<{ title: string, author: string, reason: string, readingStage: string, category: string }>,
+ *   followUpSuggestions: string[],
+ *   modelUsed?: string
+ * }>}
+ */
+export async function queryLibrarianCompanionWithLlm({
+  userPrompt,
+  anonymizedContext,
+  promptMode = 'chat',
+  settings,
+}) {
+  const bunkoDirective = String(
+    settings?.llmPrompts?.librarianChat || DEFAULT_LLM_PROMPTS.librarianChat
+  ).trim();
+
+  const systemInstruction = `You are Bunko, a warm, curious, knowledgeable personal librarian inspired by calm Japanese aesthetics.
+${bunkoDirective}
+Mode: ${promptMode}.
+IMPORTANT PRIVACY & GROUNDING RULES:
+- Never invent books as "already in the library". Only treat books listed in anonymizedContext.libraryDigest as owned/saved.
+- Keep your tone gentle, thoughtful, and concise (2–4 sentences in replyText).
+- When recommending external/new books to explore or wishlist, suggest ONLY real, published books suited to the anonymized reader's stage and tastes.
+- Avoid any topics listed in anonymizedContext.learnedMemory.avoidedTopics.
+${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCustomPromptHint}` : ''}`;
+
+  const provider = settings?.llmProvider || 'server-gemini';
+  const isGemini = provider === 'server-gemini' || provider === 'byok-gemini';
+
+  const llmSettings = /** @type {import('../../types/models.js').AppSettings} */ ({
+    ...(settings || {}),
+    llmModel: resolveDefaultGeminiModel(settings?.llmModel),
+  });
+
+  const payloadPrompt = JSON.stringify({
+    question: String(userPrompt || '').trim().slice(0, 600),
+    mode: promptMode,
+    context: anonymizedContext,
+  });
+
+  const response = await dispatchLlmQuery(llmSettings, {
+    task: 'custom',
+    prompt: `Respond as Bunko the personal librarian in valid JSON:\n${payloadPrompt}`,
+    systemInstruction,
+    jsonMode: true,
+    ...(isGemini
+      ? {
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              replyText: {
+                type: 'STRING',
+                description: 'Warm, concise librarian reply (2-4 sentences).',
+              },
+              whyHighlight: {
+                type: 'STRING',
+                description: 'Brief 1-sentence note explaining how this connects to the reader taste or library.',
+              },
+              recommendedExternalTitles: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    title: { type: 'STRING' },
+                    author: { type: 'STRING' },
+                    reason: { type: 'STRING' },
+                    readingStage: { type: 'STRING' },
+                    category: { type: 'STRING' },
+                  },
+                  required: ['title', 'author', 'reason'],
+                },
+                description: 'Up to 4 real published external book recommendations when helpful, otherwise empty array.',
+              },
+              followUpSuggestions: {
+                type: 'ARRAY',
+                items: { type: 'STRING' },
+                description: '2 to 3 short follow-up prompt suggestions (under 6 words each).',
+              },
+            },
+            required: ['replyText'],
+          },
+        }
+      : {}),
+  });
+
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  const recsRaw = Array.isArray(data.recommendedExternalTitles)
+    ? data.recommendedExternalTitles
+    : [];
+  const recommendedExternalTitles = recsRaw
+    .filter((/** @type {any} */ item) => item && typeof item.title === 'string' && item.title.trim())
+    .slice(0, 5)
+    .map((/** @type {any} */ item) => ({
+      title: String(item.title).trim().slice(0, 120),
+      author: String(item.author || 'Unknown Author').trim().slice(0, 80),
+      reason: String(item.reason || 'Thoughtfully matched to your library.').trim().slice(0, 180),
+      readingStage: VALID_READING_STAGES.has(String(item.readingStage || ''))
+        ? String(item.readingStage)
+        : String(anonymizedContext?.reader?.readingStage || 'picture-book'),
+      category: String(item.category || 'curated-pick').trim().slice(0, 40),
+    }));
+
+  const followUpSuggestions = Array.isArray(data.followUpSuggestions)
+    ? Array.from(
+        new Set(
+          data.followUpSuggestions
+            .map((/** @type {any} */ s) => String(s || '').trim().slice(0, 48))
+            .filter(Boolean)
+        )
+      ).slice(0, 3)
+    : [];
+
+  return {
+    replyText:
+      typeof data.replyText === 'string' && data.replyText.trim()
+        ? data.replyText.trim().slice(0, 900)
+        : '',
+    whyHighlight:
+      typeof data.whyHighlight === 'string' ? data.whyHighlight.trim().slice(0, 220) : '',
+    recommendedExternalTitles,
+    followUpSuggestions,
+    modelUsed: response.modelUsed,
+  };
+}
+
 
 

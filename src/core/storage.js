@@ -700,6 +700,9 @@ export function resolveNotificationDedupeKey(item) {
   if (item.kind === 'swap-due' && item.rotationId) {
     return alertKey || `swap::${item.rotationId}::${item.profileId || ''}`;
   }
+  if (item.kind === 'taste-calibration') {
+    return alertKey || `taste-calibration::${item.profileId || ''}`;
+  }
   return alertKey || String(item.id || '');
 }
 
@@ -998,7 +1001,7 @@ export function migrateState(state, referenceDate = new Date()) {
     hasExistingData,
   });
 
-  const validNotifKinds = new Set(['preset-upcoming', 'swap-due', 'system']);
+  const validNotifKinds = new Set(['preset-upcoming', 'swap-due', 'taste-calibration', 'system']);
   /** @type {import('../types/models.js').AppNotification[]} */
   const normalizedNotifications = [];
   if (Array.isArray(state.notifications)) {
@@ -1086,6 +1089,80 @@ export function migrateState(state, referenceDate = new Date()) {
     }
   }
 
+  /** @type {Record<string, import('../types/models.js').LibrarianProfileMemory>} */
+  const normalizedLibrarianMemory = {};
+  if (state.librarianMemoryByProfile && typeof state.librarianMemoryByProfile === 'object') {
+    const cleanStrArr = (/** @type {unknown} */ rawArr, maxLen = 80) =>
+      Array.isArray(rawArr)
+        ? Array.from(
+            new Set(
+              rawArr
+                .map((item) => String(item || '').trim().slice(0, 80))
+                .filter(Boolean)
+            )
+          ).slice(0, maxLen)
+        : [];
+    for (const [pid, rawMem] of Object.entries(state.librarianMemoryByProfile)) {
+      if (!pid || !rawMem || typeof rawMem !== 'object') continue;
+      const cleanPid = String(pid).trim();
+      if (!cleanPid) continue;
+      normalizedLibrarianMemory[cleanPid] = {
+        profileId: cleanPid,
+        memoryEnabled: rawMem.memoryEnabled !== false,
+        likedBookIds: cleanStrArr(rawMem.likedBookIds, 120),
+        dislikedBookIds: cleanStrArr(rawMem.dislikedBookIds, 120),
+        acceptedBookIds: cleanStrArr(rawMem.acceptedBookIds, 120),
+        rejectedBookIds: cleanStrArr(rawMem.rejectedBookIds, 120),
+        exploredTopics: cleanStrArr(rawMem.exploredTopics, 60),
+        preferredAuthors: cleanStrArr(rawMem.preferredAuthors, 40),
+        preferredGenres: cleanStrArr(rawMem.preferredGenres, 40),
+        preferredTones: cleanStrArr(rawMem.preferredTones, 30),
+        avoidedTopics: cleanStrArr(rawMem.avoidedTopics, 40),
+        resonatingSuggestionStyles: cleanStrArr(rawMem.resonatingSuggestionStyles, 20),
+        updatedAt:
+          typeof rawMem.updatedAt === 'string' && rawMem.updatedAt
+            ? rawMem.updatedAt
+            : new Date().toISOString(),
+      };
+    }
+  }
+
+  /** @type {Record<string, import('../types/models.js').LibrarianConversation[]>} */
+  const normalizedLibrarianConvos = {};
+  if (
+    state.librarianConversationsByProfile &&
+    typeof state.librarianConversationsByProfile === 'object'
+  ) {
+    for (const [pid, rawList] of Object.entries(state.librarianConversationsByProfile)) {
+      if (!pid || !Array.isArray(rawList)) continue;
+      const cleanPid = String(pid).trim();
+      if (!cleanPid) continue;
+      const cleanList = rawList
+        .filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && Array.isArray(c.messages))
+        .slice(0, 25)
+        .map((c) => ({
+          id: String(c.id).trim(),
+          profileId: cleanPid,
+          title: String(c.title || 'Conversation with Bunko').trim().slice(0, 100),
+          ...(typeof c.category === 'string' && c.category ? { category: c.category } : {}),
+          messages: c.messages
+            .filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && typeof m.text === 'string')
+            .slice(-60),
+          createdAt:
+            typeof c.createdAt === 'string' && c.createdAt
+              ? c.createdAt
+              : new Date().toISOString(),
+          updatedAt:
+            typeof c.updatedAt === 'string' && c.updatedAt
+              ? c.updatedAt
+              : new Date().toISOString(),
+        }));
+      if (cleanList.length > 0) {
+        normalizedLibrarianConvos[cleanPid] = cleanList;
+      }
+    }
+  }
+
   return {
     ...state,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1097,6 +1174,8 @@ export function migrateState(state, referenceDate = new Date()) {
     presetOverrides: normalizedPresetOverrides,
     notifications: normalizedNotifications,
     discoveryQueryStateByProfile: normalizedQueryState,
+    librarianMemoryByProfile: normalizedLibrarianMemory,
+    librarianConversationsByProfile: normalizedLibrarianConvos,
     settings: safeSettings,
   };
 }

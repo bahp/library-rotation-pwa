@@ -141,6 +141,7 @@ export const HomeView: React.FC = () => {
     setAiRecsModal,
     setIsSearchOpen,
     openManualAddModal,
+    openTasteCalibration,
     t,
   } = useApp();
 
@@ -1413,6 +1414,58 @@ export const HomeView: React.FC = () => {
         </section>
       )}
 
+      {/* Taste Calibration Booster Card (when reader has < 3 taste ratings/votes) */}
+      {(() => {
+        if (!activeProfile || state.books.length === 0) return null;
+        const tasteCount = state.books.filter((b) => {
+          const isOwnerOrShared =
+            !Array.isArray(b.owners) ||
+            b.owners.length === 0 ||
+            b.owners.includes(activeProfile.id) ||
+            b.owners.includes('shared');
+          const hasRating =
+            Boolean(b.userRatings && typeof b.userRatings[activeProfile.id] === 'number');
+          const isLoved = Boolean(b.loved && isOwnerOrShared);
+          const isWishlist =
+            normalizeCollectionStatus(b.collectionStatus) === 'wishlist' && isOwnerOrShared;
+          const isDisliked =
+            Array.isArray(b.discardedByProfileIds) &&
+            b.discardedByProfileIds.includes(activeProfile.id);
+          return hasRating || isLoved || isWishlist || isDisliked;
+        }).length;
+        if (tasteCount >= 3) return null;
+
+        return (
+          <div
+            data-taste-calibration-banner="true"
+            className="rounded-2xl bg-gradient-to-r from-primary/10 via-surface-elevated to-accent/10 border border-primary/25 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                <Icon name="sparkles" className="w-5 h-5" />
+              </span>
+              <div className="space-y-0.5 min-w-0">
+                <h3 className="text-sm font-bold text-ink">
+                  Calibrate {activeProfile.name}’s Reading Taste
+                </h3>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  Vote on a few book styles in the Taste Arena so Discovery shelves instantly match what {activeProfile.name} loves.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-action="launch-taste-arena"
+              onClick={() => openTasteCalibration(activeProfile.id)}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 shadow-xs cursor-pointer"
+            >
+              <Icon name="heart" className="w-3.5 h-3.5" />
+              <span>Open Taste Arena</span>
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Discovery & Contextual Recommendation Rows */}
       {visibleShelves.map((shelf) => {
         if (shelf.kind === 'external-discovery') {
@@ -1420,7 +1473,14 @@ export const HomeView: React.FC = () => {
           const isLoading = !feedState || (feedState.loading && !feedState.loaded);
           const items = dedupedExternalDiscoveryItems[shelf.key] || [];
 
-          if (feedState?.loaded && items.length === 0) {
+          if (
+            feedState?.loaded &&
+            items.length === 0 &&
+            !(
+              feedState.engineUsed === 'local-stored' &&
+              (shelf.intent === 'series' || shelf.intent === 'author')
+            )
+          ) {
             return null;
           }
 

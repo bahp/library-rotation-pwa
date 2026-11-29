@@ -87,13 +87,15 @@ export const DEFAULT_PRESET_ILLUSTRATION_PROMPT =
 
 export const DEFAULT_LLM_PROMPTS = Object.freeze({
   bookEnrichment:
-    'Analyze this book in a SINGLE JSON response. Classify interactiveFormats, developmentalThemes, concepts, and freeform storyline tags, estimate readingStage & read-aloud pacing (readingLevelHint), write 2-4 crisp bullet takeaways (descriptionHighlights, <= 12 words each) summarizing what makes the book special, and identify seriesName if part of a book series.',
+    'Analyze this book in a SINGLE JSON response. Classify interactiveFormats, developmentalThemes, concepts, and freeform storyline tags, estimate readingStage & read-aloud pacing (readingLevelHint), synthesize 2-3 concise editorial takeaways (descriptionHighlights, <= 12 words each) ONLY for long descriptions WITHOUT copying sentences from the description (return [] if short or unhelpful), and identify seriesName if part of a book series.',
   discoveryExpansion:
     'Act as an expert children librarian & book curator. Given the target reader profile, seed book/series/author, or mood, generate 3-4 targeted search queries (preserving language and modern publication recency), subject keywords, terms to exclude, and a 1-sentence rationale.',
   rotationCuration:
     'Select the best books strictly from the numbered catalog that honor age, reading stage, cooldown days since last rotation, unread bonus, variety across authors/formats, and the parent objective.',
   libraryRecommendations:
     'Compare the household library against reader ages, stages, loved favorites, and reading topics to recommend 5-8 specific books the family does not own yet, explaining the gap or similarity each fills.',
+  librarianChat:
+    'Act as Bunko, a warm, minimalist, deeply knowledgeable personal family librarian. Ground every claim about owned books in the provided anonymized collection summary, offer thoughtful literary reasoning ("why"), suggest unexpected pairings or reading paths when helpful, and never include personal reader PII.',
   presetIllustration: DEFAULT_PRESET_ILLUSTRATION_PROMPT,
 });
 
@@ -125,6 +127,13 @@ export const LLM_PROMPT_CATALOG = Object.freeze([
     purpose:
       'Identifies missing themes, series completions, or next-stage titles based on reader ratings and library composition.',
     whenItRuns: 'When requesting "AI Picks" from Home or the AI Recommendations modal.',
+  },
+  {
+    id: 'librarianChat',
+    title: 'Bunko Personal Librarian Companion',
+    purpose:
+      'Crafts warm, library-grounded conversational advice, reading paths, comparisons, and curated discoveries without exposing private profile PII.',
+    whenItRuns: 'When chatting with Bunko in the Librarian view for nuanced or open-ended questions.',
   },
   {
     id: 'presetIllustration',

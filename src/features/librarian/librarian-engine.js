@@ -1,0 +1,1979 @@
+/**
+ * @fileoverview Grounded Personal Librarian ("Bunko") Reasoning & Companion Engine.
+ *
+ * Principles:
+ * 1. Library-first grounding: counts, unread status, forgotten shelf, composition,
+ *    and rotation proposals strictly use the household's real `state.books` and `state.rotations`.
+ * 2. Safe non-destructive proposals: rotation plans and wishlist additions are returned as
+ *    explicit preview payloads—never mutated without user confirmation.
+ * 3. Privacy & PII redaction: `buildSanitizedLibrarianContext` strips child names, `birthDate`,
+ *    personal `bookNotes`, voice `recordings`, and `householdName` before any external LLM call.
+ * 4. Offline & no-key graceful degradation: deterministic local tag/vector/usage analytics
+ *    always produce thoughtful results even completely offline.
+ */
+
+import {
+  createId,
+  formatBookAgeLabel,
+  formatBookBinding,
+  formatReadingStage,
+  getBookUserRating,
+  getEffectiveProfileAge,
+  isBookRotatable,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
+import { computeBookUsageSummary } from '../rotations/usage-insights.js';
+import { generateRotationSelection } from '../rotations/rotation-engine.js';
+import {
+  buildBookEmbeddingText,
+  cosineSimilarity,
+  embedTextsLocal,
+} from '../tagging/vector-store.js';
+import { extractSeriesNameFromTitle } from '../catalog/normalizer.js';
+import { queryLibrarianCompanionWithLlm } from '../llm/llm-client.js';
+
+const STAGE_ORDER = [
+  'board-toddler',
+  'picture-book',
+  'early-reader',
+  'chapter-book',
+  'middle-grade',
+  'teen-ya',
+  'adult',
+];
+
+const MOOD_KEYWORDS = {
+  cozy: ['bedtime', 'calm', 'gentle', 'sleep', 'night', 'moon', 'cozy', 'comfort', 'warm', 'family', 'quiet'],
+  adventurous: ['adventure', 'quest', 'journey', 'explore', 'space', 'ocean', 'forest', 'dinosaur', 'mystery', 'brave'],
+  curious: ['science', 'stem', 'nature', 'animals', 'space', 'counting', 'alphabet', 'shapes', 'discovery', 'how', 'why'],
+  funny: ['funny', 'silly', 'humor', 'laugh', 'trick', 'monster', 'mischief', 'playful'],
+  calm: ['mindfulness', 'calm', 'quiet', 'zen', 'gentle', 'seasons', 'nature', 'kindness', 'empathy'],
+  sensory: ['lift-the-flap', 'touch-and-feel', 'slide-and-see', 'sound-music-book', 'pop-up', 'search-and-find', 'board-book'],
+};
+
+/**
+ * @param {string} profileId
+ * @returns {import('../../types/models.js').LibrarianProfileMemory}
+ */
+export function createEmptyLibrarianMemory(profileId) {
+  return {
+    profileId: profileId || 'default',
+    memoryEnabled: true,
+    likedBookIds: [],
+    dislikedBookIds: [],
+    acceptedBookIds: [],
+    rejectedBookIds: [],
+    exploredTopics: [],
+    preferredAuthors: [],
+    preferredGenres: [],
+    preferredTones: [],
+    avoidedTopics: [],
+    resonatingSuggestionStyles: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Deterministic hash helper for daily/weekly Bunko seeding.
+ * @param {string} str
+ * @returns {number}
+ */
+function hashString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Formats a clean tag label (`'lift-the-flap'` -> `'Lift the flap'`).
+ * @param {string} tag
+ * @returns {string}
+ */
+function humanizeTag(tag) {
+  const clean = String(tag || '').trim().replace(/[-_]+/g, ' ');
+  if (!clean) return '';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+/**
+ * Converts a local Book record into a `LibrarianBookPick` card.
+ * @param {import('../../types/models.js').Book} book
+ * @param {string} whyText
+ * @param {import('../../types/models.js').LibrarianProfileMemory | null} [memory]
+ * @returns {import('../../types/models.js').LibrarianBookPick}
+ */
+export function bookToLibrarianPick(book, whyText, memory = null) {
+  const status = normalizeCollectionStatus(book.collectionStatus);
+  const matchSource =
+    status === 'wishlist'
+      ? 'wishlist'
+      : status === 'interested'
+        ? 'interested'
+        : status === 'library'
+          ? 'library'
+          : 'owned';
+
+  const feedback = memory?.likedBookIds?.includes(book.id)
+    ? 'liked'
+    : memory?.dislikedBookIds?.includes(book.id)
+      ? 'disliked'
+      : null;
+
+  return {
+    key: `book:${book.id}`,
+    bookId: book.id,
+    title: book.title,
+    authors: Array.isArray(book.authors) && book.authors.length > 0 ? book.authors : ['Unknown Author'],
+    ...(book.coverUrl ? { coverUrl: book.coverUrl } : {}),
+    ...(book.spineColor ? { spineColor: book.spineColor } : {}),
+    format: book.format,
+    readingStage: book.readingStage,
+    ...(typeof book.ageMin === 'number' ? { ageMin: book.ageMin } : {}),
+    ...(typeof book.ageMax === 'number' ? { ageMax: book.ageMax } : {}),
+    ...(typeof book.pageCount === 'number' ? { pageCount: book.pageCount } : {}),
+    ...(typeof book.publishedYear === 'number' ? { publishedYear: book.publishedYear } : {}),
+    tags: (book.tags || []).slice(0, 6),
+    ...(book.seriesName ? { seriesName: book.seriesName } : {}),
+    matchSource,
+    whyText: whyText || 'Matched from your home collection.',
+    ...(feedback ? { feedback } : {}),
+  };
+}
+
+/**
+ * Converts an external catalog candidate into a `LibrarianBookPick` card.
+ * @param {Record<string, any>} candidate
+ * @param {string} whyText
+ * @param {string} [idxKey]
+ * @returns {import('../../types/models.js').LibrarianBookPick}
+ */
+export function candidateToLibrarianPick(candidate, whyText, idxKey = '') {
+  return {
+    key: `ext:${candidate.candidateKey || candidate.isbn13 || candidate.title || idxKey}`,
+    title: String(candidate.title || 'Untitled').trim(),
+    authors:
+      Array.isArray(candidate.authors) && candidate.authors.length > 0
+        ? candidate.authors
+        : ['Unknown Author'],
+    ...(candidate.coverUrl ? { coverUrl: candidate.coverUrl } : {}),
+    ...(candidate.spineColor ? { spineColor: candidate.spineColor } : {}),
+    format: candidate.format || 'hardcover',
+    readingStage: candidate.readingStage || 'picture-book',
+    ...(typeof candidate.ageMin === 'number' ? { ageMin: candidate.ageMin } : {}),
+    ...(typeof candidate.ageMax === 'number' ? { ageMax: candidate.ageMax } : {}),
+    ...(typeof candidate.pageCount === 'number' ? { pageCount: candidate.pageCount } : {}),
+    ...(typeof candidate.publishedYear === 'number' ? { publishedYear: candidate.publishedYear } : {}),
+    tags: Array.isArray(candidate.tags) ? candidate.tags.slice(0, 6) : [],
+    ...(candidate.seriesName ? { seriesName: candidate.seriesName } : {}),
+    matchSource: 'external',
+    whyText: whyText || 'Recommended beyond your current shelves.',
+    candidate,
+  };
+}
+
+/**
+ * Builds a strictly PII-free summary context for optional external LLM calls.
+ * Never includes child `name`, `birthDate`, personal `bookNotes`, voice `recordings`, or `householdName`.
+ *
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   rotations: import('../../types/models.js').RotationList[],
+ *   profile: import('../../types/models.js').ChildProfile | null,
+ *   memory: import('../../types/models.js').LibrarianProfileMemory | null
+ * }} params
+ */
+export function buildSanitizedLibrarianContext({ books = [], rotations = [], profile, memory }) {
+  const effectiveAge = profile ? getEffectiveProfileAge(profile) : 4;
+  const activeRot = profile
+    ? rotations.find((r) => r.profileId === profile.id && r.status === 'active') || null
+    : null;
+
+  const ownedOrLoanBooks = books.filter((b) => {
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    return st === 'owned' || st === 'library';
+  });
+
+  const wishlistBooks = books.filter(
+    (b) => normalizeCollectionStatus(b.collectionStatus) === 'wishlist'
+  );
+
+  const libraryDigest = ownedOrLoanBooks.slice(0, 45).map((b) => ({
+    id: b.id,
+    title: b.title,
+    authors: (b.authors || []).slice(0, 2),
+    format: b.format,
+    readingStage: b.readingStage,
+    tags: (b.tags || []).slice(0, 5),
+    loved: Boolean(b.loved),
+    seriesName: b.seriesName || extractSeriesNameFromTitle(b.title) || undefined,
+    onActiveShelf: Boolean(activeRot && activeRot.bookIds.includes(b.id)),
+  }));
+
+  const wishlistDigest = wishlistBooks.slice(0, 12).map((b) => ({
+    title: b.title,
+    authors: (b.authors || []).slice(0, 2),
+    tags: (b.tags || []).slice(0, 4),
+  }));
+
+  return {
+    reader: {
+      ageYears: effectiveAge,
+      readingStage: profile?.readingStage || 'picture-book',
+      favoriteTopics: (profile?.favoriteTopics || []).slice(0, 8),
+      defaultRotationSize: profile?.defaultRotationSize || 5,
+    },
+    learnedMemory: memory && memory.memoryEnabled !== false
+      ? {
+          preferredAuthors: (memory.preferredAuthors || []).slice(0, 8),
+          preferredGenres: (memory.preferredGenres || []).slice(0, 10),
+          preferredTones: (memory.preferredTones || []).slice(0, 6),
+          avoidedTopics: (memory.avoidedTopics || []).slice(0, 8),
+          resonatingSuggestionStyles: (memory.resonatingSuggestionStyles || []).slice(0, 5),
+          likedCount: (memory.likedBookIds || []).length,
+          dislikedCount: (memory.dislikedBookIds || []).length,
+        }
+      : { memoryEnabled: false, avoidedTopics: [] },
+    summaryStats: {
+      totalOwned: ownedOrLoanBooks.length,
+      wishlistCount: wishlistBooks.length,
+      readCount: profile?.readHistoryBookIds?.length || 0,
+    },
+    libraryDigest,
+    wishlistDigest,
+  };
+}
+
+/**
+ * Grounds all library composition, unread, forgotten, pattern, gap, and series stats
+ * strictly in `state.books` and `state.rotations`.
+ *
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   rotations: import('../../types/models.js').RotationList[],
+ *   profile: import('../../types/models.js').ChildProfile | null,
+ *   memory?: import('../../types/models.js').LibrarianProfileMemory | null,
+ *   staleBookDays?: number,
+ *   referenceDate?: Date | string | number
+ * }} params
+ */
+export function analyzeLibraryForProfile({
+  books = [],
+  rotations = [],
+  profile,
+  memory = null,
+  staleBookDays = 10,
+  referenceDate = new Date(),
+}) {
+  const activeRotation = profile
+    ? rotations.find((r) => r.profileId === profile.id && r.status === 'active') || null
+    : null;
+
+  const ownedBooks = books.filter((b) => {
+    const status = normalizeCollectionStatus(b.collectionStatus);
+    return status === 'owned' || status === 'library';
+  });
+  const wishlistBooks = books.filter(
+    (b) => normalizeCollectionStatus(b.collectionStatus) === 'wishlist'
+  );
+  const discoveryBooks = books.filter(
+    (b) => normalizeCollectionStatus(b.collectionStatus) === 'interested'
+  );
+
+  const usageByBookId = new Map();
+  for (const book of ownedBooks) {
+    usageByBookId.set(
+      book.id,
+      computeBookUsageSummary(book, {
+        profiles: profile ? [profile] : [],
+        rotations,
+        activeProfile: profile,
+        activeRotation,
+        staleBookDays,
+        referenceDate,
+      })
+    );
+  }
+
+  const unreadBooks = ownedBooks.filter((b) => !usageByBookId.get(b.id)?.isReadByActiveProfile);
+
+  // Forgotten shelf: owned rotatable books NOT on active shelf, ordered by longest resting time / never rotated
+  const forgottenEntries = ownedBooks
+    .filter((b) => {
+      if (!isBookRotatable(b)) return false;
+      const u = usageByBookId.get(b.id);
+      if (!u || u.isCurrentlyOnActiveShelf) return false;
+      return u.neverRotated || u.isLongUnseen || (u.daysSinceLastRotated !== null && u.daysSinceLastRotated >= 14);
+    })
+    .map((b) => ({ book: b, usage: usageByBookId.get(b.id) }))
+    .sort((a, b) => {
+      const aDays = a.usage.daysSinceLastRotated ?? 9999;
+      const bDays = b.usage.daysSinceLastRotated ?? 9999;
+      if (a.usage.neverRotated !== b.usage.neverRotated) {
+        return a.usage.neverRotated ? -1 : 1;
+      }
+      return bDays - aDays;
+    });
+
+  // Fallback forgotten list if library is small/young: off-shelf rotatable books not on active shelf
+  const forgottenBooks =
+    forgottenEntries.length > 0
+      ? forgottenEntries.map((e) => e.book)
+      : ownedBooks.filter((b) => isBookRotatable(b) && !usageByBookId.get(b.id)?.isCurrentlyOnActiveShelf);
+
+  // Composition counts
+  /** @type {Record<string, number>} */
+  const formatCounts = {};
+  /** @type {Record<string, number>} */
+  const stageCounts = {};
+  /** @type {Record<string, number>} */
+  const languageCounts = {};
+  /** @type {Map<string, number>} */
+  const themeCounts = new Map();
+  /** @type {Map<string, number>} */
+  const authorCounts = new Map();
+  /** @type {Map<string, { seriesName: string, ownedTitles: string[], books: import('../../types/models.js').Book[] }>} */
+  const seriesMap = new Map();
+
+  for (const book of ownedBooks) {
+    const fmtLabel = formatBookBinding(book.format);
+    formatCounts[fmtLabel] = (formatCounts[fmtLabel] || 0) + 1;
+
+    const stLabel = formatReadingStage(book.readingStage);
+    stageCounts[stLabel] = (stageCounts[stLabel] || 0) + 1;
+
+    const lang = (book.language || '').trim();
+    if (lang) {
+      for (const l of lang.split(',').map((s) => s.trim()).filter(Boolean)) {
+        const displayLang = l.charAt(0).toUpperCase() + l.slice(1);
+        languageCounts[displayLang] = (languageCounts[displayLang] || 0) + 1;
+      }
+    }
+
+    for (const tag of book.tags || []) {
+      const clean = String(tag || '').trim().toLowerCase();
+      if (clean) {
+        themeCounts.set(clean, (themeCounts.get(clean) || 0) + 1);
+      }
+    }
+
+    for (const author of book.authors || []) {
+      const clean = String(author || '').trim();
+      if (clean && clean.toLowerCase() !== 'unknown author') {
+        authorCounts.set(clean, (authorCounts.get(clean) || 0) + 1);
+      }
+    }
+
+    const sName = String(book.seriesName || extractSeriesNameFromTitle(book.title) || '').trim();
+    if (sName) {
+      const key = sName.toLowerCase();
+      const existing = seriesMap.get(key) || { seriesName: sName, ownedTitles: [], books: [] };
+      existing.ownedTitles.push(book.title);
+      existing.books.push(book);
+      seriesMap.set(key, existing);
+    }
+  }
+
+  const topThemes = Array.from(themeCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([tag, count]) => ({ tag, count }));
+
+  const topAuthors = Array.from(authorCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([author, count]) => ({ author, count }));
+
+  const formatBreakdown = Object.entries(formatCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, count]) => ({ label, count }));
+
+  const stageBreakdown = Object.entries(stageCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, count]) => ({ label, count }));
+
+  // Patterns in favorite/high-rated books
+  const favoriteBooks = ownedBooks.filter((b) => {
+    const rating = profile ? getBookUserRating(b, profile.id) : 0;
+    return b.loved || rating >= 4 || memory?.likedBookIds?.includes(b.id);
+  });
+
+  /** @type {Map<string, number>} */
+  const favThemeCounts = new Map();
+  /** @type {Map<string, number>} */
+  const favAuthorCounts = new Map();
+  for (const fb of favoriteBooks) {
+    for (const t of fb.tags || []) {
+      favThemeCounts.set(t, (favThemeCounts.get(t) || 0) + 1);
+    }
+    for (const a of fb.authors || []) {
+      if (a && a !== 'Unknown Author') {
+        favAuthorCounts.set(a, (favAuthorCounts.get(a) || 0) + 1);
+      }
+    }
+  }
+
+  /** @type {string[]} */
+  const patterns = [];
+  if (topThemes.length > 0) {
+    const leadThemes = topThemes.slice(0, 3).map((t) => humanizeTag(t.tag)).join(', ');
+    patterns.push(`Your shelves lean warmly toward ${leadThemes}.`);
+  }
+  if (favoriteBooks.length > 0) {
+    const topFavThemes = Array.from(favThemeCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([t]) => humanizeTag(t));
+    if (topFavThemes.length > 0) {
+      patterns.push(`Loved & 4–5★ favorites cluster around ${topFavThemes.join(' & ')}.`);
+    }
+    const topFavAuthor = Array.from(favAuthorCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+    if (topFavAuthor && topFavAuthor[1] >= 1) {
+      patterns.push(`${topFavAuthor[0]} is a recurring favorite voice on your shelf.`);
+    }
+  }
+  if (unreadBooks.length > 0 && ownedBooks.length > 0) {
+    const pctUnread = Math.round((unreadBooks.length / ownedBooks.length) * 100);
+    patterns.push(`${unreadBooks.length} of ${ownedBooks.length} owned books (${pctUnread}%) are still waiting for a first read.`);
+  }
+
+  // Gaps analysis
+  /** @type {string[]} */
+  const gaps = [];
+  const allOwnedTags = new Set(themeCounts.keys());
+  const interactiveTags = ['lift-the-flap', 'touch-and-feel', 'slide-and-see', 'sound-music-book', 'pop-up', 'search-and-find'];
+  const presentInteractive = interactiveTags.filter((t) => allOwnedTags.has(t));
+  if (ownedBooks.length > 0 && presentInteractive.length === 0) {
+    gaps.push('No tactile or interactive formats yet (e.g. lift-the-flap, touch & feel, or search & find).');
+  }
+  const desiredFoundationalThemes = [
+    { key: 'feelings-emotions', label: 'Feelings & emotional literacy (SEL)' },
+    { key: 'science-stem', label: 'Everyday STEM & curiosity' },
+    { key: 'bedtime', label: 'Calm bedtime wind-down stories' },
+    { key: 'nature', label: 'Nature & seasonal awareness' },
+    { key: 'kindness', label: 'Kindness & empathy' },
+  ];
+  for (const theme of desiredFoundationalThemes) {
+    if (!allOwnedTags.has(theme.key) && gaps.length < 4) {
+      gaps.push(`Light on ${theme.label.toLowerCase()}.`);
+    }
+  }
+  if (profile) {
+    const idx = STAGE_ORDER.indexOf(profile.readingStage);
+    const nextStage = idx >= 0 && idx + 1 < STAGE_ORDER.length ? STAGE_ORDER[idx + 1] : null;
+    if (nextStage) {
+      const nextCount = ownedBooks.filter((b) => b.readingStage === nextStage).length;
+      if (nextCount === 0 && ownedBooks.length >= 3) {
+        gaps.push(`No "${formatReadingStage(/** @type {any} */ (nextStage))}" bridge books yet for the next stage.`);
+      }
+    }
+  }
+
+  return {
+    ownedBooks,
+    unreadBooks,
+    forgottenBooks,
+    forgottenEntries,
+    wishlistBooks,
+    discoveryBooks,
+    usageByBookId,
+    formatBreakdown,
+    stageBreakdown,
+    languageCounts,
+    topThemes,
+    topAuthors,
+    favoriteBooks,
+    patterns,
+    gaps,
+    seriesList: Array.from(seriesMap.values()).sort((a, b) => b.books.length - a.books.length),
+  };
+}
+
+/**
+ * Computes Bunko's daily/weekly seeded top picks from the household library.
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   rotations: import('../../types/models.js').RotationList[],
+ *   profile: import('../../types/models.js').ChildProfile | null,
+ *   memory?: import('../../types/models.js').LibrarianProfileMemory | null,
+ *   referenceDate?: Date | string | number,
+ *   limit?: number
+ * }} params
+ * @returns {import('../../types/models.js').LibrarianBookPick[]}
+ */
+export function computeBunkoDiscoveries({
+  books = [],
+  rotations = [],
+  profile = null,
+  memory = null,
+  referenceDate = new Date(),
+  limit = 4,
+}) {
+  const analysis = analyzeLibraryForProfile({ books, rotations, profile, memory, referenceDate });
+  if (analysis.ownedBooks.length === 0) return [];
+
+  const dateObj = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  const dayKey = `${dateObj.getUTCFullYear()}-${dateObj.getUTCMonth() + 1}-${dateObj.getUTCDate()}`;
+  const dislikedSet = new Set([...(memory?.dislikedBookIds || []), ...(memory?.rejectedBookIds || [])]);
+  const likedSet = new Set(memory?.likedBookIds || []);
+  const prefAuthors = new Set((memory?.preferredAuthors || []).map((a) => a.toLowerCase()));
+  const prefGenres = new Set((memory?.preferredGenres || []).map((g) => g.toLowerCase()));
+  const avoided = new Set((memory?.avoidedTopics || []).map((t) => t.toLowerCase()));
+  const favTopics = new Set((profile?.favoriteTopics || []).map((t) => t.toLowerCase()));
+  const readerAge = profile ? getEffectiveProfileAge(profile) : 4;
+
+  const scored = analysis.ownedBooks
+    .filter((b) => !dislikedSet.has(b.id))
+    .map((book) => {
+      const usage = analysis.usageByBookId.get(book.id);
+      let score = 0;
+      const reasons = [];
+
+      if (profile && book.readingStage === profile.readingStage) {
+        score += 14;
+        reasons.push(`fits ${formatReadingStage(book.readingStage)}`);
+      }
+      if (typeof book.ageMin === 'number' && typeof book.ageMax === 'number') {
+        if (readerAge >= book.ageMin && readerAge <= book.ageMax) {
+          score += 10;
+        }
+      }
+      if (usage && !usage.isReadByActiveProfile) {
+        score += 12;
+        reasons.push('still unread together');
+      }
+      if (usage && (usage.neverRotated || usage.isLongUnseen)) {
+        score += 11;
+        reasons.push(
+          usage.neverRotated
+            ? 'never placed on a shelf yet'
+            : `resting off-shelf ${usage.daysSinceLastRotated}d`
+        );
+      }
+      const matchedTopics = (book.tags || []).filter(
+        (t) => favTopics.has(t.toLowerCase()) || prefGenres.has(t.toLowerCase())
+      );
+      if (matchedTopics.length > 0) {
+        score += matchedTopics.length * 8;
+        reasons.push(`connects to ${humanizeTag(matchedTopics[0])}`);
+      }
+      if ((book.authors || []).some((a) => prefAuthors.has(a.toLowerCase()))) {
+        score += 9;
+        reasons.push(`by ${book.authors[0]}`);
+      }
+      if (book.loved || likedSet.has(book.id)) {
+        score += 6;
+        reasons.push('already a warm favorite');
+      }
+      if ((book.tags || []).some((t) => avoided.has(t.toLowerCase()))) {
+        score -= 25;
+      }
+
+      const tieBreak = (hashString(`${dayKey}:${profile?.id || 'all'}:${book.id}`) % 100) / 20;
+      const why =
+        reasons.length > 0
+          ? `Chosen because it ${reasons.slice(0, 2).join(' and ')}.`
+          : 'A quiet gem ready for today’s reading corner.';
+      return { book, score: score + tieBreak, why };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+
+  return scored.map(({ book, why }) => bookToLibrarianPick(book, why, memory));
+}
+
+/**
+ * Builds an "Unexpected Pairing" — 2 contrasting owned books joined by a thoughtful shared thread.
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   profile?: import('../../types/models.js').ChildProfile | null,
+ *   memory?: import('../../types/models.js').LibrarianProfileMemory | null
+ * }} params
+ */
+export function buildUnexpectedPairing({ books = [], profile = null, memory = null }) {
+  const owned = books.filter((b) => {
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    return st === 'owned' || st === 'library';
+  });
+  if (owned.length < 2) return null;
+
+  const dislikedSet = new Set([...(memory?.dislikedBookIds || []), ...(memory?.rejectedBookIds || [])]);
+  const pool = owned.filter((b) => !dislikedSet.has(b.id));
+  const candidates = pool.length >= 2 ? pool : owned;
+  const vectors = embedTextsLocal(candidates.map((b) => buildBookEmbeddingText(b)));
+
+  let bestPair = null;
+  let bestScore = -Infinity;
+
+  for (let i = 0; i < candidates.length; i++) {
+    for (let j = i + 1; j < candidates.length; j++) {
+      const a = candidates[i];
+      const b = candidates[j];
+      const sameAuthor =
+        a.authors?.[0] &&
+        b.authors?.[0] &&
+        a.authors[0].toLowerCase() === b.authors[0].toLowerCase();
+      if (sameAuthor) continue;
+
+      const tagsA = new Set((a.tags || []).map((t) => t.toLowerCase()));
+      const tagsB = new Set((b.tags || []).map((t) => t.toLowerCase()));
+      const sharedTags = [...tagsA].filter((t) => tagsB.has(t));
+      const diffFormat = a.format !== b.format ? 1 : 0;
+      const diffStage = a.readingStage !== b.readingStage ? 1 : 0;
+      const diffPrimaryTag = (a.tags?.[0] || '') !== (b.tags?.[0] || '') ? 1 : 0;
+
+      const sim = cosineSimilarity(vectors[i], vectors[j]);
+      // Sweet spot: contrasting packaging/genres yet meaningful semantic/thematic bridge
+      const bridgeScore =
+        diffFormat * 3 +
+        diffStage * 2 +
+        diffPrimaryTag * 2.5 +
+        (sharedTags.length === 1 ? 4 : sharedTags.length > 1 ? 2 : 0) +
+        (sim > 0.12 && sim < 0.72 ? sim * 6 : 0);
+
+      if (bridgeScore > bestScore) {
+        bestScore = bridgeScore;
+        bestPair = { a, b, sharedTags };
+      }
+    }
+  }
+
+  if (!bestPair) {
+    bestPair = { a: candidates[0], b: candidates[1], sharedTags: [] };
+  }
+
+  const { a, b, sharedTags } = bestPair;
+  const sharedThread =
+    sharedTags.length > 0
+      ? `Shared thread: ${humanizeTag(sharedTags[0])}`
+      : `Contrasting ${formatBookBinding(a.format)} + ${formatBookBinding(b.format)} pairing`;
+
+  const explanation =
+    sharedTags.length > 0
+      ? `Even though "${a.title}" (${formatBookBinding(a.format)}) and "${b.title}" (${formatBookBinding(b.format)}) feel very different on the cover, both gently explore ${humanizeTag(sharedTags[0]).toLowerCase()} from fresh angles.`
+      : `Pair "${a.title}" and "${b.title}" side by side tonight—one brings ${humanizeTag(a.tags?.[0] || a.readingStage)} energy while the other balances it with ${humanizeTag(b.tags?.[0] || b.readingStage)}.`;
+
+  return {
+    title: 'Unexpected Pairing',
+    sharedThread,
+    explanation,
+    books: [
+      bookToLibrarianPick(a, `Half 1 · ${formatBookBinding(a.format)} perspective`, memory),
+      bookToLibrarianPick(b, `Half 2 · ${formatBookBinding(b.format)} contrast`, memory),
+    ],
+  };
+}
+
+/**
+ * Builds "The Forgotten Shelf" — owned rotatable books resting longest off-shelf or never rotated.
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   rotations: import('../../types/models.js').RotationList[],
+ *   profile?: import('../../types/models.js').ChildProfile | null,
+ *   memory?: import('../../types/models.js').LibrarianProfileMemory | null,
+ *   staleBookDays?: number,
+ *   limit?: number
+ * }} params
+ */
+export function buildForgottenShelf({
+  books = [],
+  rotations = [],
+  profile = null,
+  memory = null,
+  staleBookDays = 10,
+  limit = 6,
+}) {
+  const analysis = analyzeLibraryForProfile({ books, rotations, profile, memory, staleBookDays });
+  return analysis.forgottenBooks.slice(0, limit).map((book) => {
+    const usage = analysis.usageByBookId.get(book.id);
+    let why = 'Waiting quietly in your home collection.';
+    if (usage?.neverRotated) {
+      why = 'Never rotated onto an active shelf yet.';
+    } else if (typeof usage?.daysSinceLastRotated === 'number') {
+      why = `Resting off-shelf for ${usage.daysSinceLastRotated} days.`;
+    } else if (!usage?.isReadByActiveProfile) {
+      why = 'Owned and still unread together.';
+    }
+    return bookToLibrarianPick(book, why, memory);
+  });
+}
+
+/**
+ * Builds a 3–4 step Reading Path around a topic, mood, or developmental journey.
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   profile?: import('../../types/models.js').ChildProfile | null,
+ *   topicOrGoal?: string,
+ *   memory?: import('../../types/models.js').LibrarianProfileMemory | null
+ * }} params
+ */
+export function buildReadingPath({ books = [], profile = null, topicOrGoal = '', memory = null }) {
+  const owned = books.filter((b) => {
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    return st === 'owned' || st === 'library';
+  });
+  if (owned.length === 0) return null;
+
+  const queryLower = String(topicOrGoal || '').trim().toLowerCase();
+  const queryVec = queryLower ? embedTextsLocal([queryLower])[0] : null;
+  const bookVecs = queryVec ? embedTextsLocal(owned.map((b) => buildBookEmbeddingText(b))) : [];
+
+  const ranked = owned
+    .map((book, idx) => {
+      let score = 0;
+      const haystack = `${book.title} ${(book.tags || []).join(' ')} ${book.description || ''} ${book.authors.join(' ')}`.toLowerCase();
+      if (queryLower && haystack.includes(queryLower)) score += 16;
+      if (queryVec) score += cosineSimilarity(queryVec, bookVecs[idx]) * 18;
+      if (profile && book.readingStage === profile.readingStage) score += 6;
+      if (book.loved) score += 4;
+      const stageIdx = STAGE_ORDER.indexOf(book.readingStage);
+      return { book, score, stageIdx: stageIdx >= 0 ? stageIdx : 1 };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const picked = [];
+  const usedAuthors = new Set();
+  for (const entry of ranked) {
+    if (picked.length >= 4) break;
+    const auth = (entry.book.authors?.[0] || '').toLowerCase();
+    if (picked.length < 3 && auth && usedAuthors.has(auth) && ranked.length > 4) continue;
+    picked.push(entry);
+    if (auth) usedAuthors.add(auth);
+  }
+
+  // Order gently from shorter/simpler stage to deeper/longer read
+  picked.sort((a, b) => {
+    if (a.stageIdx !== b.stageIdx) return a.stageIdx - b.stageIdx;
+    return (a.book.pageCount || 32) - (b.book.pageCount || 32);
+  });
+
+  const stepLabels = ['Warm Opener', 'Deepen the Thread', 'Curious Stretch', 'Quiet Closer'];
+  const steps = picked.map((entry, idx) => {
+    const label = stepLabels[idx] || `Step ${idx + 1}`;
+    const why =
+      idx === 0
+        ? `Accessible ${formatBookBinding(entry.book.format).toLowerCase()} entry point into this theme.`
+        : idx === picked.length - 1
+          ? `A richer closing read to linger on together.`
+          : `Expands the conversation with ${humanizeTag(entry.book.tags?.[0] || entry.book.readingStage).toLowerCase()}.`;
+    return {
+      stepNumber: idx + 1,
+      label,
+      book: bookToLibrarianPick(entry.book, why, memory),
+      why,
+    };
+  });
+
+  const cleanTopic = topicOrGoal.trim();
+  return {
+    title: cleanTopic ? `Reading Path: ${humanizeTag(cleanTopic)}` : 'Gentle Reading Path',
+    summary: cleanTopic
+      ? `A ${steps.length}-book progression through "${cleanTopic}", paced from warm invitation to deeper curiosity.`
+      : `A ${steps.length}-step arc moving smoothly across formats and reading depth.`,
+    steps,
+  };
+}
+
+/**
+ * Compares two books side-by-side for a given reader profile.
+ * @param {{
+ *   bookA: import('../../types/models.js').Book,
+ *   bookB: import('../../types/models.js').Book,
+ *   profile?: import('../../types/models.js').ChildProfile | null,
+ *   memory?: import('../../types/models.js').LibrarianProfileMemory | null
+ * }} params
+ */
+export function compareTwoBooks({ bookA, bookB, profile = null, memory = null }) {
+  const readSet = new Set(profile?.readHistoryBookIds || []);
+  const ageA = formatBookAgeLabel(bookA.ageMin, bookA.ageMax, { emptyLabel: 'Flexible' });
+  const ageB = formatBookAgeLabel(bookB.ageMin, bookB.ageMax, { emptyLabel: 'Flexible' });
+
+  const dimensions = [
+    { label: 'Age Range', valueA: ageA, valueB: ageB },
+    {
+      label: 'Reading Stage',
+      valueA: formatReadingStage(bookA.readingStage),
+      valueB: formatReadingStage(bookB.readingStage),
+    },
+    {
+      label: 'Format',
+      valueA: formatBookBinding(bookA.format),
+      valueB: formatBookBinding(bookB.format),
+    },
+    {
+      label: 'Length',
+      valueA: bookA.pageCount ? `${bookA.pageCount} pages` : 'Not listed',
+      valueB: bookB.pageCount ? `${bookB.pageCount} pages` : 'Not listed',
+    },
+    {
+      label: 'Key Themes',
+      valueA: (bookA.tags || []).slice(0, 3).map(humanizeTag).join(', ') || 'General',
+      valueB: (bookB.tags || []).slice(0, 3).map(humanizeTag).join(', ') || 'General',
+    },
+    {
+      label: 'Read Status',
+      valueA: readSet.has(bookA.id) ? 'Read' : 'Unread',
+      valueB: readSet.has(bookB.id) ? 'Read' : 'Unread',
+    },
+  ];
+
+  let verdict = `Both bring distinct strengths to your shelf.`;
+  if (profile) {
+    const aStageMatch = bookA.readingStage === profile.readingStage;
+    const bStageMatch = bookB.readingStage === profile.readingStage;
+    if (aStageMatch && !bStageMatch) {
+      verdict = `"${bookA.title}" aligns most directly with your current ${formatReadingStage(profile.readingStage)} stage, while "${bookB.title}" makes a great stretch or wind-down companion.`;
+    } else if (!aStageMatch && bStageMatch) {
+      verdict = `"${bookB.title}" aligns most directly with your current ${formatReadingStage(profile.readingStage)} stage, while "${bookA.title}" offers a contrasting change of pace.`;
+    } else if (!readSet.has(bookA.id) && readSet.has(bookB.id)) {
+      verdict = `Pick "${bookA.title}" for something fresh and unread tonight, or revisit "${bookB.title}" as a comforting familiar read.`;
+    } else if (readSet.has(bookA.id) && !readSet.has(bookB.id)) {
+      verdict = `Pick "${bookB.title}" for something fresh and unread tonight, or revisit "${bookA.title}" as a comforting familiar read.`;
+    }
+  }
+
+  return {
+    bookA: bookToLibrarianPick(bookA, 'First book in comparison', memory),
+    bookB: bookToLibrarianPick(bookB, 'Second book in comparison', memory),
+    dimensions,
+    verdict,
+  };
+}
+
+/**
+ * Matches local books against a free-text query or mood using keyword + semantic TF-IDF similarity.
+ * @param {string} query
+ * @param {import('../../types/models.js').Book[]} books
+ * @param {import('../../types/models.js').ChildProfile | null} profile
+ * @param {import('../../types/models.js').LibrarianProfileMemory | null} memory
+ * @param {{ statusFilter?: 'all' | 'owned' | 'unread', limit?: number }} [opts]
+ */
+function searchBooksLocally(query, books, profile, memory, opts = {}) {
+  const { statusFilter = 'all', limit = 6 } = opts;
+  const cleanQ = String(query || '').trim().toLowerCase();
+  const readSet = new Set(profile?.readHistoryBookIds || []);
+  const avoided = new Set((memory?.avoidedTopics || []).map((t) => t.toLowerCase()));
+  const dislikedIds = new Set([...(memory?.dislikedBookIds || []), ...(memory?.rejectedBookIds || [])]);
+
+  const pool = books.filter((b) => {
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    if (statusFilter === 'owned' && st !== 'owned' && st !== 'library') return false;
+    if (statusFilter === 'unread' && ((st !== 'owned' && st !== 'library') || readSet.has(b.id))) return false;
+    return true;
+  });
+
+  if (pool.length === 0) return [];
+
+  const tokens = cleanQ
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !['book', 'books', 'about', 'with', 'find', 'show', 'like', 'some', 'read', 'something'].includes(t));
+
+  // Expand mood aliases if query matches mood words
+  const expandedTerms = new Set(tokens);
+  for (const [mood, kws] of Object.entries(MOOD_KEYWORDS)) {
+    if (cleanQ.includes(mood)) {
+      kws.forEach((k) => expandedTerms.add(k));
+    }
+  }
+
+  const queryVec = cleanQ ? embedTextsLocal([cleanQ])[0] : null;
+  const bookVecs = queryVec ? embedTextsLocal(pool.map((b) => buildBookEmbeddingText(b))) : [];
+
+  const scored = pool
+    .map((book, idx) => {
+      let score = 0;
+      const reasons = [];
+      const titleLower = (book.title || '').toLowerCase();
+      const authorLower = (book.authors || []).join(' ').toLowerCase();
+      const tagsLower = (book.tags || []).map((t) => t.toLowerCase());
+      const descLower = (book.description || '').toLowerCase();
+      const seriesLower = (book.seriesName || '').toLowerCase();
+
+      if (cleanQ && titleLower.includes(cleanQ)) {
+        score += 36;
+        reasons.push('title match');
+      }
+      if (cleanQ && authorLower.includes(cleanQ)) {
+        score += 32;
+        reasons.push(`by ${book.authors[0]}`);
+      }
+      if (cleanQ && seriesLower && seriesLower.includes(cleanQ)) {
+        score += 24;
+        reasons.push(`in the ${book.seriesName} series`);
+      }
+
+      let tokenHits = 0;
+      for (const tok of expandedTerms) {
+        if (titleLower.includes(tok)) {
+          score += 12;
+          tokenHits += 1;
+        } else if (authorLower.includes(tok)) {
+          score += 12;
+          tokenHits += 1;
+        } else if (tagsLower.some((t) => t.includes(tok))) {
+          score += 10;
+          tokenHits += 1;
+        } else if (descLower.includes(tok)) {
+          score += 6;
+          tokenHits += 1;
+        }
+      }
+
+      const sim = queryVec ? cosineSimilarity(queryVec, bookVecs[idx]) : 0;
+      if (sim > 0.08) {
+        score += sim * 22;
+      }
+
+      if (score > 0) {
+        if (book.loved) score += 3;
+        if (dislikedIds.has(book.id)) score -= 18;
+        if (tagsLower.some((t) => avoided.has(t))) score -= 14;
+      }
+
+      const why =
+        reasons.length > 0
+          ? `Found via ${reasons.join(' & ')}.`
+          : tokenHits > 0
+            ? `Matches your search across themes and synopsis.`
+            : sim > 0.14
+              ? `Semantically close to what you described.`
+              : '';
+
+      return { book, score, tokenHits, sim, why };
+    })
+    .filter((entry) => entry.score >= 5.5)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+
+  return scored;
+}
+
+/**
+ * Classifies natural-language user queries into structured Bunko capabilities.
+ * @param {string} query
+ */
+export function classifyLibrarianIntent(query) {
+  const q = String(query || '').trim().toLowerCase();
+
+  if (/\bcompare\b|\bversus\b|\bvs\.?\b/.test(q)) return { intent: 'compare-books', category: 'Wishlist & Collection' };
+  if (/\bunexpected pairing\b|\bpair two\b|\bsurprising pair\b/.test(q)) return { intent: 'unexpected-pairing', category: 'Discover & Recommend' };
+  if (/\breading path\b|\breading journey\b|\bsequence\b/.test(q)) return { intent: 'reading-path', category: 'Discover & Recommend' };
+  if (/\bforgotten\b|\bneglected\b|\blong unseen\b|\bdust\b/.test(q)) return { intent: 'explore-forgotten', category: 'Explore My Library' };
+  if (/\bunread\b|\bhaven'?t read\b|\bnot read\b/.test(q)) return { intent: 'explore-unread', category: 'Explore My Library' };
+  if (/\bgaps?\b|\bmissing\b.*\bcollection\b|\bcomposition\b|\bbreakdown\b|\boverview\b|\bstats\b|\bpatterns?\b/.test(q)) {
+    if (/\bseries\b|\bsequel\b|\binstallment\b/.test(q)) return { intent: 'wishlist-series-missing', category: 'Wishlist & Collection' };
+    return { intent: 'explore-composition', category: 'Explore My Library' };
+  }
+  if (/\bmissing\b.*\bseries\b|\bcomplete\b.*\bseries\b|\bnext in series\b/.test(q)) return { intent: 'wishlist-series-missing', category: 'Wishlist & Collection' };
+  if (/\brotation\b|\bshelf\b.*\b(plan|create|make|suggest|refresh|seasonal|monthly|balance)\b|\bcreate\b.*\brotation\b|\bbring back\b/.test(q)) {
+    if (/\brefresh\b|\bupdate\b/.test(q)) return { intent: 'rotation-refresh', category: 'Rotations & Curation' };
+    if (/\bseasonal\b|\bmonthly\b|\bautumn\b|\bfall\b|\bwinter\b|\bspring\b|\bsummer\b|\bchristmas\b|\bholiday\b/.test(q)) {
+      return { intent: 'rotation-seasonal', category: 'Rotations & Curation' };
+    }
+    if (/\bbring back\b|\breturn\b|\bcomeback\b/.test(q)) return { intent: 'rotation-comeback', category: 'Rotations & Curation' };
+    if (/\bbalance\b/.test(q)) return { intent: 'rotation-balance', category: 'Rotations & Curation' };
+    return { intent: 'rotation-create', category: 'Rotations & Curation' };
+  }
+  if (/\bwishlist\b|\bbuy next\b|\bcomplement\b|\badd to my collection\b/.test(q)) {
+    if (/\bfrom wishlist\b|\bexisting wishlist\b|\bbased on wishlist\b/.test(q)) {
+      return { intent: 'wishlist-from-wishlist', category: 'Wishlist & Collection' };
+    }
+    if (/\bcomplement\b/.test(q)) return { intent: 'wishlist-complement', category: 'Wishlist & Collection' };
+    return { intent: 'wishlist-ideas', category: 'Wishlist & Collection' };
+  }
+  if (/\btaste\b|\bpreferences?\b|\bcomfort zone\b|\bwhat do (i|we) like\b|\banaly(s|z)e\b/.test(q)) {
+    if (/\bcomfort zone\b|\bsomething different\b|\bstretch\b/.test(q)) return { intent: 'discover-different', category: 'Reading Taste' };
+    return { intent: 'taste-analyze', category: 'Reading Taste' };
+  }
+  if (/\bsimilar to\b|\blike\s+["'“]?.+["'”]?|\bsame vibe\b/.test(q)) return { intent: 'discover-similar', category: 'Discover & Recommend' };
+  if (/\bhidden gems?\b|\btreasures?\b|\boverlooked\b/.test(q)) return { intent: 'discover-hidden-gems', category: 'Discover & Recommend' };
+  if (/\bsurprise me\b|\bpick something\b|\bbunko'?s discoveries\b/.test(q)) return { intent: 'discover-surprise', category: 'Discover & Recommend' };
+  if (/\boutside\b|\bcomfort zone\b|\bsomething different\b/.test(q)) return { intent: 'discover-different', category: 'Discover & Recommend' };
+  if (/\bnew authors?\b|\bnew genres?\b/.test(q)) return { intent: 'discover-new-authors', category: 'Discover & Recommend' };
+  if (/\bother books by\b|\bmore by\b|\bauthor\b/.test(q)) return { intent: 'find-author', category: 'Find Books' };
+  if (/\bmood\b|\batmosphere\b|\bcozy\b|\bbedtime\b|\badventure\b|\bfunny\b|\bquiet\b|\bcalm\b/.test(q)) {
+    return { intent: 'discover-mood', category: 'Discover & Recommend' };
+  }
+  if (/\bexplore\b|\bbrowse\b/.test(q)) return { intent: 'explore-browse', category: 'Explore My Library' };
+  if (/\bfind\b|\bsearch\b|\bwhere is\b|\babout\b/.test(q)) return { intent: 'find-search', category: 'Find Books' };
+
+  return { intent: 'open-question', category: 'Librarian Chat' };
+}
+
+/**
+ * Checks whether an LLM provider appears reachable/configured without making assumptions.
+ * @param {import('../../types/models.js').AppSettings | undefined} settings
+ * @param {boolean} isOnline
+ */
+function canAttemptExternalLlm(settings, isOnline) {
+  if (!isOnline) return false;
+  if (!settings) return true;
+  const provider = settings.llmProvider || 'server-gemini';
+  if (provider === 'byok-gemini' || provider === 'byok-openai') {
+    return Boolean(settings.llmApiKey && settings.llmApiKey.trim());
+  }
+  if (provider === 'cloudflare-worker') {
+    return Boolean(settings.llmCloudflareUrl && settings.llmCloudflareUrl.trim());
+  }
+  return true; // 'server-gemini'
+}
+
+/**
+ * Resolves external candidate picks via catalogService or LLM recommendations safely.
+ * @param {{
+ *   searchQuery: string,
+ *   llmPrompt: string,
+ *   promptMode: 'chat' | 'discover' | 'taste' | 'wishlist' | 'series',
+ *   anonymizedContext: any,
+ *   settings?: import('../../types/models.js').AppSettings,
+ *   catalogService?: any,
+ *   isOnline: boolean,
+ *   existingBooks: import('../../types/models.js').Book[],
+ *   limit?: number
+ * }} params
+ */
+async function fetchExternalSuggestions({
+  searchQuery,
+  llmPrompt,
+  promptMode,
+  anonymizedContext,
+  settings,
+  catalogService,
+  isOnline,
+  existingBooks,
+  limit = 4,
+}) {
+  let llmRes = null;
+  let offlineNotice = '';
+
+  if (canAttemptExternalLlm(settings, isOnline)) {
+    try {
+      llmRes = await queryLibrarianCompanionWithLlm({
+        userPrompt: llmPrompt,
+        anonymizedContext,
+        promptMode,
+        settings,
+      });
+    } catch (_) {
+      offlineNotice =
+        'Bunko could not reach the AI assistant right now—showing grounded suggestions from your catalog & local shelves.';
+    }
+  } else if (!isOnline) {
+    offlineNotice =
+      'You are offline right now, so Bunko is working from your local household library.';
+  }
+
+  /** @type {import('../../types/models.js').LibrarianBookPick[]} */
+  const externalPicks = [];
+  const ownedTitleSet = new Set(existingBooks.map((b) => b.title.trim().toLowerCase()));
+
+  if (llmRes?.recommendedExternalTitles?.length) {
+    for (let i = 0; i < llmRes.recommendedExternalTitles.length; i++) {
+      const rec = llmRes.recommendedExternalTitles[i];
+      if (ownedTitleSet.has(rec.title.toLowerCase())) continue;
+      externalPicks.push(
+        candidateToLibrarianPick(
+          {
+            title: rec.title,
+            authors: [rec.author || 'Unknown Author'],
+            readingStage: rec.readingStage || 'picture-book',
+            format: rec.readingStage === 'board-toddler' ? 'board-book' : 'hardcover',
+            tags: rec.category ? [rec.category.toLowerCase().replace(/\s+/g, '-')] : [],
+            sources: [{ provider: 'ai:bunko', fetchedAt: new Date().toISOString() }],
+          },
+          rec.reason,
+          `llm_${i}`
+        )
+      );
+    }
+  }
+
+  if (externalPicks.length < 2 && isOnline && catalogService && searchQuery) {
+    try {
+      const res = await catalogService.searchBooks(
+        { query: searchQuery },
+        { limit: limit + 4, enabledProviderIds: settings?.enabledMetadataProviders }
+      );
+      for (let i = 0; i < (res?.candidates || []).length; i++) {
+        const cand = res.candidates[i];
+        if (!cand?.title || ownedTitleSet.has(cand.title.toLowerCase())) continue;
+        if (externalPicks.some((p) => p.title.toLowerCase() === cand.title.toLowerCase())) continue;
+        externalPicks.push(
+          candidateToLibrarianPick(
+            cand,
+            `Found in online catalog matching "${searchQuery}".`,
+            `cat_${i}`
+          )
+        );
+        if (externalPicks.length >= limit) break;
+      }
+    } catch (_) {
+      if (!offlineNotice) {
+        offlineNotice = 'Online catalog lookup was unavailable—showing local library insights.';
+      }
+    }
+  }
+
+  return {
+    llmRes,
+    externalPicks: externalPicks.slice(0, limit),
+    offlineNotice,
+  };
+}
+
+/**
+ * Executes a single conversational turn for Bunko across all 6 capability categories,
+ * guided progressive-disclosure actions, and Bunko personality specials.
+ *
+ * @param {{
+ *   query?: string,
+ *   intentOverride?: string,
+ *   categoryHint?: string,
+ *   seedBookId?: string,
+ *   compareBookIds?: [string, string],
+ *   topicHint?: string,
+ *   books: import('../../types/models.js').Book[],
+ *   rotations: import('../../types/models.js').RotationList[],
+ *   profiles: import('../../types/models.js').ChildProfile[],
+ *   activeProfileId?: string,
+ *   memory?: import('../../types/models.js').LibrarianProfileMemory | null,
+ *   settings?: import('../../types/models.js').AppSettings,
+ *   catalogService?: any,
+ *   isOnline?: boolean,
+ *   conversationMessages?: import('../../types/models.js').LibrarianMessage[]
+ * }} params
+ * @returns {Promise<import('../../types/models.js').LibrarianMessage>}
+ */
+export async function runLibrarianTurn({
+  query = '',
+  intentOverride = '',
+  categoryHint = '',
+  seedBookId = '',
+  compareBookIds,
+  topicHint = '',
+  books = [],
+  rotations = [],
+  profiles = [],
+  activeProfileId,
+  memory = null,
+  settings,
+  catalogService = null,
+  isOnline = true,
+}) {
+  const nowIso = new Date().toISOString();
+  const profile =
+    profiles.find((p) => p.id === activeProfileId) || profiles[0] || null;
+  const cleanQuery = String(query || '').trim();
+  const classified = intentOverride
+    ? { intent: intentOverride, category: categoryHint || 'Librarian' }
+    : classifyLibrarianIntent(cleanQuery);
+
+  const intent = classified.intent;
+  const analysis = analyzeLibraryForProfile({
+    books,
+    rotations,
+    profile,
+    memory,
+    staleBookDays: settings?.staleBookDays ?? 10,
+  });
+
+  const makeReply = (/** @type {Partial<import('../../types/models.js').LibrarianMessage>} */ fields) => ({
+    id: createId('lmsg'),
+    role: /** @type {'bunko'} */ ('bunko'),
+    createdAt: nowIso,
+    intent,
+    category: classified.category,
+    text: '',
+    ...fields,
+  });
+
+  // 1. Empty Library Guard
+  if (books.length === 0 && !intent.startsWith('wishlist-')) {
+    return makeReply({
+      text: `Your shelves are still an open page! Add or scan a few books first, and I'll happily help you search, curate balanced rotations, spot forgotten gems, and map out reading paths.`,
+      isEmptyLibraryState: true,
+      followUpSuggestions: ['Find wishlist ideas', 'Scan or add my first book'],
+    });
+  }
+
+  // 2. Compare Two Books (F / Special)
+  if (intent === 'compare-books') {
+    let bookA = compareBookIds?.[0] ? books.find((b) => b.id === compareBookIds[0]) : null;
+    let bookB = compareBookIds?.[1] ? books.find((b) => b.id === compareBookIds[1]) : null;
+
+    if ((!bookA || !bookB) && cleanQuery) {
+      const matches = searchBooksLocally(cleanQuery, books, profile, memory, { limit: 4 });
+      if (matches.length >= 2) {
+        bookA = bookA || matches[0].book;
+        bookB = bookB || matches[1].book;
+      }
+    }
+
+    if (!bookA || !bookB) {
+      if (analysis.ownedBooks.length >= 2) {
+        return makeReply({
+          text: `Which two books would you like me to place side by side? Pick one below or type both titles.`,
+          disambiguation: {
+            prompt: 'Choose a first book to compare:',
+            query: cleanQuery,
+            targetAction: 'compare-books',
+            options: analysis.ownedBooks.slice(0, 6).map((b) => ({
+              id: b.id,
+              label: b.title,
+              sublabel: b.authors.join(', '),
+              bookId: b.id,
+              kind: 'book',
+            })),
+          },
+        });
+      }
+      return makeReply({
+        text: `I need at least two books in your library to compare them side by side.`,
+        isZeroMatchState: true,
+      });
+    }
+
+    const comparison = compareTwoBooks({ bookA, bookB, profile, memory });
+    return makeReply({
+      styleTag: 'compare-books',
+      text: `Here is how "${bookA.title}" and "${bookB.title}" sit alongside each other for ${profile ? `${profile.name}'s shelf` : 'your reader'}.`,
+      comparison,
+      followUpSuggestions: ['Build a reading path', 'Create a rotation'],
+    });
+  }
+
+  // 3. Unexpected Pairing (Bunko Special)
+  if (intent === 'unexpected-pairing') {
+    const pairing = buildUnexpectedPairing({ books, profile, memory });
+    if (!pairing) {
+      return makeReply({
+        text: `Add at least two owned books so I can find a surprising thread between them.`,
+        isZeroMatchState: true,
+      });
+    }
+    return makeReply({
+      styleTag: 'unexpected-pairing',
+      text: `Here is an unexpected pairing from your shelves—two different books that quietly speak to one another.`,
+      unexpectedPairing: pairing,
+      followUpSuggestions: ['Another surprise pairing', 'Show my forgotten shelf'],
+    });
+  }
+
+  // 4. Reading Path (Bunko Special)
+  if (intent === 'reading-path') {
+    const goal = topicHint || cleanQuery.replace(/^(build|create|make|suggest)\s+(a\s+)?reading path(\s+(for|about|on))?\s*/i, '').trim();
+    const readingPath = buildReadingPath({ books, profile, topicOrGoal: goal, memory });
+    if (!readingPath) {
+      return makeReply({
+        text: `Once you have a few owned books, I can sequence them into a gentle reading path.`,
+        isEmptyLibraryState: true,
+      });
+    }
+    return makeReply({
+      styleTag: 'reading-path',
+      text: readingPath.summary,
+      readingPath,
+      followUpSuggestions: ['Create a rotation from these', 'Surprise me'],
+    });
+  }
+
+  // 5. Explore: Unread books (C)
+  if (intent === 'explore-unread') {
+    const picks = analysis.unreadBooks.slice(0, 6).map((b) =>
+      bookToLibrarianPick(
+        b,
+        `Still unread for ${profile?.name || 'this reader'} · ${formatReadingStage(b.readingStage)}.`,
+        memory
+      )
+    );
+    if (picks.length === 0) {
+      return makeReply({
+        text: `Every single owned book (${analysis.ownedBooks.length}) has already been marked read for ${profile?.name || 'this reader'}! Would you like to revisit a forgotten gem or explore wishlist ideas?`,
+        followUpSuggestions: ['Show my forgotten shelf', 'Find wishlist ideas'],
+      });
+    }
+    return makeReply({
+      styleTag: 'unread-shelf',
+      text: `You have ${analysis.unreadBooks.length} unread ${analysis.unreadBooks.length === 1 ? 'book' : 'books'} out of ${analysis.ownedBooks.length} owned titles. Here are the best places to begin:`,
+      bookCards: picks,
+      followUpSuggestions: ['Create a rotation with unread', 'Show hidden gems'],
+    });
+  }
+
+  // 6. Explore: Forgotten / neglected books (C + Bunko Special)
+  if (intent === 'explore-forgotten' || intent === 'forgotten-shelf') {
+    const picks = buildForgottenShelf({
+      books,
+      rotations,
+      profile,
+      memory,
+      staleBookDays: settings?.staleBookDays ?? 10,
+      limit: 6,
+    });
+    if (picks.length === 0) {
+      return makeReply({
+        text: `Every rotatable book has visited your shelves fairly recently! Ask me to refresh your current rotation whenever you are ready.`,
+        followUpSuggestions: ['Refresh my rotation', 'Surprise me'],
+      });
+    }
+    return makeReply({
+      styleTag: 'forgotten-shelf',
+      text: `I peeked at the back corners of your shelves and found ${analysis.forgottenBooks.length} ${analysis.forgottenBooks.length === 1 ? 'book' : 'books'} ready for a comeback.`,
+      bookCards: picks,
+      followUpSuggestions: ['Bring these back into a rotation', 'Unexpected pairing'],
+    });
+  }
+
+  // 7. Explore: Composition, Patterns & Gaps (C & E)
+  if (intent === 'explore-composition' || intent === 'taste-analyze' || intent === 'taste-patterns') {
+    const topThemeText =
+      analysis.topThemes.length > 0
+        ? analysis.topThemes.slice(0, 3).map((t) => humanizeTag(t.tag)).join(', ')
+        : 'diverse everyday topics';
+
+    const replyParts = [
+      `Your home library holds ${analysis.ownedBooks.length} owned ${analysis.ownedBooks.length === 1 ? 'book' : 'books'} (${analysis.unreadBooks.length} unread, ${analysis.forgottenBooks.length} resting off-shelf) and ${analysis.wishlistBooks.length} on your wishlist.`,
+    ];
+    if (intent === 'taste-analyze' || intent === 'taste-patterns') {
+      if (analysis.patterns.length > 0) {
+        replyParts.push(analysis.patterns[0]);
+      } else {
+        replyParts.push(`Themes lean toward ${topThemeText}.`);
+      }
+    } else if (analysis.gaps.length > 0) {
+      replyParts.push(`Top theme is ${topThemeText}. One gentle gap I noticed: ${analysis.gaps[0]}`);
+    }
+
+    const featured = computeBunkoDiscoveries({ books, rotations, profile, memory, limit: 4 });
+
+    return makeReply({
+      styleTag: 'collection-insights',
+      text: replyParts.join(' '),
+      libraryStats: {
+        totalOwned: analysis.ownedBooks.length,
+        unreadCount: analysis.unreadBooks.length,
+        forgottenCount: analysis.forgottenBooks.length,
+        wishlistCount: analysis.wishlistBooks.length,
+        topThemes: analysis.topThemes.slice(0, 6),
+        formatBreakdown: analysis.formatBreakdown,
+        gaps: analysis.gaps,
+        patterns: analysis.patterns,
+        seriesGaps: analysis.seriesList.slice(0, 4).map((s) => ({
+          seriesName: s.seriesName,
+          ownedTitles: s.ownedTitles,
+        })),
+      },
+      bookCards: featured.length > 0 ? featured : undefined,
+      followUpSuggestions: ['Fill a collection gap', 'Recommend outside my comfort zone', 'Create a balanced rotation'],
+    });
+  }
+
+  // 8. Rotations & Curation (D) — Always emits confirmation preview card, NEVER mutates state
+  if (intent.startsWith('rotation-')) {
+    const rotatable = analysis.ownedBooks.filter((b) => isBookRotatable(b));
+    if (rotatable.length === 0) {
+      return makeReply({
+        text: `There are no rotatable books available at home right now (wishlist, discovery, and retired titles stay off active shelves).`,
+        isZeroMatchState: true,
+      });
+    }
+
+    const activeRot = profile
+      ? rotations.find((r) => r.profileId === profile.id && r.status === 'active') || null
+      : null;
+
+    const count = Math.min(rotatable.length, Math.max(3, profile?.defaultRotationSize || 5));
+    let objective = topicHint || cleanQuery || 'Balanced read-aloud rotation with variety';
+    let title = 'A gentle shelf for you';
+    let description = 'Balanced across reading rhythms and fresh off-shelf picks.';
+    /** @type {string[]} */
+    let preferredTags = [];
+
+    if (intent === 'rotation-seasonal') {
+      const month = new Date().getMonth();
+      const season =
+        month >= 2 && month <= 4
+          ? 'Spring Blossom'
+          : month >= 5 && month <= 7
+            ? 'Sunlit Summer'
+            : month >= 8 && month <= 10
+              ? 'Autumn Leaves'
+              : 'Winter Cozy';
+      title = `${season} Shelf`;
+      objective = `${season.toLowerCase()} nature cozy seasonal stories`;
+      description = `A seasonal curation tuned for ${season.toLowerCase()} evenings.`;
+      preferredTags = ['nature', 'seasons', 'cozy', 'bedtime'];
+    } else if (intent === 'rotation-comeback') {
+      title = 'Forgotten Gems Comeback';
+      objective = 'long unseen forgotten books fresh off cooldown';
+      description = 'Brings back books resting longest in the box.';
+    } else if (intent === 'rotation-refresh') {
+      title = activeRot ? `Fresh Take on "${activeRot.title}"` : 'Refreshed Reading Shelf';
+      objective = 'fresh unread variety off active shelf';
+      description = 'Rotates in unread and rested books not on your current shelf.';
+    } else if (intent === 'rotation-balance') {
+      title = 'Balanced Discovery Shelf';
+      objective = 'varied formats animals feelings stem bedtime';
+      description = 'Balances formats, authors, and quiet + curious themes.';
+      preferredTags = ['animals', 'feelings-emotions', 'science-stem', 'bedtime'];
+    } else if (topicHint || cleanQuery) {
+      const cleanedTopic = (topicHint || cleanQuery)
+        .replace(/^(create|make|build|suggest)\s+(a\s+)?(new\s+)?(book\s+)?rotation(\s+(for|about|with))?\s*/i, '')
+        .trim();
+      if (cleanedTopic && cleanedTopic.length >= 3) {
+        title = `${humanizeTag(cleanedTopic).slice(0, 28)} Shelf`;
+        objective = cleanedTopic;
+        description = `Curated around "${cleanedTopic}" with variety across authors.`;
+        preferredTags = cleanedTopic.toLowerCase().split(/\s+/).filter((w) => w.length >= 3).slice(0, 4);
+      }
+    }
+
+    const excludeIds =
+      intent === 'rotation-refresh' && activeRot && rotatable.length - activeRot.bookIds.length >= count
+        ? activeRot.bookIds
+        : [];
+
+    const syntheticProfile = profile || {
+      id: 'default',
+      name: 'Reader',
+      age: 4,
+      readingStage: 'picture-book',
+      favoriteTopics: [],
+      defaultRotationSize: count,
+      cooldownDays: 14,
+      readHistoryBookIds: [],
+      avatarTone: 'teal',
+      createdAt: nowIso,
+    };
+
+    const selection = generateRotationSelection({
+      books,
+      profile: syntheticProfile,
+      rotations,
+      excludeBookIds: excludeIds,
+      rules: {
+        count,
+        objective,
+        preferredTags: [...(memory?.preferredGenres || []).slice(0, 2), ...preferredTags],
+        cooldownDays: intent === 'rotation-comeback' ? 0 : syntheticProfile.cooldownDays || 14,
+        varietyMix: true,
+        seed: `bunko-${intent}-${Date.now()}`,
+      },
+    });
+
+    /** @type {Record<string, string>} */
+    const reasonsByBookId = {};
+    const bookCards = selection.selectedBooks.map((b) => {
+      const usage = analysis.usageByBookId.get(b.id);
+      const reason = usage?.neverRotated
+        ? 'Never rotated onto an active shelf yet.'
+        : !usage?.isReadByActiveProfile
+          ? 'Unread pick that brings fresh variety.'
+          : `Balances ${humanizeTag(b.tags?.[0] || formatBookBinding(b.format)).toLowerCase()} on this shelf.`;
+      reasonsByBookId[b.id] = reason;
+      return bookToLibrarianPick(b, reason, memory);
+    });
+
+    return makeReply({
+      styleTag: 'rotation-proposal',
+      text: `I gathered ${bookCards.length} books from your collection for a calm, balanced shelf. Review them below and tap "Add this rotation" when you'd like me to save it.`,
+      bookCards,
+      rotationProposal: {
+        title,
+        description,
+        objective,
+        bookIds: selection.selectedBookIds,
+        preferredTags,
+        swapDays: 14,
+        cooldownDays: syntheticProfile.cooldownDays || 14,
+        reasonsByBookId,
+      },
+      followUpSuggestions: ['Refresh with different picks', 'Show my forgotten shelf'],
+    });
+  }
+
+  // 9. Discover Similar to a Favorite (B) — supports seedBookId or disambiguation
+  if (intent === 'discover-similar') {
+    let seedBook = seedBookId ? books.find((b) => b.id === seedBookId) || null : null;
+
+    if (!seedBook && cleanQuery) {
+      const extracted = cleanQuery
+        .replace(/.*?\bsimilar to\b\s*/i, '')
+        .replace(/.*?\blike\b\s*/i, '')
+        .replace(/["'“”]/g, '')
+        .trim();
+      if (extracted) {
+        const matches = searchBooksLocally(extracted, books, profile, memory, { limit: 4 });
+        if (matches.length === 1) {
+          seedBook = matches[0].book;
+        } else if (matches.length > 1 && matches[0].score - matches[1].score < 12) {
+          return makeReply({
+            text: `I found a few books in your library matching "${extracted}". Which one should I match?`,
+            disambiguation: {
+              prompt: 'Pick the book to find similar reads for:',
+              query: extracted,
+              targetAction: 'discover-similar',
+              options: matches.map((m) => ({
+                id: m.book.id,
+                label: m.book.title,
+                sublabel: m.book.authors.join(', '),
+                bookId: m.book.id,
+                kind: 'book',
+              })),
+            },
+          });
+        } else if (matches.length > 0) {
+          seedBook = matches[0].book;
+        }
+      }
+    }
+
+    if (!seedBook) {
+      const favorites = analysis.favoriteBooks.length > 0 ? analysis.favoriteBooks : analysis.ownedBooks;
+      if (favorites.length === 0) {
+        return makeReply({
+          text: `Add or heart a favorite book first so I can find reads with the same charm.`,
+          isZeroMatchState: true,
+        });
+      }
+      if (favorites.length > 1 && !seedBookId) {
+        return makeReply({
+          text: `Which favorite would you like me to match? Pick one below:`,
+          disambiguation: {
+            prompt: 'Choose a favorite book:',
+            query: cleanQuery,
+            targetAction: 'discover-similar',
+            options: favorites.slice(0, 6).map((b) => ({
+              id: b.id,
+              label: b.title,
+              sublabel: b.authors.join(', '),
+              bookId: b.id,
+              kind: 'book',
+            })),
+          },
+        });
+      }
+      seedBook = favorites[0];
+    }
+
+    const others = books.filter((b) => b.id !== seedBook.id);
+    const seedVec = embedTextsLocal([buildBookEmbeddingText(seedBook)])[0];
+    const otherVecs = embedTextsLocal(others.map((b) => buildBookEmbeddingText(b)));
+    const seedTags = new Set((seedBook.tags || []).map((t) => t.toLowerCase()));
+
+    const localSimilar = others
+      .map((b, idx) => {
+        const sim = cosineSimilarity(seedVec, otherVecs[idx]);
+        const overlap = (b.tags || []).filter((t) => seedTags.has(t.toLowerCase()));
+        const sameAuthor =
+          seedBook.authors?.[0] &&
+          b.authors?.[0]?.toLowerCase() === seedBook.authors[0].toLowerCase();
+        const score = sim * 20 + overlap.length * 6 + (sameAuthor ? 8 : 0);
+        const why =
+          overlap.length > 0
+            ? `Shares ${humanizeTag(overlap[0]).toLowerCase()} appeal with "${seedBook.title}".`
+            : sameAuthor
+              ? `Same author (${b.authors[0]}) as "${seedBook.title}".`
+              : `Carries a kindred narrative tone to "${seedBook.title}".`;
+        return { book: b, score, why };
+      })
+      .filter((entry) => entry.score >= 3)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4)
+      .map((entry) => bookToLibrarianPick(entry.book, entry.why, memory));
+
+    // Optionally augment with external ideas
+    const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+    const ext = await fetchExternalSuggestions({
+      searchQuery: `${seedBook.tags?.[0] || seedBook.title} children book`,
+      llmPrompt: `Suggest 3 real published books similar in tone, charm, and reading level to "${seedBook.title}" by ${seedBook.authors?.[0] || 'Unknown'}.`,
+      promptMode: 'discover',
+      anonymizedContext: sanitized,
+      settings,
+      catalogService,
+      isOnline,
+      existingBooks: books,
+      limit: 3,
+    });
+
+    const combined = [...localSimilar, ...ext.externalPicks].slice(0, 6);
+    if (combined.length === 0) {
+      return makeReply({
+        text: `I couldn't find close companions for "${seedBook.title}" right now.`,
+        offlineNotice: ext.offlineNotice || undefined,
+        isZeroMatchState: true,
+      });
+    }
+
+    return makeReply({
+      styleTag: 'similar-picks',
+      text: ext.llmRes?.replyText || `Because "${seedBook.title}" resonates on your shelf, here are kindred stories with a similar feel:`,
+      bookCards: combined,
+      offlineNotice: ext.offlineNotice || undefined,
+      followUpSuggestions: ['Something completely different', 'Compare two books'],
+    });
+  }
+
+  // 10. Discover: Surprise Me / Bunko's Discoveries (B)
+  if (intent === 'discover-surprise' || intent === 'bunko-discoveries') {
+    const discoveries = computeBunkoDiscoveries({ books, rotations, profile, memory, limit: 4 });
+    const pairing = buildUnexpectedPairing({ books, profile, memory });
+    return makeReply({
+      styleTag: 'bunko-discoveries',
+      text: `I picked a few quiet surprises from your shelves for ${profile ? profile.name : 'tonight'}—blending unread charm with themes you enjoy.`,
+      bookCards: discoveries,
+      ...(pairing ? { unexpectedPairing: pairing } : {}),
+      followUpSuggestions: ['Recommend something different', 'Turn these into a rotation'],
+    });
+  }
+
+  // 11. Discover: Hidden Gems in Collection (B)
+  if (intent === 'discover-hidden-gems') {
+    const gems = analysis.ownedBooks
+      .filter((b) => {
+        const u = analysis.usageByBookId.get(b.id);
+        return !b.loved && (!u?.isReadByActiveProfile || u?.neverRotated || u?.isLongUnseen);
+      })
+      .slice(0, 5)
+      .map((b) => {
+        const u = analysis.usageByBookId.get(b.id);
+        const why = u?.neverRotated
+          ? 'Hidden gem: never placed on an active rotation yet.'
+          : !u?.isReadByActiveProfile
+            ? 'Hidden gem: waiting unread in your home library.'
+            : `Hidden gem: resting quietly for ${u?.daysSinceLastRotated || 14}+ days.`;
+        return bookToLibrarianPick(b, why, memory);
+      });
+
+    if (gems.length === 0) {
+      return makeReply({
+        text: `Your shelves are remarkably well-explored! Let me surface an unexpected pairing or outside-comfort-zone pick instead.`,
+        followUpSuggestions: ['Unexpected pairing', 'Something different'],
+      });
+    }
+
+    return makeReply({
+      styleTag: 'hidden-gems',
+      text: `These treasures have been sitting quietly in your collection and deserve a turn in the spotlight:`,
+      bookCards: gems,
+      followUpSuggestions: ['Create a rotation with these', 'Show my forgotten shelf'],
+    });
+  }
+
+  // 12. Discover: Something Different / Outside Comfort Zone (B & E)
+  if (intent === 'discover-different' || intent === 'taste-stretch') {
+    const topTagSet = new Set(analysis.topThemes.slice(0, 3).map((t) => t.tag));
+    const stretchOwned = analysis.ownedBooks
+      .filter((b) => (b.tags || []).every((t) => !topTagSet.has(t.toLowerCase())))
+      .slice(0, 3)
+      .map((b) =>
+        bookToLibrarianPick(
+          b,
+          `A refreshing step away from your usual ${analysis.topThemes[0] ? humanizeTag(analysis.topThemes[0].tag).toLowerCase() : 'favorites'}.`,
+          memory
+        )
+      );
+
+    const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+    const ext = await fetchExternalSuggestions({
+      searchQuery: 'award winning children picture book diverse perspective',
+      llmPrompt: `Recommend 3 real published books outside the reader's usual genres/topics (${analysis.topThemes.slice(0, 4).map((t) => t.tag).join(', ')}), offering a gentle creative stretch.`,
+      promptMode: 'taste',
+      anonymizedContext: sanitized,
+      settings,
+      catalogService,
+      isOnline,
+      existingBooks: books,
+      limit: 3,
+    });
+
+    const cards = [...stretchOwned, ...ext.externalPicks].slice(0, 6);
+    return makeReply({
+      styleTag: 'outside-comfort-zone',
+      text: ext.llmRes?.replyText || `To stretch beyond your usual favorites, here are stories with a fresh voice, format, or theme:`,
+      bookCards: cards.length > 0 ? cards : undefined,
+      isZeroMatchState: cards.length === 0,
+      offlineNotice: ext.offlineNotice || undefined,
+      followUpSuggestions: ['Analyze my reading taste', 'Back to favorites'],
+    });
+  }
+
+  // 13. Discover: Mood / Atmosphere (A & B)
+  if (intent === 'discover-mood' || intent === 'find-mood') {
+    const moodQuery = topicHint || cleanQuery || 'cozy calm bedtime';
+    const matches = searchBooksLocally(moodQuery, books, profile, memory, { limit: 6 });
+    if (matches.length > 0) {
+      return makeReply({
+        styleTag: 'mood-picks',
+        text: `Here are books from your library that match a "${moodQuery}" mood:`,
+        bookCards: matches.map((m) =>
+          bookToLibrarianPick(m.book, `Matches a ${moodQuery.toLowerCase()} reading atmosphere.`, memory)
+        ),
+        followUpSuggestions: ['Build a reading path', 'Create a rotation like this'],
+      });
+    }
+    const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+    const ext = await fetchExternalSuggestions({
+      searchQuery: `${moodQuery} children book`,
+      llmPrompt: `Recommend 4 real published books with a "${moodQuery}" mood/atmosphere suited to this reader.`,
+      promptMode: 'discover',
+      anonymizedContext: sanitized,
+      settings,
+      catalogService,
+      isOnline,
+      existingBooks: books,
+      limit: 4,
+    });
+    return makeReply({
+      styleTag: 'mood-picks',
+      text: ext.externalPicks.length > 0
+        ? `Nothing on your current shelf matched "${moodQuery}" directly, so I found these wonderful matches to consider:`
+        : `I couldn't find books matching "${moodQuery}" in your collection yet. Try another mood like cozy, adventure, curious, or funny.`,
+      bookCards: ext.externalPicks.length > 0 ? ext.externalPicks : undefined,
+      isZeroMatchState: ext.externalPicks.length === 0,
+      offlineNotice: ext.offlineNotice || undefined,
+      followUpSuggestions: ['Try a cozy mood', 'Try an adventure mood'],
+    });
+  }
+
+  // 14. Discover New Authors / Wishlist / Collection Building (B & F)
+  if (
+    intent === 'discover-new-authors' ||
+    intent === 'taste-authors' ||
+    intent === 'wishlist-ideas' ||
+    intent === 'wishlist-from-wishlist' ||
+    intent === 'wishlist-complement' ||
+    intent === 'wishlist-series-missing'
+  ) {
+    const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+    let searchQuery = 'award winning children book';
+    let llmPrompt = 'Recommend 4 real published books to add to this reader’s wishlist.';
+    let introText = 'Here are thoughtful additions for your wishlist:';
+
+    if (intent === 'wishlist-series-missing') {
+      if (analysis.seriesList.length === 0) {
+        return makeReply({
+          text: `I don't see any numbered or named book series tagged in your owned library yet. Add a series name in a book's details and I can look for missing volumes!`,
+          followUpSuggestions: ['Find wishlist ideas', 'Explore collection gaps'],
+        });
+      }
+      const targetSeries = analysis.seriesList[0];
+      searchQuery = `${targetSeries.seriesName} book series`;
+      llmPrompt = `The household owns these titles in the "${targetSeries.seriesName}" series: ${targetSeries.ownedTitles.join(', ')}. Recommend up to 4 OTHER real published books in "${targetSeries.seriesName}" they do not own yet.`;
+      introText = `Checking your "${targetSeries.seriesName}" shelf (currently ${targetSeries.ownedTitles.length} owned): here are other installments to look out for:`;
+    } else if (intent === 'wishlist-from-wishlist') {
+      if (analysis.wishlistBooks.length === 0) {
+        searchQuery = `${analysis.topThemes[0]?.tag || 'picture book'} children`;
+        llmPrompt = 'Your wishlist is currently empty—suggest 4 thoughtful books matching your library taste.';
+        introText = 'Your wishlist is empty right now, so here are fresh ideas tuned to what you already love:';
+      } else {
+        const wlTitles = analysis.wishlistBooks.slice(0, 4).map((b) => `"${b.title}"`).join(', ');
+        searchQuery = `${analysis.wishlistBooks[0].tags?.[0] || analysis.wishlistBooks[0].title}`;
+        llmPrompt = `Based on existing wishlist entries (${wlTitles}), suggest 4 real books with similar appeal.`;
+        introText = `Inspired by the books already on your wishlist (${wlTitles}):`;
+      }
+    } else if (intent === 'wishlist-complement') {
+      const gapNote = analysis.gaps[0] || 'interactive and emotional literacy stories';
+      searchQuery = analysis.gaps[0]?.includes('STEM') ? 'science picture book kids' : 'children picture book';
+      llmPrompt = `Suggest 4 real books that complement this library and address: ${gapNote}.`;
+      introText = `To complement your current shelves (${gapNote.toLowerCase()}):`;
+    } else if (intent === 'discover-new-authors' || intent === 'taste-authors') {
+      const ownedAuthors = analysis.topAuthors.map((a) => a.author).slice(0, 6).join(', ');
+      searchQuery = `${analysis.topThemes[0]?.tag || 'children'} illustrated book`;
+      llmPrompt = `Suggest 4 acclaimed authors and real titles NOT already represented among [${ownedAuthors}] that fit this reader's taste.`;
+      introText = `Here are fresh authors and voices not yet on your shelves:`;
+    }
+
+    const ext = await fetchExternalSuggestions({
+      searchQuery,
+      llmPrompt,
+      promptMode: intent === 'wishlist-series-missing' ? 'series' : 'wishlist',
+      anonymizedContext: sanitized,
+      settings,
+      catalogService,
+      isOnline,
+      existingBooks: books,
+      limit: 4,
+    });
+
+    if (ext.externalPicks.length === 0) {
+      const localDiscovery = analysis.discoveryBooks.slice(0, 4).map((b) =>
+        bookToLibrarianPick(b, 'From your Discovery shelf—ready to promote to Wishlist.', memory)
+      );
+      return makeReply({
+        styleTag: 'wishlist-proposal',
+        text:
+          localDiscovery.length > 0
+            ? `I'm working offline right now, so here are saved Discovery books you can promote straight to your Wishlist:`
+            : `I need an internet connection or AI assistant to search new titles outside your library right now.`,
+        bookCards: localDiscovery.length > 0 ? localDiscovery : undefined,
+        isZeroMatchState: localDiscovery.length === 0,
+        offlineNotice: ext.offlineNotice || undefined,
+      });
+    }
+
+    return makeReply({
+      styleTag: 'wishlist-proposal',
+      text: ext.llmRes?.replyText || introText,
+      wishlistProposal: {
+        title: intent === 'wishlist-series-missing' ? 'Missing Series Volumes' : 'Wishlist Suggestions',
+        books: ext.externalPicks,
+      },
+      offlineNotice: ext.offlineNotice || undefined,
+      followUpSuggestions: ['Analyze my collection gaps', 'Surprise me'],
+    });
+  }
+
+  // 15. Find Books by Author (A)
+  if (intent === 'find-author') {
+    const authorName = (
+      topicHint ||
+      cleanQuery.replace(/.*?\b(by|author)\b\s*/i, '').trim()
+    );
+    if (!authorName) {
+      const topAuth = analysis.topAuthors.slice(0, 5);
+      if (topAuth.length === 0) {
+        return makeReply({
+          text: `Type an author's name and I'll check both your shelves and new titles by them.`,
+          isZeroMatchState: true,
+        });
+      }
+      return makeReply({
+        text: `Which author would you like to explore? Here are authors already on your shelves:`,
+        disambiguation: {
+          prompt: 'Choose an author:',
+          query: cleanQuery,
+          targetAction: 'find-author',
+          options: topAuth.map((a) => ({
+            id: `auth:${a.author}`,
+            label: a.author,
+            sublabel: `${a.count} ${a.count === 1 ? 'book' : 'books'} in library`,
+            kind: 'author',
+          })),
+        },
+      });
+    }
+
+    const ownedByAuthor = books
+      .filter((b) => (b.authors || []).some((a) => a.toLowerCase().includes(authorName.toLowerCase())))
+      .map((b) => bookToLibrarianPick(b, `Already on your shelf by ${b.authors.join(', ')}.`, memory));
+
+    const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+    const ext = await fetchExternalSuggestions({
+      searchQuery: authorName,
+      llmPrompt: `List up to 3 other notable real books written by "${authorName}" not already owned.`,
+      promptMode: 'discover',
+      anonymizedContext: sanitized,
+      settings,
+      catalogService,
+      isOnline,
+      existingBooks: books,
+      limit: 3,
+    });
+
+    const cards = [...ownedByAuthor, ...ext.externalPicks].slice(0, 6);
+    if (cards.length === 0) {
+      return makeReply({
+        text: `I couldn't find any books by "${authorName}" in your library${isOnline ? ' or online catalog' : ' while offline'}.`,
+        isZeroMatchState: true,
+        offlineNotice: ext.offlineNotice || undefined,
+      });
+    }
+
+    return makeReply({
+      styleTag: 'author-search',
+      text: `Here is what I found by ${authorName} (${ownedByAuthor.length} in your library${ext.externalPicks.length > 0 ? `, ${ext.externalPicks.length} additional` : ''}):`,
+      bookCards: cards,
+      offlineNotice: ext.offlineNotice || undefined,
+      followUpSuggestions: ['Find something similar', 'Explore my library'],
+    });
+  }
+
+  // 16. Browse Library by Theme / Genre (C)
+  if (intent === 'explore-browse') {
+    const themeFilter = topicHint || cleanQuery.replace(/^(explore|browse)\s+(my\s+library\s+)?(by\s+)?/i, '').trim();
+    if (!themeFilter && analysis.topThemes.length > 0) {
+      return makeReply({
+        text: `Here are the richest themes in your collection—tap one to browse those books, or ask me about any topic:`,
+        disambiguation: {
+          prompt: 'Pick a theme in your library:',
+          query: '',
+          targetAction: 'find-search',
+          options: analysis.topThemes.slice(0, 6).map((t) => ({
+            id: `theme:${t.tag}`,
+            label: humanizeTag(t.tag),
+            sublabel: `${t.count} ${t.count === 1 ? 'book' : 'books'}`,
+            kind: 'genre',
+          })),
+        },
+      });
+    }
+  }
+
+  // 17. Default Find Search & Open-Ended Companion Question (A + Hybrid LLM)
+  const localMatches = cleanQuery
+    ? searchBooksLocally(cleanQuery, books, profile, memory, { limit: 6 })
+    : [];
+
+  if (intent === 'find-search') {
+    if (localMatches.length > 0) {
+      return makeReply({
+        styleTag: 'catalog-search',
+        text: `I found ${localMatches.length} matching ${localMatches.length === 1 ? 'book' : 'books'} in your collection:`,
+        bookCards: localMatches.map((m) => bookToLibrarianPick(m.book, m.why, memory)),
+        followUpSuggestions: ['Find similar reads', 'Create a rotation from these'],
+      });
+    }
+    return makeReply({
+      text: `I searched your ${books.length} saved books for "${cleanQuery}" and didn't find a direct match. Try another keyword, mood, or ask me to search new titles for your wishlist.`,
+      isZeroMatchState: true,
+      followUpSuggestions: ['Find wishlist ideas', 'Show unread books', 'Surprise me'],
+    });
+  }
+
+  // Open-ended question: combine grounded local matches with optional LLM synthesis
+  const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+  const ext = await fetchExternalSuggestions({
+    searchQuery: cleanQuery,
+    llmPrompt: cleanQuery || 'Suggest something wonderful to read tonight.',
+    promptMode: 'chat',
+    anonymizedContext: sanitized,
+    settings,
+    catalogService,
+    isOnline,
+    existingBooks: books,
+    limit: 3,
+  });
+
+  const localPicks = localMatches.slice(0, 4).map((m) => bookToLibrarianPick(m.book, m.why, memory));
+  const fallbackPicks =
+    localPicks.length > 0
+      ? localPicks
+      : ext.externalPicks.length > 0
+        ? []
+        : computeBunkoDiscoveries({ books, rotations, profile, memory, limit: 3 });
+
+  const combinedCards = [...localPicks, ...ext.externalPicks, ...fallbackPicks].slice(0, 6);
+  const replyText =
+    ext.llmRes?.replyText ||
+    (localPicks.length > 0
+      ? `Here are the closest matches from your shelves for "${cleanQuery}":`
+      : combinedCards.length > 0
+        ? `Nothing matched "${cleanQuery}" word-for-word, so I gathered a few warm picks from your collection that fit best:`
+        : `I couldn't find a match for "${cleanQuery}" just yet—try asking about a mood, author, or unread shelf.`);
+
+  return makeReply({
+    styleTag: 'open-chat',
+    text: replyText,
+    bookCards: combinedCards.length > 0 ? combinedCards : undefined,
+    isZeroMatchState: combinedCards.length === 0,
+    offlineNotice: ext.offlineNotice || undefined,
+    followUpSuggestions:
+      ext.llmRes?.followUpSuggestions?.length
+        ? ext.llmRes.followUpSuggestions
+        : ['Something like that!', 'Show unread books', 'Create a rotation'],
+  });
+}

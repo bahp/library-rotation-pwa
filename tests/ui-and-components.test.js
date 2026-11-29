@@ -627,4 +627,75 @@ describe('UI & Components Suite', () => {
     assert.equal(resolveSortableBookRating(noteWithImageBook, 'reader_1'), 5);
     assert.equal(resolveSortableBookRating(soundAndSliderBook, 'reader_1'), 4.6);
   });
+
+  it('syncNotifications queues taste-calibration alert when profile has <3 signals, auto-dismisses at >=3, and respects dismissal', async () => {
+    const store = await createTestStore();
+    await store.resetToSeedData();
+
+    // Seed initially has onboardingPending: false; create a fresh profile with 0 taste signals
+    const freshProfile = await store.addProfile({
+      name: 'Nora',
+      age: 4,
+      readingStage: 'picture-book',
+      favoriteTopics: ['animals'],
+      defaultRotationSize: 4,
+      cooldownDays: 14,
+      avatarTone: 'teal',
+    });
+    await store.setActiveProfile(freshProfile.id);
+
+    // Strip any shared-loved books from seed so Nora starts with 0 signals
+    for (const b of store.getState().books) {
+      if (b.loved || b.collectionStatus === 'wishlist') {
+        await store.updateBook(b.id, { loved: false, collectionStatus: 'owned' });
+      }
+    }
+
+    await store.syncNotifications();
+    let calibAlert = store
+      .getState()
+      .notifications?.find((n) => n.kind === 'taste-calibration' && n.profileId === freshProfile.id);
+    assert.ok(calibAlert);
+    assert.equal(Boolean(calibAlert.dismissed), false);
+
+    // Manually dismissing keeps it dismissed on subsequent syncs
+    await store.dismissNotificationAlert(calibAlert.id);
+    await store.syncNotifications();
+    calibAlert = store
+      .getState()
+      .notifications?.find((n) => n.kind === 'taste-calibration' && n.profileId === freshProfile.id);
+    assert.equal(calibAlert?.dismissed, true);
+
+    // Test auto-dismissal once a reader reaches >= 3 mixed signals (rating + wishlist + dislike)
+    const secondProfile = await store.addProfile({
+      name: 'Sam',
+      age: 6,
+      readingStage: 'early-reader',
+      favoriteTopics: ['space'],
+      defaultRotationSize: 4,
+      cooldownDays: 14,
+      avatarTone: 'amber',
+    });
+    await store.setActiveProfile(secondProfile.id);
+    await store.syncNotifications();
+    let samAlert = store
+      .getState()
+      .notifications?.find((n) => n.kind === 'taste-calibration' && n.profileId === secondProfile.id);
+    assert.ok(samAlert && !samAlert.dismissed);
+
+    const sampleBooks = store.getState().books.slice(0, 3);
+    assert.equal(sampleBooks.length, 3);
+    await store.setUserRating(sampleBooks[0].id, 5, secondProfile.id);
+    await store.updateBook(sampleBooks[1].id, {
+      collectionStatus: 'wishlist',
+      owners: [secondProfile.id],
+    });
+    await store.discardSuggestedBook(sampleBooks[2], secondProfile.id);
+
+    await store.syncNotifications();
+    samAlert = store
+      .getState()
+      .notifications?.find((n) => n.kind === 'taste-calibration' && n.profileId === secondProfile.id);
+    assert.equal(samAlert?.dismissed, true);
+  });
 });

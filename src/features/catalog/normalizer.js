@@ -373,42 +373,145 @@ export function extractLocalDescriptionHighlights(rawText, meta = {}) {
       .replace(/^[•\-*\u2022]\s*/, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .replace(/[,:;]+$/, '');
-    if (clean.length < 16 || clean.length > 110) return;
+      .replace(/[,:;.]+$/, '');
+    if (clean.length < 12 || clean.length > 110) return;
     const key = clean.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
     highlights.push(clean);
   };
 
-  if (cleaned) {
-    // Prefer explicit awards/accolades/bulleted phrases first
-    const sentences = cleaned
-      .replace(/\n+/g, ' ')
-      .split(/(?<=[.!?])\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    for (const sentence of sentences) {
-      if (highlights.length >= 3) break;
-      const concise =
-        sentence.length > 96
-          ? `${sentence.slice(0, 92).replace(/\s+\S*$/, '').trim()}…`
-          : sentence.replace(/[.]+$/, '');
-      if (concise.length >= 18) {
-        pushHighlight(concise);
-      }
-    }
-  }
-
-  if (highlights.length < 2 && meta?.seriesName) {
+  // 1. Synthesize series context if known
+  if (meta?.seriesName) {
     pushHighlight(`Part of the ${meta.seriesName} series`);
   }
-  if (highlights.length < 3 && meta?.readingLevelHint) {
+
+  // 2. Synthesize reading level / stage hint if known
+  if (meta?.readingLevelHint) {
     pushHighlight(meta.readingLevelHint);
   }
 
-  return highlights.slice(0, 4);
+  // 3. Detect recognized literary awards/accolades in description text without copying narrative sentences
+  if (cleaned) {
+    const awardMatches = [
+      { regex: /\b(Caldecott (?:Medal|Honor)[^.!?,\n]*)/i, label: 'Caldecott Honor book' },
+      { regex: /\b(Newbery (?:Medal|Honor)[^.!?,\n]*)/i, label: 'Newbery Honor book' },
+      { regex: /\b(Coretta Scott King (?:Book )?Award[^.!?,\n]*)/i, label: 'Coretta Scott King Award winner' },
+      { regex: /\b(Theodor Seuss Geisel (?:Award|Honor)[^.!?,\n]*)/i, label: 'Theodor Seuss Geisel Award' },
+      { regex: /\b(New York Times(?: bestselling| bestseller)?)/i, label: 'New York Times Bestseller' },
+    ];
+    for (const { regex, label } of awardMatches) {
+      if (regex.test(cleaned)) {
+        pushHighlight(label);
+        break;
+      }
+    }
+
+    // 4. Synthesize top theme summary only if helpful highlights are sparse
+    if (highlights.length < 2 && Array.isArray(meta?.tags) && meta.tags.length > 0) {
+      const contentTags = meta.tags
+        .map((t) => String(t || '').trim())
+        .filter(
+          (t) =>
+            t &&
+            !['board-book', 'picture-book', 'early-reader', 'chapter-book', 'middle-grade'].includes(
+              t.toLowerCase()
+            )
+        )
+        .slice(0, 3);
+      if (contentTags.length > 0) {
+        pushHighlight(`Themes: ${contentTags.join(', ')}`);
+      }
+    }
+  } else if (highlights.length < 2 && Array.isArray(meta?.tags) && meta.tags.length > 0) {
+    const contentTags = meta.tags
+      .map((t) => String(t || '').trim())
+      .filter(
+        (t) =>
+          t &&
+          !['board-book', 'picture-book', 'early-reader', 'chapter-book', 'middle-grade'].includes(
+            t.toLowerCase()
+          )
+      )
+      .slice(0, 3);
+    if (contentTags.length > 0) {
+      pushHighlight(`Themes: ${contentTags.join(', ')}`);
+    }
+  }
+
+  return filterNonRedundantHighlights(highlights, cleaned).slice(0, 4);
+}
+
+/**
+ * Removes any highlight bullet that verbatim-copies or closely echoes sentences from the description.
+ * Ensures highlights only appear when they synthesize distinct editorial value.
+ *
+ * @param {string[] | undefined | null} highlights
+ * @param {string | undefined | null} rawDescription
+ * @returns {string[]}
+ */
+export function filterNonRedundantHighlights(highlights, rawDescription) {
+  if (!Array.isArray(highlights) || highlights.length === 0) return [];
+  const cleanedDesc = cleanBookDescription(rawDescription, 4000);
+  const normalizeText = (/** @type {string} */ s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const descNorm = normalizeText(cleanedDesc);
+  const descSentences = String(cleanedDesc || '')
+    .replace(/\n+/g, ' ')
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => normalizeText(s))
+    .filter(Boolean);
+
+  const STOPWORDS = new Set([
+    'this', 'that', 'with', 'from', 'into', 'about', 'their', 'they', 'them', 'when',
+    'where', 'what', 'which', 'your', 'will', 'have', 'more', 'book', 'story', 'stories',
+  ]);
+
+  const significantWords = (/** @type {string} */ norm) =>
+    norm
+      .split(' ')
+      .filter((w) => w.length >= 4 && !STOPWORDS.has(w));
+
+  /** @type {string[]} */
+  const filtered = [];
+  const seen = new Set();
+
+  for (const item of highlights) {
+    const text = String(item || '').replace(/^[•\-*\u2022]\s*/, '').trim();
+    const hNorm = normalizeText(text);
+    if (!hNorm || hNorm.length < 8) continue;
+    if (seen.has(hNorm)) continue;
+
+    // Reject substring copies of description text (ignoring short synthesized cues like "Themes: ...")
+    if (descNorm && hNorm.length >= 16 && descNorm.includes(hNorm)) {
+      continue;
+    }
+
+    // Reject close paraphrases / truncated sentence copies of any single description sentence
+    const hWords = significantWords(hNorm);
+    if (hWords.length >= 3) {
+      const isEcho = descSentences.some((sent) => {
+        if (!sent) return false;
+        const sWordSet = new Set(significantWords(sent));
+        let overlap = 0;
+        for (const w of hWords) {
+          if (sWordSet.has(w)) overlap += 1;
+        }
+        return overlap >= 3 && overlap / hWords.length >= 0.65;
+      });
+      if (isEcho) continue;
+    }
+
+    seen.add(hNorm);
+    filtered.push(text);
+  }
+
+  return filtered;
 }
 
 /**
@@ -423,7 +526,7 @@ export function extractSeriesNameFromTitle(title, subjects = []) {
   if (cleanTitle) {
     // Patterns like "Title (Series Name, Book 2)" or "Title (Series Name #3)"
     const parenMatch = cleanTitle.match(
-      /\(([^()]{3,60}?)(?:,?\s*(?:#|book|vol\.?|volume|part)\s*\d+|\s+series)\)/i
+      /[(\[](?:An?\s+)?([^()\[\]]{3,60}?)(?:,?\s*(?:#|book|vol\.?|volume|part)\s*\d+|\s+series)[)\]]/i
     );
     if (parenMatch && parenMatch[1]) {
       const candidate = parenMatch[1].replace(/[,\-:]+$/, '').trim();
@@ -431,11 +534,32 @@ export function extractSeriesNameFromTitle(title, subjects = []) {
         return candidate;
       }
     }
+
+    // Patterns like "(A Pete the Cat Book)" or "(An Elephant & Piggie Book)"
+    const parenStoryMatch = cleanTitle.match(
+      /[(\[](?:An?\s+)?([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s+(?:Book|Story|Adventure)[)\]]/i
+    );
+    if (parenStoryMatch && parenStoryMatch[1]) {
+      const candidate = parenStoryMatch[1].trim();
+      if (candidate.length >= 3 && !/picture|board|chapter|reading/i.test(candidate)) {
+        return candidate;
+      }
+    }
+
     // Patterns like "Title: A Llama Llama Book" or "Series Name: Title"
     const aBookMatch = cleanTitle.match(/:\s+(?:An?\s+)([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s+(?:Book|Story|Adventure)$/i);
     if (aBookMatch && aBookMatch[1]) {
       const candidate = aBookMatch[1].trim();
       if (candidate.length >= 3 && !/picture|board|chapter|reading/i.test(candidate)) {
+        return candidate;
+      }
+    }
+
+    // Prefix pattern like "Magic Tree House #1: Dinosaurs Before Dark"
+    const prefixMatch = cleanTitle.match(/^([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s*(?:#\s*\d+|:\s*Book\s*\d+)\s*:/i);
+    if (prefixMatch && prefixMatch[1]) {
+      const candidate = prefixMatch[1].trim();
+      if (candidate.length >= 3 && !/chapter|edition|volume/i.test(candidate)) {
         return candidate;
       }
     }
@@ -684,10 +808,14 @@ export function normalizeOpenLibraryDataRecord(record, options = {}) {
   const cleanOlDataId = cleanProviderExternalId(
     typeof record.key === 'string' ? record.key : undefined
   );
-  /** @type {import('../../types/models.js').ProviderSource} */
+  const cleanOlWorkId = cleanProviderExternalId(
+    typeof record?.works?.[0]?.key === 'string' ? record.works[0].key : undefined
+  );
+  /** @type {import('../../types/models.js').ProviderSource & { workId?: string }} */
   const source = {
     provider: 'open-library',
     ...(cleanOlDataId ? { externalId: cleanOlDataId } : {}),
+    ...(cleanOlWorkId ? { workId: cleanOlWorkId } : {}),
     fetchedAt: new Date().toISOString(),
     ...(options.retainRaw ? { rawPayload: record } : {}),
   };
@@ -801,13 +929,15 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
     typeof doc.edition_count === 'number' && doc.edition_count > 0
       ? Math.trunc(doc.edition_count)
       : undefined;
+  const rawAvg = Number(doc.ratings_average);
   const averageRating =
-    typeof doc.ratings_average === 'number' && doc.ratings_average > 0
-      ? Math.round(doc.ratings_average * 10) / 10
+    Number.isFinite(rawAvg) && rawAvg > 0
+      ? Math.round(rawAvg * 10) / 10
       : undefined;
+  const rawCount = Number(doc.ratings_count);
   const ratingsCount =
-    typeof doc.ratings_count === 'number' && doc.ratings_count > 0
-      ? Math.trunc(doc.ratings_count)
+    Number.isFinite(rawCount) && rawCount > 0
+      ? Math.trunc(rawCount)
       : undefined;
   const cleanOlSearchId = cleanProviderExternalId(
     typeof doc.key === 'string' ? doc.key : undefined
@@ -881,7 +1011,14 @@ export function mergeBookCandidates(primary, secondary) {
     primary.averageRating !== undefined
       ? primary.averageRatingProvider
       : secondary.averageRatingProvider;
-  const ratingsCount = primary.ratingsCount !== undefined ? primary.ratingsCount : secondary.ratingsCount;
+  const ratingsCount =
+    primary.averageRating !== undefined
+      ? primary.ratingsCount
+      : secondary.averageRating !== undefined
+        ? secondary.ratingsCount
+        : primary.ratingsCount !== undefined
+          ? primary.ratingsCount
+          : secondary.ratingsCount;
   const seriesName = primary.seriesName || secondary.seriesName;
   const descriptionHighlights =
     Array.isArray(primary.descriptionHighlights) && primary.descriptionHighlights.length > 0

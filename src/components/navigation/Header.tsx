@@ -473,7 +473,7 @@ export const Header: React.FC = () => {
             ? { backgroundColor: 'color-mix(in srgb, var(--surface) 78%, transparent)' }
             : undefined
         }
-        className={`fixed top-0 left-0 right-0 ${
+        className={`${currentRoute === 'librarian' ? 'hidden lg:block ' : ''}fixed top-0 left-0 right-0 ${
           sidebarCollapsed ? 'lg:left-[76px]' : 'lg:left-64'
         } z-30 ${
           translucentTopBar

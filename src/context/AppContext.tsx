@@ -68,6 +68,10 @@ export interface AppContextType {
   manualAddModal: { isOpen: boolean; prefill?: ManualAddPrefill };
   openManualAddModal: (prefill?: ManualAddPrefill) => void;
   closeManualAddModal: () => void;
+  isTasteCalibrationOpen: boolean;
+  setIsTasteCalibrationOpen: (open: boolean) => void;
+  tasteCalibrationProfileId: string | null;
+  openTasteCalibration: (profileId?: string | null) => void;
 
   // AI Modals
   aiTagModal: { isOpen: boolean; bookId: string | null };
@@ -127,6 +131,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
   const closeManualAddModal = useCallback(() => {
     setManualAddModal({ isOpen: false });
+  }, []);
+  const [isTasteCalibrationOpen, setIsTasteCalibrationOpen] = useState(false);
+  const [tasteCalibrationProfileId, setTasteCalibrationProfileId] = useState<string | null>(null);
+  const openTasteCalibration = useCallback((profileId?: string | null) => {
+    setTasteCalibrationProfileId(profileId || null);
+    setIsTasteCalibrationOpen(true);
   }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -228,6 +238,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  const activeProfileTasteCount = useMemo(() => {
+    const pid = appState.activeProfileId;
+    if (!pid) return 0;
+    return appState.books.filter((b) => {
+      const isOwnerOrShared =
+        !Array.isArray(b.owners) ||
+        b.owners.length === 0 ||
+        b.owners.includes(pid) ||
+        b.owners.includes('shared');
+      return (
+        (b.userRatings && typeof b.userRatings[pid] === 'number') ||
+        Boolean(b.loved && isOwnerOrShared) ||
+        (b.collectionStatus === 'wishlist' && isOwnerOrShared) ||
+        (Array.isArray(b.discardedByProfileIds) && b.discardedByProfileIds.includes(pid))
+      );
+    }).length;
+  }, [appState.books, appState.activeProfileId]);
+
   useEffect(() => {
     if (!isReady) return;
     void store.syncNotifications();
@@ -239,6 +267,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     appState.presetOverrides?.length,
     appState.settings?.presetAlertDaysBefore,
     appState.settings?.presetAlertDaysAfter,
+    appState.settings?.onboarding?.status,
+    activeProfileTasteCount,
   ]);
 
   const navigate = useCallback((route: RouteId, query?: Record<string, string>) => {
@@ -335,6 +365,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     manualAddModal,
     openManualAddModal,
     closeManualAddModal,
+    isTasteCalibrationOpen,
+    setIsTasteCalibrationOpen,
+    tasteCalibrationProfileId,
+    openTasteCalibration,
     aiTagModal,
     setAiTagModal,
     aiCuratorModal,

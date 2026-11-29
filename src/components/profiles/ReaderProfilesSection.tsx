@@ -20,6 +20,7 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
     store,
     setIsProfileFormOpen,
     setEditingProfileId,
+    openTasteCalibration,
     navigate,
     t,
   } = useApp();
@@ -376,8 +377,20 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
                   )}
                 </div>
 
-                {/* Bottom Action Row (right-aligned Switch / View Shelf CTA; redundant Preferences link removed) */}
-                <div className="pt-3 border-t border-edge-subtle flex items-center justify-end gap-2">
+                {/* Bottom Action Row */}
+                <div className="pt-3 border-t border-edge-subtle flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-action="open-taste-arena"
+                    data-profile-id={profile.id}
+                    onClick={() => openTasteCalibration(profile.id)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-primary inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    title={`Vote on books to tune ${profile.name}’s recommendations`}
+                  >
+                    <Icon name="heart" className="w-3.5 h-3.5" />
+                    <span>Taste Arena</span>
+                  </button>
+
                   {isActive ? (
                     <button
                       type="button"
@@ -450,6 +463,18 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
                           {t('settings.selectProfile')}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        data-action="open-taste-arena"
+                        data-profile-id={profile.id}
+                        onClick={() => openTasteCalibration(profile.id)}
+                        aria-label={`Tune taste for ${profile.name}`}
+                        title="Open Taste Arena"
+                        className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-primary inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Icon name="heart" className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Taste Arena</span>
+                      </button>
                       <button
                         type="button"
                         data-action="open-edit-profile-sheet"

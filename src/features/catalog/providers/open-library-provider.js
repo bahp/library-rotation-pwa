@@ -42,6 +42,33 @@ export function createOpenLibraryProvider(httpClient) {
   }
 
   /**
+   * Fetches community star ratings and ratings count for an Open Library parent Work.
+   * @param {string | undefined} workKey
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{ averageRating: number, ratingsCount?: number, averageRatingProvider: 'open-library' } | null>}
+   */
+  async function fetchWorkRatings(workKey, signal) {
+    if (!workKey || typeof workKey !== 'string' || !workKey.startsWith('/works/')) return null;
+    try {
+      const res = await httpClient.getJson(`https://openlibrary.org${workKey}/ratings.json`, {
+        signal,
+      });
+      const avg = res?.summary?.average;
+      const count = res?.summary?.count;
+      if (typeof avg === 'number' && avg > 0) {
+        return {
+          averageRating: Math.round(avg * 10) / 10,
+          ratingsCount: typeof count === 'number' && count > 0 ? Math.trunc(count) : undefined,
+          averageRatingProvider: 'open-library',
+        };
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
    * Looks up a single book by normalized ISBN-13 using Open Library Books API (`jscmd=data`),
    * and falls back to `search.json?isbn=...` when the edition is missing from `api/books` or
    * lacks an edition-specific cover (inheriting the parent Work's `cover_i` when available).
@@ -84,13 +111,26 @@ export function createOpenLibraryProvider(httpClient) {
       }
     }
 
-    if (dataCandidate && dataCandidate.coverUrl) {
-      if (!dataCandidate.summary && dataWorkKey) {
-        const desc = await fetchWorkDescription(dataWorkKey, options.signal);
-        if (desc) {
-          return { ...dataCandidate, summary: desc };
+    if (dataCandidate && dataWorkKey) {
+      const needsDesc = !dataCandidate.summary;
+      const needsRatings = dataCandidate.averageRating === undefined;
+      if (needsDesc || needsRatings) {
+        const [workDesc, workRatings] = await Promise.all([
+          needsDesc ? fetchWorkDescription(dataWorkKey, options.signal) : Promise.resolve(''),
+          needsRatings ? fetchWorkRatings(dataWorkKey, options.signal) : Promise.resolve(null),
+        ]);
+        if (workDesc) {
+          dataCandidate.summary = workDesc;
+        }
+        if (workRatings) {
+          dataCandidate.averageRating = workRatings.averageRating;
+          dataCandidate.averageRatingProvider = 'open-library';
+          if (workRatings.ratingsCount) dataCandidate.ratingsCount = workRatings.ratingsCount;
         }
       }
+    }
+
+    if (dataCandidate && dataCandidate.coverUrl && dataCandidate.summary && dataCandidate.averageRating !== undefined) {
       return dataCandidate;
     }
 
@@ -119,12 +159,27 @@ export function createOpenLibraryProvider(httpClient) {
               sources: [mergeBookCandidates(dataCandidate, searchCandidate).sources[0]],
             }
           : searchCandidate;
-        if (!resolved.summary) {
-          const fallbackWorkKey =
-            dataWorkKey || (typeof doc?.key === 'string' && doc.key.startsWith('/works/') ? doc.key : undefined);
-          if (fallbackWorkKey) {
-            const desc = await fetchWorkDescription(fallbackWorkKey, options.signal);
-            if (desc) return { ...resolved, summary: desc };
+        const fallbackWorkKey =
+          dataWorkKey || (typeof doc?.key === 'string' && doc.key.startsWith('/works/') ? doc.key : undefined);
+        if (fallbackWorkKey) {
+          resolved.sources = (resolved.sources || []).map((s) =>
+            s.provider === 'open-library' && !/** @type {{ workId?: string }} */ (s).workId
+              ? { ...s, workId: fallbackWorkKey.replace(/^\/works\//i, '') }
+              : s
+          );
+          const needsDesc = !resolved.summary;
+          const needsRatings = resolved.averageRating === undefined;
+          if (needsDesc || needsRatings) {
+            const [desc, workRatings] = await Promise.all([
+              needsDesc ? fetchWorkDescription(fallbackWorkKey, options.signal) : Promise.resolve(''),
+              needsRatings ? fetchWorkRatings(fallbackWorkKey, options.signal) : Promise.resolve(null),
+            ]);
+            if (desc) resolved.summary = desc;
+            if (workRatings) {
+              resolved.averageRating = workRatings.averageRating;
+              resolved.averageRatingProvider = 'open-library';
+              if (workRatings.ratingsCount) resolved.ratingsCount = workRatings.ratingsCount;
+            }
           }
         }
         return resolved;

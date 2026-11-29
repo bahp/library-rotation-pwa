@@ -63,6 +63,7 @@ import {
   getAllRotationPresets,
   normalizeRotationPresetInput,
 } from '../features/rotations/rotation-presets.js';
+import { createEmptyLibrarianMemory } from '../features/librarian/librarian-engine.js';
 import { computeRotationSchedule } from '../features/rotations/rotation-schedule.js';
 import {
   inferReadingLevelHint,
@@ -4994,6 +4995,72 @@ export function createAppStore(storage, deps = {}) {
         }
       }
 
+      // 3. Reader Taste Calibration Reminder (when active reader has < 3 taste signals: ratings, loved, wishlist, or not-interested)
+      const calibOnboardingStatus = state.settings?.onboarding?.status;
+      const isOnboardingInProgress =
+        calibOnboardingStatus === 'pending' || calibOnboardingStatus === 'in_progress';
+      if (activeProfile && state.books.length > 0 && !isOnboardingInProgress) {
+        const tasteSignalCount = state.books.filter((b) => {
+          const isOwnerOrShared =
+            !Array.isArray(b.owners) ||
+            b.owners.length === 0 ||
+            b.owners.includes(activeProfile.id) ||
+            b.owners.includes('shared');
+          const hasRating =
+            Boolean(b.userRatings && typeof b.userRatings[activeProfile.id] === 'number');
+          const isLoved = Boolean(b.loved && isOwnerOrShared);
+          const isWishlist =
+            normalizeCollectionStatus(b.collectionStatus) === 'wishlist' && isOwnerOrShared;
+          const isDisliked =
+            Array.isArray(b.discardedByProfileIds) &&
+            b.discardedByProfileIds.includes(activeProfile.id);
+          return hasRating || isLoved || isWishlist || isDisliked;
+        }).length;
+
+        const calibKey = `taste-calibration::${activeProfile.id}`;
+        const existingCalib =
+          byAlertKey.get(calibKey) ||
+          byDedupeKey.get(`taste-calibration::${activeProfile.id}`);
+
+        if (tasteSignalCount < 3) {
+          const title = `Calibrate ${activeProfile.name}’s Reading Taste`;
+          const message = `Vote on a few diverse books in the Taste Arena to instantly tune recommendations for ${activeProfile.name}.`;
+
+          const candidateCalib = {
+            id: '',
+            kind: /** @type {const} */ ('taste-calibration'),
+            title,
+            message,
+            alertKey: calibKey,
+            profileId: activeProfile.id,
+            daysRemaining: 0,
+            createdAt: nowIso,
+          };
+          const semanticCalibKey = resolveNotificationDedupeKey(candidateCalib);
+          if (!queuedKeys.has(calibKey) && (!semanticCalibKey || !queuedKeys.has(semanticCalibKey))) {
+            queuedKeys.add(calibKey);
+            if (semanticCalibKey) queuedKeys.add(semanticCalibKey);
+
+            if (!existingCalib) {
+              added.push({
+                ...candidateCalib,
+                id: createId('notif'),
+              });
+              changed = true;
+            } else if (!existingCalib.dismissed && existingCalib.title !== title) {
+              patchById.set(existingCalib.id, { title, message });
+              changed = true;
+            }
+          }
+        } else if (existingCalib && !existingCalib.dismissed) {
+          patchById.set(existingCalib.id, {
+            dismissed: true,
+            readAt: existingCalib.readAt || nowIso,
+          });
+          changed = true;
+        }
+      }
+
       if (!changed) return existingList;
 
       const updatedExisting = existingList.map((n) =>
@@ -5578,6 +5645,357 @@ export function createAppStore(storage, deps = {}) {
     notify('Library reset to sample family seed data.', 'info');
   }
 
+  /**
+   * Returns an initialized LibrarianProfileMemory record for a reader profile.
+   * @param {string} [profileId]
+   * @returns {import('../types/models.js').LibrarianProfileMemory}
+   */
+  function getOrCreateLibrarianMemory(profileId) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    const existing = state.librarianMemoryByProfile?.[pid];
+    if (existing && typeof existing === 'object') {
+      return {
+        ...createEmptyLibrarianMemory(pid),
+        ...existing,
+        profileId: pid,
+      };
+    }
+    return createEmptyLibrarianMemory(pid);
+  }
+
+  /**
+   * Creates or updates a Bunko conversation thread for a specific reader profile (bounded to 25 threads).
+   * @param {string | undefined} profileId
+   * @param {import('../types/models.js').LibrarianConversation} conversation
+   */
+  async function saveLibrarianConversation(profileId, conversation) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    if (!conversation || !conversation.id) return;
+    const prevMap = state.librarianConversationsByProfile || {};
+    const existingList = Array.isArray(prevMap[pid]) ? prevMap[pid] : [];
+    const normalized = {
+      ...conversation,
+      profileId: pid,
+      messages: Array.isArray(conversation.messages) ? conversation.messages.slice(-60) : [],
+      updatedAt: conversation.updatedAt || new Date().toISOString(),
+    };
+    const nextList = [normalized, ...existingList.filter((c) => c.id !== normalized.id)].slice(0, 25);
+    await commit({
+      ...state,
+      librarianConversationsByProfile: {
+        ...prevMap,
+        [pid]: nextList,
+      },
+    });
+  }
+
+  /**
+   * Deletes a single saved Bunko conversation thread for a reader profile.
+   * @param {string | undefined} profileId
+   * @param {string} conversationId
+   */
+  async function deleteLibrarianConversation(profileId, conversationId) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    const prevMap = state.librarianConversationsByProfile || {};
+    const existingList = Array.isArray(prevMap[pid]) ? prevMap[pid] : [];
+    const nextList = existingList.filter((c) => c.id !== conversationId);
+    if (nextList.length === existingList.length) return;
+    await commit({
+      ...state,
+      librarianConversationsByProfile: {
+        ...prevMap,
+        [pid]: nextList,
+      },
+    });
+  }
+
+  /**
+   * Clears all saved Bunko conversation threads for a reader profile.
+   * @param {string | undefined} profileId
+   */
+  async function clearLibrarianConversations(profileId) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    const prevMap = state.librarianConversationsByProfile || {};
+    await commit({
+      ...state,
+      librarianConversationsByProfile: {
+        ...prevMap,
+        [pid]: [],
+      },
+    });
+    notify('Cleared Bunko conversation history for this reader.', 'info');
+  }
+
+  /**
+   * Records explicit or implicit feedback ("like", "dislike", "accept", "reject") from Bunko
+   * interactions into per-profile persistent memory and optionally marks the pick inside a conversation.
+   *
+   * @param {string | undefined} profileId
+   * @param {{
+   *   bookId?: string,
+   *   vote: 'like' | 'dislike' | 'accept' | 'reject',
+   *   author?: string,
+   *   authors?: string[],
+   *   tags?: string[],
+   *   topic?: string,
+   *   tone?: string,
+   *   styleTag?: string,
+   *   conversationId?: string,
+   *   messageId?: string,
+   *   pickKey?: string
+   * }} payload
+   */
+  async function recordLibrarianFeedback(profileId, payload) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    const {
+      bookId,
+      vote,
+      author,
+      authors,
+      tags = [],
+      topic,
+      tone,
+      styleTag,
+      conversationId,
+      messageId,
+      pickKey,
+    } = payload || {};
+
+    const currentMem = getOrCreateLibrarianMemory(pid);
+    const shouldLearn = currentMem.memoryEnabled !== false;
+    const nowIso = new Date().toISOString();
+
+    const addUnique = (/** @type {string[]} */ arr, /** @type {string[]} */ items, max = 50) => {
+      const next = [...arr];
+      for (const raw of items) {
+        const clean = String(raw || '').trim();
+        if (!clean) continue;
+        if (!next.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+          next.unshift(clean);
+        }
+      }
+      return next.slice(0, max);
+    };
+    const removeItems = (/** @type {string[]} */ arr, /** @type {string[]} */ items) => {
+      const rem = new Set(items.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean));
+      return arr.filter((x) => !rem.has(String(x).toLowerCase()));
+    };
+
+    let nextMem = currentMem;
+    if (shouldLearn) {
+      const targetBook = bookId ? state.books.find((b) => b.id === bookId) : null;
+      const resolvedAuthors = [
+        ...(author ? [author] : []),
+        ...(Array.isArray(authors) ? authors : []),
+        ...(targetBook?.authors || []),
+      ].filter((a) => a && a.toLowerCase() !== 'unknown author');
+      const resolvedTags = [
+        ...tags,
+        ...(targetBook?.tags || []),
+      ].filter(Boolean);
+
+      let likedBookIds = [...currentMem.likedBookIds];
+      let dislikedBookIds = [...currentMem.dislikedBookIds];
+      let acceptedBookIds = [...currentMem.acceptedBookIds];
+      let rejectedBookIds = [...currentMem.rejectedBookIds];
+      let preferredAuthors = [...currentMem.preferredAuthors];
+      let preferredGenres = [...currentMem.preferredGenres];
+      let preferredTones = [...currentMem.preferredTones];
+      let avoidedTopics = [...currentMem.avoidedTopics];
+      let exploredTopics = [...currentMem.exploredTopics];
+      let resonatingSuggestionStyles = [...currentMem.resonatingSuggestionStyles];
+
+      if (topic) exploredTopics = addUnique(exploredTopics, [topic], 30);
+
+      if (vote === 'like' || vote === 'accept') {
+        if (bookId) {
+          likedBookIds = addUnique(likedBookIds, [bookId], 120);
+          dislikedBookIds = removeItems(dislikedBookIds, [bookId]);
+          rejectedBookIds = removeItems(rejectedBookIds, [bookId]);
+          if (vote === 'accept') {
+            acceptedBookIds = addUnique(acceptedBookIds, [bookId], 120);
+          }
+        }
+        preferredAuthors = addUnique(preferredAuthors, resolvedAuthors, 24);
+        preferredGenres = addUnique(preferredGenres, resolvedTags, 30);
+        avoidedTopics = removeItems(avoidedTopics, resolvedTags);
+        if (tone) preferredTones = addUnique(preferredTones, [tone], 16);
+        if (styleTag) resonatingSuggestionStyles = addUnique(resonatingSuggestionStyles, [styleTag], 12);
+      } else if (vote === 'dislike' || vote === 'reject') {
+        if (bookId) {
+          if (vote === 'dislike') {
+            dislikedBookIds = addUnique(dislikedBookIds, [bookId], 120);
+          } else {
+            rejectedBookIds = addUnique(rejectedBookIds, [bookId], 120);
+          }
+          likedBookIds = removeItems(likedBookIds, [bookId]);
+        }
+        // Only mark topic as avoided if it isn't already a preferred genre
+        const prefLower = new Set(preferredGenres.map((g) => g.toLowerCase()));
+        const candidateAvoid = resolvedTags.filter((t) => !prefLower.has(t.toLowerCase()));
+        avoidedTopics = addUnique(avoidedTopics, candidateAvoid.slice(0, 2), 24);
+      }
+
+      nextMem = {
+        ...currentMem,
+        likedBookIds,
+        dislikedBookIds,
+        acceptedBookIds,
+        rejectedBookIds,
+        exploredTopics,
+        preferredAuthors,
+        preferredGenres,
+        preferredTones,
+        avoidedTopics,
+        resonatingSuggestionStyles,
+        updatedAt: nowIso,
+      };
+    }
+
+    let nextConversationsMap = state.librarianConversationsByProfile || {};
+    if (conversationId && messageId) {
+      const list = Array.isArray(nextConversationsMap[pid]) ? nextConversationsMap[pid] : [];
+      /** @type {'liked' | 'disliked'} */
+      const feedbackVal = vote === 'like' || vote === 'accept' ? 'liked' : 'disliked';
+      const updatedList = list.map((conv) => {
+        if (conv.id !== conversationId) return conv;
+        return {
+          ...conv,
+          updatedAt: nowIso,
+          messages: conv.messages.map((msg) => {
+            if (msg.id !== messageId) return msg;
+            if (!pickKey) {
+              return { ...msg, messageFeedback: feedbackVal };
+            }
+            const updatePickList = (/** @type {import('../types/models.js').LibrarianBookPick[] | undefined} */ arr) =>
+              Array.isArray(arr)
+                ? arr.map((p) => (p.key === pickKey ? { ...p, feedback: feedbackVal } : p))
+                : arr;
+            return {
+              ...msg,
+              bookCards: updatePickList(msg.bookCards),
+              unexpectedPairing: msg.unexpectedPairing
+                ? { ...msg.unexpectedPairing, books: updatePickList(msg.unexpectedPairing.books) || [] }
+                : undefined,
+              wishlistProposal: msg.wishlistProposal
+                ? { ...msg.wishlistProposal, books: updatePickList(msg.wishlistProposal.books) || [] }
+                : undefined,
+            };
+          }),
+        };
+      });
+      nextConversationsMap = {
+        ...nextConversationsMap,
+        [pid]: updatedList,
+      };
+    }
+
+    await commit({
+      ...state,
+      ...(shouldLearn
+        ? {
+            librarianMemoryByProfile: {
+              ...(state.librarianMemoryByProfile || {}),
+              [pid]: nextMem,
+            },
+          }
+        : {}),
+      librarianConversationsByProfile: nextConversationsMap,
+    });
+  }
+
+  /**
+   * Updates memory preferences or removes a specific learned trait for a reader profile.
+   * @param {string | undefined} profileId
+   * @param {{
+   *   memoryEnabled?: boolean,
+   *   removeAuthor?: string,
+   *   removeGenre?: string,
+   *   removeTopic?: string,
+   *   removeTone?: string,
+   *   removeAvoided?: string,
+   *   removeStyle?: string
+   * }} patch
+   */
+  async function updateLibrarianMemorySettings(profileId, patch = {}) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    const current = getOrCreateLibrarianMemory(pid);
+    const filterOut = (/** @type {string[]} */ arr, /** @type {string | undefined} */ target) =>
+      target ? arr.filter((x) => x.toLowerCase() !== target.toLowerCase()) : arr;
+
+    const next = {
+      ...current,
+      ...(patch.memoryEnabled !== undefined ? { memoryEnabled: Boolean(patch.memoryEnabled) } : {}),
+      preferredAuthors: filterOut(current.preferredAuthors, patch.removeAuthor),
+      preferredGenres: filterOut(current.preferredGenres, patch.removeGenre),
+      exploredTopics: filterOut(current.exploredTopics, patch.removeTopic),
+      preferredTones: filterOut(current.preferredTones, patch.removeTone),
+      avoidedTopics: filterOut(current.avoidedTopics, patch.removeAvoided),
+      resonatingSuggestionStyles: filterOut(current.resonatingSuggestionStyles, patch.removeStyle),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await commit({
+      ...state,
+      librarianMemoryByProfile: {
+        ...(state.librarianMemoryByProfile || {}),
+        [pid]: next,
+      },
+    });
+  }
+
+  /**
+   * Resets Bunko's learned memory for a specific reader profile.
+   * @param {string | undefined} profileId
+   */
+  async function resetLibrarianMemory(profileId) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    await commit({
+      ...state,
+      librarianMemoryByProfile: {
+        ...(state.librarianMemoryByProfile || {}),
+        [pid]: createEmptyLibrarianMemory(pid),
+      },
+    });
+    notify('Reset Bunko’s learned reading memory for this reader.', 'info');
+  }
+
+  /**
+   * Marks a rotation proposal card inside a conversation as applied so the UI persists its saved state.
+   * @param {string | undefined} profileId
+   * @param {string} conversationId
+   * @param {string} messageId
+   * @param {string} appliedRotationId
+   */
+  async function markLibrarianProposalApplied(profileId, conversationId, messageId, appliedRotationId) {
+    const pid = profileId || state.activeProfileId || state.profiles[0]?.id || 'default';
+    const prevMap = state.librarianConversationsByProfile || {};
+    const list = Array.isArray(prevMap[pid]) ? prevMap[pid] : [];
+    const nextList = list.map((conv) => {
+      if (conv.id !== conversationId) return conv;
+      return {
+        ...conv,
+        messages: conv.messages.map((msg) => {
+          if (msg.id !== messageId || !msg.rotationProposal) return msg;
+          return {
+            ...msg,
+            rotationProposal: {
+              ...msg.rotationProposal,
+              appliedRotationId,
+            },
+          };
+        }),
+      };
+    });
+    await commit({
+      ...state,
+      librarianConversationsByProfile: {
+        ...prevMap,
+        [pid]: nextList,
+      },
+    });
+  }
+
   return {
     init,
     getState: () => state,
@@ -5682,6 +6100,14 @@ export function createAppStore(storage, deps = {}) {
     runHomeDiscoveryShelfQuery,
     markProfileDiscoveryQueried,
     applyTasteCalibrationVotes,
+    getOrCreateLibrarianMemory,
+    saveLibrarianConversation,
+    deleteLibrarianConversation,
+    clearLibrarianConversations,
+    recordLibrarianFeedback,
+    updateLibrarianMemorySettings,
+    resetLibrarianMemory,
+    markLibrarianProposalApplied,
     importBackupJson,
     resetToSeedData,
   };

@@ -1,161 +1,1420 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
-import { normalizeCollectionStatus } from '../../types/models.js';
+import { BookCover } from '../common/BookCover.js';
+import { FoundBookSheet } from '../modals/FoundBookSheet.js';
+import type { FoundBookIntakeOptions } from '../modals/FoundBookSheet.js';
+import { BunkoIllustration } from '../librarian/BunkoIllustration.js';
+import { LibrarianMessageCard } from '../librarian/LibrarianMessageCard.js';
+import {
+  LibrarianHistoryDrawer,
+  LibrarianMemorySheet,
+  MeetBunkoModal,
+} from '../librarian/LibrarianDrawers.js';
+import {
+  buildForgottenShelf,
+  computeBunkoDiscoveries,
+  createEmptyLibrarianMemory,
+  runLibrarianTurn,
+} from '../../features/librarian/librarian-engine.js';
+import { createId, normalizeCollectionStatus } from '../../types/models.js';
+import type {
+  Book,
+  LibrarianBookPick,
+  LibrarianConversation,
+  LibrarianMessage,
+} from '../../types/models.js';
+import type { BookCandidate } from '../../features/catalog/normalizer.js';
+
+type PrimarySectionKey =
+  | 'find'
+  | 'discover'
+  | 'explore'
+  | 'rotation'
+  | 'taste'
+  | 'wishlist';
+
+interface SubMenuOption {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+  intent: string;
+  prompt: string;
+  needsSeedBook?: boolean;
+  needsTwoBooks?: boolean;
+}
+
+const SUBMENU_CONFIG: Record<
+  PrimarySectionKey,
+  {
+    headline: string;
+    categoryLabel: string;
+    options: SubMenuOption[];
+  }
+> = {
+  find: {
+    headline: 'What are we looking for?',
+    categoryLabel: 'Find Books',
+    options: [
+      {
+        id: 'find-subject',
+        title: 'Search by title, author or subject',
+        subtitle: 'Find books in your library on any topic.',
+        icon: 'search',
+        intent: 'find-search',
+        prompt: 'Find books in my library',
+      },
+      {
+        id: 'find-mood',
+        title: 'Search by mood or setting',
+        subtitle: 'Cozy bedtime, curious nature, adventure, or calm.',
+        icon: 'moon',
+        intent: 'find-mood',
+        prompt: 'Find cozy calm books in my collection',
+      },
+      {
+        id: 'find-author',
+        title: 'Other books by an author',
+        subtitle: 'Explore titles by a writer already on your shelf.',
+        icon: 'bookOpen',
+        intent: 'find-author',
+        prompt: 'Find other books by an author in my library',
+      },
+      {
+        id: 'find-compare',
+        title: 'Compare two books',
+        subtitle: 'Put two titles side by side by age, stage & themes.',
+        icon: 'scale',
+        intent: 'compare-books',
+        prompt: 'Compare two books from my library',
+        needsTwoBooks: true,
+      },
+    ],
+  },
+  discover: {
+    headline: 'What are you in the mood for?',
+    categoryLabel: 'Discover & Recommend',
+    options: [
+      {
+        id: 'disc-surprise',
+        title: 'Surprise me',
+        subtitle: 'Find something unexpected.',
+        icon: 'sparkles',
+        intent: 'discover-surprise',
+        prompt: 'Surprise me with something from my shelves',
+      },
+      {
+        id: 'disc-similar',
+        title: 'Similar to a favourite',
+        subtitle: 'Books with the same vibe.',
+        icon: 'bookOpen',
+        intent: 'discover-similar',
+        prompt: 'Find books similar to a favourite',
+        needsSeedBook: true,
+      },
+      {
+        id: 'disc-different',
+        title: 'Something different',
+        subtitle: 'Step outside your comfort zone.',
+        icon: 'compass',
+        intent: 'discover-different',
+        prompt: 'Recommend something outside my usual preferences',
+      },
+      {
+        id: 'disc-gems',
+        title: 'Hidden gems',
+        subtitle: 'Discover overlooked treasures.',
+        icon: 'eye',
+        intent: 'discover-hidden-gems',
+        prompt: 'Find hidden gems in my collection',
+      },
+      {
+        id: 'disc-new-authors',
+        title: 'New authors & genres',
+        subtitle: 'Fresh voices to explore next.',
+        icon: 'wand',
+        intent: 'discover-new-authors',
+        prompt: 'Suggest new authors and genres to explore',
+      },
+    ],
+  },
+  explore: {
+    headline: 'Explore your shelves',
+    categoryLabel: 'Explore My Library',
+    options: [
+      {
+        id: 'exp-unread',
+        title: 'Show unread books',
+        subtitle: 'Stories waiting for their first read together.',
+        icon: 'book',
+        intent: 'explore-unread',
+        prompt: 'Show unread books in my library',
+      },
+      {
+        id: 'exp-forgotten',
+        title: 'The forgotten shelf',
+        subtitle: 'Books resting longest off-shelf or never rotated.',
+        icon: 'clock',
+        intent: 'explore-forgotten',
+        prompt: 'Show forgotten or neglected books on my shelves',
+      },
+      {
+        id: 'exp-composition',
+        title: 'Collection patterns & gaps',
+        subtitle: 'Analyse formats, favourite themes, and room to grow.',
+        icon: 'layers',
+        intent: 'explore-composition',
+        prompt: 'Analyse the composition and gaps in my collection',
+      },
+      {
+        id: 'exp-browse',
+        title: 'Browse by genre or theme',
+        subtitle: 'Wander through the strongest themes on your shelves.',
+        icon: 'tag',
+        intent: 'explore-browse',
+        prompt: 'Explore my library by theme',
+      },
+    ],
+  },
+  rotation: {
+    headline: 'Shape a new rotation',
+    categoryLabel: 'Rotations & Curation',
+    options: [
+      {
+        id: 'rot-new',
+        title: 'Create a balanced rotation',
+        subtitle: 'Curate a fresh mix ready to review and add.',
+        icon: 'rotations',
+        intent: 'rotation-create',
+        prompt: 'Create a balanced new book rotation',
+      },
+      {
+        id: 'rot-seasonal',
+        title: 'Monthly or seasonal rotation',
+        subtitle: 'Books tuned to the current season and rhythm.',
+        icon: 'leaf',
+        intent: 'rotation-seasonal',
+        prompt: 'Suggest a seasonal book rotation',
+      },
+      {
+        id: 'rot-comeback',
+        title: 'Bring back rested books',
+        subtitle: 'Rotate in neglected gems from the back of the box.',
+        icon: 'refresh',
+        intent: 'rotation-comeback',
+        prompt: 'Suggest books to bring back into rotation',
+      },
+      {
+        id: 'rot-refresh',
+        title: 'Refresh current shelf',
+        subtitle: 'Fresh off-shelf picks that avoid your active rotation.',
+        icon: 'shuffle',
+        intent: 'rotation-refresh',
+        prompt: 'Refresh my existing rotation with new picks',
+      },
+    ],
+  },
+  taste: {
+    headline: 'Understand your reading taste',
+    categoryLabel: 'Reading Taste',
+    options: [
+      {
+        id: 'taste-analyze',
+        title: 'Analyse reading preferences',
+        subtitle: 'See patterns across loved & top-rated books.',
+        icon: 'heart',
+        intent: 'taste-analyze',
+        prompt: 'Analyse my reading preferences and patterns',
+      },
+      {
+        id: 'taste-path',
+        title: 'Build a reading path',
+        subtitle: 'An ordered 3–4 book journey on any theme.',
+        icon: 'footprints',
+        intent: 'reading-path',
+        prompt: 'Build a gentle reading path from my books',
+      },
+      {
+        id: 'taste-pairing',
+        title: 'Unexpected pairing',
+        subtitle: 'Two contrasting books joined by a surprising thread.',
+        icon: 'sparkles',
+        intent: 'unexpected-pairing',
+        prompt: 'Give me an unexpected pairing from my library',
+      },
+      {
+        id: 'taste-stretch',
+        title: 'Stretch outside comfort zone',
+        subtitle: 'Gentle new directions beyond usual favourites.',
+        icon: 'compass',
+        intent: 'taste-stretch',
+        prompt: 'Recommend books outside my comfort zone',
+      },
+    ],
+  },
+  wishlist: {
+    headline: 'Build your collection',
+    categoryLabel: 'Wishlist & Collection',
+    options: [
+      {
+        id: 'wl-ideas',
+        title: 'Find books for my wishlist',
+        subtitle: 'Thoughtful additions tailored to your reader.',
+        icon: 'wishlist',
+        intent: 'wishlist-ideas',
+        prompt: 'Find books to add to my wishlist',
+      },
+      {
+        id: 'wl-from',
+        title: 'Recommend from my wishlist',
+        subtitle: 'Books inspired by what is already saved there.',
+        icon: 'bookmark',
+        intent: 'wishlist-from-wishlist',
+        prompt: 'Recommend books based on my existing wishlist',
+      },
+      {
+        id: 'wl-series',
+        title: 'Find missing series books',
+        subtitle: 'Check owned series for other volumes to collect.',
+        icon: 'list',
+        intent: 'wishlist-series-missing',
+        prompt: 'Find missing books in my series',
+      },
+      {
+        id: 'wl-complement',
+        title: 'Complement my collection',
+        subtitle: 'Fill developmental, format, or theme gaps.',
+        icon: 'layers',
+        intent: 'wishlist-complement',
+        prompt: 'Suggest books that complement my existing collection',
+      },
+    ],
+  },
+};
+
+function pickToCandidate(pick: LibrarianBookPick): BookCandidate {
+  if (pick.candidate) {
+    return {
+      candidateKey: pick.candidate.candidateKey || pick.key,
+      isbn13: pick.candidate.isbn13 || '',
+      title: pick.candidate.title || pick.title,
+      authors: pick.candidate.authors || pick.authors || ['Unknown Author'],
+      coverUrl: pick.candidate.coverUrl || pick.coverUrl,
+      spineColor: pick.candidate.spineColor || pick.spineColor || 'teal',
+      format: pick.candidate.format || (pick.format as Book['format']) || 'hardcover',
+      readingStage:
+        pick.candidate.readingStage ||
+        (pick.readingStage as Book['readingStage']) ||
+        'picture-book',
+      ageMin: pick.candidate.ageMin ?? pick.ageMin,
+      ageMax: pick.candidate.ageMax ?? pick.ageMax,
+      pageCount: pick.candidate.pageCount ?? pick.pageCount,
+      publishedYear: pick.candidate.publishedYear ?? pick.publishedYear,
+      tags: pick.candidate.tags || pick.tags || [],
+      summary: pick.candidate.summary || pick.whyText,
+      sources: pick.candidate.sources || [
+        { provider: 'ai:bunko', fetchedAt: new Date().toISOString() },
+      ],
+    };
+  }
+  return {
+    candidateKey: pick.key,
+    isbn13: '',
+    title: pick.title,
+    authors: pick.authors || ['Unknown Author'],
+    coverUrl: pick.coverUrl,
+    spineColor: pick.spineColor || 'teal',
+    format: (pick.format as Book['format']) || 'hardcover',
+    readingStage: (pick.readingStage as Book['readingStage']) || 'picture-book',
+    ageMin: pick.ageMin,
+    ageMax: pick.ageMax,
+    pageCount: pick.pageCount,
+    publishedYear: pick.publishedYear,
+    tags: pick.tags || [],
+    summary: pick.whyText,
+    sources: [{ provider: 'ai:bunko', fetchedAt: new Date().toISOString() }],
+  };
+}
 
 export const LibrarianView: React.FC = () => {
   const {
     state,
+    store,
     activeProfile,
-    activeRotation,
+    catalogService,
+    pwaStatus,
     navigate,
-    setAiRecsModal,
-    setAiCuratorModal,
+    setInspectedBookId,
+    openManualAddModal,
   } = useApp();
 
-  const ownedCount = useMemo(
-    () =>
-      state.books.filter((b) => normalizeCollectionStatus(b.collectionStatus) === 'owned')
-        .length,
+  const profileId = activeProfile?.id || state.activeProfileId || 'default';
+  const coverAspectRatio = state.settings?.coverAspectRatio || 'square';
+
+  const profileMemory = useMemo(() => {
+    const existing = state.librarianMemoryByProfile?.[profileId];
+    return existing || createEmptyLibrarianMemory(profileId);
+  }, [state.librarianMemoryByProfile, profileId]);
+
+  const savedConversations = useMemo(() => {
+    const map = state.librarianConversationsByProfile || {};
+    return Array.isArray(map[profileId]) ? map[profileId] : [];
+  }, [state.librarianConversationsByProfile, profileId]);
+
+  const booksById = useMemo(
+    () => new Map(state.books.map((b) => [b.id, b])),
     [state.books]
   );
 
-  const activeRotationCount = useMemo(() => {
-    if (!activeProfile) return 0;
-    return state.rotations.filter(
-      (r) => r.profileId === activeProfile.id && r.status === 'active'
-    ).length;
-  }, [state.rotations, activeProfile]);
+  // View state
+  const [mode, setMode] = useState<'landing' | 'submenu' | 'chat'>('landing');
+  const [activeSubmenu, setActiveSubmenu] = useState<PrimarySectionKey>('discover');
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [draftMessages, setDraftMessages] = useState<LibrarianMessage[]>([]);
+  const [inputText, setInputText] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
 
-  const upcomingCapabilities = [
-    {
-      title: 'Conversational Read-Aloud Advice',
-      description:
-        'Ask for bedtime, calming, or curiosity-sparking titles matched to tonight’s mood and energy.',
-    },
-    {
-      title: 'Shelf & Topic Gap Insights',
-      description:
-        'Spot underrepresented themes, age transitions, and reading stages across your owned books.',
-    },
-    {
-      title: 'Guided Rotation Planning',
-      description:
-        'Describe a season, upcoming trip, or learning focus and assemble a balanced face-out shelf together.',
-    },
-  ];
+  // Inline pickers inside submenu
+  const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
+  const [compareSelection, setCompareSelection] = useState<string[]>([]);
+
+  // Drawers & Modals
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isMemoryOpen, setIsMemoryOpen] = useState(false);
+  const [isMeetBunkoOpen, setIsMeetBunkoOpen] = useState(false);
+  const [inspectedPickCandidate, setInspectedPickCandidate] = useState<BookCandidate | null>(null);
+
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Active conversation messages synced from store or draft
+  const activeConversation = useMemo(
+    () => savedConversations.find((c) => c.id === activeConversationId) || null,
+    [savedConversations, activeConversationId]
+  );
+
+  const messages = activeConversation ? activeConversation.messages : draftMessages;
+
+  // Reset active thread cleanly when switching reader profile
+  useEffect(() => {
+    setActiveConversationId(null);
+    setDraftMessages([]);
+    setMode('landing');
+    setPickerMode('none');
+    setCompareSelection([]);
+  }, [profileId]);
+
+  useEffect(() => {
+    if (mode === 'chat') {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages.length, isThinking, mode]);
+
+  // Companion Rail Data (Desktop lg+)
+  const bunkoDiscoveries = useMemo(
+    () =>
+      computeBunkoDiscoveries({
+        books: state.books,
+        rotations: state.rotations,
+        profile: activeProfile,
+        memory: profileMemory,
+        limit: 3,
+      }),
+    [state.books, state.rotations, activeProfile, profileMemory]
+  );
+
+  const forgottenShelf = useMemo(
+    () =>
+      buildForgottenShelf({
+        books: state.books,
+        rotations: state.rotations,
+        profile: activeProfile,
+        memory: profileMemory,
+        staleBookDays: state.settings?.staleBookDays ?? 10,
+        limit: 3,
+      }),
+    [state.books, state.rotations, activeProfile, profileMemory, state.settings?.staleBookDays]
+  );
+
+  const ownedBooks = useMemo(
+    () =>
+      state.books.filter((b) => {
+        const st = normalizeCollectionStatus(b.collectionStatus);
+        return st === 'owned' || st === 'library';
+      }),
+    [state.books]
+  );
+
+  const favoriteOrOwnedForPicker = useMemo(() => {
+    const favs = ownedBooks.filter((b) => b.loved);
+    const rest = ownedBooks.filter((b) => !b.loved);
+    return [...favs, ...rest].slice(0, 10);
+  }, [ownedBooks]);
+
+  // Contextual follow-up suggestion chips above bottom composer
+  const contextualSuggestions = useMemo(() => {
+    if (mode === 'chat' && messages.length > 0) {
+      const lastBunko = [...messages].reverse().find((m) => m.role === 'bunko');
+      if (lastBunko?.followUpSuggestions && lastBunko.followUpSuggestions.length > 0) {
+        return lastBunko.followUpSuggestions;
+      }
+      return ['Something like that!', 'Create a rotation', 'Unexpected pairing'];
+    }
+    if (mode === 'submenu') {
+      return SUBMENU_CONFIG[activeSubmenu].options.slice(0, 3).map((o) => o.title);
+    }
+    return [
+      'What should we read tonight?',
+      'Show unread books',
+      'Unexpected pairing',
+      'Find missing series books',
+    ];
+  }, [mode, messages, activeSubmenu]);
+
+  const executeTurn = async (params: {
+    userText: string;
+    intentOverride?: string;
+    categoryHint?: string;
+    seedBookId?: string;
+    compareBookIds?: [string, string];
+    topicHint?: string;
+    startFreshThread?: boolean;
+  }) => {
+    const cleanPrompt = params.userText.trim();
+    if (!cleanPrompt && !params.intentOverride) return;
+
+    const nowIso = new Date().toISOString();
+    const convId =
+      params.startFreshThread || !activeConversationId
+        ? createId('lconv')
+        : activeConversationId;
+
+    const userMsg: LibrarianMessage = {
+      id: createId('lmsg'),
+      role: 'user',
+      text: cleanPrompt,
+      createdAt: nowIso,
+      intent: params.intentOverride,
+      category: params.categoryHint,
+    };
+
+    const baseMessages = params.startFreshThread ? [] : messages;
+    const optimisticMessages = [...baseMessages, userMsg];
+
+    setMode('chat');
+    setPickerMode('none');
+    setCompareSelection([]);
+    setInputText('');
+    setDraftMessages(optimisticMessages);
+    setActiveConversationId(convId);
+    setIsThinking(true);
+
+    try {
+      const reply = await runLibrarianTurn({
+        query: cleanPrompt,
+        intentOverride: params.intentOverride,
+        categoryHint: params.categoryHint,
+        seedBookId: params.seedBookId,
+        compareBookIds: params.compareBookIds,
+        topicHint: params.topicHint,
+        books: state.books,
+        rotations: state.rotations,
+        profiles: state.profiles,
+        activeProfileId: profileId,
+        memory: profileMemory,
+        settings: state.settings,
+        catalogService,
+        isOnline: pwaStatus.isOnline,
+        conversationMessages: optimisticMessages,
+      });
+
+      const finalMessages = [...optimisticMessages, reply];
+      const existingTitle =
+        !params.startFreshThread && activeConversation?.title
+          ? activeConversation.title
+          : cleanPrompt.slice(0, 46);
+
+      const conversationPayload: LibrarianConversation = {
+        id: convId,
+        profileId,
+        title: existingTitle,
+        category: params.categoryHint || reply.category,
+        messages: finalMessages,
+        createdAt: activeConversation?.createdAt || nowIso,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setDraftMessages(finalMessages);
+      await store.saveLibrarianConversation(profileId, conversationPayload);
+    } catch (_) {
+      const errorMsg: LibrarianMessage = {
+        id: createId('lmsg'),
+        role: 'bunko',
+        text: 'I had a quiet hiccup reaching the shelves. Try asking again or choose one of the guided options.',
+        createdAt: new Date().toISOString(),
+        isErrorState: true,
+        followUpSuggestions: ['Show unread books', 'Surprise me'],
+      };
+      setDraftMessages([...optimisticMessages, errorMsg]);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleComposerSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inputText.trim() || isThinking) return;
+    void executeTurn({ userText: inputText.trim() });
+  };
+
+  const handleOpenSubmenu = (section: PrimarySectionKey) => {
+    setActiveSubmenu(section);
+    setPickerMode('none');
+    setCompareSelection([]);
+    setMode('submenu');
+  };
+
+  const handleSelectSubmenuOption = (opt: SubMenuOption) => {
+    if (opt.needsSeedBook && ownedBooks.length > 0) {
+      setPickerMode('seed-similar');
+      return;
+    }
+    if (opt.needsTwoBooks && ownedBooks.length >= 2) {
+      setCompareSelection([]);
+      setPickerMode('compare-two');
+      return;
+    }
+    void executeTurn({
+      userText: opt.prompt,
+      intentOverride: opt.intent,
+      categoryHint: SUBMENU_CONFIG[activeSubmenu].categoryLabel,
+      startFreshThread: mode !== 'chat',
+    });
+  };
+
+  const handleApplyRotationProposal = async (
+    messageId: string,
+    proposal: NonNullable<LibrarianMessage['rotationProposal']>,
+    activateNow: boolean
+  ) => {
+    try {
+      const created = await store.saveCuratedRotation({
+        title: proposal.title,
+        objective: proposal.objective,
+        bookIds: proposal.bookIds,
+        profileId,
+        setActive: activateNow,
+        swapDays: proposal.swapDays,
+        cooldownDays: proposal.cooldownDays,
+        preferredTags: proposal.preferredTags,
+      });
+      if (activeConversationId && created?.id) {
+        await store.markLibrarianProposalApplied(
+          profileId,
+          activeConversationId,
+          messageId,
+          created.id
+        );
+      }
+      for (const bid of proposal.bookIds.slice(0, 5)) {
+        await store.recordLibrarianFeedback(profileId, {
+          bookId: bid,
+          vote: 'accept',
+          styleTag: 'rotation-proposal',
+        });
+      }
+    } catch (err) {
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
+  const handlePickFeedback = async (
+    pick: LibrarianBookPick,
+    vote: 'like' | 'dislike',
+    messageId: string
+  ) => {
+    await store.recordLibrarianFeedback(profileId, {
+      bookId: pick.bookId,
+      vote,
+      authors: pick.authors,
+      tags: pick.tags,
+      conversationId: activeConversationId || undefined,
+      messageId,
+      pickKey: pick.key,
+    });
+    store.notify(
+      vote === 'like'
+        ? `Noted — Bunko will remember you enjoyed "${pick.title}".`
+        : `Got it — Bunko will lean away from picks like "${pick.title}".`,
+      'info'
+    );
+  };
+
+  const handleAddExternalToWishlist = async (pick: LibrarianBookPick) => {
+    try {
+      const added = await store.addRecommendedBookToWishlist(
+        {
+          title: pick.title,
+          author: pick.authors?.[0] || 'Unknown Author',
+          readingStage: pick.readingStage || 'picture-book',
+          reason: pick.whyText,
+          category: pick.tags?.[0],
+        },
+        profileId
+      );
+      if (added?.id) {
+        await store.recordLibrarianFeedback(profileId, {
+          bookId: added.id,
+          vote: 'accept',
+          authors: pick.authors,
+          tags: pick.tags,
+        });
+      }
+    } catch (err) {
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
+  const handleAddCandidateFromSheet = async (
+    cand: BookCandidate,
+    status: 'owned' | 'wishlist' | 'interested',
+    opts?: FoundBookIntakeOptions
+  ) => {
+    try {
+      const saved = await store.addBookFromCandidate(cand, {
+        collectionStatus: status,
+        condition: opts?.condition || 'good',
+        owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
+        loved: opts?.loved || false,
+        dominantColor: opts?.dominantColor,
+        dominantColorSwatches: opts?.dominantColorSwatches,
+        dominantColorMode: opts?.dominantColorMode,
+      });
+      setInspectedPickCandidate(null);
+      if (saved?.id) {
+        await store.recordLibrarianFeedback(profileId, {
+          bookId: saved.id,
+          vote: status === 'interested' ? 'like' : 'accept',
+          authors: cand.authors,
+          tags: cand.tags,
+        });
+      }
+      store.notify(`Added "${cand.title}" to your library.`, 'success');
+    } catch (err) {
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
+  const handleStartNewChat = () => {
+    setActiveConversationId(null);
+    setDraftMessages([]);
+    setPickerMode('none');
+    setCompareSelection([]);
+    setMode('landing');
+  };
+
+  const handleSelectDisambiguation = (option: {
+    id: string;
+    label: string;
+    bookId?: string;
+    kind: 'book' | 'author' | 'genre';
+    targetAction: string;
+  }) => {
+    if (option.targetAction === 'compare-books' && option.bookId) {
+      const otherBook =
+        ownedBooks.find((b) => b.id !== option.bookId) || null;
+      if (otherBook) {
+        void executeTurn({
+          userText: `Compare "${option.label}" and "${otherBook.title}"`,
+          intentOverride: 'compare-books',
+          compareBookIds: [option.bookId, otherBook.id],
+        });
+        return;
+      }
+    }
+    if (option.kind === 'book' && option.bookId) {
+      void executeTurn({
+        userText: `Find books similar to "${option.label}"`,
+        intentOverride: option.targetAction,
+        seedBookId: option.bookId,
+      });
+      return;
+    }
+    if (option.kind === 'author') {
+      void executeTurn({
+        userText: `Other books by ${option.label}`,
+        intentOverride: 'find-author',
+        topicHint: option.label,
+      });
+      return;
+    }
+    void executeTurn({
+      userText: `Show ${option.label} books in my library`,
+      intentOverride: 'find-search',
+      topicHint: option.label,
+    });
+  };
+
+  const headerTitle =
+    mode === 'submenu'
+      ? SUBMENU_CONFIG[activeSubmenu].categoryLabel
+      : mode === 'chat'
+        ? activeConversation?.title || 'Bunko'
+        : 'Bunko';
 
   return (
-    <div className="w-full space-y-8 pb-8">
-      {/* Editorial Header */}
-      <header className="space-y-2.5 pt-1">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
-          Reading Companion
-        </p>
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-ink tracking-tight text-balance">
-          Family Librarian
-        </h1>
-        <p className="text-sm text-ink-secondary leading-relaxed max-w-2xl">
-          Your conversational AI Librarian will live here—ready to answer questions about your home collection, recommend what to read tonight, and shape upcoming shelves for {activeProfile?.name || 'your family'}.
-        </p>
+    <div className="flex-1 min-h-0 flex flex-col w-full pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-2">
+      {/* Minimal Top Bar */}
+      <div className="shrink-0 h-13 sm:h-14 flex items-center justify-between gap-2 border-b border-edge-subtle/80 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-safe bg-canvas/85 backdrop-blur-md">
+        <div className="flex items-center gap-2 min-w-0">
+          {mode !== 'landing' ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (mode === 'chat' && pickerMode === 'none') {
+                  setMode('landing');
+                } else {
+                  setMode('landing');
+                  setPickerMode('none');
+                }
+              }}
+              aria-label="Back to Bunko home"
+              className="min-h-[44px] min-w-[44px] -ml-2 rounded-full text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <Icon name="arrowLeft" className="w-5 h-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsMeetBunkoOpen(true)}
+              aria-label="About Bunko"
+              className="min-h-[44px] flex items-center gap-2.5 rounded-xl pr-2 hover:bg-surface-subtle transition-colors cursor-pointer shrink-0"
+            >
+              <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
+              <div className="text-left">
+                <span className="font-display text-lg font-semibold text-ink leading-none block">
+                  Bunko
+                </span>
+                <span className="text-[10px] font-medium text-ink-secondary leading-tight block">
+                  {activeProfile ? `For ${activeProfile.name}` : 'Personal Librarian'}
+                </span>
+              </div>
+            </button>
+          )}
 
-        <div className="pt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted font-mono-tabular">
-          <span>{ownedCount} {ownedCount === 1 ? 'owned book' : 'owned books'}</span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {activeRotationCount} active {activeRotationCount === 1 ? 'rotation' : 'rotations'}
-          </span>
-          {activeProfile && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="font-sans">Reader: {activeProfile.name}</span>
-            </>
+          {mode !== 'landing' && (
+            <div className="min-w-0">
+              <h1 className="font-display text-base sm:text-lg font-semibold text-ink truncate">
+                {headerTitle}
+              </h1>
+              {activeProfile && (
+                <p className="text-[10px] text-ink-secondary truncate">
+                  Reader: {activeProfile.name}
+                </p>
+              )}
+            </div>
           )}
         </div>
-      </header>
 
-      {/* Calm Primary Showcase */}
-      <section className="rounded-2xl bg-surface border border-edge p-6 sm:p-8 shadow-2xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-6">
-          <div className="shrink-0 flex justify-center sm:justify-start">
-            <BotanicalIllustration variant="feature-botanical" className="w-36 sm:w-40 h-auto" />
+        <div className="flex items-center gap-0.5 shrink-0">
+          {mode === 'chat' && (
+            <button
+              type="button"
+              onClick={handleStartNewChat}
+              aria-label="New conversation"
+              title="New conversation"
+              className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <Icon name="plus" className="w-5 h-5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsHistoryOpen(true)}
+            aria-label="Conversation history"
+            title="Conversation history"
+            className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <Icon name="clock" className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsMemoryOpen(true)}
+            aria-label="Bunko memory and preferences"
+            title="Bunko memory & preferences"
+            className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <Icon name="settings" className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Responsive 2-Column Body (Full Width on Desktop lg+) */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3 sm:pt-5">
+        {/* Primary Canvas (Landing / Submenu / Chat + Bottom Composer) */}
+        <div className="lg:col-span-8 min-h-0 flex flex-col">
+          {/* Scrollable Content Region */}
+          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-5 pb-3">
+            {mode === 'landing' && (
+              <div className="space-y-6 max-w-2xl mx-auto lg:mx-0 lg:max-w-none pt-1">
+                {/* Screen 2 Peeking Hero */}
+                <section className="rounded-3xl bg-surface border border-edge overflow-hidden shadow-2xs">
+                  <div className="pt-3 px-4 flex justify-center bg-surface-subtle/40">
+                    <BunkoIllustration
+                      variant="peeking"
+                      className="w-64 sm:w-72 h-auto -mb-2"
+                    />
+                  </div>
+                  <div className="px-5 pt-4 pb-6 text-center space-y-1.5">
+                    <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink tracking-tight">
+                      Hello, I’m Bunko.
+                    </h1>
+                    <p className="text-sm text-ink-secondary">
+                      What would you like to explore{activeProfile ? ` for ${activeProfile.name}` : ''}?
+                    </p>
+                  </div>
+                </section>
+
+                {/* 2x2 Primary Entry Grid */}
+                <section aria-label="Librarian capabilities" className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSubmenu('find')}
+                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <Icon name="search" className="w-5 h-5 text-ink" />
+                    <span className="text-sm font-medium text-ink">Find a book</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSubmenu('discover')}
+                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <Icon name="sparkles" className="w-5 h-5 text-primary" />
+                    <span className="text-sm font-medium text-ink">Discover something</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSubmenu('explore')}
+                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <Icon name="library" className="w-5 h-5 text-ink" />
+                    <span className="text-sm font-medium text-ink">Explore my library</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSubmenu('rotation')}
+                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <Icon name="rotations" className="w-5 h-5 text-ink" />
+                    <span className="text-sm font-medium text-ink">Create a rotation</span>
+                  </button>
+                </section>
+
+                {/* Bunko's Corner — Reading Taste, Wishlist, & Specials */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                      Bunko’s Desk
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setIsMeetBunkoOpen(true)}
+                      className="text-xs font-medium text-primary hover:underline cursor-pointer"
+                    >
+                      Meet Bunko
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSubmenu('taste')}
+                      className="min-h-[52px] rounded-xl bg-surface hover:bg-surface-elevated border border-edge px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Icon name="heart" className="w-4 h-4 text-primary shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-ink">Reading taste</p>
+                          <p className="text-[11px] text-ink-secondary truncate">
+                            Patterns, reading paths &amp; pairings
+                          </p>
+                        </div>
+                      </div>
+                      <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSubmenu('wishlist')}
+                      className="min-h-[52px] rounded-xl bg-surface hover:bg-surface-elevated border border-edge px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Icon name="wishlist" className="w-4 h-4 text-accent shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-ink">Wishlist &amp; series</p>
+                          <p className="text-[11px] text-ink-secondary truncate">
+                            Missing volumes &amp; collection gaps
+                          </p>
+                        </div>
+                      </div>
+                      <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {mode === 'submenu' && (
+              <div className="space-y-5 max-w-2xl mx-auto lg:mx-0 lg:max-w-none pt-1">
+                {/* Screen 4 Illustrated Header */}
+                <div className="flex items-center gap-4 px-1">
+                  <BunkoIllustration
+                    variant="curious-butterfly"
+                    className="w-28 sm:w-32 h-auto shrink-0"
+                  />
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                      {SUBMENU_CONFIG[activeSubmenu].categoryLabel}
+                    </p>
+                    <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight text-balance">
+                      {SUBMENU_CONFIG[activeSubmenu].headline}
+                    </h1>
+                  </div>
+                </div>
+
+                {/* Inline Pickers when user chose Similar to Favourite or Compare Two Books */}
+                {pickerMode === 'seed-similar' ? (
+                  <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-ink">
+                        Pick a favourite book to match
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPickerMode('none')}
+                        className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        Back to options
+                      </button>
+                    </div>
+                    <div className="divide-y divide-edge-subtle rounded-xl border border-edge-subtle overflow-hidden">
+                      {favoriteOrOwnedForPicker.map((book) => (
+                        <button
+                          key={book.id}
+                          type="button"
+                          onClick={() =>
+                            void executeTurn({
+                              userText: `Find books similar to "${book.title}"`,
+                              intentOverride: 'discover-similar',
+                              categoryHint: 'Discover & Recommend',
+                              seedBookId: book.id,
+                              startFreshThread: true,
+                            })
+                          }
+                          className="w-full min-h-[52px] px-3 py-2 bg-surface hover:bg-surface-elevated flex items-center justify-between gap-3 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <BookCover book={book} size="xs" aspectRatio={coverAspectRatio} />
+                            <div className="min-w-0">
+                              <p className="font-display text-sm font-semibold text-ink truncate">
+                                {book.title}
+                              </p>
+                              <p className="text-xs text-ink-secondary truncate">
+                                {book.authors.join(', ')}
+                              </p>
+                            </div>
+                          </div>
+                          <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ) : pickerMode === 'compare-two' ? (
+                  <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-ink">
+                        Select 2 books to compare ({compareSelection.length}/2)
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPickerMode('none')}
+                        className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        Back to options
+                      </button>
+                    </div>
+                    <div className="divide-y divide-edge-subtle rounded-xl border border-edge-subtle overflow-hidden">
+                      {favoriteOrOwnedForPicker.map((book) => {
+                        const isPicked = compareSelection.includes(book.id);
+                        return (
+                          <button
+                            key={book.id}
+                            type="button"
+                            onClick={() => {
+                              const next = isPicked
+                                ? compareSelection.filter((id) => id !== book.id)
+                                : [...compareSelection, book.id].slice(-2);
+                              setCompareSelection(next);
+                              if (next.length === 2) {
+                                const b1 = booksById.get(next[0]);
+                                const b2 = booksById.get(next[1]);
+                                void executeTurn({
+                                  userText: `Compare "${b1?.title || ''}" and "${b2?.title || ''}"`,
+                                  intentOverride: 'compare-books',
+                                  categoryHint: 'Compare Books',
+                                  compareBookIds: [next[0], next[1]],
+                                  startFreshThread: true,
+                                });
+                              }
+                            }}
+                            className={`w-full min-h-[52px] px-3 py-2 flex items-center justify-between gap-3 text-left cursor-pointer ${
+                              isPicked ? 'bg-primary/10' : 'bg-surface hover:bg-surface-elevated'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <BookCover book={book} size="xs" aspectRatio={coverAspectRatio} />
+                              <div className="min-w-0">
+                                <p className="font-display text-sm font-semibold text-ink truncate">
+                                  {book.title}
+                                </p>
+                                <p className="text-xs text-ink-secondary truncate">
+                                  {book.authors.join(', ')}
+                                </p>
+                              </div>
+                            </div>
+                            <Icon
+                              name={isPicked ? 'checkCircle' : 'plus'}
+                              className={`w-4 h-4 shrink-0 ${
+                                isPicked ? 'text-primary' : 'text-ink-muted'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ) : (
+                  /* Guided Progressive Disclosure Rows */
+                  <div className="space-y-2.5">
+                    {SUBMENU_CONFIG[activeSubmenu].options.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectSubmenuOption(opt)}
+                        className="w-full min-h-[62px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge px-4 py-3 flex items-center justify-between gap-3 text-left shadow-2xs transition-all active:scale-[0.99] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <span className="w-9 h-9 rounded-xl bg-surface-subtle border border-edge-subtle text-primary flex items-center justify-center shrink-0">
+                            <Icon name={opt.icon} className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-ink">{opt.title}</p>
+                            <p className="text-xs text-ink-secondary truncate">{opt.subtitle}</p>
+                          </div>
+                        </div>
+                        <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mode === 'chat' && (
+              <div className="space-y-5 pt-1">
+                {messages.map((msg) => (
+                  <LibrarianMessageCard
+                    key={msg.id}
+                    message={msg}
+                    booksById={booksById}
+                    activeProfile={activeProfile}
+                    coverAspectRatio={coverAspectRatio}
+                    onInspectBook={(bookId) => setInspectedBookId(bookId)}
+                    onInspectCandidate={(pick) =>
+                      setInspectedPickCandidate(pickToCandidate(pick))
+                    }
+                    onAddExternalToWishlist={(pick) => void handleAddExternalToWishlist(pick)}
+                    onFeedback={(pick, vote, messageId) =>
+                      void handlePickFeedback(pick, vote, messageId)
+                    }
+                    onApplyRotationProposal={(messageId, proposal, activateNow) =>
+                      void handleApplyRotationProposal(messageId, proposal, activateNow)
+                    }
+                    onNavigateRoute={(route) => navigate(route)}
+                    onSelectDisambiguationOption={handleSelectDisambiguation}
+                    onSendFollowUp={(prompt, intentOverride) =>
+                      void executeTurn({ userText: prompt, intentOverride })
+                    }
+                  />
+                ))}
+
+                {isThinking && (
+                  <div className="flex items-center gap-3">
+                    <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
+                    <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-2.5 text-xs text-ink-secondary">
+                      Bunko is looking through your shelves…
+                    </div>
+                  </div>
+                )}
+
+                <div ref={threadEndRef} />
+              </div>
+            )}
           </div>
 
-          <div className="space-y-3 flex-1 min-w-0">
-            <h2 className="font-display text-xl sm:text-2xl font-semibold text-ink text-balance">
-              AI Librarian Chat Coming Soon
-            </h2>
-            <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
-              While the full conversational workspace is being prepared, you can already use AI shelf curation and tailored reading picks from your current catalog.
-            </p>
-            <div className="pt-1 flex flex-wrap items-center gap-2.5">
+          {/* Sticky Bottom Composer + Single-Line Contextual Suggestions */}
+          <div className="shrink-0 pt-2 border-t border-edge-subtle/70 bg-canvas/90 backdrop-blur-md space-y-2">
+            {/* Single-line contextual suggestion buttons */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              {contextualSuggestions.map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  disabled={isThinking}
+                  onClick={() => void executeTurn({ userText: label })}
+                  className="min-h-[34px] px-3 py-1 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Persistent Free-Text Input */}
+            <form
+              onSubmit={handleComposerSubmit}
+              className="flex items-center gap-2 rounded-2xl bg-surface border border-edge px-3 py-1.5 shadow-xs focus-within:border-primary transition-colors"
+            >
+              <input
+                ref={inputRef}
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder={
+                  mode === 'chat' ? 'Ask another question...' : 'Ask Bunko anything...'
+                }
+                aria-label="Ask Bunko anything"
+                className="flex-1 min-w-0 min-h-[40px] bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
+              />
               <button
-                type="button"
-                onClick={() => setAiRecsModal({ isOpen: true })}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                type="submit"
+                disabled={!inputText.trim() || isThinking}
+                aria-label="Send message to Bunko"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-40 text-primary-fg flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
-                <Icon name="sparkles" className="w-4 h-4 shrink-0" />
-                <span>Open AI Picks</span>
+                <Icon name="send" className="w-4 h-4" />
               </button>
+            </form>
+          </div>
+        </div>
+
+        {/* Desktop Companion Rail (Wide Screen lg+ Utilization) */}
+        <aside
+          aria-label="Bunko companion insights"
+          className="hidden lg:flex lg:flex-col lg:col-span-4 min-h-0 overflow-y-auto space-y-4 pb-2"
+        >
+          {/* Bunko's Discoveries */}
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">
+                  Bunko’s Discoveries
+                </p>
+                <p className="text-xs text-ink-secondary">Quiet picks for today</p>
+              </div>
               <button
                 type="button"
-                onClick={() => setAiCuratorModal({ isOpen: true })}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs sm:text-sm font-semibold text-ink inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                onClick={() =>
+                  void executeTurn({
+                    userText: 'Show me today’s Bunko discoveries',
+                    intentOverride: 'bunko-discoveries',
+                    startFreshThread: true,
+                  })
+                }
+                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
               >
-                <Icon name="wand" className="w-4 h-4 shrink-0 text-primary" />
-                <span>Curate Rotation</span>
+                Explore
               </button>
             </div>
-          </div>
-        </div>
 
-        {/* Hairline Roadmap List */}
-        <div className="pt-5 border-t border-edge-subtle space-y-4">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-            Planned in This Space
-          </h3>
-          <div className="divide-y divide-edge-subtle">
-            {upcomingCapabilities.map((item, idx) => (
-              <div key={item.title} className="py-3 first:pt-0 last:pb-0 space-y-1">
-                <p className="text-sm font-semibold text-ink">
-                  0{idx + 1}. {item.title}
-                </p>
-                <p className="text-xs text-ink-secondary leading-relaxed">
-                  {item.description}
-                </p>
+            {bunkoDiscoveries.length > 0 ? (
+              <div className="divide-y divide-edge-subtle">
+                {bunkoDiscoveries.map((pick) => {
+                  const book = pick.bookId ? booksById.get(pick.bookId) : undefined;
+                  if (!book) return null;
+                  return (
+                    <button
+                      key={pick.key}
+                      type="button"
+                      onClick={() => setInspectedBookId(book.id)}
+                      className="w-full py-2.5 first:pt-0 last:pb-0 flex items-center gap-3 text-left hover:bg-surface-subtle/50 rounded-lg px-1 transition-colors cursor-pointer"
+                    >
+                      <BookCover book={book} size="xs" aspectRatio={coverAspectRatio} />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-display text-xs font-semibold text-ink truncate">
+                          {book.title}
+                        </p>
+                        <p className="text-[11px] text-ink-secondary line-clamp-1">
+                          {pick.whyText}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
+            ) : (
+              <p className="text-xs text-ink-muted">
+                Add books to your library to unlock daily Bunko picks.
+              </p>
+            )}
+          </section>
 
-      {/* Secondary Quiet Navigation Links */}
-      <section className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-edge-subtle/70 text-xs">
-        <span className="text-ink-secondary">
-          {activeRotation
-            ? `Currently reading from "${activeRotation.title}"`
-            : 'Ready to explore your shelves'}
-        </span>
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={() => navigate('rotations')}
-            className="font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-          >
-            <span>View Rotations</span>
-            <Icon name="chevronRight" className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('library')}
-            className="font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-          >
-            <span>Browse Library</span>
-            <Icon name="chevronRight" className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </section>
+          {/* The Forgotten Shelf */}
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                  The Forgotten Shelf
+                </p>
+                <p className="text-xs text-ink-secondary">Books resting longest</p>
+              </div>
+              {forgottenShelf.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void executeTurn({
+                      userText: 'Bring forgotten books back into a rotation',
+                      intentOverride: 'rotation-comeback',
+                      startFreshThread: true,
+                    })
+                  }
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  Rotate back
+                </button>
+              )}
+            </div>
+
+            {forgottenShelf.length > 0 ? (
+              <div className="divide-y divide-edge-subtle">
+                {forgottenShelf.map((pick) => {
+                  const book = pick.bookId ? booksById.get(pick.bookId) : undefined;
+                  if (!book) return null;
+                  return (
+                    <button
+                      key={pick.key}
+                      type="button"
+                      onClick={() => setInspectedBookId(book.id)}
+                      className="w-full py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-left hover:bg-surface-subtle/50 rounded-lg px-1 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-display text-xs font-semibold text-ink truncate">
+                          {book.title}
+                        </p>
+                        <p className="text-[11px] text-ink-muted truncate">{pick.whyText}</p>
+                      </div>
+                      <Icon name="chevronRight" className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-ink-muted">
+                All rotatable books have visited a shelf recently.
+              </p>
+            )}
+          </section>
+
+          {/* Bunko Remembers Snapshot */}
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-2.5 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                Bunko Remembers
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsMemoryOpen(true)}
+                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Manage
+              </button>
+            </div>
+            <p className="text-xs text-ink-secondary leading-relaxed">
+              {profileMemory.memoryEnabled === false
+                ? `Learning is paused for ${activeProfile?.name || 'this reader'}.`
+                : profileMemory.preferredGenres.length > 0 || profileMemory.preferredAuthors.length > 0
+                  ? `Warmly tuned to ${[
+                      ...profileMemory.preferredGenres.slice(0, 2),
+                      ...profileMemory.preferredAuthors.slice(0, 1),
+                    ].join(', ')}.`
+                  : `Give thumbs up or down on any suggestion so Bunko learns ${activeProfile?.name || 'your reader'}’s taste.`}
+            </p>
+          </section>
+        </aside>
+      </div>
+
+      {/* Drawers & Modals */}
+      <LibrarianHistoryDrawer
+        isOpen={isHistoryOpen}
+        conversations={savedConversations}
+        activeConversationId={activeConversationId}
+        profile={activeProfile}
+        onSelectConversation={(conv) => {
+          setActiveConversationId(conv.id);
+          setDraftMessages(conv.messages);
+          setMode('chat');
+        }}
+        onDeleteConversation={(id) => {
+          if (id === activeConversationId) {
+            handleStartNewChat();
+          }
+          void store.deleteLibrarianConversation(profileId, id);
+        }}
+        onClearAll={() => {
+          handleStartNewChat();
+          void store.clearLibrarianConversations(profileId);
+        }}
+        onNewChat={handleStartNewChat}
+        onClose={() => setIsHistoryOpen(false)}
+      />
+
+      <LibrarianMemorySheet
+        isOpen={isMemoryOpen}
+        memory={profileMemory}
+        profile={activeProfile}
+        onToggleMemoryEnabled={(enabled) =>
+          void store.updateLibrarianMemorySettings(profileId, { memoryEnabled: enabled })
+        }
+        onRemoveTrait={(patch) => void store.updateLibrarianMemorySettings(profileId, patch)}
+        onResetMemory={() => void store.resetLibrarianMemory(profileId)}
+        onOpenAppSettings={() => navigate('settings')}
+        onClose={() => setIsMemoryOpen(false)}
+      />
+
+      <MeetBunkoModal isOpen={isMeetBunkoOpen} onClose={() => setIsMeetBunkoOpen(false)} />
+
+      <FoundBookSheet
+        candidate={inspectedPickCandidate}
+        isOpen={Boolean(inspectedPickCandidate)}
+        onAddOwned={(cand, opts) => void handleAddCandidateFromSheet(cand, 'owned', opts)}
+        onAddWishlist={(cand, opts) => void handleAddCandidateFromSheet(cand, 'wishlist', opts)}
+        onAddInterested={(cand, opts) =>
+          void handleAddCandidateFromSheet(cand, 'interested', opts)
+        }
+        onEditManual={(cand) => {
+          setInspectedPickCandidate(null);
+          openManualAddModal({
+            title: cand.title,
+            authors: cand.authors.join(', '),
+            isbn: cand.isbn13 || cand.isbn10 || '',
+          });
+        }}
+        onClose={() => setInspectedPickCandidate(null)}
+      />
     </div>
   );
 };

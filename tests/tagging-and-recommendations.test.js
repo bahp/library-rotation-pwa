@@ -1443,6 +1443,76 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
     assert.ok(multiLangShelf);
     assert.equal(multiLangShelf.items.length, 2);
   });
+
+  it('getSeriesAndAuthorTargets detects unrated owned series books and prioritizes series completion shelf on Home', () => {
+    /** @type {import('../src/types/models.js').ChildProfile} */
+    const profile = {
+      id: 'p_series',
+      name: 'Maya',
+      age: 5,
+      readingStage: 'picture-book',
+      favoriteTopics: ['animals'],
+      defaultRotationSize: 4,
+      cooldownDays: 14,
+      avatarTone: 'teal',
+      readHistoryBookIds: [],
+      currentlyReadingBookIds: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    /** @type {import('../src/types/models.js').Book[]} */
+    const books = [
+      {
+        id: 'bk_unrated_series',
+        isbn13: '9780000009001',
+        title: 'Dinosaurs Before Dark (Magic Tree House #1)',
+        authors: ['Mary Pope Osborne'],
+        format: 'paperback',
+        readingStage: 'early-reader',
+        tags: ['adventure'],
+        spineColor: 'teal',
+        collectionStatus: 'owned',
+        condition: 'good',
+        loved: false,
+        addedAt: '2026-01-01T00:00:00.000Z',
+        sources: [],
+      },
+      {
+        id: 'bk_low_rated_series',
+        isbn13: '9780000009002',
+        title: 'Skip Series Book (Boring Series #1)',
+        seriesName: 'Boring Series',
+        authors: ['Some Author'],
+        format: 'paperback',
+        readingStage: 'early-reader',
+        tags: ['adventure'],
+        spineColor: 'amber',
+        collectionStatus: 'owned',
+        condition: 'good',
+        loved: false,
+        userRatings: { p_series: 1 },
+        addedAt: '2026-01-01T00:00:00.000Z',
+        sources: [],
+      },
+    ];
+
+    const targets = getSeriesAndAuthorTargets(books, profile);
+    assert.equal(targets.topSeries?.seriesName, 'Magic Tree House');
+    assert.equal(targets.topSeries?.anchorBook.id, 'bk_unrated_series');
+
+    const plan = planHomeDiscoveryShelves({
+      books,
+      profile,
+      rotations: [],
+      presets: DEFAULT_ROTATION_PRESETS,
+      nowDate: new Date(2026, 10, 29, 12, 0, 0),
+    });
+    const seriesIdx = plan.findIndex((s) => s.intent === 'series');
+    const profileIdx = plan.findIndex((s) => s.intent === 'profile');
+    assert.ok(seriesIdx >= 0);
+    assert.ok(profileIdx >= 0);
+    assert.ok(seriesIdx < profileIdx, 'Series completion shelf should appear before generic profile discovery');
+  });
 });
 
 

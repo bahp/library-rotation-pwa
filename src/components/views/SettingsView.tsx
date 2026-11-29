@@ -3795,6 +3795,20 @@ export const SettingsView: React.FC = () => {
                 onBack={goBackToRoot}
               />
 
+              <div className="flex items-center gap-2">
+                <a
+                  href="#ai-prompts-section"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById('ai-prompts-section')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/25 text-primary text-xs font-semibold hover:bg-primary/15 transition-colors cursor-pointer"
+                >
+                  <Icon name="sparkles" className="w-3.5 h-3.5" />
+                  <span>Jump to AI Prompts &amp; Query Efficiency ({LLM_PROMPT_CATALOG.length} templates) ↓</span>
+                </a>
+              </div>
+
               {/* AI Assistant & Free LLM Connection */}
               <section
                 aria-labelledby="llm-connection-heading"
@@ -4174,9 +4188,17 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   {/* Configured AI Prompts & Purpose Audit */}
-                  <details className="group rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5">
+                  <details
+                    open
+                    id="ai-prompts-section"
+                    data-section="ai-prompts"
+                    className="group rounded-xl bg-surface-subtle border-2 border-primary/30 p-3.5 sm:p-4"
+                  >
                     <summary className="cursor-pointer list-none min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-primary">
-                      <span>AI Prompts &amp; Query Efficiency ({LLM_PROMPT_CATALOG.length} active templates)</span>
+                      <span className="inline-flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-primary" />
+                        <span>AI Prompts &amp; Query Efficiency ({LLM_PROMPT_CATALOG.length} active templates)</span>
+                      </span>
                       <span className="text-ink-secondary transition-transform group-open:rotate-180">
                         <Icon name="chevronDown" className="w-4 h-4" />
                       </span>
@@ -6007,7 +6029,7 @@ export const SettingsView: React.FC = () => {
               icon="sparkles"
               iconTone="teal"
               title={t('settings.rowAiTitle')}
-              subtitle={t('settings.rowAiSubtitle')}
+              subtitle="Prompts & Query Efficiency, Gemini Flash Free LLM"
               value={llmSummary}
               onClick={() => openSection('ai')}
             />

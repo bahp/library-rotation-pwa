@@ -17,6 +17,7 @@ import { ManualBookEntryModal } from './components/modals/ManualBookEntryModal.j
 import { AiTaggingModal } from './components/modals/AiTaggingModal.js';
 import { AiCuratorModal } from './components/modals/AiCuratorModal.js';
 import { AiRecommendationsModal } from './components/modals/AiRecommendationsModal.js';
+import { TasteCalibrationModal } from './components/modals/TasteCalibrationModal.js';
 import { OnboardingWizard } from './components/onboarding/OnboardingWizard.js';
 import { Toast } from './components/common/Toast.js';
 import { useGlobalSheetSwipeDismiss } from './hooks/useGlobalSheetSwipeDismiss.js';
@@ -40,6 +41,9 @@ const AppContent: React.FC = () => {
     setAiCuratorModal,
     aiRecsModal,
     setAiRecsModal,
+    isTasteCalibrationOpen,
+    setIsTasteCalibrationOpen,
+    tasteCalibrationProfileId,
   } = useApp();
 
   const [isCoverStudioOpen, setIsCoverStudioOpen] = useState(false);
@@ -140,6 +144,13 @@ const AppContent: React.FC = () => {
       <AiRecommendationsModal
         isOpen={aiRecsModal.isOpen}
         onClose={() => setAiRecsModal({ isOpen: false })}
+      />
+
+      {/* Taste Calibration Arena Modal */}
+      <TasteCalibrationModal
+        isOpen={isTasteCalibrationOpen}
+        targetProfileId={tasteCalibrationProfileId}
+        onClose={() => setIsTasteCalibrationOpen(false)}
       />
     </AppShell>
   );

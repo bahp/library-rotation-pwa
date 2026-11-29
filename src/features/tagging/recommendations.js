@@ -1054,11 +1054,18 @@ export function getSeriesAndAuthorTargets(books, profile) {
     if (status === 'interested') continue;
 
     const rating = profile ? (getBookUserRating(book, profile.id) ?? 0) : 0;
+    if (rating > 0 && rating <= 2) continue; // Exclude explicitly low-rated books
+
     const isLoved = book.loved === true;
     const isWishlist = status === 'wishlist';
-    if (!isLoved && rating < 4 && !isWishlist) continue;
+    const isOwned = status === 'owned';
 
-    const weight = (isLoved ? 28 : 0) + (rating >= 4 ? rating * 5 : 0) + (isWishlist ? 18 : 0);
+    // Base weight for having an owned or wishlisted book in a series or by an author
+    let weight = isOwned ? 12 : 8;
+    if (isLoved) weight += 28;
+    if (rating >= 4) weight += rating * 5;
+    else if (rating === 3) weight += 6;
+    if (isWishlist) weight += 18;
 
     const rawSeries = String(
       book.seriesName || extractSeriesNameFromTitle(book.title) || ''
@@ -1609,7 +1616,7 @@ export function planHomeDiscoveryShelves(input) {
         size: 'regular',
         contextReason: `From your ${topSeries.seriesName} interest`,
       },
-      74
+      84
     );
   }
 

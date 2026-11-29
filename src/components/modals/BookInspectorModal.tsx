@@ -32,6 +32,7 @@ import {
 import {
   extractLocalDescriptionHighlights,
   extractSeriesNameFromTitle,
+  filterNonRedundantHighlights,
   splitDescriptionParagraphs,
 } from '../../features/catalog/normalizer.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
@@ -750,13 +751,32 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         : isbnVal
           ? `https://books.google.com/books?vid=ISBN${encodeURIComponent(isbnVal)}`
           : `https://www.google.com/search?tbm=bks&q=${encodeURIComponent(titleAuthorQuery)}`;
-  const openLibraryUrl = olSource?.externalId
-    ? olSource.externalId.startsWith('/')
-      ? `https://openlibrary.org${olSource.externalId}`
-      : `https://openlibrary.org/books/${encodeURIComponent(olSource.externalId)}`
-    : isbnVal
-      ? `https://openlibrary.org/isbn/${encodeURIComponent(isbnVal)}`
-      : `https://openlibrary.org/search?q=${encodeURIComponent(titleAuthorQuery)}`;
+  const olRawPayload = olSource?.rawPayload as Record<string, unknown> | undefined;
+  const olWorkIdFromSource =
+    typeof (olSource as { workId?: string } | undefined)?.workId === 'string'
+      ? (olSource as { workId?: string }).workId
+      : typeof (olRawPayload?.works as Array<{ key?: string }> | undefined)?.[0]?.key === 'string'
+        ? String((olRawPayload?.works as Array<{ key?: string }>)[0].key)
+        : typeof olRawPayload?.key === 'string' && String(olRawPayload.key).startsWith('/works/')
+          ? String(olRawPayload.key)
+          : '';
+  const olId = olSource?.externalId?.trim() || '';
+  const openLibraryReviewsUrl = olWorkIdFromSource
+    ? olWorkIdFromSource.startsWith('/')
+      ? `https://openlibrary.org${olWorkIdFromSource}`
+      : `https://openlibrary.org/works/${encodeURIComponent(olWorkIdFromSource)}`
+    : olId
+      ? olId.startsWith('/')
+        ? `https://openlibrary.org${olId}`
+        : /^OL\d+W$/i.test(olId)
+          ? `https://openlibrary.org/works/${encodeURIComponent(olId)}`
+          : `https://openlibrary.org/books/${encodeURIComponent(olId)}`
+      : isbnVal
+        ? `https://openlibrary.org/isbn/${encodeURIComponent(isbnVal)}`
+        : `https://openlibrary.org/search?q=${encodeURIComponent(titleAuthorQuery)}`;
+  const googleBooksReviewsUrl = gbSource?.externalId
+    ? `https://books.google.com/books?id=${encodeURIComponent(gbSource.externalId)}&sitesec=reviews`
+    : googleBooksUrl;
   const ratingProvider =
     book.averageRatingProvider ||
     (gbSource && !olSource
@@ -766,21 +786,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         : gbSource
           ? 'google-books'
           : 'open-library');
-  const ratingSourceUrl = ratingProvider === 'open-library' ? openLibraryUrl : googleBooksUrl;
-  const ratingSourceLabel = ratingProvider === 'open-library' ? 'Open Library' : 'Google Books';
   const displaySeriesName = book.seriesName || extractSeriesNameFromTitle(book.title) || '';
 
   const catalogLinks = [
     {
       id: 'google-books',
       label: 'Google Books',
-      url: googleBooksUrl,
+      url:
+        ratingProvider === 'google-books' && book.averageRating
+          ? googleBooksReviewsUrl
+          : googleBooksUrl,
       desc: 'Catalog details & preview',
     },
     {
       id: 'open-library',
       label: 'Open Library',
-      url: openLibraryUrl,
+      url: openLibraryReviewsUrl,
       desc: 'Editions & open catalog',
     },
     {
@@ -841,13 +862,151 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
   const cleanDesc = typeof book.description === 'string' ? book.description.trim() : '';
   const descriptionParagraphs = splitDescriptionParagraphs(cleanDesc);
-  const descriptionTakeaways =
+  const rawTakeaways =
     Array.isArray(book.descriptionHighlights) && book.descriptionHighlights.length > 0
       ? book.descriptionHighlights
       : cleanDesc
         ? extractLocalDescriptionHighlights(cleanDesc, book)
         : [];
-  const isLongDesc = cleanDesc.length > 260 || descriptionParagraphs.length > 2;
+  const descriptionTakeaways = filterNonRedundantHighlights(rawTakeaways, cleanDesc);
+  const isLongDesc = cleanDesc.length > 280 || descriptionParagraphs.length > 2;
+
+  const renderCatalogBrandLogo = (id: string) => {
+    if (id === 'google-books') {
+      return (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          className="w-5 h-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path
+            fill="#4285F4"
+            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"
+          />
+          <path
+            fill="#34A853"
+            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.84 14.09a6.97 6.97 0 0 1 0-4.18V7.07H2.18a11 11 0 0 0 0 9.86l3.66-2.84Z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53Z"
+          />
+        </svg>
+      );
+    }
+    if (id === 'open-library') {
+      return (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.9}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="w-5 h-5 shrink-0 text-accent"
+          aria-hidden="true"
+        >
+          <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22.5v-17Z" />
+          <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5a2.5 2.5 0 0 1 2.5 2.5v-17Z" />
+        </svg>
+      );
+    }
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        className="w-5 h-5 shrink-0 text-goodreads"
+        aria-hidden="true"
+      >
+        <rect
+          x="2"
+          y="2"
+          width="20"
+          height="20"
+          rx="5"
+          fill="currentColor"
+          fillOpacity="0.16"
+          stroke="currentColor"
+          strokeOpacity="0.35"
+          strokeWidth="1.2"
+        />
+        <text
+          x="12"
+          y="16.2"
+          textAnchor="middle"
+          fontFamily="Georgia, 'Times New Roman', serif"
+          fontWeight="600"
+          fontSize="14.5"
+          fill="currentColor"
+        >
+          g
+        </text>
+      </svg>
+    );
+  };
+
+  // Reusable Community Rating & External Catalog Links section
+  const catalogLinksSection = (
+    <section
+      aria-label="Community rating and external catalog links"
+      className="lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 overflow-hidden text-xs"
+    >
+      <div className="px-3.5 py-2 border-b border-edge-subtle flex items-center justify-between gap-1 text-[11px] font-medium text-ink-muted">
+        <span className="text-[10px] uppercase font-semibold tracking-wider text-ink-muted">
+          Community Reviews &amp; Catalog
+        </span>
+        <span className="text-[10px] text-ink-muted">Read reviews ↗</span>
+      </div>
+
+      <div className="grid grid-cols-3 divide-x divide-edge-subtle">
+        {catalogLinks.map((ext) => {
+          const hasProviderRating = ext.id === ratingProvider && Boolean(book.averageRating);
+          return (
+            <a
+              key={ext.id}
+              href={ext.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={
+                hasProviderRating
+                  ? `View ${book.averageRating}★ community reviews on ${ext.label}`
+                  : `${ext.label} — ${ext.desc}`
+              }
+              className={`group min-h-[68px] px-2 py-2 flex flex-col items-center justify-center gap-1 hover:bg-surface-elevated/60 transition-colors text-center relative ${
+                hasProviderRating ? 'bg-primary/5' : ''
+              }`}
+            >
+              {hasProviderRating && (
+                <span
+                  data-provider-stars={ext.id}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-accent/15 border border-accent/30 text-accent font-semibold text-[10px] font-mono-tabular leading-none"
+                  title={`${book.averageRating} stars from ${ext.label}`}
+                >
+                  <span>★</span>
+                  <span>{book.averageRating}</span>
+                  {book.ratingsCount ? (
+                    <span className="text-ink-muted font-normal text-[9px]">
+                      ({book.ratingsCount})
+                    </span>
+                  ) : null}
+                </span>
+              )}
+              {renderCatalogBrandLogo(ext.id)}
+              <span className="text-[11px] font-medium text-ink-secondary group-hover:text-ink leading-tight truncate max-w-full">
+                {ext.label}
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
 
   // Book Description / Synopsis section
   const descriptionSection = (
@@ -885,7 +1044,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       {!descriptionHidden &&
         (cleanDesc ? (
           <div className="rounded-2xl bg-surface-subtle/85 border border-edge/85 p-3.5 space-y-3">
-            {descriptionTakeaways.length > 0 && (
+            {isLongDesc && descriptionTakeaways.length > 0 && (
               <div
                 data-description-highlights="true"
                 className="rounded-xl bg-surface/85 border border-edge-subtle px-3 py-2.5 space-y-1.5"
@@ -1133,86 +1292,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       )}
     </section>
   );
-
-  const renderCatalogBrandLogo = (id: string) => {
-    if (id === 'google-books') {
-      return (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          className="w-5 h-5 shrink-0"
-          aria-hidden="true"
-        >
-          <path
-            fill="#4285F4"
-            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"
-          />
-          <path
-            fill="#34A853"
-            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"
-          />
-          <path
-            fill="#FBBC05"
-            d="M5.84 14.09a6.97 6.97 0 0 1 0-4.18V7.07H2.18a11 11 0 0 0 0 9.86l3.66-2.84Z"
-          />
-          <path
-            fill="#EA4335"
-            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53Z"
-          />
-        </svg>
-      );
-    }
-    if (id === 'open-library') {
-      return (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="w-5 h-5 shrink-0 text-accent"
-          aria-hidden="true"
-        >
-          <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22.5v-17Z" />
-          <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5a2.5 2.5 0 0 1 2.5 2.5v-17Z" />
-        </svg>
-      );
-    }
-    return (
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 24 24"
-        className="w-5 h-5 shrink-0 text-goodreads"
-        aria-hidden="true"
-      >
-        <rect
-          x="2"
-          y="2"
-          width="20"
-          height="20"
-          rx="5"
-          fill="currentColor"
-          fillOpacity="0.16"
-          stroke="currentColor"
-          strokeOpacity="0.35"
-          strokeWidth="1.2"
-        />
-        <text
-          x="12"
-          y="16.2"
-          textAnchor="middle"
-          fontFamily="Georgia, 'Times New Roman', serif"
-          fontWeight="600"
-          fontSize="14.5"
-          fill="currentColor"
-        >
-          g
-        </text>
-      </svg>
-    );
-  };
 
   const cardTintSwatchesBar =
     dynamicCoverTint && (coverPalette.swatches.length > 0 || book.dominantColor) ? (
@@ -2059,49 +2138,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </div>
 
               {/* Community Rating & External Catalog Links */}
-              <section
-                aria-label="Community rating and external catalog links"
-                className="lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 overflow-hidden text-xs"
-              >
-                {book.averageRating ? (
-                  <a
-                    href={ratingSourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`View community ratings on ${ratingSourceLabel}`}
-                    className="px-4 py-2 border-b border-edge-subtle flex items-center justify-center gap-1.5 font-mono-tabular font-semibold text-ink hover:text-primary hover:bg-surface-elevated/40 transition-colors"
-                  >
-                    <span className="text-accent">★</span>
-                    <span>{book.averageRating}</span>
-                    {book.ratingsCount ? (
-                      <span className="text-ink-muted font-normal">
-                        ({book.ratingsCount})
-                      </span>
-                    ) : null}
-                    <span className="text-ink-muted font-sans font-medium text-[11px]">
-                      · {ratingSourceLabel} ↗
-                    </span>
-                  </a>
-                ) : null}
-
-                <div className="grid grid-cols-3 divide-x divide-edge-subtle">
-                  {catalogLinks.map((ext) => (
-                    <a
-                      key={ext.id}
-                      href={ext.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={`${ext.label} — ${ext.desc}`}
-                      className="group min-h-[64px] px-2 py-2.5 flex flex-col items-center justify-center gap-1.5 hover:bg-surface-elevated/60 transition-colors text-center"
-                    >
-                      {renderCatalogBrandLogo(ext.id)}
-                      <span className="text-[11px] font-medium text-ink-secondary group-hover:text-ink leading-tight truncate max-w-full">
-                        {ext.label}
-                      </span>
-                    </a>
-                  ))}
-                </div>
-              </section>
+              {catalogLinksSection}
 
               {/* Aligned Other Readers' Ratings + Owners Row with Chevron */}
               {(() => {
@@ -2444,21 +2481,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     {effectiveReader.name}’s rating
                   </span>
                 )}
-                {book.averageRating ? (
-                  <a
-                    href={ratingSourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-mono-tabular text-ink-muted hover:text-primary hover:underline"
-                    title={`View community ratings on ${ratingSourceLabel}`}
-                  >
-                    <span className="text-accent">★</span>
-                    <span>
-                      {book.averageRating}
-                      {book.ratingsCount ? ` (${book.ratingsCount})` : ''} · {ratingSourceLabel} ↗
-                    </span>
-                  </a>
-                ) : null}
               </div>
             </div>
 
@@ -2975,6 +2997,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           {genresAndTopicsSection}
 
           {cardTintSwatchesBar}
+
+          {/* External Catalog & Review Links in Mobile */}
+          {catalogLinksSection}
 
           {/* Quiet Footer: Source Attribution + External IDs + Raw Payloads + Remove Book */}
           <div className="pt-3 border-t border-edge-subtle space-y-2 text-xs">

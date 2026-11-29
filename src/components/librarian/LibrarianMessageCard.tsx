@@ -1,0 +1,606 @@
+import React, { useState } from 'react';
+import { Icon } from '../common/Icon.js';
+import { BookCover } from '../common/BookCover.js';
+import { BunkoIllustration } from './BunkoIllustration.js';
+import {
+  formatBookBinding,
+  formatReadingStage,
+} from '../../types/models.js';
+import type {
+  Book,
+  ChildProfile,
+  CoverAspectRatio,
+  LibrarianBookPick,
+  LibrarianMessage,
+} from '../../types/models.js';
+
+interface LibrarianMessageCardProps {
+  message: LibrarianMessage;
+  booksById: Map<string, Book>;
+  activeProfile: ChildProfile | null;
+  coverAspectRatio: CoverAspectRatio;
+  onInspectBook: (bookId: string) => void;
+  onInspectCandidate: (pick: LibrarianBookPick) => void;
+  onAddExternalToWishlist: (pick: LibrarianBookPick) => void;
+  onFeedback: (pick: LibrarianBookPick, vote: 'like' | 'dislike', messageId: string) => void;
+  onApplyRotationProposal: (
+    messageId: string,
+    proposal: NonNullable<LibrarianMessage['rotationProposal']>,
+    activateNow: boolean
+  ) => void;
+  onNavigateRoute: (route: 'rotations' | 'library' | 'scan') => void;
+  onSelectDisambiguationOption: (option: {
+    id: string;
+    label: string;
+    bookId?: string;
+    kind: 'book' | 'author' | 'genre';
+    targetAction: string;
+  }) => void;
+  onSendFollowUp: (prompt: string, intentOverride?: string) => void;
+}
+
+function toPseudoBook(pick: LibrarianBookPick, existing?: Book): Book {
+  if (existing) return existing;
+  return {
+    id: pick.bookId || pick.key,
+    isbn13: '',
+    title: pick.title,
+    authors: pick.authors || ['Unknown Author'],
+    coverUrl: pick.coverUrl,
+    spineColor: pick.spineColor || 'teal',
+    format: (pick.format as Book['format']) || 'hardcover',
+    ageMin: pick.ageMin,
+    ageMax: pick.ageMax,
+    readingStage: (pick.readingStage as Book['readingStage']) || 'picture-book',
+    tags: pick.tags || [],
+    collectionStatus: pick.matchSource === 'wishlist' ? 'wishlist' : 'owned',
+    condition: 'good',
+    loved: false,
+    owners: ['shared'],
+    addedAt: '',
+    sources: [],
+  };
+}
+
+export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
+  message,
+  booksById,
+  activeProfile,
+  coverAspectRatio,
+  onInspectBook,
+  onInspectCandidate,
+  onAddExternalToWishlist,
+  onFeedback,
+  onApplyRotationProposal,
+  onNavigateRoute,
+  onSelectDisambiguationOption,
+  onSendFollowUp,
+}) => {
+  const [expandedWhyKeys, setExpandedWhyKeys] = useState<Record<string, boolean>>({});
+  const [addedWishlistKeys, setAddedWishlistKeys] = useState<Record<string, boolean>>({});
+
+  const toggleWhy = (key: string) => {
+    setExpandedWhyKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  if (message.role === 'user') {
+    const initial = activeProfile?.name ? activeProfile.name.charAt(0).toUpperCase() : 'Y';
+    return (
+      <div className="flex items-end justify-end gap-2.5 pl-10">
+        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-primary/12 border border-primary/25 px-4 py-2.5 text-sm text-ink leading-relaxed">
+          {message.text}
+        </div>
+        <div
+          aria-hidden="true"
+          className="w-7 h-7 rounded-full bg-surface-elevated border border-edge text-ink-secondary text-[11px] font-semibold flex items-center justify-center shrink-0"
+        >
+          {initial}
+        </div>
+      </div>
+    );
+  }
+
+  const renderPickCard = (pick: LibrarianBookPick, compact = false) => {
+    const existingBook = pick.bookId ? booksById.get(pick.bookId) : undefined;
+    const pseudo = toPseudoBook(pick, existingBook);
+    const isWhyOpen = Boolean(expandedWhyKeys[pick.key]);
+    const isExternal = pick.matchSource === 'external';
+    const isWishlistSaved = Boolean(addedWishlistKeys[pick.key]);
+
+    const statusLabel =
+      pick.matchSource === 'wishlist'
+        ? 'Wishlist'
+        : pick.matchSource === 'library'
+          ? 'Loan'
+          : pick.matchSource === 'interested'
+            ? 'Discovery'
+            : pick.matchSource === 'external'
+              ? 'Catalog Idea'
+              : 'In Library';
+
+    const handleOpen = () => {
+      if (existingBook) {
+        onInspectBook(existingBook.id);
+      } else {
+        onInspectCandidate(pick);
+      }
+    };
+
+    return (
+      <article
+        key={pick.key}
+        className={`${
+          compact ? 'w-[146px] sm:w-[158px]' : 'w-[164px] sm:w-[178px]'
+        } shrink-0 snap-start rounded-2xl bg-surface border border-edge p-2.5 flex flex-col justify-between gap-2 shadow-2xs`}
+      >
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={handleOpen}
+            className="w-full text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-lg"
+          >
+            <div className="w-full flex justify-center py-1 rounded-xl bg-surface-subtle/70 group-hover:bg-surface-elevated transition-colors">
+              <BookCover
+                book={pseudo}
+                size={compact ? 'sm' : 'md'}
+                aspectRatio={coverAspectRatio}
+              />
+            </div>
+            <h4 className="mt-2 font-display text-[13px] font-semibold text-ink leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+              {pick.title}
+            </h4>
+            <p className="text-[11px] text-ink-secondary truncate mt-0.5">
+              {pick.authors.join(', ')}
+            </p>
+            <p className="text-[10px] text-ink-muted truncate mt-0.5">
+              {statusLabel} · {formatBookBinding(pseudo.format)}
+            </p>
+          </button>
+
+          {/* Ask Bunko Why */}
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => toggleWhy(pick.key)}
+              aria-expanded={isWhyOpen}
+              className="text-[11px] font-medium text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Icon name="info" className="w-3 h-3 shrink-0" />
+              <span>{isWhyOpen ? 'Hide why' : 'Ask Bunko why'}</span>
+            </button>
+            {isWhyOpen && (
+              <p className="text-[11px] text-ink-secondary leading-snug rounded-lg bg-surface-subtle/80 border border-edge-subtle px-2 py-1.5">
+                {pick.whyText}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Card Actions */}
+        <div className="pt-1.5 border-t border-edge-subtle flex items-center justify-between gap-1">
+          {isExternal ? (
+            <button
+              type="button"
+              disabled={isWishlistSaved}
+              onClick={() => {
+                setAddedWishlistKeys((prev) => ({ ...prev, [pick.key]: true }));
+                onAddExternalToWishlist(pick);
+              }}
+              className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                isWishlistSaved
+                  ? 'bg-success/12 text-success border border-success/25'
+                  : 'bg-primary/10 hover:bg-primary/18 text-primary border border-primary/25'
+              }`}
+            >
+              <Icon name={isWishlistSaved ? 'check' : 'plus'} className="w-3 h-3" />
+              <span>{isWishlistSaved ? 'Wishlisted' : 'Wishlist'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleOpen}
+              aria-label={`Open details for ${pick.title}`}
+              className="min-h-[34px] px-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Icon name="bookOpen" className="w-3 h-3" />
+              <span>Open</span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              aria-label={`Like ${pick.title}`}
+              aria-pressed={pick.feedback === 'liked'}
+              onClick={() => onFeedback(pick, 'like', message.id)}
+              className={`min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                pick.feedback === 'liked'
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+              }`}
+            >
+              <Icon name="thumbsUp" className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Skip ${pick.title}`}
+              aria-pressed={pick.feedback === 'disliked'}
+              onClick={() => onFeedback(pick, 'dislike', message.id)}
+              className={`min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                pick.feedback === 'disliked'
+                  ? 'bg-danger/15 text-danger'
+                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+              }`}
+            >
+              <Icon name="thumbsDown" className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="flex items-start gap-2.5 sm:gap-3">
+      <div className="shrink-0 mt-0.5">
+        <BunkoIllustration variant="avatar" className="w-8 h-8 sm:w-9 sm:h-9" />
+      </div>
+
+      <div className="flex-1 min-w-0 space-y-3">
+        {/* Main Spoken Reply */}
+        <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 shadow-2xs space-y-2">
+          <p className="text-sm text-ink leading-relaxed">{message.text}</p>
+
+          {message.offlineNotice && (
+            <p className="text-xs text-ink-secondary rounded-lg bg-surface-subtle border border-edge-subtle px-3 py-2 flex items-start gap-2">
+              <Icon name="info" className="w-3.5 h-3.5 shrink-0 text-accent mt-0.5" />
+              <span>{message.offlineNotice}</span>
+            </p>
+          )}
+        </div>
+
+        {/* Rotation Confirmation Card ("A new rotation for you") */}
+        {message.rotationProposal && (
+          <section
+            aria-label="Proposed book rotation"
+            className="rounded-2xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-4 overflow-hidden"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">
+                  A new rotation for you
+                </p>
+                <h3 className="font-display text-xl font-semibold text-ink leading-snug">
+                  {message.rotationProposal.title}
+                </h3>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  {message.rotationProposal.description}
+                </p>
+              </div>
+              <BunkoIllustration
+                variant="vase-branches"
+                className="w-24 sm:w-28 h-auto shrink-0 -mt-1 -mr-1"
+              />
+            </div>
+
+            {message.bookCards && message.bookCards.length > 0 && (
+              <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
+                {message.bookCards.map((pick) => renderPickCard(pick, true))}
+              </div>
+            )}
+
+            {message.rotationProposal.appliedRotationId ? (
+              <div className="rounded-xl bg-success/10 border border-success/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-success">
+                  <Icon name="checkCircle" className="w-4 h-4 shrink-0" />
+                  <span>Added to your rotations</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateRoute('rotations')}
+                  className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Open Rotations</span>
+                  <Icon name="chevronRight" className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyRotationProposal(message.id, message.rotationProposal!, false)
+                  }
+                  className="flex-1 min-w-[150px] min-h-[44px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Icon name="check" className="w-4 h-4 shrink-0" />
+                  <span>Add this rotation</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyRotationProposal(message.id, message.rotationProposal!, true)
+                  }
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs sm:text-sm font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Icon name="play" className="w-4 h-4 shrink-0 text-primary" />
+                  <span>Activate now</span>
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Standard Book Carousel (when not already embedded in rotationProposal) */}
+        {!message.rotationProposal && message.bookCards && message.bookCards.length > 0 && (
+          <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
+            {message.bookCards.map((pick) => renderPickCard(pick))}
+          </div>
+        )}
+
+        {/* Wishlist Proposal Carousel */}
+        {message.wishlistProposal && message.wishlistProposal.books.length > 0 && (
+          <section className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+              {message.wishlistProposal.title}
+            </p>
+            <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
+              {message.wishlistProposal.books.map((pick) => renderPickCard(pick))}
+            </div>
+          </section>
+        )}
+
+        {/* Unexpected Pairing Card */}
+        {message.unexpectedPairing && (
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent">
+                {message.unexpectedPairing.sharedThread}
+              </p>
+              <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+                {message.unexpectedPairing.explanation}
+              </p>
+            </div>
+            <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
+              {message.unexpectedPairing.books.map((pick) => renderPickCard(pick, true))}
+            </div>
+          </section>
+        )}
+
+        {/* Reading Path Ordered Sequence */}
+        {message.readingPath && (
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-semibold text-ink">
+                {message.readingPath.title}
+              </h3>
+              <span className="text-[11px] font-mono-tabular text-ink-muted">
+                {message.readingPath.steps.length} steps
+              </span>
+            </div>
+            <div className="divide-y divide-edge-subtle">
+              {message.readingPath.steps.map((step) => {
+                const existing = step.book.bookId ? booksById.get(step.book.bookId) : undefined;
+                const pseudo = toPseudoBook(step.book, existing);
+                return (
+                  <button
+                    key={step.stepNumber}
+                    type="button"
+                    onClick={() =>
+                      existing ? onInspectBook(existing.id) : onInspectCandidate(step.book)
+                    }
+                    className="w-full py-2.5 first:pt-0 last:pb-0 flex items-center gap-3 text-left hover:bg-surface-subtle/60 rounded-lg px-1 transition-colors cursor-pointer"
+                  >
+                    <span className="text-xs font-mono-tabular font-semibold text-primary w-6 shrink-0">
+                      0{step.stepNumber}
+                    </span>
+                    <BookCover
+                      book={pseudo}
+                      size="xs"
+                      aspectRatio={coverAspectRatio}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                        {step.label}
+                      </p>
+                      <p className="font-display text-sm font-semibold text-ink truncate">
+                        {step.book.title}
+                      </p>
+                      <p className="text-xs text-ink-secondary line-clamp-1">{step.why}</p>
+                    </div>
+                    <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Compare Two Books Table */}
+        {message.comparison && (
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
+            <div className="grid grid-cols-2 gap-3 pb-2 border-b border-edge-subtle">
+              {[message.comparison.bookA, message.comparison.bookB].map((pick) => {
+                const existing = pick.bookId ? booksById.get(pick.bookId) : undefined;
+                const pseudo = toPseudoBook(pick, existing);
+                return (
+                  <button
+                    key={pick.key}
+                    type="button"
+                    onClick={() =>
+                      existing ? onInspectBook(existing.id) : onInspectCandidate(pick)
+                    }
+                    className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer group"
+                  >
+                    <BookCover book={pseudo} size="xs" aspectRatio={coverAspectRatio} />
+                    <div className="min-w-0">
+                      <p className="font-display text-xs font-semibold text-ink line-clamp-2 group-hover:text-primary">
+                        {pick.title}
+                      </p>
+                      <p className="text-[10px] text-ink-secondary truncate">
+                        {pick.authors[0]}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="divide-y divide-edge-subtle text-xs">
+              {message.comparison.dimensions.map((row) => (
+                <div key={row.label} className="py-2 grid grid-cols-3 gap-2 items-center">
+                  <span className="text-ink-muted font-medium">{row.label}</span>
+                  <span className="text-ink truncate">{row.valueA}</span>
+                  <span className="text-ink truncate">{row.valueB}</span>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-xs text-ink-secondary leading-relaxed pt-1 border-t border-edge-subtle">
+              {message.comparison.verdict}
+            </p>
+          </section>
+        )}
+
+        {/* Collection Composition, Patterns & Gaps */}
+        {message.libraryStats && (
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-4 shadow-2xs">
+            {/* Unboxed tabular figures */}
+            <div className="grid grid-cols-4 gap-2 text-center border-b border-edge-subtle pb-3">
+              <div>
+                <p className="text-lg font-semibold font-mono-tabular text-ink">
+                  {message.libraryStats.totalOwned}
+                </p>
+                <p className="text-[11px] text-ink-secondary">Owned</p>
+              </div>
+              <div>
+                <p className="text-lg font-semibold font-mono-tabular text-ink">
+                  {message.libraryStats.unreadCount}
+                </p>
+                <p className="text-[11px] text-ink-secondary">Unread</p>
+              </div>
+              <div>
+                <p className="text-lg font-semibold font-mono-tabular text-ink">
+                  {message.libraryStats.forgottenCount}
+                </p>
+                <p className="text-[11px] text-ink-secondary">Resting</p>
+              </div>
+              <div>
+                <p className="text-lg font-semibold font-mono-tabular text-ink">
+                  {message.libraryStats.wishlistCount}
+                </p>
+                <p className="text-[11px] text-ink-secondary">Wishlist</p>
+              </div>
+            </div>
+
+            {message.libraryStats.formatBreakdown.length > 0 && (
+              <div className="text-xs text-ink-secondary flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold text-ink">Formats:</span>
+                {message.libraryStats.formatBreakdown.map((f) => (
+                  <span key={f.label} className="font-mono-tabular">
+                    {f.label} ({f.count})
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {message.libraryStats.patterns.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                  Patterns noticed
+                </p>
+                <ul className="space-y-1 text-xs text-ink-secondary">
+                  {message.libraryStats.patterns.map((p, idx) => (
+                    <li key={idx}>· {p}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {message.libraryStats.gaps.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                  Room to grow
+                </p>
+                <ul className="space-y-1 text-xs text-ink-secondary">
+                  {message.libraryStats.gaps.map((g, idx) => (
+                    <li key={idx}>· {g}</li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSendFollowUp(
+                      'Suggest books to complement my collection gaps',
+                      'wishlist-complement'
+                    )
+                  }
+                  className="mt-1 min-h-[36px] px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/18 text-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Icon name="sparkles" className="w-3.5 h-3.5" />
+                  <span>Suggest books to fill gaps</span>
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Disambiguation Picker */}
+        {message.disambiguation && (
+          <section className="rounded-2xl bg-surface border border-edge p-3.5 space-y-2 shadow-2xs">
+            <p className="text-xs font-semibold text-ink-secondary">
+              {message.disambiguation.prompt}
+            </p>
+            <div className="divide-y divide-edge-subtle rounded-xl border border-edge-subtle overflow-hidden">
+              {message.disambiguation.options.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    onSelectDisambiguationOption({
+                      ...opt,
+                      targetAction: message.disambiguation!.targetAction,
+                    })
+                  }
+                  className="w-full min-h-[44px] px-3.5 py-2 bg-surface hover:bg-surface-elevated flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-ink truncate">{opt.label}</p>
+                    {opt.sublabel && (
+                      <p className="text-[11px] text-ink-secondary truncate">{opt.sublabel}</p>
+                    )}
+                  </div>
+                  <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Empty Library / Zero Match Helpful Action Bar */}
+        {(message.isEmptyLibraryState || message.isZeroMatchState) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {message.isEmptyLibraryState && (
+              <button
+                type="button"
+                onClick={() => onNavigateRoute('scan')}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Icon name="plus" className="w-3.5 h-3.5" />
+                <span>Add or scan a book</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSendFollowUp('Find wishlist ideas', 'wishlist-ideas')}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-surface border border-edge hover:bg-surface-elevated text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Icon name="wishlist" className="w-3.5 h-3.5 text-primary" />
+              <span>Find wishlist ideas</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

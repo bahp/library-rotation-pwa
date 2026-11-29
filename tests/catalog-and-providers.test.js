@@ -23,6 +23,7 @@ import {
   splitDescriptionParagraphs,
   extractLocalDescriptionHighlights,
   extractSeriesNameFromTitle,
+  filterNonRedundantHighlights,
 } from '../src/features/catalog/normalizer.js';
 import {
   formatBookLanguage,
@@ -445,10 +446,13 @@ describe('Catalog & Metadata Providers Suite', () => {
     });
     assert.ok(highlights.length >= 2);
     assert.ok(highlights.length <= 4);
+    assert.ok(!highlights.some((h) => h.includes('gentle mouse')));
 
     assert.equal(extractSeriesNameFromTitle('The Gruffalo (Julia Donaldson Classics #2)'), 'Julia Donaldson Classics');
     assert.equal(extractSeriesNameFromTitle('Llama Llama Red Pajama: A Llama Llama Book'), 'Llama Llama');
     assert.equal(extractSeriesNameFromTitle('Dinosaurs Before Dark', ['series: Magic Tree House']), 'Magic Tree House');
+    assert.equal(extractSeriesNameFromTitle('Frog and Toad [Frog and Toad #1]'), 'Frog and Toad');
+    assert.equal(extractSeriesNameFromTitle('Magic Tree House #1: Dinosaurs Before Dark'), 'Magic Tree House');
 
     const olCand = normalizeOpenLibrarySearchDoc({
       key: '/works/OL999W',
@@ -527,6 +531,68 @@ describe('Catalog & Metadata Providers Suite', () => {
     );
     assert.equal(migrated.books[0].language, 'english');
     assert.equal(migrated.books[1].language, 'spanish');
+  });
+
+  it('filterNonRedundantHighlights rejects verbatim or close-paraphrase description copies and lookupByIsbn enriches Open Library work ratings', async () => {
+    const desc =
+      'A brave little badger travels across the snowy valley to rescue her lost lantern. Along the path she learns to trust patient forest owls.';
+    const filtered = filterNonRedundantHighlights(
+      [
+        'A brave little badger travels across the snowy valley to rescue her lost lantern.',
+        'Brave little badger journeys across the snowy valley saving a lost lantern',
+        'Themes: bravery, winter, woodland owls',
+        'Ideal bedtime read-aloud with gentle suspense',
+      ],
+      desc
+    );
+    assert.deepEqual(filtered, [
+      'Themes: bravery, winter, woodland owls',
+      'Ideal bedtime read-aloud with gentle suspense',
+    ]);
+
+    /** @type {string[]} */
+    const requested = [];
+    const olHttp = createHttpClient({
+      fetchImpl: async (url) => {
+        const u = String(url);
+        requested.push(u);
+        if (u.includes('/api/books')) {
+          return new Response(
+            JSON.stringify({
+              'ISBN:9780140501735': {
+                key: '/books/OL7353617M',
+                title: 'Corduroy',
+                authors: [{ name: 'Don Freeman' }],
+                works: [{ key: '/works/OL555W' }],
+                description: 'A stuffed bear looks for his missing button overnight.',
+                cover: { medium: 'https://covers.openlibrary.org/b/id/8231456-M.jpg' },
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (u.includes('/works/OL555W/ratings.json')) {
+          return new Response(
+            JSON.stringify({
+              summary: { average: 4.44, count: 198 },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ docs: [] }), { status: 200 });
+      },
+      disablePersistentCache: true,
+      maxRetries: 0,
+    });
+
+    const olProvider = createOpenLibraryProvider(olHttp);
+    const enriched = await olProvider.lookupByIsbn('9780140501735');
+    assert.ok(enriched);
+    assert.equal(enriched.averageRating, 4.4);
+    assert.equal(enriched.ratingsCount, 198);
+    assert.equal(enriched.averageRatingProvider, 'open-library');
+    assert.equal(/** @type {any} */ (enriched.sources?.[0])?.workId, 'OL555W');
+    assert.ok(requested.some((u) => u.includes('/works/OL555W/ratings.json')));
   });
 });
 

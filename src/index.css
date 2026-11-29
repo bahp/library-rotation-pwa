@@ -191,6 +191,17 @@
   --passport-milestone-bg: rgba(245, 158, 11, 0.10);
   --passport-milestone-border: rgba(217, 119, 6, 0.45);
   --passport-milestone-ink: #B45309;
+
+  /* Bunko Companion Illustration Tokens */
+  --bunko-fur: #D57745;
+  --bunko-fur-deep: #B55B2E;
+  --bunko-cream: #FAF1E2;
+  --bunko-scarf: color-mix(in srgb, var(--primary) 62%, #7D957E);
+  --bunko-scarf-shade: color-mix(in srgb, var(--primary) 82%, #546A56);
+  --bunko-blossom: color-mix(in srgb, var(--secondary) 78%, #D96B52);
+  --bunko-branch: #7B5C47;
+  --bunko-hill: color-mix(in srgb, var(--surface-elevated) 72%, var(--border));
+  --bunko-ink: var(--text-primary);
 }
 
 :where(.dark) {
@@ -254,6 +265,17 @@
   --passport-milestone-bg: rgba(245, 158, 11, 0.14);
   --passport-milestone-border: rgba(245, 158, 11, 0.40);
   --passport-milestone-ink: #FBBF24;
+
+  /* Bunko Companion Illustration Tokens (Dark) */
+  --bunko-fur: #DC8350;
+  --bunko-fur-deep: #B46032;
+  --bunko-cream: #F2E6D2;
+  --bunko-scarf: color-mix(in srgb, var(--accent) 50%, var(--surface-elevated));
+  --bunko-scarf-shade: color-mix(in srgb, var(--accent) 32%, var(--surface));
+  --bunko-blossom: color-mix(in srgb, var(--accent) 74%, #D87A62);
+  --bunko-branch: #9E836D;
+  --bunko-hill: color-mix(in srgb, var(--surface-elevated) 80%, transparent);
+  --bunko-ink: var(--text-primary);
 }
 
 :where(:root),
