@@ -20,6 +20,11 @@ import {
 import { createStorageAdapter } from '../src/core/storage.js';
 import { createAppStore } from '../src/core/store.js';
 import { createDefaultAppSettings, LLM_PROMPT_CATALOG } from '../src/config/defaults.js';
+import {
+  getBookSeriesName,
+  getBookTagSlugs,
+  resolveBookTagSource,
+} from '../src/types/models.js';
 
 describe('LLM Free / BYOK Features Suite', () => {
   it('extractJsonFromText reliably extracts JSON from raw text and markdown fences', () => {
@@ -121,21 +126,22 @@ describe('LLM Free / BYOK Features Suite', () => {
       seriesName: 'Barnyard Bedtime',
     });
 
-    assert.ok(updated.tags.includes('lift-the-flap'));
-    assert.ok(updated.tags.includes('farm-animals'));
+    assert.ok(getBookTagSlugs(updated).includes('lift-the-flap'));
+    assert.ok(getBookTagSlugs(updated).includes('farm-animals'));
+    assert.equal(resolveBookTagSource(updated, 'lift-the-flap'), 'gemini');
     assert.equal(updated.readingStage, 'board-toddler');
     assert.equal(updated.readingLevelHint, 'Sensory & Interactive Lap Read-Aloud');
     assert.deepEqual(updated.descriptionHighlights, [
       'Lift-the-flap farm surprises',
       'Calm bedtime ending',
     ]);
-    assert.equal(updated.seriesName, 'Barnyard Bedtime');
+    assert.equal(getBookSeriesName(updated), 'Barnyard Bedtime');
 
     // Confirm state in store was updated
     const freshBook = store.getState().books.find((b) => b.id === book.id);
     assert.deepEqual(freshBook?.tags, updated.tags);
     assert.deepEqual(freshBook?.descriptionHighlights, updated.descriptionHighlights);
-    assert.equal(freshBook?.seriesName, 'Barnyard Bedtime');
+    assert.equal(getBookSeriesName(freshBook), 'Barnyard Bedtime');
   });
 
   it('store integration: saves and activates an AI-curated rotation', async () => {
@@ -184,8 +190,8 @@ describe('LLM Free / BYOK Features Suite', () => {
     const added = await store.addRecommendedBookToWishlist(rec);
     assert.equal(added.title, 'Dear Zoo: A Lift-the-Flap Book');
     assert.equal(added.collectionStatus, 'wishlist');
-    assert.ok(added.tags.includes('wishlist'));
-    assert.ok(added.tags.includes('lift-the-flap'));
+    assert.ok(getBookTagSlugs(added).includes('wishlist'));
+    assert.ok(getBookTagSlugs(added).includes('lift-the-flap'));
 
     const newWishlistCount = store.getState().books.filter((b) => b.collectionStatus === 'wishlist').length;
     assert.equal(newWishlistCount, initialWishlistCount + 1);

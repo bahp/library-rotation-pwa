@@ -2,36 +2,65 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import {
-  resolveBookTagOrigin,
+  getBookSubjects,
+  getBookTagSlugs,
+  humanizeTagSlug,
+  resolveBookTagSource,
   type Book,
-  type TagOrigin,
+  type BookTag,
+  type BookTagSource,
 } from '../../types/models.js';
 
-const TAG_ORIGIN_META: Record<
-  TagOrigin,
-  { icon: string; label: string; badgeTitle: string }
+const TAG_SOURCE_META: Record<
+  BookTagSource,
+  { icon: string; label: string; badgeTitle: string; badgeClass: string }
 > = {
-  provider: {
-    icon: 'book',
-    label: 'Provider',
-    badgeTitle: 'From catalog metadata provider',
-  },
-  ai: {
-    icon: 'sparkles',
-    label: 'AI',
-    badgeTitle: 'From AI Tag Assistant',
-  },
-  rules: {
+  rule: {
     icon: 'compass',
-    label: 'Rules',
-    badgeTitle: 'From Quick Rules',
+    label: 'Rule',
+    badgeTitle: 'Deterministic local rule-based tagger',
+    badgeClass: 'bg-surface border-edge text-ink-secondary',
+  },
+  openlibrary: {
+    icon: 'book',
+    label: 'Open Library',
+    badgeTitle: 'Structured subjects or series from Open Library',
+    badgeClass: 'bg-primary/10 border-primary/25 text-primary',
+  },
+  wikipedia: {
+    icon: 'globe',
+    label: 'Wikipedia',
+    badgeTitle: 'Categories or extract from Wikipedia',
+    badgeClass: 'bg-primary/10 border-primary/25 text-primary',
+  },
+  wikidata: {
+    icon: 'globe',
+    label: 'Wikidata',
+    badgeTitle: 'Structured claims (P136/P921/P179) from Wikidata',
+    badgeClass: 'bg-accent/15 border-accent/30 text-accent',
+  },
+  gemini: {
+    icon: 'sparkles',
+    label: 'Gemini',
+    badgeTitle: 'On-demand Gemini AI enrichment (cached)',
+    badgeClass: 'bg-accent/15 border-accent/30 text-accent',
   },
   manual: {
     icon: 'edit',
     label: 'Manual',
-    badgeTitle: 'Added manually',
+    badgeTitle: 'Added manually by you',
+    badgeClass: 'bg-secondary/15 border-secondary/35 text-ink',
   },
 };
+
+const SOURCE_LEGEND_ORDER: BookTagSource[] = [
+  'rule',
+  'openlibrary',
+  'wikipedia',
+  'wikidata',
+  'gemini',
+  'manual',
+];
 
 const BROWSE_GENRE_OPTIONS = [
   'Fiction',
@@ -86,11 +115,13 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
   const [newTagInput, setNewTagInput] = useState('');
   const [browseSearch, setBrowseSearch] = useState('');
   const [runningRules, setRunningRules] = useState(false);
+  const [inspectedTagSlug, setInspectedTagSlug] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setNewTagInput('');
     setBrowseSearch('');
+    setInspectedTagSlug(null);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -101,22 +132,31 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const tagSlugs = useMemo(() => getBookTagSlugs(book), [book]);
+  const subjects = useMemo(() => getBookSubjects(book), [book]);
+  const structuredTags: BookTag[] = useMemo(
+    () => (Array.isArray(book.tags) ? book.tags : []),
+    [book.tags]
+  );
+  const inspectedTag = useMemo(
+    () =>
+      inspectedTagSlug
+        ? structuredTags.find((t) => t.slug === inspectedTagSlug) || null
+        : null,
+    [structuredTags, inspectedTagSlug]
+  );
+
   const filteredGenres = useMemo(() => {
     const q = browseSearch.trim().toLowerCase();
     const combined = Array.from(
       new Set([
         ...BROWSE_GENRE_OPTIONS,
-        ...book.tags.map((tag) =>
-          tag
-            .split('-')
-            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-            .join(' ')
-        ),
+        ...structuredTags.map((tag) => tag.label || humanizeTagSlug(tag.slug)),
       ])
     );
     if (!q) return combined;
     return combined.filter((g) => g.toLowerCase().includes(q));
-  }, [browseSearch, book.tags]);
+  }, [browseSearch, structuredTags]);
 
   if (!isOpen) return null;
 
@@ -131,7 +171,7 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
   const toggleBrowseGenre = async (label: string) => {
     const slug = normalizeTagSlug(label);
     if (!slug) return;
-    if (book.tags.includes(slug)) {
+    if (tagSlugs.includes(slug)) {
       await onRemoveTag(slug);
     } else {
       await onAddTag(slug);
@@ -255,36 +295,36 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
             </div>
           </form>
 
-          {/* Provider Catalog Categories (read-only metadata separate from curated tags) */}
-          {Array.isArray(book.categories) && book.categories.length > 0 && (
+          {/* Provider Catalog Subjects (read-only metadata separate from curated tags) */}
+          {subjects.length > 0 && (
             <div className="space-y-2 pb-2 border-b border-edge-subtle">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Catalog Categories ({book.categories.length})
+                  Catalog Subjects ({subjects.length})
                 </p>
                 <span className="text-[10px] text-ink-muted">From providers · Tap + to add as tag</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                {book.categories.map((cat) => {
-                  const slug = normalizeTagSlug(cat);
-                  const alreadyTagged = slug ? book.tags.includes(slug) : false;
+                {subjects.map((subject) => {
+                  const slug = normalizeTagSlug(subject);
+                  const alreadyTagged = slug ? tagSlugs.includes(slug) : false;
                   return alreadyTagged ? (
                     <span
-                      key={cat}
+                      key={subject}
                       className="min-h-[30px] px-2.5 py-1 rounded-lg bg-surface-subtle/60 border border-edge-subtle text-xs text-ink-secondary inline-flex items-center gap-1.5"
                     >
                       <Icon name="check" className="w-3 h-3 text-primary shrink-0" />
-                      <span>{cat}</span>
+                      <span>{subject}</span>
                     </span>
                   ) : (
                     <button
-                      key={cat}
+                      key={subject}
                       type="button"
-                      onClick={() => void onAddTag(cat)}
-                      title={`Add "${cat}" as a topic tag`}
+                      onClick={() => void onAddTag(subject)}
+                      title={`Add "${subject}" as a topic tag`}
                       className="min-h-[30px] px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs text-ink-secondary hover:text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <span>{cat}</span>
+                      <span>{subject}</span>
                       <Icon name="plus" className="w-3 h-3 text-primary shrink-0" />
                     </button>
                   );
@@ -293,46 +333,104 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
             </div>
           )}
 
-          {/* Current Applied Tags + Origin Legend */}
+          {/* Current Applied Tags + Provenance Badges & Detail Inspector */}
           <div className="space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              Current Tags ({book.tags.length})
-            </p>
-            {book.tags.length > 0 ? (
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Current Tags ({structuredTags.length})
+              </p>
+              {structuredTags.length > 0 && (
+                <span className="text-[10px] text-ink-muted">
+                  Tap a tag to inspect rule/source
+                </span>
+              )}
+            </div>
+            {structuredTags.length > 0 ? (
               <>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {book.tags.map((tag) => {
-                    const origin = resolveBookTagOrigin(book, tag);
-                    const meta = TAG_ORIGIN_META[origin];
+                  {structuredTags.map((tag) => {
+                    const source = resolveBookTagSource(book, tag.slug);
+                    const meta = TAG_SOURCE_META[source] || TAG_SOURCE_META.rule;
+                    const displayLabel = tag.label || humanizeTagSlug(tag.slug);
+                    const isInspected = inspectedTagSlug === tag.slug;
                     return (
-                      <button
-                        key={tag}
-                        type="button"
-                        data-tag-origin={origin}
-                        onClick={() => onRemoveTag(tag)}
-                        title={`${meta.badgeTitle} — tap to remove "${tag}"`}
-                        aria-label={`Remove topic ${tag} (${meta.label})`}
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-danger/10 border border-edge text-xs font-medium text-ink hover:text-danger inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                      <div
+                        key={tag.slug}
+                        data-tag-source={source}
+                        data-tag-slug={tag.slug}
+                        className={`min-h-[34px] pl-2.5 pr-1 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                          isInspected
+                            ? 'bg-primary/12 border-primary text-ink ring-1 ring-primary/30'
+                            : 'bg-surface-subtle border-edge text-ink'
+                        }`}
                       >
-                        <Icon name={meta.icon} className="w-3 h-3 opacity-65 shrink-0" />
-                        <span>{tag}</span>
-                        <span aria-hidden="true" className="opacity-55">
-                          ×
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInspectedTagSlug((prev) =>
+                              prev === tag.slug ? null : tag.slug
+                            )
+                          }
+                          title={
+                            tag.detail
+                              ? `${meta.badgeTitle}: ${tag.detail}`
+                              : meta.badgeTitle
+                          }
+                          className="inline-flex items-center gap-1.5 text-left cursor-pointer"
+                        >
+                          <Icon name={meta.icon} className="w-3 h-3 opacity-70 shrink-0" />
+                          <span>{displayLabel}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider border ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onRemoveTag(tag.slug)}
+                          aria-label={`Remove topic ${displayLabel} (${meta.label})`}
+                          title={`Remove "${displayLabel}"`}
+                          className="w-6 h-6 rounded-md text-ink-muted hover:text-danger hover:bg-danger/10 inline-flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
 
+                {inspectedTag && (
+                  <div
+                    data-tag-provenance-inspector="true"
+                    className="rounded-xl bg-surface-subtle/90 border border-primary/35 p-3 text-xs space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">
+                        #{inspectedTag.slug} · {inspectedTag.label || humanizeTagSlug(inspectedTag.slug)}
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                        Source: {TAG_SOURCE_META[inspectedTag.source]?.label || inspectedTag.source}
+                        {inspectedTag.confidence ? ` · ${inspectedTag.confidence} confidence` : ''}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono text-ink-secondary break-words">
+                      {inspectedTag.detail
+                        ? `Match reason: ${inspectedTag.detail}`
+                        : `Applied from ${TAG_SOURCE_META[inspectedTag.source]?.label || inspectedTag.source}.`}
+                    </p>
+                  </div>
+                )}
+
                 <div
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-ink-muted pt-0.5"
-                  aria-label="Topic origin legend"
+                  aria-label="Topic source legend"
                 >
-                  {(['provider', 'ai', 'rules', 'manual'] as TagOrigin[]).map((originKey) => {
-                    const meta = TAG_ORIGIN_META[originKey];
+                  {SOURCE_LEGEND_ORDER.map((sourceKey) => {
+                    const meta = TAG_SOURCE_META[sourceKey];
                     return (
                       <span
-                        key={originKey}
+                        key={sourceKey}
                         className="inline-flex items-center gap-1 whitespace-nowrap"
                         title={meta.badgeTitle}
                       >
@@ -370,7 +468,7 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {filteredGenres.map((label) => {
-                const active = book.tags.includes(normalizeTagSlug(label));
+                const active = tagSlugs.includes(normalizeTagSlug(label));
                 return (
                   <button
                     key={label}

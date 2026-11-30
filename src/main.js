@@ -8,6 +8,7 @@ import './index.css';
 import {
   computeAgeFromBirthDate,
   formatProfileAgeLabel,
+  getBookTagSlugs,
   getBookUserRating,
   inferReadingStageFromAge,
   normalizeBookCondition,
@@ -1425,7 +1426,7 @@ function loadCandidateIntoManualDraft(candidate) {
     readingStage: candidate.readingStage,
     ageMin: candidate.ageMin,
     ageMax: candidate.ageMax,
-    tags: candidate.tags.join(', '),
+    tags: getBookTagSlugs(candidate).join(', '),
     condition: uiState.intakeCondition || 'good',
     customOwners: '',
     sources: candidate.sources,
@@ -2019,7 +2020,7 @@ function bindEvents() {
         uiState.aiTagModal.bookId = bookId;
         uiState.aiTagModal.error = '';
         uiState.aiTagModal.tagResults = null;
-        uiState.aiTagModal.selectedTags = new Set(book.tags || []);
+        uiState.aiTagModal.selectedTags = new Set(getBookTagSlugs(book));
         render();
         await executeAiBookTagging(book.id);
         break;
@@ -3400,7 +3401,7 @@ function bindEvents() {
           const engineDesc = probe.usedAi
             ? `AI Adapter (${probe.adapterId})`
             : `Local Rules (${probe.fallbackReason || 'offline'})`;
-          uiState.settingsUi.lastAdapterTestReport = `Sample probe ("The Snowy Day") -> Topics: ${probe.tags.join(
+          uiState.settingsUi.lastAdapterTestReport = `Sample probe ("The Snowy Day") -> Topics: ${probe.tagSlugs.join(
             ', '
           )} · ${probe.readingLevelHint} · Engine: ${engineDesc}`;
         } catch (err) {
@@ -3502,14 +3503,14 @@ function bindEvents() {
 
         uiState.manualDraft = {
           ...uiState.manualDraft,
-          tags: res.tags.join(', '),
+          tags: res.tagSlugs.join(', '),
           ageMin: res.ageMin,
           ageMax: res.ageMax,
           readingStage: res.readingStage,
         };
         store.notify(
-          res.tags.length > 0
-            ? `Suggested topics: ${res.tags.join(', ')}`
+          res.tagSlugs.length > 0
+            ? `Suggested topics: ${res.tagSlugs.join(', ')}`
             : 'No specific topic keywords matched that title yet — add custom tags separated by commas.',
           'info'
         );

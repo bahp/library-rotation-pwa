@@ -5,6 +5,9 @@
  */
 
 import {
+  getBookSeriesName,
+  getBookSynopsis,
+  getBookTagSlugs,
   getBookUserRating,
   isBookRotatable,
   normalizeBookLanguageList,
@@ -146,7 +149,7 @@ export function getProfileRecommendations(input) {
 
     const inCooldown = isBookInCooldown(book, profile.cooldownDays, nowIso);
     const isUnread = !readSet.has(book.id);
-    const matchedTopics = book.tags.filter((t) => favoriteSet.has(t.toLowerCase()));
+    const matchedTopics = getBookTagSlugs(book).filter((t) => favoriteSet.has(t));
 
     let score = 0;
     /** @type {string[]} */
@@ -305,7 +308,7 @@ export function getRotationLibrarySuggestions(input) {
         : [];
 
   return pool.slice(0, limit).map((entry) => {
-    const matchedTopics = entry.book.tags.filter((t) => ruleTagSet.has(t.toLowerCase()));
+    const matchedTopics = getBookTagSlugs(entry.book).filter((t) => ruleTagSet.has(t));
     return {
       book: entry.book,
       score: entry.baseScore,
@@ -338,16 +341,19 @@ export function scoreSimilarBooksForAnchor(input) {
   const w = normalizeMatchingWeights(input.weights).similarity;
   const readSet = new Set(profile?.readHistoryBookIds || []);
 
+  const anchorSeriesName = getBookSeriesName(anchorBook) || extractSeriesNameFromTitle(anchorBook.title) || '';
+  const anchorSeriesLower = anchorSeriesName.toLowerCase().trim();
+  const anchorWorkKey = anchorBook.openLibraryWorkKey || '';
   const anchorAuthors = new Set(
     (anchorBook.authors || []).map((a) => a.toLowerCase().trim()).filter(Boolean)
   );
   const anchorSpecificTags = new Set(
-    (anchorBook.tags || [])
-      .map((t) => t.toLowerCase().trim())
-      .filter((t) => t && !GENERIC_SIMILARITY_TAGS.has(t))
+    getBookTagSlugs(anchorBook).filter((t) => t && !GENERIC_SIMILARITY_TAGS.has(t))
   );
 
-  if (anchorSpecificTags.size === 0 && anchorAuthors.size === 0) return [];
+  if (anchorSpecificTags.size === 0 && anchorAuthors.size === 0 && !anchorSeriesLower && !anchorWorkKey) {
+    return [];
+  }
 
   /** @type {RecommendedBookItem[]} */
   const scoredMatches = [];
@@ -355,15 +361,22 @@ export function scoreSimilarBooksForAnchor(input) {
   for (const candidate of candidatePool) {
     if (candidate.id === anchorBook.id) continue;
 
+    const candSeriesName = getBookSeriesName(candidate) || extractSeriesNameFromTitle(candidate.title) || '';
+    const sameSeries = Boolean(
+      anchorSeriesLower && candSeriesName && candSeriesName.toLowerCase().trim() === anchorSeriesLower
+    );
+    const sameWork = Boolean(
+      anchorWorkKey && candidate.openLibraryWorkKey && candidate.openLibraryWorkKey === anchorWorkKey
+    );
     const sharedAuthors = (candidate.authors || []).filter((a) =>
       anchorAuthors.has(a.toLowerCase().trim())
     );
-    const sharedTags = (candidate.tags || []).filter((t) =>
-      anchorSpecificTags.has(t.toLowerCase().trim())
+    const sharedTags = getBookTagSlugs(candidate).filter((t) =>
+      anchorSpecificTags.has(t)
     );
 
-    // Require a real thematic or author connection
-    if (sharedAuthors.length === 0 && sharedTags.length === 0) continue;
+    // Require a real series, thematic, or author connection
+    if (!sameSeries && !sameWork && sharedAuthors.length === 0 && sharedTags.length === 0) continue;
 
     let score = 0;
     /** @type {string[]} */
@@ -371,6 +384,17 @@ export function scoreSimilarBooksForAnchor(input) {
     /** @type {ScoreFactorBreakdown[]} */
     const breakdown = [];
 
+    if (sameSeries) {
+      const seriesPts = Math.max(24, w.sharedAuthor * 1.4);
+      score += seriesPts;
+      reasons.push(`In ${anchorSeriesName} series`);
+      breakdown.push({ label: `Same series (${anchorSeriesName})`, points: seriesPts });
+    }
+    if (sameWork) {
+      score += 18;
+      reasons.push('Same catalog work');
+      breakdown.push({ label: 'Same Open Library work', points: 18 });
+    }
     if (sharedAuthors.length > 0) {
       const pts = w.sharedAuthor * sharedAuthors.length;
       score += pts;
@@ -441,6 +465,74 @@ export function scoreSimilarBooksForAnchor(input) {
   });
 
   return scoredMatches;
+}
+
+/**
+ * Finds sibling books in the same series plus related books across the household catalog
+ * for the Book Inspector's "In the Same Series / Similar Books" panel.
+ *
+ * @param {import('../../types/models.js').Book} anchorBook
+ * @param {import('../../types/models.js').Book[]} books
+ * @param {import('../../types/models.js').ChildProfile | null | undefined} profile
+ * @param {number} [limit=8]
+ * @returns {{ seriesName: string, seriesBooks: import('../../types/models.js').Book[], similarBooks: RecommendedBookItem[] }}
+ */
+export function getSeriesAndSimilarBooksForBook(anchorBook, books, profile, limit = 8) {
+  const safeBooks = Array.isArray(books) ? books : [];
+  const seriesName =
+    getBookSeriesName(anchorBook) || extractSeriesNameFromTitle(anchorBook?.title) || '';
+  const seriesLower = seriesName.toLowerCase().trim();
+
+  const seriesBooks = seriesLower
+    ? safeBooks
+        .filter((b) => {
+          if (!b || b.id === anchorBook.id) return false;
+          const s = (getBookSeriesName(b) || extractSeriesNameFromTitle(b.title) || '')
+            .toLowerCase()
+            .trim();
+          return s === seriesLower;
+        })
+        .sort((a, b) => {
+          const numA = typeof a.series?.number === 'number' ? a.series.number : Number(a.series?.number || 9999);
+          const numB = typeof b.series?.number === 'number' ? b.series.number : Number(b.series?.number || 9999);
+          if (numA !== numB) return numA - numB;
+          return a.title.localeCompare(b.title);
+        })
+    : [];
+
+  const seriesIds = new Set(seriesBooks.map((b) => b.id));
+  const candidatePool = safeBooks.filter(
+    (b) =>
+      b.id !== anchorBook.id &&
+      !seriesIds.has(b.id) &&
+      normalizeCollectionStatus(b.collectionStatus) !== 'interested' &&
+      !isBookDiscardedForProfile(b, profile?.id)
+  );
+
+  const syntheticProfile = profile || /** @type {import('../../types/models.js').ChildProfile} */ ({
+    id: 'default',
+    name: 'Reader',
+    age: 5,
+    readingStage: anchorBook.readingStage || 'picture-book',
+    favoriteTopics: [],
+    defaultRotationSize: 5,
+    cooldownDays: 14,
+    avatarTone: 'teal',
+    readHistoryBookIds: [],
+    createdAt: new Date().toISOString(),
+  });
+
+  const similarBooks = scoreSimilarBooksForAnchor({
+    anchorBook,
+    candidatePool,
+    profile: syntheticProfile,
+  }).slice(0, limit);
+
+  return {
+    seriesName,
+    seriesBooks,
+    similarBooks,
+  };
 }
 
 /**
@@ -587,14 +679,14 @@ export function getFavoriteGenreRecommendationShelf(input) {
     const isLoved = book.loved === true;
     const isRead = readSet.has(book.id);
     if (!isLoved && !isRead) continue;
-    for (const tag of book.tags || []) {
+    for (const tag of getBookTagSlugs(book)) {
       addWeight(tag, (isLoved ? 18 : 0) + (isRead ? 8 : 0));
     }
   }
 
   // 3. Fallback frequency from owned catalog tags
   for (const book of offShelfOwned) {
-    for (const tag of book.tags || []) {
+    for (const tag of getBookTagSlugs(book)) {
       addWeight(tag, 3);
     }
   }
@@ -602,7 +694,7 @@ export function getFavoriteGenreRecommendationShelf(input) {
   const rankedTopics = [...topicWeights.entries()]
     .map(([topic, weight]) => {
       const matching = offShelfOwned.filter((b) =>
-        (b.tags || []).some((t) => t.toLowerCase().trim() === topic)
+        getBookTagSlugs(b).includes(topic)
       );
       return { topic, weight, matching };
     })
@@ -676,9 +768,7 @@ export function getTopicCoverageInsights({ books, profile }) {
     .filter(Boolean);
 
   const topicCounts = topics.map((topic) => {
-    const count = books.filter((b) =>
-      b.tags.some((tag) => tag.toLowerCase() === topic)
-    ).length;
+    const count = books.filter((b) => getBookTagSlugs(b).includes(topic)).length;
     return { topic, count };
   });
 
@@ -746,10 +836,8 @@ export function getBedtimeWindDownShelf(input) {
   for (const book of books) {
     if (!isBookOwnedAndRotatable(book) || isBookDiscardedForProfile(book, profile?.id)) continue;
 
-    const matchedTags = (book.tags || []).filter((t) =>
-      BEDTIME_TAG_HINTS.has(t.toLowerCase().trim())
-    );
-    const descMatch = BEDTIME_TEXT_RE.test(book.description || '');
+    const matchedTags = getBookTagSlugs(book).filter((t) => BEDTIME_TAG_HINTS.has(t));
+    const descMatch = BEDTIME_TEXT_RE.test(getBookSynopsis(book));
     const titleMatch = BEDTIME_TEXT_RE.test(book.title || '');
     if (matchedTags.length === 0 && !descMatch && !titleMatch) continue;
 
@@ -1068,7 +1156,7 @@ export function getSeriesAndAuthorTargets(books, profile) {
     if (isWishlist) weight += 18;
 
     const rawSeries = String(
-      book.seriesName || extractSeriesNameFromTitle(book.title) || ''
+      getBookSeriesName(book) || extractSeriesNameFromTitle(book.title) || ''
     ).trim();
     if (rawSeries && rawSeries.length >= 3) {
       const sKey = rawSeries.toLowerCase();
@@ -1236,7 +1324,7 @@ export function getSeasonalPresetShelf(input) {
 
     const matching = owned
       .map((book) => {
-        const shared = (book.tags || []).filter((t) => tagSet.has(t.toLowerCase().trim()));
+        const shared = getBookTagSlugs(book).filter((t) => tagSet.has(t));
         if (shared.length === 0) return null;
         return {
           book,
@@ -1647,7 +1735,7 @@ export function planHomeDiscoveryShelves(input) {
         subtitle: 'Matched by tone, themes & reading stage',
         intent: 'similar',
         anchorBookId: topLovedBook.id,
-        topic: topLovedBook.tags?.[0] || primaryTopic,
+        topic: getBookTagSlugs(topLovedBook)[0] || primaryTopic,
         size: 'regular',
         contextReason: `Matched to ${topLovedBook.title}`,
       },

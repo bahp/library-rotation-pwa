@@ -5,9 +5,20 @@
 
 import {
   CURRENT_SCHEMA_VERSION,
+  getBookSeriesName,
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
   getEffectiveProfileAge,
   normalizeBirthDate,
   normalizeBookLanguage,
+  normalizeBookSeries,
+  normalizeBookSubjectList,
+  normalizeBookTags,
+  normalizeBookTagSource,
+  normalizeOpenLibraryWorkKey,
+  normalizeWikidataQid,
+  syncTargetAgeRange,
 } from '../types/models.js';
 import { createSeedState } from '../data/seed.js';
 import { normalizeRotationPresetInput } from '../features/rotations/rotation-presets.js';
@@ -38,15 +49,20 @@ import {
 import { getVectorCacheStorageStats } from '../features/tagging/vector-store.js';
 
 const DB_NAME = 'library_rotation_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAME = 'app_state';
+const BOOKS_STORE_NAME = 'books';
+const BOOK_PAYLOADS_STORE_NAME = 'book_payloads';
 const AUDIO_STORE_NAME = 'audio_blobs';
 const RECORD_KEY = 'primary_v1';
 const LOCAL_STORAGE_KEY = 'library_rotation_state_v1';
+const LOCAL_STORAGE_PAYLOADS_KEY = 'library_rotation_payloads_v1';
 export const QA_SNAPSHOT_STORAGE_KEY = 'lr_qa_existing_user_snapshot_v1';
 
 /** @type {Map<string, any>} */
 const memoryAudioBlobs = new Map();
+/** @type {Map<string, import('../types/models.js').BookPayloadArchive>} */
+const memoryBookPayloads = new Map();
 
 const AUXILIARY_STORAGE_KEYS = [
   'lr_theme_pref',
@@ -265,6 +281,8 @@ export function estimateAppStorageUsage(state) {
  *   embeddingByEngine: Array<{ engine: string, count: number, dimensions: number, bytes: number }>,
  *   customPresetArtBytes: number,
  *   catalogMetadataBytes: number,
+ *   bookPayloadsBytes: number,
+ *   bookPayloadsCount: number,
  *   auxLocalStorageBytes: number,
  *   totalAppBytes: number,
  *   cacheNames: string[],
@@ -312,19 +330,21 @@ export async function getDetailedStorageBreakdown(state) {
   let audioClipCount = 0;
   /** @type {Record<string, number>} */
   const audioSizesById = {};
+  let bookPayloadsBytes = 0;
+  let bookPayloadsCount = 0;
   try {
     const db = await openIndexedDb();
     const idbStats = await new Promise((resolve) => {
       try {
-        const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
-        const store = tx.objectStore(AUDIO_STORE_NAME);
-        const req = store.openCursor();
+        const tx = db.transaction([AUDIO_STORE_NAME, BOOK_PAYLOADS_STORE_NAME], 'readonly');
+        const audioStore = tx.objectStore(AUDIO_STORE_NAME);
+        const audioReq = audioStore.openCursor();
         let bytes = 0;
         let count = 0;
         /** @type {Record<string, number>} */
         const sizes = {};
-        req.onsuccess = () => {
-          const cursor = req.result;
+        audioReq.onsuccess = () => {
+          const cursor = audioReq.result;
           if (cursor) {
             count += 1;
             const val = cursor.value;
@@ -338,15 +358,43 @@ export async function getDetailedStorageBreakdown(state) {
             resolve({ bytes, count, sizes });
           }
         };
-        req.onerror = () => resolve({ bytes: 0, count: 0, sizes: {} });
+        audioReq.onerror = () => resolve({ bytes: 0, count: 0, sizes: {} });
       } catch (_) {
         resolve({ bytes: 0, count: 0, sizes: {} });
+      }
+    });
+    const payloadStats = await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+        const store = tx.objectStore(BOOK_PAYLOADS_STORE_NAME);
+        const req = store.openCursor();
+        let pBytes = 0;
+        let pCount = 0;
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (cursor) {
+            pCount += 1;
+            const json = JSON.stringify(cursor.value || {});
+            pBytes +=
+              typeof TextEncoder !== 'undefined'
+                ? new TextEncoder().encode(json).length
+                : json.length;
+            cursor.continue();
+          } else {
+            resolve({ pBytes, pCount });
+          }
+        };
+        req.onerror = () => resolve({ pBytes: 0, pCount: 0 });
+      } catch (_) {
+        resolve({ pBytes: 0, pCount: 0 });
       }
     });
     db.close();
     audioBytes = idbStats.bytes;
     audioClipCount = idbStats.count;
     Object.assign(audioSizesById, idbStats.sizes);
+    bookPayloadsBytes = payloadStats.pBytes;
+    bookPayloadsCount = payloadStats.pCount;
   } catch (_) {
     // Fallback to memoryAudioBlobs
     for (const [recId, blob] of memoryAudioBlobs.entries()) {
@@ -354,6 +402,17 @@ export async function getDetailedStorageBreakdown(state) {
       const sz = blob && typeof blob.size === 'number' ? blob.size : 0;
       audioBytes += sz;
       audioSizesById[recId] = sz;
+    }
+  }
+
+  if (bookPayloadsCount === 0 && memoryBookPayloads.size > 0) {
+    for (const entry of memoryBookPayloads.values()) {
+      bookPayloadsCount += 1;
+      const json = JSON.stringify(entry || {});
+      bookPayloadsBytes +=
+        typeof TextEncoder !== 'undefined'
+          ? new TextEncoder().encode(json).length
+          : json.length;
     }
   }
 
@@ -386,7 +445,7 @@ export async function getDetailedStorageBreakdown(state) {
     0,
     base.stateBytes - coverPhotoBytes - notePhotoBytes - customPresetArtBytes
   );
-  const totalAppBytes = base.totalBytes + audioBytes + embeddingBytes;
+  const totalAppBytes = base.totalBytes + audioBytes + embeddingBytes + bookPayloadsBytes;
 
   /** @type {string[]} */
   let cacheNames = [];
@@ -425,6 +484,8 @@ export async function getDetailedStorageBreakdown(state) {
     embeddingByEngine,
     customPresetArtBytes,
     catalogMetadataBytes,
+    bookPayloadsBytes,
+    bookPayloadsCount,
     auxLocalStorageBytes: base.auxBytes,
     totalAppBytes,
     cacheNames,
@@ -563,7 +624,7 @@ export function createSafeDefaultSettings(overrides = {}) {
         const raw = Number(overrides.dynamicCoverTintLinearFade);
         return Number.isFinite(raw) ? Math.max(35, Math.min(100, Math.round(raw))) : 92;
       })(),
-      retainRawProviderPayloads: Boolean(overrides.retainRawProviderPayloads),
+      retainRawProviderPayloads: overrides.retainRawProviderPayloads !== false,
       searchWhileTyping: Boolean(overrides.searchWhileTyping),
       enabledMetadataProviders:
         rawProviders.length > 0 ? Array.from(new Set(rawProviders)) : [...DEFAULT_METADATA_PROVIDERS],
@@ -843,154 +904,8 @@ export function migrateState(state, referenceDate = new Date()) {
     }
   }
 
-  const validOriginSet = new Set(['provider', 'ai', 'rules', 'manual']);
   const normalizedBooks = Array.isArray(state.books)
-    ? state.books.map((book) => {
-        if (!book || typeof book !== 'object') return book;
-        const nextBook = { ...book };
-        if (book.language !== undefined) {
-          const normalizedLang = normalizeBookLanguage(book.language);
-          if (normalizedLang) {
-            nextBook.language = normalizedLang;
-          } else {
-            delete nextBook.language;
-          }
-        }
-        if (book.userRatings && typeof book.userRatings === 'object') {
-          /** @type {Record<string, number>} */
-          const cleanRatings = {};
-          for (const [pid, rawVal] of Object.entries(book.userRatings)) {
-            if (!pid) continue;
-            const num = Math.trunc(Number(rawVal));
-            if (num >= 1 && num <= 5) {
-              cleanRatings[pid] = num;
-            }
-          }
-          nextBook.userRatings = cleanRatings;
-        }
-        if (Array.isArray(book.categories)) {
-          const cleanCategories = Array.from(
-            new Set(
-              book.categories
-                .map((c) => String(c || '').trim())
-                .filter(Boolean)
-            )
-          ).slice(0, 12);
-          if (cleanCategories.length > 0) {
-            nextBook.categories = cleanCategories;
-          } else {
-            delete nextBook.categories;
-          }
-        }
-        if (book.tagOrigins && typeof book.tagOrigins === 'object') {
-          const currentTags = new Set(Array.isArray(book.tags) ? book.tags : []);
-          /** @type {Record<string, import('../types/models.js').TagOrigin>} */
-          const cleanOrigins = {};
-          for (const [tagKey, originVal] of Object.entries(book.tagOrigins)) {
-            if (currentTags.has(tagKey) && validOriginSet.has(originVal)) {
-              cleanOrigins[tagKey] = originVal;
-            }
-          }
-          if (Object.keys(cleanOrigins).length > 0) {
-            nextBook.tagOrigins = cleanOrigins;
-          } else {
-            delete nextBook.tagOrigins;
-          }
-        }
-        if (Array.isArray(book.bookNotes)) {
-          const cleanNotes = book.bookNotes
-            .filter(
-              (n) =>
-                n &&
-                typeof n === 'object' &&
-                ((typeof n.text === 'string' && n.text.trim().length > 0) ||
-                  (typeof n.imageDataUrl === 'string' && n.imageDataUrl.startsWith('data:image/')))
-            )
-            .map((n) => ({
-              id: String(n.id || `note_${book.id}`),
-              text: typeof n.text === 'string' ? n.text.trim().slice(0, 1500) : '',
-              ...(typeof n.imageDataUrl === 'string' && n.imageDataUrl.startsWith('data:image/')
-                ? { imageDataUrl: n.imageDataUrl }
-                : {}),
-              ...(typeof n.authorProfileId === 'string' && n.authorProfileId
-                ? { authorProfileId: n.authorProfileId }
-                : {}),
-              ...(typeof n.forProfileId === 'string' && n.forProfileId
-                ? { forProfileId: n.forProfileId }
-                : {}),
-              createdAt:
-                typeof n.createdAt === 'string' && n.createdAt
-                  ? n.createdAt
-                  : book.addedAt || new Date().toISOString(),
-              ...(typeof n.updatedAt === 'string' && n.updatedAt ? { updatedAt: n.updatedAt } : {}),
-            }));
-          if (cleanNotes.length > 0) {
-            nextBook.bookNotes = cleanNotes;
-          } else {
-            delete nextBook.bookNotes;
-          }
-        } else if (typeof book.notes === 'string' && book.notes.trim()) {
-          nextBook.bookNotes = [
-            {
-              id: `note_legacy_${book.id}`,
-              text: book.notes.trim().slice(0, 1500),
-              createdAt: book.addedAt || new Date().toISOString(),
-            },
-          ];
-        }
-        if (Array.isArray(book.recordings)) {
-          const cleanRecs = book.recordings
-            .filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id)
-            .map((r) => ({
-              id: String(r.id),
-              ...(typeof r.title === 'string' && r.title.trim()
-                ? { title: r.title.trim().slice(0, 80) }
-                : {}),
-              durationSec: Math.max(0, Number(r.durationSec) || 0),
-              mimeType: typeof r.mimeType === 'string' && r.mimeType ? r.mimeType : 'audio/webm',
-              ...(typeof r.authorProfileId === 'string' && r.authorProfileId
-                ? { authorProfileId: r.authorProfileId }
-                : {}),
-              ...(typeof r.forProfileId === 'string' && r.forProfileId
-                ? { forProfileId: r.forProfileId }
-                : {}),
-              createdAt:
-                typeof r.createdAt === 'string' && r.createdAt
-                  ? r.createdAt
-                  : new Date().toISOString(),
-            }));
-          if (cleanRecs.length > 0) {
-            nextBook.recordings = cleanRecs;
-          } else {
-            delete nextBook.recordings;
-          }
-        }
-        if (typeof book.editionCount === 'number' && Number.isFinite(book.editionCount) && book.editionCount > 0) {
-          nextBook.editionCount = Math.trunc(book.editionCount);
-        } else {
-          delete nextBook.editionCount;
-        }
-        if (typeof book.discardedAt === 'string' && book.discardedAt.trim()) {
-          nextBook.discardedAt = book.discardedAt.trim();
-        } else {
-          delete nextBook.discardedAt;
-        }
-        if (Array.isArray(book.discardedByProfileIds)) {
-          const cleanDiscardedIds = Array.from(
-            new Set(
-              book.discardedByProfileIds
-                .map((pid) => String(pid || '').trim())
-                .filter(Boolean)
-            )
-          );
-          if (cleanDiscardedIds.length > 0) {
-            nextBook.discardedByProfileIds = cleanDiscardedIds;
-          } else {
-            delete nextBook.discardedByProfileIds;
-          }
-        }
-        return nextBook;
-      })
+    ? state.books.map((book) => normalizeBookRecord(book))
     : [];
 
   const activeExists = normalizedProfiles.some((p) => p.id === state.activeProfileId);
@@ -1181,7 +1096,8 @@ export function migrateState(state, referenceDate = new Date()) {
 }
 
 /**
- * Opens IndexedDB database if supported in the current runtime.
+ * Opens the clean-slate v3 IndexedDB database with two-tier stores (`books` + `book_payloads`),
+ * `app_state`, and `audio_blobs`.
  * @returns {Promise<IDBDatabase>}
  */
 function openIndexedDb() {
@@ -1191,11 +1107,46 @@ function openIndexedDb() {
       return;
     }
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
+      const oldVersion = event.oldVersion || 0;
+
+      // Clean-slate schema reset for DB_VERSION 3 (preserving audio_blobs if present)
+      if (oldVersion > 0 && oldVersion < 3) {
+        if (db.objectStoreNames.contains(STORE_NAME)) {
+          db.deleteObjectStore(STORE_NAME);
+        }
+        if (db.objectStoreNames.contains(BOOKS_STORE_NAME)) {
+          db.deleteObjectStore(BOOKS_STORE_NAME);
+        }
+        if (db.objectStoreNames.contains(BOOK_PAYLOADS_STORE_NAME)) {
+          db.deleteObjectStore(BOOK_PAYLOADS_STORE_NAME);
+        }
+      }
+
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME);
       }
+
+      if (!db.objectStoreNames.contains(BOOKS_STORE_NAME)) {
+        const booksStore = db.createObjectStore(BOOKS_STORE_NAME, { keyPath: 'id' });
+        booksStore.createIndex('by_isbn13', 'isbn13', { unique: false });
+        booksStore.createIndex('by_isbn10', 'isbn10', { unique: false });
+        booksStore.createIndex('by_openLibraryWorkKey', 'openLibraryWorkKey', { unique: false });
+        booksStore.createIndex('by_wikidataQid', 'wikidataQid', { unique: false });
+        booksStore.createIndex('by_seriesName', 'series.name', { unique: false });
+        booksStore.createIndex('by_collectionStatus', 'collectionStatus', { unique: false });
+        booksStore.createIndex('by_subjects', 'subjects', { unique: false, multiEntry: true });
+        booksStore.createIndex('by_tagSlugs', 'tagSlugs', { unique: false, multiEntry: true });
+      }
+
+      if (!db.objectStoreNames.contains(BOOK_PAYLOADS_STORE_NAME)) {
+        const payloadStore = db.createObjectStore(BOOK_PAYLOADS_STORE_NAME, {
+          keyPath: 'bookId',
+        });
+        payloadStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
+      }
+
       if (!db.objectStoreNames.contains(AUDIO_STORE_NAME)) {
         db.createObjectStore(AUDIO_STORE_NAME);
       }
@@ -1203,6 +1154,590 @@ function openIndexedDb() {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('Failed to open IndexedDB'));
   });
+}
+
+/**
+ * Strips bulky inline rawPayload blobs and converts a raw/partial book record into the lean
+ * canonical `Book` schema cleanly (`tags: BookTag[]`, `subjects: string[]`, `series`, `synopsis`, `targetAgeRange`).
+ * @param {any} rawBook
+ * @returns {import('../types/models.js').Book}
+ */
+export function normalizeBookRecord(rawBook) {
+  if (!rawBook || typeof rawBook !== 'object') return rawBook;
+  const book = { ...rawBook };
+  const legacyOriginMap =
+    rawBook.tagOrigins && typeof rawBook.tagOrigins === 'object' ? rawBook.tagOrigins : null;
+  const sourceFallbackOrigin = (() => {
+    const srcs = Array.isArray(rawBook.sources) ? rawBook.sources : [];
+    const providers = new Set(
+      srcs
+        .map((/** @type {any} */ s) => String(s?.provider || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    if (providers.has('open-library')) return 'openlibrary';
+    if (providers.has('wikidata')) return 'wikidata';
+    if (providers.has('wikipedia')) return 'wikipedia';
+    if (Array.from(providers).some((p) => p === 'gemini' || p.startsWith('ai:'))) return 'gemini';
+    if (providers.has('manual') && !providers.has('seed')) return 'manual';
+    return 'rule';
+  })();
+
+  /** @type {Array<import('../types/models.js').BookTag | string>} */
+  const rawTagInputs = Array.isArray(rawBook.tags) ? rawBook.tags : [];
+  const normalizedTags = normalizeBookTags(
+    rawTagInputs.map((item) => {
+      if (typeof item === 'string') {
+        const origin = legacyOriginMap?.[item];
+        return {
+          slug: item,
+          source: normalizeBookTagSource(origin || sourceFallbackOrigin),
+        };
+      }
+      return item;
+    }),
+    { defaultSource: sourceFallbackOrigin, maxTags: 24 }
+  );
+
+  const normalizedSubjects = normalizeBookSubjectList(getBookSubjects(rawBook), 16);
+  const synopsis = getBookSynopsis(rawBook);
+  const series = normalizeBookSeries(
+    rawBook.series || (rawBook.seriesName ? { name: rawBook.seriesName } : undefined)
+  );
+  const ageSynced = syncTargetAgeRange(
+    rawBook.targetAgeRange,
+    rawBook.ageMin,
+    rawBook.ageMax,
+    rawBook.targetAgeRange?.source
+  );
+
+  const cleanSources = Array.isArray(rawBook.sources)
+    ? rawBook.sources.map((/** @type {any} */ src) => {
+        if (!src || typeof src !== 'object') return src;
+        const { rawPayload: _omitted, ...compact } = src;
+        return compact;
+      })
+    : [];
+
+  const olWorkKeyFromSource = cleanSources
+    .map((/** @type {any} */ s) => normalizeOpenLibraryWorkKey(s?.workKey || s?.externalId))
+    .find(Boolean);
+  const openLibraryWorkKey =
+    normalizeOpenLibraryWorkKey(rawBook.openLibraryWorkKey) || olWorkKeyFromSource;
+  const qidFromSource = cleanSources
+    .map((/** @type {any} */ s) =>
+      normalizeWikidataQid(s?.qid || (s?.provider === 'wikidata' ? s?.externalId : ''))
+    )
+    .find(Boolean);
+  const wikidataQid = normalizeWikidataQid(rawBook.wikidataQid) || qidFromSource;
+
+  /** @type {Record<string, any>} */
+  const nextBook = {
+    ...book,
+    subjects: normalizedSubjects,
+    tags: normalizedTags,
+    sources: cleanSources,
+  };
+
+  delete nextBook.tagOrigins;
+  delete nextBook.categories;
+  delete nextBook.seriesName;
+  delete nextBook.description;
+  delete nextBook.summary;
+  delete nextBook.tagSlugs;
+
+  if (typeof rawBook.subtitle === 'string' && rawBook.subtitle.trim()) {
+    nextBook.subtitle = rawBook.subtitle.trim().slice(0, 160);
+  } else {
+    delete nextBook.subtitle;
+  }
+
+  if (synopsis) {
+    nextBook.synopsis = synopsis;
+  } else {
+    delete nextBook.synopsis;
+  }
+
+  if (series) {
+    nextBook.series = series;
+  } else {
+    delete nextBook.series;
+  }
+
+  if (openLibraryWorkKey) {
+    nextBook.openLibraryWorkKey = openLibraryWorkKey;
+  } else {
+    delete nextBook.openLibraryWorkKey;
+  }
+
+  if (wikidataQid) {
+    nextBook.wikidataQid = wikidataQid;
+  } else {
+    delete nextBook.wikidataQid;
+  }
+
+  if (ageSynced.targetAgeRange) {
+    nextBook.targetAgeRange = ageSynced.targetAgeRange;
+  } else {
+    delete nextBook.targetAgeRange;
+  }
+  if (typeof ageSynced.ageMin === 'number') {
+    nextBook.ageMin = ageSynced.ageMin;
+  } else {
+    delete nextBook.ageMin;
+  }
+  if (typeof ageSynced.ageMax === 'number') {
+    nextBook.ageMax = ageSynced.ageMax;
+  } else {
+    delete nextBook.ageMax;
+  }
+
+  if (rawBook.language !== undefined) {
+    const normalizedLang = normalizeBookLanguage(rawBook.language);
+    if (normalizedLang) {
+      nextBook.language = normalizedLang;
+    } else {
+      delete nextBook.language;
+    }
+  }
+
+  if (rawBook.userRatings && typeof rawBook.userRatings === 'object') {
+    /** @type {Record<string, number>} */
+    const cleanRatings = {};
+    for (const [pid, rawVal] of Object.entries(rawBook.userRatings)) {
+      if (!pid) continue;
+      const num = Math.trunc(Number(rawVal));
+      if (num >= 1 && num <= 5) {
+        cleanRatings[pid] = num;
+      }
+    }
+    nextBook.userRatings = cleanRatings;
+  }
+
+  if (Array.isArray(rawBook.bookNotes)) {
+    const cleanNotes = rawBook.bookNotes
+      .filter(
+        (/** @type {any} */ n) =>
+          n &&
+          typeof n === 'object' &&
+          ((typeof n.text === 'string' && n.text.trim().length > 0) ||
+            (typeof n.imageDataUrl === 'string' && n.imageDataUrl.startsWith('data:image/')))
+      )
+      .map((/** @type {any} */ n) => ({
+        id: String(n.id || `note_${rawBook.id}`),
+        text: typeof n.text === 'string' ? n.text.trim().slice(0, 1500) : '',
+        ...(typeof n.imageDataUrl === 'string' && n.imageDataUrl.startsWith('data:image/')
+          ? { imageDataUrl: n.imageDataUrl }
+          : {}),
+        ...(typeof n.authorProfileId === 'string' && n.authorProfileId
+          ? { authorProfileId: n.authorProfileId }
+          : {}),
+        ...(typeof n.forProfileId === 'string' && n.forProfileId
+          ? { forProfileId: n.forProfileId }
+          : {}),
+        createdAt:
+          typeof n.createdAt === 'string' && n.createdAt
+            ? n.createdAt
+            : rawBook.addedAt || new Date().toISOString(),
+        ...(typeof n.updatedAt === 'string' && n.updatedAt ? { updatedAt: n.updatedAt } : {}),
+      }));
+    if (cleanNotes.length > 0) {
+      nextBook.bookNotes = cleanNotes;
+    } else {
+      delete nextBook.bookNotes;
+    }
+  } else if (typeof rawBook.notes === 'string' && rawBook.notes.trim()) {
+    nextBook.bookNotes = [
+      {
+        id: `note_legacy_${rawBook.id}`,
+        text: rawBook.notes.trim().slice(0, 1500),
+        createdAt: rawBook.addedAt || new Date().toISOString(),
+      },
+    ];
+  }
+
+  if (Array.isArray(rawBook.recordings)) {
+    const cleanRecs = rawBook.recordings
+      .filter((/** @type {any} */ r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id)
+      .map((/** @type {any} */ r) => ({
+        id: String(r.id),
+        ...(typeof r.title === 'string' && r.title.trim()
+          ? { title: r.title.trim().slice(0, 80) }
+          : {}),
+        durationSec: Math.max(0, Number(r.durationSec) || 0),
+        mimeType: typeof r.mimeType === 'string' && r.mimeType ? r.mimeType : 'audio/webm',
+        ...(typeof r.authorProfileId === 'string' && r.authorProfileId
+          ? { authorProfileId: r.authorProfileId }
+          : {}),
+        ...(typeof r.forProfileId === 'string' && r.forProfileId
+          ? { forProfileId: r.forProfileId }
+          : {}),
+        createdAt:
+          typeof r.createdAt === 'string' && r.createdAt
+            ? r.createdAt
+            : new Date().toISOString(),
+      }));
+    if (cleanRecs.length > 0) {
+      nextBook.recordings = cleanRecs;
+    } else {
+      delete nextBook.recordings;
+    }
+  }
+
+  if (
+    typeof rawBook.editionCount === 'number' &&
+    Number.isFinite(rawBook.editionCount) &&
+    rawBook.editionCount > 0
+  ) {
+    nextBook.editionCount = Math.trunc(rawBook.editionCount);
+  } else {
+    delete nextBook.editionCount;
+  }
+
+  if (typeof rawBook.discardedAt === 'string' && rawBook.discardedAt.trim()) {
+    nextBook.discardedAt = rawBook.discardedAt.trim();
+  } else {
+    delete nextBook.discardedAt;
+  }
+
+  if (Array.isArray(rawBook.discardedByProfileIds)) {
+    const cleanDiscardedIds = Array.from(
+      new Set(
+        rawBook.discardedByProfileIds
+          .map((/** @type {any} */ pid) => String(pid || '').trim())
+          .filter(Boolean)
+      )
+    );
+    if (cleanDiscardedIds.length > 0) {
+      nextBook.discardedByProfileIds = cleanDiscardedIds;
+    } else {
+      delete nextBook.discardedByProfileIds;
+    }
+  }
+
+  return /** @type {import('../types/models.js').Book} */ (nextBook);
+}
+
+/**
+ * Converts a normalized `Book` to its IndexedDB record (adding derived `tagSlugs` for `by_tagSlugs` index).
+ * @param {import('../types/models.js').Book} book
+ */
+function toIndexedDbBookRecord(book) {
+  const clean = normalizeBookRecord(book);
+  return {
+    ...clean,
+    tagSlugs: getBookTagSlugs(clean),
+  };
+}
+
+/**
+ * Merges a partial raw provider/Gemini payload patch onto an existing `BookPayloadArchive`.
+ * @param {string} bookId
+ * @param {import('../types/models.js').BookPayloadArchive | null | undefined} existing
+ * @param {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId'>>} patch
+ * @returns {import('../types/models.js').BookPayloadArchive}
+ */
+export function mergeBookPayloadArchive(bookId, existing, patch) {
+  const now = new Date().toISOString();
+  const base =
+    existing && typeof existing === 'object'
+      ? { ...existing }
+      : { bookId, updatedAt: now };
+
+  /** @type {import('../types/models.js').BookPayloadArchive} */
+  const next = {
+    ...base,
+    bookId,
+    updatedAt: now,
+  };
+
+  if (patch.googleBooks) {
+    next.googleBooks = {
+      ...(base.googleBooks || {}),
+      ...patch.googleBooks,
+      fetchedAt: patch.googleBooks.fetchedAt || base.googleBooks?.fetchedAt || now,
+    };
+  }
+  if (patch.openLibrary) {
+    next.openLibrary = {
+      ...(base.openLibrary || {}),
+      ...patch.openLibrary,
+      fetchedAt: patch.openLibrary.fetchedAt || base.openLibrary?.fetchedAt || now,
+    };
+  }
+  if (patch.wikipedia) {
+    next.wikipedia = {
+      ...(base.wikipedia || {}),
+      ...patch.wikipedia,
+      fetchedAt: patch.wikipedia.fetchedAt || base.wikipedia?.fetchedAt || now,
+    };
+  }
+  if (patch.wikidata) {
+    next.wikidata = {
+      ...(base.wikidata || {}),
+      ...patch.wikidata,
+      fetchedAt: patch.wikidata.fetchedAt || base.wikidata?.fetchedAt || now,
+    };
+  }
+  if (patch.gemini) {
+    const prevByVersion = base.gemini?.byPromptVersion || {};
+    const patchByVersion = patch.gemini.byPromptVersion || {};
+    next.gemini = {
+      byPromptVersion: {
+        ...prevByVersion,
+        ...patchByVersion,
+      },
+      latestPromptVersion:
+        patch.gemini.latestPromptVersion ||
+        Object.keys(patchByVersion)[0] ||
+        base.gemini?.latestPromptVersion,
+    };
+  }
+
+  return next;
+}
+
+/**
+ * Persists raw provider/Gemini JSON payloads into the `book_payloads` store (with memory/localStorage fallback).
+ * @param {string} bookId
+ * @param {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId'>>} patch
+ * @param {{ targetMap?: Map<string, import('../types/models.js').BookPayloadArchive>, forceMemory?: boolean }} [opts]
+ * @returns {Promise<import('../types/models.js').BookPayloadArchive | null>}
+ */
+export async function saveBookPayload(bookId, patch, opts = {}) {
+  if (!bookId || !patch || typeof patch !== 'object') return null;
+  const map = opts.targetMap || memoryBookPayloads;
+  const existingMem = map.get(bookId) || null;
+  let existingDb = null;
+
+  if (!opts.forceMemory) {
+    try {
+      const db = await openIndexedDb();
+      existingDb = await new Promise((resolve, reject) => {
+        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+        const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).get(bookId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+      const merged = mergeBookPayloadArchive(bookId, existingDb || existingMem, patch);
+      map.set(bookId, merged);
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
+        tx.objectStore(BOOK_PAYLOADS_STORE_NAME).put(merged);
+        tx.oncomplete = () => resolve(undefined);
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      return merged;
+    } catch (_) {
+      // Fallback cleanly to localStorage / memory
+    }
+  }
+
+  const merged = mergeBookPayloadArchive(bookId, existingMem, patch);
+  map.set(bookId, merged);
+
+  if (!opts.forceMemory) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const serialized = JSON.stringify(Object.fromEntries(map.entries()));
+        localStorage.setItem(LOCAL_STORAGE_PAYLOADS_KEY, serialized);
+      }
+    } catch (_) {}
+  }
+
+  return merged;
+}
+
+/**
+ * Retrieves raw archived payloads for a single book from `book_payloads`.
+ * @param {string} bookId
+ * @param {{ targetMap?: Map<string, import('../types/models.js').BookPayloadArchive>, forceMemory?: boolean }} [opts]
+ * @returns {Promise<import('../types/models.js').BookPayloadArchive | null>}
+ */
+export async function getBookPayload(bookId, opts = {}) {
+  if (!bookId) return null;
+  const map = opts.targetMap || memoryBookPayloads;
+
+  if (!opts.forceMemory) {
+    try {
+      const db = await openIndexedDb();
+      const record = await new Promise((resolve, reject) => {
+        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+        const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).get(bookId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      if (record) {
+        map.set(bookId, record);
+        return record;
+      }
+    } catch (_) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const raw = localStorage.getItem(LOCAL_STORAGE_PAYLOADS_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && parsed[bookId]) {
+              map.set(bookId, parsed[bookId]);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  return map.get(bookId) || null;
+}
+
+/**
+ * Retrieves all stored `book_payloads` records.
+ * @param {{ targetMap?: Map<string, import('../types/models.js').BookPayloadArchive>, forceMemory?: boolean }} [opts]
+ * @returns {Promise<import('../types/models.js').BookPayloadArchive[]>}
+ */
+export async function getAllBookPayloads(opts = {}) {
+  const map = opts.targetMap || memoryBookPayloads;
+  if (!opts.forceMemory) {
+    try {
+      const db = await openIndexedDb();
+      const items = await new Promise((resolve, reject) => {
+        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+        const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).getAll();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      for (const item of items) {
+        if (item?.bookId) map.set(item.bookId, item);
+      }
+      return items;
+    } catch (_) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const raw = localStorage.getItem(LOCAL_STORAGE_PAYLOADS_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              for (const [k, v] of Object.entries(parsed)) {
+                if (v && typeof v === 'object') map.set(k, /** @type {any} */ (v));
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+  return Array.from(map.values());
+}
+
+/**
+ * Deletes archived provider payloads for a deleted book.
+ * @param {string} bookId
+ * @param {{ targetMap?: Map<string, import('../types/models.js').BookPayloadArchive>, forceMemory?: boolean }} [opts]
+ * @returns {Promise<void>}
+ */
+export async function deleteBookPayload(bookId, opts = {}) {
+  if (!bookId) return;
+  const map = opts.targetMap || memoryBookPayloads;
+  map.delete(bookId);
+  if (!opts.forceMemory) {
+    try {
+      const db = await openIndexedDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
+        tx.objectStore(BOOK_PAYLOADS_STORE_NAME).delete(bookId);
+        tx.oncomplete = () => resolve(undefined);
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch (_) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(
+            LOCAL_STORAGE_PAYLOADS_KEY,
+            JSON.stringify(Object.fromEntries(map.entries()))
+          );
+        }
+      } catch (_) {}
+    }
+  }
+}
+
+/**
+ * Clears all stored `book_payloads` records (useful in reset/test isolation).
+ * @param {{ targetMap?: Map<string, import('../types/models.js').BookPayloadArchive>, forceMemory?: boolean }} [opts]
+ * @returns {Promise<void>}
+ */
+export async function clearAllBookPayloads(opts = {}) {
+  const map = opts.targetMap || memoryBookPayloads;
+  map.clear();
+  if (!opts.forceMemory) {
+    try {
+      const db = await openIndexedDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
+        tx.objectStore(BOOK_PAYLOADS_STORE_NAME).clear();
+        tx.oncomplete = () => resolve(undefined);
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch (_) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(LOCAL_STORAGE_PAYLOADS_KEY);
+        }
+      } catch (_) {}
+    }
+  }
+}
+
+/**
+ * Queries the IndexedDB `books` store by index name (`by_seriesName`, `by_tagSlugs`, `by_isbn13`, `by_openLibraryWorkKey`, `by_wikidataQid`, etc.),
+ * falling back cleanly to filtering an optional fallback book list when IndexedDB is unavailable.
+ * @param {'by_isbn13' | 'by_isbn10' | 'by_openLibraryWorkKey' | 'by_wikidataQid' | 'by_seriesName' | 'by_collectionStatus' | 'by_subjects' | 'by_tagSlugs'} indexName
+ * @param {string} key
+ * @param {import('../types/models.js').Book[]} [fallbackBooks]
+ * @returns {Promise<import('../types/models.js').Book[]>}
+ */
+export async function queryBooksStoreByIndex(indexName, key, fallbackBooks = []) {
+  const cleanKey = String(key || '').trim();
+  if (!cleanKey) return [];
+  try {
+    const db = await openIndexedDb();
+    const rows = await new Promise((resolve, reject) => {
+      const tx = db.transaction(BOOKS_STORE_NAME, 'readonly');
+      const index = tx.objectStore(BOOKS_STORE_NAME).index(indexName);
+      const req = index.getAll(cleanKey);
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return rows.map((/** @type {any} */ r) => normalizeBookRecord(r));
+  } catch (_) {
+    const lower = cleanKey.toLowerCase();
+    return (fallbackBooks || []).filter((book) => {
+      switch (indexName) {
+        case 'by_isbn13':
+          return book.isbn13 === cleanKey;
+        case 'by_isbn10':
+          return book.isbn10 === cleanKey;
+        case 'by_openLibraryWorkKey':
+          return book.openLibraryWorkKey === cleanKey;
+        case 'by_wikidataQid':
+          return book.wikidataQid === cleanKey;
+        case 'by_seriesName':
+          return getBookSeriesName(book).toLowerCase() === lower;
+        case 'by_collectionStatus':
+          return (book.collectionStatus || 'owned') === cleanKey;
+        case 'by_subjects':
+          return (book.subjects || []).some((s) => s.toLowerCase() === lower);
+        case 'by_tagSlugs':
+          return getBookTagSlugs(book).includes(lower);
+        default:
+          return false;
+      }
+    });
+  }
 }
 
 /**
@@ -1341,13 +1876,16 @@ export function clearAuxiliaryLocalStorageKeys() {
 }
 
 /**
- * Creates a storage adapter with IndexedDB -> localStorage -> Memory automatic fallback.
+ * Creates a two-tier storage adapter (`books` + `book_payloads` + `app_state`) with
+ * IndexedDB -> localStorage -> Memory automatic fallback.
  * @param {{ forceMemory?: boolean, seedOnEmpty?: boolean }} [options]
  */
 export function createStorageAdapter(options = {}) {
   const seedOnEmpty = options.seedOnEmpty !== false;
   /** @type {import('../types/models.js').AppState | null} */
   let memorySnapshot = null;
+  /** @type {Map<string, import('../types/models.js').BookPayloadArchive>} */
+  const adapterPayloads = options.forceMemory ? new Map() : memoryBookPayloads;
   /** @type {'indexeddb' | 'localstorage' | 'memory'} */
   let activeBackend = 'memory';
 
@@ -1355,25 +1893,56 @@ export function createStorageAdapter(options = {}) {
     migrateState(seedOnEmpty ? createSeedState() : createEmptyOnboardingState());
 
   /**
-   * Loads persisted state or initializes on first launch.
+   * Loads persisted state (`app_state` + `books` IndexedDB stores) or initializes on first launch.
    * @returns {Promise<import('../types/models.js').AppState>}
    */
   async function load() {
     if (!options.forceMemory) {
-      // 1. Attempt IndexedDB primary store
+      // 1. Attempt IndexedDB two-tier stores (`app_state` + `books`)
       try {
         const db = await openIndexedDb();
-        const stored = await new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readonly');
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.get(RECORD_KEY);
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error);
+        const { storedState, idbBooks } = await new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_NAME, BOOKS_STORE_NAME], 'readonly');
+          const stateReq = tx.objectStore(STORE_NAME).get(RECORD_KEY);
+          const booksReq = tx.objectStore(BOOKS_STORE_NAME).getAll();
+          /** @type {any} */
+          let sRes;
+          /** @type {any[]} */
+          let bRes = [];
+          stateReq.onsuccess = () => {
+            sRes = stateReq.result;
+          };
+          booksReq.onsuccess = () => {
+            bRes = Array.isArray(booksReq.result) ? booksReq.result : [];
+          };
+          tx.oncomplete = () => resolve({ storedState: sRes, idbBooks: bRes });
+          tx.onerror = () => reject(tx.error);
         });
         db.close();
         activeBackend = 'indexeddb';
-        if (isValidAppState(stored)) {
-          return migrateState(stored);
+        if (storedState && typeof storedState === 'object') {
+          const order = Array.isArray(storedState.bookOrderIds) ? storedState.bookOrderIds : null;
+          let hydratedBooks = Array.isArray(idbBooks) && idbBooks.length > 0 ? idbBooks : storedState.books || [];
+          if (order && order.length > 0 && hydratedBooks.length > 0) {
+            const byId = new Map(hydratedBooks.map((/** @type {any} */ b) => [b.id, b]));
+            const ordered = [];
+            for (const bid of order) {
+              const found = byId.get(bid);
+              if (found) {
+                ordered.push(found);
+                byId.delete(bid);
+              }
+            }
+            hydratedBooks = [...ordered, ...byId.values()];
+          }
+          const combined = {
+            ...storedState,
+            books: hydratedBooks,
+          };
+          delete combined.bookOrderIds;
+          if (isValidAppState(combined)) {
+            return migrateState(combined);
+          }
         }
         const initial = createInitialState();
         await save(initial);
@@ -1412,13 +1981,14 @@ export function createStorageAdapter(options = {}) {
   }
 
   /**
-   * Persists the complete application state atomically.
+   * Persists the complete application state atomically across `app_state` and the indexed `books` store.
    * @param {import('../types/models.js').AppState} nextState
    * @returns {Promise<void>}
    */
   async function save(nextState) {
+    const normalized = migrateState(nextState);
     const stamped = {
-      ...nextState,
+      ...normalized,
       schemaVersion: CURRENT_SCHEMA_VERSION,
       updatedAt: new Date().toISOString(),
     };
@@ -1442,9 +2012,32 @@ export function createStorageAdapter(options = {}) {
     try {
       const db = await openIndexedDb();
       await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        store.put(stamped, RECORD_KEY);
+        const tx = db.transaction([STORE_NAME, BOOKS_STORE_NAME], 'readwrite');
+        const stateStore = tx.objectStore(STORE_NAME);
+        const booksStore = tx.objectStore(BOOKS_STORE_NAME);
+
+        // Store non-book metadata in `app_state` + preserve exact book order via `bookOrderIds`
+        const compactAppState = {
+          ...stamped,
+          books: [],
+          bookOrderIds: stamped.books.map((b) => b.id),
+        };
+        stateStore.put(compactAppState, RECORD_KEY);
+
+        const nextBookIds = new Set(stamped.books.map((b) => b.id));
+        const keysReq = booksStore.getAllKeys();
+        keysReq.onsuccess = () => {
+          const existingKeys = Array.isArray(keysReq.result) ? keysReq.result : [];
+          for (const key of existingKeys) {
+            if (!nextBookIds.has(String(key))) {
+              booksStore.delete(key);
+            }
+          }
+          for (const book of stamped.books) {
+            booksStore.put(toIndexedDbBookRecord(book));
+          }
+        };
+
         tx.oncomplete = () => resolve(undefined);
         tx.onerror = () => reject(tx.error);
       });
@@ -1474,5 +2067,38 @@ export function createStorageAdapter(options = {}) {
     load,
     save,
     getBackendName,
+    saveBookPayload: (
+      /** @type {string} */ bookId,
+      /** @type {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId'>>} */ patch
+    ) =>
+      saveBookPayload(bookId, patch, {
+        targetMap: adapterPayloads,
+        forceMemory: Boolean(options.forceMemory),
+      }),
+    getBookPayload: (/** @type {string} */ bookId) =>
+      getBookPayload(bookId, {
+        targetMap: adapterPayloads,
+        forceMemory: Boolean(options.forceMemory),
+      }),
+    getAllBookPayloads: () =>
+      getAllBookPayloads({
+        targetMap: adapterPayloads,
+        forceMemory: Boolean(options.forceMemory),
+      }),
+    deleteBookPayload: (/** @type {string} */ bookId) =>
+      deleteBookPayload(bookId, {
+        targetMap: adapterPayloads,
+        forceMemory: Boolean(options.forceMemory),
+      }),
+    clearBookPayloads: () =>
+      clearAllBookPayloads({
+        targetMap: adapterPayloads,
+        forceMemory: Boolean(options.forceMemory),
+      }),
+    queryBooksByIndex: (
+      /** @type {'by_isbn13' | 'by_isbn10' | 'by_openLibraryWorkKey' | 'by_wikidataQid' | 'by_seriesName' | 'by_collectionStatus' | 'by_subjects' | 'by_tagSlugs'} */ indexName,
+      /** @type {string} */ key
+    ) => queryBooksStoreByIndex(indexName, key, memorySnapshot?.books || []),
   };
 }
+

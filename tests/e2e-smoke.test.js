@@ -19,6 +19,7 @@ import { renderScanShellView } from '../src/features/scan/scan-shell-view.js';
 import { renderRotationsView } from '../src/features/rotations/rotations-view.js';
 import { renderProfilesView } from '../src/features/profiles/profiles-view.js';
 import { renderSettingsView } from '../src/features/settings/settings-view.js';
+import { getBookTagSlugs } from '../src/types/models.js';
 
 /**
  * Creates a mocked HttpClient serving realistic Google Books & Open Library JSON fixtures.
@@ -150,7 +151,8 @@ describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
     assert.match(lookup.candidate.coverUrl || '', /^https:\/\//, 'HTTP cover upgraded to HTTPS');
 
     const addedBook = await store.addBookFromCandidate(lookup.candidate);
-    assert.ok(addedBook.tags.includes('bedtime') || addedBook.tags.includes('adventure'));
+    const addedSlugs = getBookTagSlugs(addedBook);
+    assert.ok(addedSlugs.includes('bedtime') || addedSlugs.includes('adventure'));
     assert.ok(addedBook.readingLevelHint && addedBook.readingLevelHint.length > 0);
 
     // 4. Generate a deterministic 3-book rotation with a fixed seed
@@ -212,8 +214,9 @@ describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
     assert.equal(searchRes.candidates.length, 1);
 
     const polarBook = await storeA.addBookFromCandidate(searchRes.candidates[0]);
-    assert.ok(polarBook.tags.includes('christmas'), 'Local rule tagger inferred christmas theme');
-    assert.ok(polarBook.tags.includes('winter') || polarBook.tags.includes('vehicles'));
+    const polarSlugs = getBookTagSlugs(polarBook);
+    assert.ok(polarSlugs.includes('christmas'), 'Local rule tagger inferred christmas theme');
+    assert.ok(polarSlugs.includes('winter') || polarSlugs.includes('vehicles'));
 
     // Configure non-default safe settings to verify full state roundtrip
     await storeA.updateSettings({

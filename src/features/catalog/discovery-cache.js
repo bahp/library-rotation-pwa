@@ -5,8 +5,12 @@
  */
 
 import {
+  normalizeBookSubjectList,
+  normalizeBookTags,
+  normalizeOpenLibraryWorkKey,
+} from '../../types/models.js';
+import {
   cleanBookDescription,
-  cleanProviderCategories,
   inferAgeAndStage,
   inferBookFormat,
   pickDeterministicSpineColor,
@@ -177,7 +181,7 @@ export function normalizeOpenLibrarySubjectWork(work, subjectSlug) {
     format,
     autoInferAgeRange: false,
   });
-  const categories = cleanProviderCategories(subjects);
+  const normalizedSubjects = normalizeBookSubjectList(subjects, 14);
 
   const coverId = typeof work.cover_id === 'number' && work.cover_id > 0 ? work.cover_id : 0;
   const coverUrl = coverId ? `https://covers.openlibrary.org/b/id/${coverId}-M.jpg` : undefined;
@@ -192,13 +196,18 @@ export function normalizeOpenLibrarySubjectWork(work, subjectSlug) {
       : subjectSlug === 'picture_books'
         ? 'picture-book'
         : 'classic';
-  const tags = sanitizeTagList([extraTag], 8);
-  const summary = cleanBookDescription(work.first_sentence);
+  const tags = normalizeBookTags(sanitizeTagList([extraTag], 8), {
+    defaultSource: 'openlibrary',
+    maxTags: 8,
+  });
+  const synopsis = cleanBookDescription(work.first_sentence);
+  const workKey = normalizeOpenLibraryWorkKey(work.key);
   const extKey = typeof work.key === 'string' ? work.key.replace(/^\/works\//, '') : undefined;
 
   return {
     candidateKey: `ol-subj:${work.key || title.toLowerCase()}`,
     isbn13: '',
+    ...(workKey ? { openLibraryWorkKey: workKey } : {}),
     title,
     authors,
     ...(publishedYear ? { publishedYear } : {}),
@@ -206,16 +215,16 @@ export function normalizeOpenLibrarySubjectWork(work, subjectSlug) {
     ...(typeof ageMin === 'number' ? { ageMin } : {}),
     ...(typeof ageMax === 'number' ? { ageMax } : {}),
     readingStage,
-    ...(categories.length > 0 ? { categories } : {}),
+    subjects: normalizedSubjects,
     tags,
     ...(coverUrl ? { coverUrl } : {}),
-    ...(summary ? { summary } : {}),
-    ...(subjects.length > 0 ? { subjects: subjects.slice(0, 10) } : {}),
+    ...(synopsis ? { synopsis } : {}),
     spineColor: pickDeterministicSpineColor(title),
     sources: [
       {
         provider: 'open-library',
         ...(extKey ? { externalId: extKey } : {}),
+        ...(workKey ? { workKey } : {}),
         fetchedAt: new Date().toISOString(),
       },
     ],

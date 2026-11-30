@@ -9,14 +9,16 @@ import { FoundBookSheet } from '../modals/FoundBookSheet.js';
 import type { FoundBookIntakeOptions } from '../modals/FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
 import { parseUnifiedCatalogQuery } from '../../features/scan/scan-shell-view.js';
-import { findMatchingLibraryBook } from '../../features/catalog/library-match.js';
+import {
+  filterPersonalLibraryMatches,
+  matchOnlineCatalogEntry,
+} from '../../features/catalog/library-match.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import { AVATAR_TONES, resolveEffectiveThemeConfig } from '../../config/index.js';
 import {
   formatBookBinding,
   formatCollectionStatus,
   formatProfileAgeLabel,
-  normalizeCollectionStatus,
   normalizeIsbn,
 } from '../../types/models.js';
 import type { Book, ThemeMode } from '../../types/models.js';
@@ -286,37 +288,23 @@ export const Header: React.FC = () => {
     runOnlineSearch,
   ]);
 
-  // Live matches inside the user's saved library
+  // Live matches inside the user's personal library (excluding Discovery suggestions)
   const libraryMatches = useMemo(() => {
-    const trimmed = globalSearchQuery.trim().toLowerCase();
-    if (!trimmed) return [];
-    const digitsOnly = trimmed.replace(/[^0-9x]/g, '');
-
-    return state.books
-      .filter((book) => {
-        if (book.title.toLowerCase().includes(trimmed)) return true;
-        if (book.authors.some((a) => a.toLowerCase().includes(trimmed))) return true;
-        if (book.tags && book.tags.some((tag) => tag.toLowerCase().includes(trimmed))) return true;
-        if (book.publisher && book.publisher.toLowerCase().includes(trimmed)) return true;
-        if (digitsOnly.length >= 4) {
-          if (book.isbn13 && book.isbn13.toLowerCase().includes(digitsOnly)) return true;
-          if (book.isbn10 && book.isbn10.toLowerCase().includes(digitsOnly)) return true;
-        }
-        return false;
-      })
-      .slice(0, 5);
-  }, [globalSearchQuery, state.books]);
+    return filterPersonalLibraryMatches(state.books, globalSearchQuery, {
+      activeProfileId: activeProfile?.id,
+      limit: 5,
+    });
+  }, [globalSearchQuery, state.books, activeProfile?.id]);
 
   const onlineMatchEntries = useMemo(() => {
-    return onlineCandidates.map((candidate) => ({
-      candidate,
-      matchedBook: findMatchingLibraryBook(candidate, state.books),
-    }));
-  }, [onlineCandidates, state.books]);
+    return onlineCandidates.map((candidate) =>
+      matchOnlineCatalogEntry(candidate, state.books, activeProfile?.id)
+    );
+  }, [onlineCandidates, state.books, activeProfile?.id]);
 
   const visibleOnlineEntries = useMemo(() => {
     if (!hideOwnedOnline) return onlineMatchEntries;
-    return onlineMatchEntries.filter((entry) => !entry.matchedBook);
+    return onlineMatchEntries.filter((entry) => !entry.isInPersonalLibrary);
   }, [onlineMatchEntries, hideOwnedOnline]);
 
   const hiddenOwnedCount = onlineMatchEntries.length - visibleOnlineEntries.length;
@@ -669,7 +657,7 @@ export const Header: React.FC = () => {
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        {onlineMatchEntries.some((e) => Boolean(e.matchedBook)) && (
+                        {onlineMatchEntries.some((e) => e.isInPersonalLibrary) && (
                           <button
                             type="button"
                             onClick={() => setHideOwnedOnline((v) => !v)}
@@ -710,31 +698,29 @@ export const Header: React.FC = () => {
                       </div>
                     ) : visibleOnlineEntries.length > 0 ? (
                       <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle px-3">
-                        {visibleOnlineEntries.map(({ candidate: cand, matchedBook }, idx) => {
-                          const pseudoBook = {
-                            ...cand,
-                            id: `desktop_search_cand_${idx}`,
-                            addedAt: '',
-                          };
-                          const matchedStatus = matchedBook
-                            ? normalizeCollectionStatus(matchedBook.collectionStatus)
-                            : null;
-                          const matchedBadgeLabel =
-                            matchedStatus === 'wishlist'
-                              ? 'Wishlist'
-                              : matchedStatus === 'library'
-                                ? 'Loan'
-                                : matchedStatus === 'interested'
-                                  ? 'Discovery'
-                                  : 'In Library';
-                          const openEntry = () => {
-                            setIsDesktopDropdownOpen(false);
-                            if (matchedBook) {
-                              setInspectedBookId(matchedBook.id);
-                            } else {
-                              setDesktopFoundCandidate(cand);
-                            }
-                          };
+                        {visibleOnlineEntries.map(
+                          ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
+                            const pseudoBook = {
+                              ...cand,
+                              id: `desktop_search_cand_${idx}`,
+                              addedAt: '',
+                            };
+                            const matchedBadgeLabel =
+                              matchedStatus === 'wishlist'
+                                ? 'Wishlist'
+                                : matchedStatus === 'library'
+                                  ? 'Loan'
+                                  : matchedStatus === 'interested'
+                                    ? 'Discovery'
+                                    : 'In Library';
+                            const openEntry = () => {
+                              setIsDesktopDropdownOpen(false);
+                              if (isInPersonalLibrary && matchedBook) {
+                                setInspectedBookId(matchedBook.id);
+                              } else {
+                                setDesktopFoundCandidate(cand);
+                              }
+                            };
 
                           return (
                             <article
@@ -802,7 +788,7 @@ export const Header: React.FC = () => {
                                   )}
                                 </div>
                               </button>
-                              {matchedBook ? (
+                              {isInPersonalLibrary ? (
                                 <button
                                   type="button"
                                   onClick={openEntry}

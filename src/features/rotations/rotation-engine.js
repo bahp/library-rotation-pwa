@@ -10,7 +10,7 @@
  *   3) `applyBookAdditions`: Append one or multiple manual/random books cleanly
  */
 
-import { isBookRotatable } from '../../types/models.js';
+import { getBookTagSlugs, isBookRotatable } from '../../types/models.js';
 import { normalizeMatchingWeights } from '../../config/defaults.js';
 import {
   countRotationsSinceLastSeen,
@@ -266,7 +266,7 @@ export function scoreEligibleBooks({
     }
 
     // 2. Topic / favorite tag overlap
-    const bookTagsLower = book.tags.map((t) => t.toLowerCase());
+    const bookTagsLower = getBookTagSlugs(book);
     const matchedPreferred = bookTagsLower.filter((t) => preferredTagSet.has(t));
     if (matchedPreferred.length > 0) {
       score += Math.min(w.preferredTagMax, matchedPreferred.length * w.preferredTagPerMatch);
@@ -434,7 +434,7 @@ export function generateRotationSelection({
           if (primaryAuthor && usedAuthors.has(primaryAuthor)) {
             effective += w.repeatedAuthorPenalty; // Strongly prefer different authors when alternatives exist
           }
-          const primaryTag = (candidate.book.tags[0] || '').toLowerCase();
+          const primaryTag = getBookTagSlugs(candidate.book)[0] || '';
           if (primaryTag && (tagCounts.get(primaryTag) || 0) >= 2) {
             effective += w.repeatedTagPenalty; // Prevent a single tag from monopolizing the entire shelf
           }
@@ -454,9 +454,8 @@ export function generateRotationSelection({
 
       const primaryAuthor = (picked.book.authors[0] || '').toLowerCase().trim();
       if (primaryAuthor) usedAuthors.add(primaryAuthor);
-      for (const tag of picked.book.tags) {
-        const key = tag.toLowerCase();
-        tagCounts.set(key, (tagCounts.get(key) || 0) + 1);
+      for (const slug of getBookTagSlugs(picked.book)) {
+        tagCounts.set(slug, (tagCounts.get(slug) || 0) + 1);
       }
     }
   };
@@ -712,7 +711,7 @@ export function findMatchingNewBooksForRotation({
     if (!hasTopicOrStageRule) {
       return entry.ageMatched && !entry.inCooldown;
     }
-    const bookTagsLower = entry.book.tags.map((t) => String(t || '').toLowerCase());
+    const bookTagsLower = getBookTagSlugs(entry.book);
     const matchesTag =
       ruleTagSet.size > 0 && bookTagsLower.some((t) => ruleTagSet.has(t));
     const matchesStage =

@@ -1842,7 +1842,9 @@ export const OnboardingWizard: React.FC = () => {
                                   {calibrationBooks.map((book) => {
                                     const currentVote =
                                       wizard.tasteVotesByReaderId[topicsTargetProfile.id]?.[book.id];
-                                    const topTag = book.tags?.[0]?.replace(/-/g, ' ');
+                                    const topTag =
+                                      book.tags?.[0]?.label ||
+                                      book.tags?.[0]?.slug?.replace(/-/g, ' ');
                                     return (
                                       <div
                                         key={book.id}

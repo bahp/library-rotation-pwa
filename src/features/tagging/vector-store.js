@@ -4,7 +4,12 @@
  * cosine similarity utilities, and per-profile positive/negative taste centroid calculation.
  */
 
-import { getBookUserRating } from '../../types/models.js';
+import {
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
+  getBookUserRating,
+} from '../../types/models.js';
 import { embedTextsWithLlm } from '../llm/llm-client.js';
 
 const VECTOR_DB_NAME = 'bunko_vectors_v1';
@@ -63,11 +68,10 @@ export function buildBookEmbeddingText(book) {
       ? `ages ${book.ageMin}-${typeof book.ageMax === 'number' ? book.ageMax : book.ageMin}`
       : '';
   const lang = book.language ? `language ${book.language}` : '';
-  const tags = Array.isArray(book.tags) ? book.tags.slice(0, 10).join(', ') : '';
-  const subjects = Array.isArray(book.categories || book.subjects)
-    ? (book.categories || book.subjects).slice(0, 8).join(', ')
-    : '';
-  const desc = String(book.description || book.summary || '').trim().slice(0, 900);
+  const tags = getBookTagSlugs(/** @type {any} */ (book)).slice(0, 10).join(', ');
+  const subjectList = getBookSubjects(/** @type {any} */ (book));
+  const subjects = subjectList.slice(0, 8).join(', ');
+  const desc = String(getBookSynopsis(/** @type {any} */ (book)) || '').trim().slice(0, 900);
 
   return [
     title && `Title: ${title}`,
@@ -762,8 +766,8 @@ export function computeTasteProfileVectors({ books, profile = null, vectorsByBoo
           dislikedAuthors.add(cleanA);
         }
       }
-      for (const t of book.tags || []) {
-        const cleanT = String(t || '').trim().toLowerCase();
+      for (const slug of getBookTagSlugs(book)) {
+        const cleanT = slug.trim().toLowerCase();
         if (cleanT) {
           discardedTagCounts.set(cleanT, (discardedTagCounts.get(cleanT) || 0) + 1);
         }
@@ -780,7 +784,8 @@ export function computeTasteProfileVectors({ books, profile = null, vectorsByBoo
     if (rating >= 4) posWeight += rating === 5 ? 3.0 : 2.0;
     if (readSet.has(book.id)) posWeight += 1.4;
     if (status === 'owned' || status === 'library') posWeight += 0.6;
-    if ((book.tags || []).some((t) => favTopicSet.has(String(t).toLowerCase()))) posWeight += 1.0;
+    const bookTagSlugs = getBookTagSlugs(book);
+    if (bookTagSlugs.some((slug) => favTopicSet.has(slug.toLowerCase()))) posWeight += 1.0;
 
     if (posWeight > 0) {
       if (vec && vec.length > 0) {
@@ -792,8 +797,8 @@ export function computeTasteProfileVectors({ books, profile = null, vectorsByBoo
           if (cleanA && cleanA !== 'unknown author') likedAuthors.add(cleanA);
         }
       }
-      for (const t of book.tags || []) {
-        const cleanT = String(t || '').trim().toLowerCase();
+      for (const slug of bookTagSlugs) {
+        const cleanT = slug.trim().toLowerCase();
         if (cleanT) likedTags.add(cleanT);
       }
     }
@@ -909,7 +914,7 @@ export function selectClusterDiverseStarterBooks(candidates, options = {}) {
     (pool[firstIdx].authors || []).map((a) => String(a).trim().toLowerCase())
   );
   const usedPrimaryTags = new Set(
-    (pool[firstIdx].tags || []).slice(0, 1).map((t) => String(t).toLowerCase())
+    getBookTagSlugs(pool[firstIdx]).slice(0, 1).map((t) => t.toLowerCase())
   );
 
   // Greedy farthest-point sampling in vector space weighted lightly with stage relevance
@@ -931,7 +936,7 @@ export function selectClusterDiverseStarterBooks(candidates, options = {}) {
       const fitBonus = stageFitScore(pool[i]) * 0.16;
       const primaryAuthor = String(pool[i].authors?.[0] || '').trim().toLowerCase();
       const authorPenalty = primaryAuthor && usedAuthors.has(primaryAuthor) ? -0.45 : 0;
-      const primaryTag = String(pool[i].tags?.[0] || '').toLowerCase();
+      const primaryTag = (getBookTagSlugs(pool[i])[0] || '').toLowerCase();
       const tagNovelty = primaryTag && !usedPrimaryTags.has(primaryTag) ? 0.14 : 0;
 
       const objective = distanceFromClusters + fitBonus + authorPenalty + tagNovelty;
@@ -948,8 +953,9 @@ export function selectClusterDiverseStarterBooks(candidates, options = {}) {
       const cleanA = String(a || '').trim().toLowerCase();
       if (cleanA) usedAuthors.add(cleanA);
     }
-    if (pool[bestIdx].tags?.[0]) {
-      usedPrimaryTags.add(String(pool[bestIdx].tags[0]).toLowerCase());
+    const chosenPrimaryTag = getBookTagSlugs(pool[bestIdx])[0];
+    if (chosenPrimaryTag) {
+      usedPrimaryTags.add(chosenPrimaryTag.toLowerCase());
     }
   }
 

@@ -41,54 +41,79 @@ import {
   formatShortShelfDate,
 } from '../../features/rotations/usage-insights.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
+import { getSeriesAndSimilarBooksForBook } from '../../features/tagging/recommendations.js';
 import {
   computeOwnerInitials,
   formatBookAgeLabel,
   formatBookBinding,
   formatBookCondition,
   formatBookLanguage,
+  formatBookSeriesLabel,
   formatCollectionStatus,
   formatReadingStage,
+  getBookSeriesName,
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
   getBookUserRating,
+  humanizeTagSlug,
   isBookRotatable,
   normalizeBookCondition,
   normalizeCollectionStatus,
   normalizeOwnersList,
-  resolveBookTagOrigin,
+  resolveBookTagSource,
 } from '../../types/models.js';
 import { AVATAR_TONES, DARK_THEME_PRESET_IDS } from '../../config/index.js';
 import type {
   BookAudioRecording,
   BookCondition,
   BookNote,
+  BookPayloadArchive,
   BookReadingStatus,
+  BookTag,
+  BookTagSource,
   CollectionStatus,
-  TagOrigin,
 } from '../../types/models.js';
 
-const TAG_ORIGIN_META: Record<
-  TagOrigin,
-  { icon: string; label: string; badgeTitle: string }
+const TAG_SOURCE_META: Record<
+  BookTagSource,
+  { icon: string; label: string; badgeTitle: string; badgeClass: string }
 > = {
-  provider: {
-    icon: 'book',
-    label: 'Provider',
-    badgeTitle: 'From catalog metadata provider',
-  },
-  ai: {
-    icon: 'sparkles',
-    label: 'AI',
-    badgeTitle: 'From AI Tag Assistant',
-  },
-  rules: {
+  rule: {
     icon: 'compass',
-    label: 'Rules',
-    badgeTitle: 'From Quick Rules',
+    label: 'Rule',
+    badgeTitle: 'Deterministic local rule-based tagger',
+    badgeClass: 'text-ink-muted border-edge-subtle bg-surface-subtle/60',
+  },
+  openlibrary: {
+    icon: 'book',
+    label: 'OL',
+    badgeTitle: 'Structured subjects or series from Open Library',
+    badgeClass: 'text-primary border-primary/25 bg-primary/10',
+  },
+  wikipedia: {
+    icon: 'globe',
+    label: 'Wiki',
+    badgeTitle: 'Categories or extract from Wikipedia',
+    badgeClass: 'text-primary border-primary/25 bg-primary/10',
+  },
+  wikidata: {
+    icon: 'globe',
+    label: 'Wikidata',
+    badgeTitle: 'Structured Wikidata statements',
+    badgeClass: 'text-accent border-accent/30 bg-accent/15',
+  },
+  gemini: {
+    icon: 'sparkles',
+    label: 'Gemini',
+    badgeTitle: 'On-demand Gemini enrichment (cached)',
+    badgeClass: 'text-accent border-accent/30 bg-accent/15',
   },
   manual: {
     icon: 'edit',
     label: 'Manual',
     badgeTitle: 'Added manually',
+    badgeClass: 'text-ink-secondary border-edge bg-surface-elevated',
   },
 };
 
@@ -102,7 +127,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   bookId,
   onClose,
 }) => {
-  const { state, store, catalogService, activeProfile, setAiTagModal, setIsSearchOpen, navigate } = useApp();
+  const {
+    state,
+    store,
+    catalogService,
+    activeProfile,
+    setAiTagModal,
+    setInspectedBookId,
+    setIsSearchOpen,
+    navigate,
+  } = useApp();
 
   const book = state.books.find((b) => b.id === bookId);
   const detailStyle = state.settings?.bookDetailStyle || 'editorial';
@@ -111,6 +145,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [quickRulesFeedback, setQuickRulesFeedback] = useState('');
+  const [inspectedTagSlug, setInspectedTagSlug] = useState<string | null>(null);
+  const [payloadArchive, setPayloadArchive] = useState<BookPayloadArchive | null>(null);
+  const [isRecomputingRules, setIsRecomputingRules] = useState(false);
+  const [isEnrichingWikimedia, setIsEnrichingWikimedia] = useState(false);
 
   // Editorial layout interactive states
   const [editorialEditionExpanded, setEditorialEditionExpanded] = useState(true);
@@ -159,6 +197,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setIsCoverPickerOpen(false);
     setConfirmDelete(false);
     setQuickRulesFeedback('');
+    setInspectedTagSlug(null);
     setEditorialEditionExpanded(true);
     setActiveEditorialField(null);
     setQuoteSheetState({ isOpen: false, note: null });
@@ -169,6 +208,26 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setIsGenresSheetOpen(false);
     setIsRotationsSheetOpen(false);
   }, [bookId]);
+
+  // Load raw archived payloads from `book_payloads` store on open / updates
+  useEffect(() => {
+    let cancelled = false;
+    if (!bookId) {
+      setPayloadArchive(null);
+      return;
+    }
+    store
+      .getBookPayloadArchive(bookId)
+      .then((archive) => {
+        if (!cancelled) setPayloadArchive(archive || null);
+      })
+      .catch(() => {
+        if (!cancelled) setPayloadArchive(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookId, book?.sources?.length, book?.tags?.length, book?.wikidataQid, store]);
 
   // Lazy-load IndexedDB audio blobs for playback & revoke stale object URLs
   useEffect(() => {
@@ -396,6 +455,35 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       );
     } catch (err) {
       store.notify(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
+  const handleRecomputeRulesOffline = async () => {
+    if (isRecomputingRules) return;
+    setIsRecomputingRules(true);
+    try {
+      const res = await store.recomputeBookRulesFromPayload(book.id);
+      setQuickRulesFeedback(
+        `Offline recompute: +${res.addedCount} / -${res.removedRuleCount} rule tags (Manual & Gemini kept).`
+      );
+    } catch (err) {
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setIsRecomputingRules(false);
+    }
+  };
+
+  const handleEnrichWikimedia = async () => {
+    if (isEnrichingWikimedia) return;
+    setIsEnrichingWikimedia(true);
+    try {
+      await store.enrichBookFromWikimedia(book.id, catalogService);
+      const refreshedArchive = await store.getBookPayloadArchive(book.id);
+      setPayloadArchive(refreshedArchive || null);
+    } catch (err) {
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setIsEnrichingWikimedia(false);
     }
   };
 
@@ -702,7 +790,14 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     : [];
 
   const isbnVal = book.isbn13 || book.isbn10;
-  const hasRawPayloads = book.sources?.some((s) => Boolean(s.rawPayload));
+  const hasRawPayloads = Boolean(
+    payloadArchive &&
+      (payloadArchive.googleBooks ||
+        payloadArchive.openLibrary ||
+        payloadArchive.wikipedia ||
+        payloadArchive.wikidata ||
+        payloadArchive.gemini)
+  );
   const aiSources = (book.sources || []).filter((s) =>
     String(s?.provider || '').toLowerCase().startsWith('ai:')
   );
@@ -751,15 +846,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         : isbnVal
           ? `https://books.google.com/books?vid=ISBN${encodeURIComponent(isbnVal)}`
           : `https://www.google.com/search?tbm=bks&q=${encodeURIComponent(titleAuthorQuery)}`;
-  const olRawPayload = olSource?.rawPayload as Record<string, unknown> | undefined;
   const olWorkIdFromSource =
-    typeof (olSource as { workId?: string } | undefined)?.workId === 'string'
+    book.openLibraryWorkKey ||
+    olSource?.workKey ||
+    (typeof (olSource as { workId?: string } | undefined)?.workId === 'string'
       ? (olSource as { workId?: string }).workId
-      : typeof (olRawPayload?.works as Array<{ key?: string }> | undefined)?.[0]?.key === 'string'
-        ? String((olRawPayload?.works as Array<{ key?: string }>)[0].key)
-        : typeof olRawPayload?.key === 'string' && String(olRawPayload.key).startsWith('/works/')
-          ? String(olRawPayload.key)
-          : '';
+      : payloadArchive?.openLibrary?.workKey || '');
   const olId = olSource?.externalId?.trim() || '';
   const openLibraryReviewsUrl = olWorkIdFromSource
     ? olWorkIdFromSource.startsWith('/')
@@ -786,7 +878,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         : gbSource
           ? 'google-books'
           : 'open-library');
-  const displaySeriesName = book.seriesName || extractSeriesNameFromTitle(book.title) || '';
+  const displaySeriesName =
+    formatBookSeriesLabel(book.series) ||
+    getBookSeriesName(book) ||
+    extractSeriesNameFromTitle(book.title) ||
+    '';
 
   const catalogLinks = [
     {
@@ -860,7 +956,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
   const totalNotesAndVoiceCount = displayedNotes.length + recordingsList.length;
 
-  const cleanDesc = typeof book.description === 'string' ? book.description.trim() : '';
+  const cleanDesc = getBookSynopsis(book).trim();
   const descriptionParagraphs = splitDescriptionParagraphs(cleanDesc);
   const rawTakeaways =
     Array.isArray(book.descriptionHighlights) && book.descriptionHighlights.length > 0
@@ -1222,51 +1318,120 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     </section>
   );
 
-  // Compact Genres & Topics Card + Separated Provider Catalog Categories
-  const providerCategories = Array.isArray(book.categories) ? book.categories : [];
+  // Structured Genres & Topics Card + Provenance Badges + Rule Debugger + Subjects + Enrichment Controls
+  const structuredTags: BookTag[] = Array.isArray(book.tags) ? book.tags : [];
+  const catalogSubjects = getBookSubjects(book);
+  const inspectedTag = inspectedTagSlug
+    ? structuredTags.find((t) => t.slug === inspectedTagSlug) || null
+    : null;
+  const seriesAndSimilar = getSeriesAndSimilarBooksForBook(book, state.books, effectiveReader, 8);
+
   const genresAndTopicsSection = (
     <section
-      aria-label="Genres, topics, and catalog categories"
+      aria-label="Genres, topics, and catalog subjects"
       className="lr-card rounded-2xl bg-surface-subtle/80 border border-edge/80 p-4 space-y-3 text-xs text-ink-secondary"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <strong className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-          Genres &amp; Topics ({book.tags.length})
+          Genres &amp; Topics ({structuredTags.length})
         </strong>
-        <button
-          type="button"
-          data-action="open-genres-sheet"
-          onClick={() => setIsGenresSheetOpen(true)}
-          aria-label="Manage genres, AI tag assistant, and quick rules"
-          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-semibold text-primary inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <Icon name="sliders" className="w-3.5 h-3.5" />
-          <span>Manage</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-action="recompute-book-rules-offline"
+            disabled={isRecomputingRules}
+            onClick={() => void handleRecomputeRulesOffline()}
+            title="Recompute deterministic & rule tags offline from archived payloads without calling external APIs"
+            className="min-h-[30px] px-2 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-55"
+          >
+            <Icon name="refresh" className={`w-3 h-3 ${isRecomputingRules ? 'animate-spin' : ''}`} />
+            <span>{isRecomputingRules ? 'Recomputing…' : 'Recompute Rules'}</span>
+          </button>
+          <button
+            type="button"
+            data-action="enrich-wikimedia"
+            disabled={isEnrichingWikimedia}
+            onClick={() => void handleEnrichWikimedia()}
+            title="Fetch structured series, genres, QID, and extract from Wikidata & Wikipedia"
+            className="min-h-[30px] px-2 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-55"
+          >
+            <Icon name="globe" className="w-3 h-3" />
+            <span>{isEnrichingWikimedia ? 'Fetching…' : 'Wikimedia'}</span>
+          </button>
+          <button
+            type="button"
+            data-action="open-genres-sheet"
+            onClick={() => setIsGenresSheetOpen(true)}
+            aria-label="Manage genres, AI tag assistant, and quick rules"
+            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-semibold text-primary inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Icon name="sliders" className="w-3.5 h-3.5" />
+            <span>Manage</span>
+          </button>
+        </div>
       </div>
 
-      {book.tags.length > 0 ? (
-        <button
-          type="button"
-          onClick={() => setIsGenresSheetOpen(true)}
-          className="w-full flex flex-wrap items-center gap-1.5 text-left cursor-pointer"
-        >
-          {book.tags.map((tag) => {
-            const origin = resolveBookTagOrigin(book, tag);
-            const meta = TAG_ORIGIN_META[origin];
-            return (
-              <span
-                key={tag}
-                data-tag-origin={origin}
-                title={meta.badgeTitle}
-                className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface border border-edge text-xs font-medium text-ink inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Icon name={meta.icon} className="w-3 h-3 opacity-60 shrink-0" />
-                <span>{tag}</span>
-              </span>
-            );
-          })}
-        </button>
+      {structuredTags.length > 0 ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {structuredTags.map((tag) => {
+              const source = resolveBookTagSource(book, tag.slug);
+              const meta = TAG_SOURCE_META[source] || TAG_SOURCE_META.rule;
+              const label = tag.label || humanizeTagSlug(tag.slug);
+              const selected = inspectedTagSlug === tag.slug;
+              return (
+                <button
+                  key={tag.slug}
+                  type="button"
+                  data-tag-source={source}
+                  data-tag-slug={tag.slug}
+                  aria-pressed={selected}
+                  onClick={() =>
+                    setInspectedTagSlug((prev) => (prev === tag.slug ? null : tag.slug))
+                  }
+                  title={tag.detail ? `${meta.badgeTitle}: ${tag.detail}` : meta.badgeTitle}
+                  className={`min-h-[28px] pl-2 pr-1.5 py-0.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-primary/12 border-primary text-ink'
+                      : 'bg-surface border-edge text-ink hover:border-primary/45'
+                  }`}
+                >
+                  <Icon name={meta.icon} className="w-3 h-3 opacity-65 shrink-0" />
+                  <span>{label}</span>
+                  <span
+                    className={`px-1 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider border ${meta.badgeClass}`}
+                  >
+                    {meta.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {inspectedTag && (
+            <div
+              data-inspector-tag-debug="true"
+              className="rounded-xl bg-surface border border-primary/30 px-3 py-2 text-[11px] space-y-0.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink">
+                  #{inspectedTag.slug} ({inspectedTag.source}
+                  {inspectedTag.confidence ? ` · ${inspectedTag.confidence}` : ''})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsGenresSheetOpen(true)}
+                  className="text-primary font-semibold hover:underline cursor-pointer"
+                >
+                  Edit tags
+                </button>
+              </div>
+              <p className="font-mono text-ink-secondary break-words">
+                {inspectedTag.detail || 'No extra match detail recorded.'}
+              </p>
+            </div>
+          )}
+        </div>
       ) : (
         <button
           type="button"
@@ -1277,21 +1442,128 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         </button>
       )}
 
-      {providerCategories.length > 0 && (
+      {catalogSubjects.length > 0 && (
         <div
-          data-catalog-categories="true"
+          data-catalog-subjects="true"
           className="pt-2.5 border-t border-edge-subtle space-y-1.5"
         >
           <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-            Catalog Categories ({providerCategories.length})
+            Catalog Subjects ({catalogSubjects.length})
           </span>
           <p className="text-xs text-ink-secondary leading-relaxed">
-            {providerCategories.join(' · ')}
+            {catalogSubjects.join(' · ')}
           </p>
+        </div>
+      )}
+
+      {(book.openLibraryWorkKey || book.wikidataQid) && (
+        <div className="pt-2 border-t border-edge-subtle flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono-tabular text-ink-muted">
+          {book.openLibraryWorkKey && <span>OL Work: {book.openLibraryWorkKey}</span>}
+          {book.wikidataQid && <span>Wikidata: {book.wikidataQid}</span>}
         </div>
       )}
     </section>
   );
+
+  // In the Same Series & Similar Books Panel
+  const relatedBooksSection =
+    seriesAndSimilar.seriesBooks.length > 0 || seriesAndSimilar.similarBooks.length > 0 ? (
+      <section
+        aria-label="In the same series and similar books"
+        data-related-books="true"
+        className="lr-card rounded-2xl bg-surface-subtle/80 border border-edge/80 p-4 space-y-3 text-xs"
+      >
+        {seriesAndSimilar.seriesBooks.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+                In the Same Series · {seriesAndSimilar.seriesName} ({seriesAndSimilar.seriesBooks.length})
+              </strong>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {seriesAndSimilar.seriesBooks.slice(0, 6).map((sibling) => (
+                <button
+                  key={sibling.id}
+                  type="button"
+                  onClick={() => setInspectedBookId(sibling.id)}
+                  className="rounded-xl bg-surface hover:bg-surface-elevated border border-edge p-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                >
+                  <BookCover
+                    book={sibling}
+                    size="xs"
+                    aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-ink truncate">
+                      {sibling.series?.number != null ? `#${sibling.series.number} · ` : ''}
+                      {sibling.title}
+                    </p>
+                    <p className="text-[11px] text-ink-secondary truncate">
+                      {sibling.authors.join(', ')}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {seriesAndSimilar.similarBooks.length > 0 && (
+          <div
+            className={`space-y-2 ${
+              seriesAndSimilar.seriesBooks.length > 0 ? 'pt-2.5 border-t border-edge-subtle' : ''
+            }`}
+          >
+            <strong className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+              Similar Books in Library ({seriesAndSimilar.similarBooks.length})
+            </strong>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {seriesAndSimilar.similarBooks.slice(0, 4).map((item) => (
+                <button
+                  key={item.book.id}
+                  type="button"
+                  onClick={() => setInspectedBookId(item.book.id)}
+                  className="rounded-xl bg-surface hover:bg-surface-elevated border border-edge p-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                >
+                  <BookCover
+                    book={item.book}
+                    size="xs"
+                    aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-ink truncate">{item.book.title}</p>
+                    <p className="text-[11px] text-ink-muted truncate">
+                      {item.matchReasons[0] || item.book.authors[0] || 'Related book'}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    ) : null;
+
+  // Archived Raw Payloads Inspector (loaded from IndexedDB `book_payloads` store)
+  const archivedPayloadSummaryParts: string[] = [];
+  if (payloadArchive?.googleBooks) archivedPayloadSummaryParts.push('Google Books');
+  if (payloadArchive?.openLibrary) archivedPayloadSummaryParts.push('Open Library');
+  if (payloadArchive?.wikipedia) archivedPayloadSummaryParts.push('Wikipedia');
+  if (payloadArchive?.wikidata) archivedPayloadSummaryParts.push('Wikidata');
+  if (payloadArchive?.gemini?.latestPromptVersion) {
+    archivedPayloadSummaryParts.push(`Gemini (${payloadArchive.gemini.latestPromptVersion})`);
+  }
+
+  const rawPayloadsSection = hasRawPayloads ? (
+    <details data-payload-archive="true" className="pt-0.5">
+      <summary className="cursor-pointer font-semibold text-primary dark:text-accent">
+        View Archived Payloads ({archivedPayloadSummaryParts.join(' · ')})
+      </summary>
+      <pre className="mt-2 p-3 rounded-lg bg-code text-code-ink border border-code-edge font-mono-tabular text-[11px] overflow-x-auto max-h-60">
+        {JSON.stringify(payloadArchive, null, 2)}
+      </pre>
+    </details>
+  ) : null;
 
   const cardTintSwatchesBar =
     dynamicCoverTint && (coverPalette.swatches.length > 0 || book.dominantColor) ? (
@@ -2230,6 +2502,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {genresAndTopicsSection}
 
+              {relatedBooksSection}
+
               {cardTintSwatchesBar}
 
               {/* Source Provenance, External IDs & Date Added */}
@@ -2261,16 +2535,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </p>
                 )}
 
-                {hasRawPayloads && (
-                  <details className="pt-0.5">
-                    <summary className="cursor-pointer font-semibold text-primary dark:text-accent">
-                      View Captured Raw Provider Payloads
-                    </summary>
-                    <pre className="mt-2 p-3 rounded-lg bg-code text-code-ink border border-code-edge font-mono-tabular text-[11px] overflow-x-auto max-h-52">
-                      {JSON.stringify(book.sources, null, 2)}
-                    </pre>
-                  </details>
-                )}
+                {rawPayloadsSection}
               </div>
 
               {/* Bottom Remove Hairline Footer */}
@@ -2996,6 +3261,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
           {genresAndTopicsSection}
 
+          {relatedBooksSection}
+
           {cardTintSwatchesBar}
 
           {/* External Catalog & Review Links in Mobile */}
@@ -3090,16 +3357,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </p>
             )}
 
-            {hasRawPayloads && (
-              <details className="pt-0.5">
-                <summary className="cursor-pointer font-semibold text-primary dark:text-accent">
-                  View Captured Raw Provider Payloads
-                </summary>
-                <pre className="mt-2 p-3 rounded-lg bg-code text-code-ink border border-code-edge font-mono-tabular text-[11px] overflow-x-auto max-h-52">
-                  {JSON.stringify(book.sources, null, 2)}
-                </pre>
-              </details>
-            )}
+            {rawPayloadsSection}
           </div>
           </div>
           </div>

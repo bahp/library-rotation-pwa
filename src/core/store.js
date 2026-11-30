@@ -7,15 +7,28 @@ import {
   computeAgeFromBirthDate,
   createId,
   formatCollectionStatus,
+  getBookSeriesName,
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
+  humanizeTagSlug,
   inferReadingStageFromAge,
   isBookRotatable,
+  mergeStructuredBookTags,
   normalizeBirthDate,
   normalizeBookCondition,
   normalizeBookLanguage,
+  normalizeBookSeries,
+  normalizeBookSubjectList,
+  normalizeBookTag,
+  normalizeBookTags,
   normalizeCollectionStatus,
   normalizeIsbn,
+  normalizeOpenLibraryWorkKey,
   normalizeOwnersList,
-  resolveBookTagOrigin,
+  normalizeTagSlugValue,
+  normalizeWikidataQid,
+  syncTargetAgeRange,
 } from '../types/models.js';
 import { createSeedState } from '../data/seed.js';
 import {
@@ -34,7 +47,6 @@ import {
 import {
   candidateToBook,
   cleanBookDescription,
-  cleanProviderCategories,
   cleanProviderExternalId,
   extractSeriesNameFromTitle,
   sanitizeCoverUrl,
@@ -72,6 +84,7 @@ import {
   stripDiacritics,
 } from '../features/tagging/rule-tagger.js';
 import { createTaggingService } from '../features/tagging/tagging-service.js';
+import { recomputeBookFromPayloads } from '../features/tagging/payload-retagger.js';
 import {
   normalizeBookCardShadow,
   normalizeLanguage,
@@ -79,6 +92,7 @@ import {
   resolveEffectiveThemeConfig,
 } from '../config/index.js';
 import {
+  GEMINI_ENRICHMENT_PROMPT_VERSION,
   queryBookCategorizedTags,
   querySmartRotationPlan,
   queryLibraryRecommendations,
@@ -171,64 +185,35 @@ function buildBookUsagePayload(book, currentState) {
   };
 }
 
-const TAG_ORIGIN_PRIORITY = {
-  manual: 4,
-  provider: 3,
-  ai: 2,
-  rules: 1,
-};
-
 /**
- * Merges tag origin provenance for the surviving `tags` list, preserving higher-trust origins
- * (`manual` > `provider` > `ai` > `rules`).
- *
- * @param {Record<string, import('../types/models.js').TagOrigin> | undefined} existingOrigins
- * @param {string[]} tags
- * @param {{
- *   manual?: string[],
- *   provider?: string[],
- *   ai?: string[],
- *   rules?: string[]
- * }} [additions]
- * @returns {Record<string, import('../types/models.js').TagOrigin> | undefined}
+ * Extracts normalized archive payload slices from legacy inline source blobs when provided.
+ * @param {import('../types/models.js').ProviderSource[]} sources
+ * @param {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>> | undefined} explicitPayloads
+ * @returns {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>> | null}
  */
-function mergeTagOrigins(existingOrigins, tags, additions = {}) {
-  const cleanTags = Array.isArray(tags) ? tags : [];
-  if (cleanTags.length === 0) return undefined;
-
-  /** @type {Record<string, import('../types/models.js').TagOrigin>} */
-  const next = {};
-  const tagSet = new Set(cleanTags);
-
-  if (existingOrigins && typeof existingOrigins === 'object') {
-    for (const tag of cleanTags) {
-      const origin = existingOrigins[tag];
-      if (origin && TAG_ORIGIN_PRIORITY[origin]) {
-        next[tag] = origin;
-      }
+function extractArchivePatchFromSources(sources, explicitPayloads) {
+  /** @type {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>>} */
+  const out = explicitPayloads ? { ...explicitPayloads } : {};
+  for (const src of sources || []) {
+    if (!src || !src.rawPayload || typeof src.rawPayload !== 'object') continue;
+    const fetchedAt = src.fetchedAt || new Date().toISOString();
+    const key = String(src.provider || '').toLowerCase();
+    if (key === 'google-books' && !out.googleBooks) {
+      out.googleBooks = {
+        fetchedAt,
+        ...(src.externalId ? { externalId: src.externalId } : {}),
+        volume: src.rawPayload,
+      };
+    } else if (key === 'open-library' && !out.openLibrary) {
+      out.openLibrary = {
+        fetchedAt,
+        ...(src.externalId ? { editionKey: src.externalId } : {}),
+        ...(src.workKey ? { workKey: src.workKey } : {}),
+        edition: src.rawPayload,
+      };
     }
   }
-
-  /** @type {Array<[import('../types/models.js').TagOrigin, string[] | undefined]>} */
-  const layers = [
-    ['rules', additions.rules],
-    ['ai', additions.ai],
-    ['provider', additions.provider],
-    ['manual', additions.manual],
-  ];
-
-  for (const [origin, list] of layers) {
-    if (!Array.isArray(list)) continue;
-    for (const rawTag of list) {
-      if (!tagSet.has(rawTag)) continue;
-      const prev = next[rawTag];
-      if (!prev || TAG_ORIGIN_PRIORITY[origin] > TAG_ORIGIN_PRIORITY[prev]) {
-        next[rawTag] = origin;
-      }
-    }
-  }
-
-  return Object.keys(next).length > 0 ? next : undefined;
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /**
@@ -474,9 +459,10 @@ export function createAppStore(storage, deps = {}) {
     emit();
 
     if (typeof setTimeout !== 'undefined' && typeof document !== 'undefined') {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         void backfillMissingCoverTints();
       }, 150);
+      /** @type {any} */ (timer)?.unref?.();
     }
   }
 
@@ -503,12 +489,13 @@ export function createAppStore(storage, deps = {}) {
           ? 5500
           : 3600;
     if (typeof setTimeout !== 'undefined') {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (toast && toast.id === id) {
           toast = null;
           emit();
         }
       }, durationMs);
+      /** @type {any} */ (timer)?.unref?.();
     }
   }
 
@@ -681,17 +668,22 @@ export function createAppStore(storage, deps = {}) {
    * Adds a validated manual or pre-filled book to the family catalog.
    * @param {{
    *   title: string,
+   *   subtitle?: string,
    *   authors: string[],
    *   isbn?: string,
+   *   openLibraryWorkKey?: string,
+   *   wikidataQid?: string,
    *   publishedYear?: number,
    *   pageCount?: number,
    *   coverUrl?: string,
    *   format: import('../types/models.js').BookFormat,
    *   ageMin?: number | null,
    *   ageMax?: number | null,
+   *   targetAgeRange?: import('../types/models.js').TargetAgeRange,
    *   readingStage: import('../types/models.js').ReadingStage,
+   *   subjects?: string[],
    *   categories?: string[],
-   *   tags: string[],
+   *   tags: Array<import('../types/models.js').BookTag | string>,
    *   collectionStatus?: import('../types/models.js').CollectionStatus,
    *   condition?: import('../types/models.js').BookCondition,
    *   loved?: boolean,
@@ -699,13 +691,16 @@ export function createAppStore(storage, deps = {}) {
    *   dominantColor?: string,
    *   dominantColorSwatches?: string[],
    *   dominantColorMode?: import('../types/models.js').DynamicCoverTintMode,
+   *   synopsis?: string,
    *   description?: string,
    *   descriptionHighlights?: string[],
+   *   series?: import('../types/models.js').BookSeries | string,
    *   seriesName?: string,
    *   language?: string,
    *   notes?: string,
    *   needsScanReview?: boolean,
-   *   sources?: import('../types/models.js').ProviderSource[]
+   *   sources?: import('../types/models.js').ProviderSource[],
+   *   rawPayloads?: Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>>
    * }} input
    */
   async function addManualBook(input) {
@@ -730,6 +725,7 @@ export function createAppStore(storage, deps = {}) {
     const now = new Date().toISOString();
     const colorIndex = (title.length + state.books.length) % SPINE_COLORS.length;
     const cleanCover = sanitizeCoverUrl(input.coverUrl);
+    const subtitle = typeof input.subtitle === 'string' && input.subtitle.trim() ? input.subtitle.trim().slice(0, 140) : undefined;
     const pubYear =
       input.publishedYear && input.publishedYear >= 1800 && input.publishedYear <= 2100
         ? Math.trunc(input.publishedYear)
@@ -737,25 +733,26 @@ export function createAppStore(storage, deps = {}) {
     const pages =
       input.pageCount && input.pageCount > 0 ? Math.trunc(input.pageCount) : undefined;
 
-    const incomingSources =
+    const rawSources =
       Array.isArray(input.sources) && input.sources.length > 0
-        ? input.sources.map((src) => {
-            if (state.settings.retainRawProviderPayloads) return src;
-            const { rawPayload: _omitted, ...rest } = src;
-            return rest;
-          })
+        ? input.sources
         : [{ provider: 'manual', fetchedAt: now }];
+    const archivePatch = extractArchivePatchFromSources(rawSources, input.rawPayloads);
+    const incomingSources = rawSources.map((src) => {
+      const { rawPayload: _omitted, ...cleanSrc } = src;
+      return cleanSrc;
+    });
 
-    const cleanDescription = cleanBookDescription(input.description || '');
-    const rawAgeMin = input.ageMin;
-    const rawAgeMax = input.ageMax;
+    const cleanSynopsis = cleanBookDescription(input.synopsis ?? input.description ?? '');
+    const rawAgeMin = input.targetAgeRange?.min ?? input.ageMin;
+    const rawAgeMax = input.targetAgeRange?.max ?? input.ageMax;
     const hasExplicitAges =
       typeof rawAgeMin === 'number' &&
       Number.isFinite(rawAgeMin) &&
       typeof rawAgeMax === 'number' &&
       Number.isFinite(rawAgeMax);
     const explicitAgeMin =
-      typeof rawAgeMin === 'number' && Number.isFinite(rawAgeMin) && typeof rawAgeMax === 'number' && Number.isFinite(rawAgeMax)
+      typeof rawAgeMin === 'number' && Number.isFinite(rawAgeMin)
         ? Math.max(0, Math.round(rawAgeMin))
         : undefined;
     const explicitAgeMax =
@@ -763,12 +760,24 @@ export function createAppStore(storage, deps = {}) {
         ? Math.max(explicitAgeMin, Math.round(rawAgeMax))
         : undefined;
     const explicitStage = input.readingStage || 'picture-book';
-    const baseTags = sanitizeTagList(input.tags || [], 8);
-    const categories = cleanProviderCategories(input.categories || []);
+    const baseTags = (input.tags || [])
+      .map((t) =>
+        typeof t === 'string'
+          ? normalizeBookTag(t, { defaultSource: 'manual', detail: 'user:added', confidence: 'high' })
+          : normalizeBookTag(t, { defaultSource: 'manual' })
+      )
+      .filter((/** @type {import('../types/models.js').BookTag | null} */ t) => Boolean(t));
+    const subjects = normalizeBookSubjectList(input.subjects ?? input.categories ?? [], 16);
+    const resolvedSeries =
+      normalizeBookSeries(input.series || input.seriesName, 'manual') ||
+      normalizeBookSeries(extractSeriesNameFromTitle(title), 'rule');
+    const openLibraryWorkKey = normalizeOpenLibraryWorkKey(input.openLibraryWorkKey);
+    const wikidataQid = normalizeWikidataQid(input.wikidataQid);
 
     const enriched = await tagging.enrichBook(
       {
         title,
+        ...(subtitle ? { subtitle } : {}),
         authors: input.authors.length ? input.authors : ['Unknown Author'],
         isbn13: isbnCheck.isbn13,
         format: input.format || 'hardcover',
@@ -777,8 +786,10 @@ export function createAppStore(storage, deps = {}) {
         ...(explicitAgeMin !== undefined ? { ageMin: explicitAgeMin } : {}),
         ...(explicitAgeMax !== undefined ? { ageMax: explicitAgeMax } : {}),
         readingStage: explicitStage,
-        tags: baseTags,
-        ...(cleanDescription ? { summary: cleanDescription } : {}),
+        tags: /** @type {import('../types/models.js').BookTag[]} */ (baseTags),
+        ...(cleanSynopsis ? { synopsis: cleanSynopsis, summary: cleanSynopsis } : {}),
+        ...(subjects.length > 0 ? { subjects } : {}),
+        ...(resolvedSeries ? { series: resolvedSeries } : {}),
       },
       state.settings,
       { preserveExplicitAgeAndStage: hasExplicitAges }
@@ -802,25 +813,28 @@ export function createAppStore(storage, deps = {}) {
     const cleanNotes =
       typeof input.notes === 'string' && input.notes.trim() ? input.notes.trim().slice(0, 1000) : '';
 
-    const tagOrigins = mergeTagOrigins(undefined, enriched.tags, {
-      manual: baseTags,
-      rules: enriched.ruleAddedTags,
-      ai: enriched.aiAddedTags,
-    });
-
     const normalizedLanguage = normalizeBookLanguage(input.language);
+    const syncedAge = syncTargetAgeRange(
+      input.targetAgeRange,
+      enriched.ageMin,
+      enriched.ageMax,
+      input.targetAgeRange?.source || (hasExplicitAges ? 'manual' : 'rule')
+    );
 
     /** @type {import('../types/models.js').Book} */
     const book = {
       id: createId('book'),
       isbn13: isbnCheck.isbn13,
       ...(isbnCheck.isbn10 ? { isbn10: isbnCheck.isbn10 } : {}),
+      ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
+      ...(wikidataQid ? { wikidataQid } : {}),
       title,
+      ...(subtitle ? { subtitle } : {}),
       authors: input.authors.length ? input.authors : ['Unknown Author'],
       ...(pubYear ? { publishedYear: pubYear } : {}),
       ...(pages ? { pageCount: pages } : {}),
       ...(cleanCover ? { coverUrl: cleanCover } : {}),
-      ...(cleanDescription ? { description: cleanDescription } : {}),
+      ...(cleanSynopsis ? { synopsis: cleanSynopsis } : {}),
       ...(Array.isArray(input.descriptionHighlights) && input.descriptionHighlights.length > 0
         ? {
             descriptionHighlights: input.descriptionHighlights
@@ -829,18 +843,16 @@ export function createAppStore(storage, deps = {}) {
               .slice(0, 5),
           }
         : {}),
-      ...(typeof input.seriesName === 'string' && input.seriesName.trim()
-        ? { seriesName: input.seriesName.trim() }
-        : {}),
+      ...(resolvedSeries ? { series: resolvedSeries } : {}),
       ...(normalizedLanguage ? { language: normalizedLanguage } : {}),
       format: input.format || 'hardcover',
-      ...(typeof enriched.ageMin === 'number' ? { ageMin: enriched.ageMin } : {}),
-      ...(typeof enriched.ageMax === 'number' ? { ageMax: enriched.ageMax } : {}),
+      ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+      ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+      ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
       readingStage: enriched.readingStage,
       ...(enriched.readingLevelHint ? { readingLevelHint: enriched.readingLevelHint } : {}),
-      ...(categories.length > 0 ? { categories } : {}),
+      subjects,
       tags: enriched.tags,
-      ...(tagOrigins ? { tagOrigins } : {}),
       collectionStatus,
       condition,
       loved,
@@ -871,6 +883,9 @@ export function createAppStore(storage, deps = {}) {
         ? state.books.map((b) => (b.id === existingByIsbn.id ? savedManualBook : b))
         : [savedManualBook, ...state.books],
     });
+    if (archivePatch && state.settings.retainRawProviderPayloads !== false) {
+      await storage.saveBookPayload(savedManualBook.id, archivePatch);
+    }
     if (savedManualBook.coverUrl && !savedManualBook.dominantColor) {
       resolveAndPersistBookCoverTint(savedManualBook.id, savedManualBook.coverUrl);
     }
@@ -883,8 +898,8 @@ export function createAppStore(storage, deps = {}) {
 
   /**
    * Saves a normalized provider BookCandidate directly to the catalog in one tap,
-   * applying local rule tagging + optional user-opt-in AI enrichment and optional
-   * intake overrides (e.g. saving directly to Wishlist, Loved, or child owners).
+   * applying local rule tagging + optional user-opt-in AI enrichment, archiving untouched raw payloads
+   * into `book_payloads`, and applying intake overrides.
    * @param {import('../features/catalog/normalizer.js').BookCandidate} candidate
    * @param {{
    *   collectionStatus?: import('../types/models.js').CollectionStatus,
@@ -923,6 +938,7 @@ export function createAppStore(storage, deps = {}) {
     const enriched = await tagging.enrichBook(
       {
         title: baseBook.title,
+        ...(baseBook.subtitle ? { subtitle: baseBook.subtitle } : {}),
         authors: baseBook.authors,
         isbn13: baseBook.isbn13,
         format: baseBook.format,
@@ -932,8 +948,10 @@ export function createAppStore(storage, deps = {}) {
         ageMax: baseBook.ageMax,
         readingStage: baseBook.readingStage,
         tags: baseBook.tags,
-        summary: candidate.summary || baseBook.description,
-        subjects: candidate.subjects,
+        synopsis: getBookSynopsis(candidate) || baseBook.synopsis,
+        summary: getBookSynopsis(candidate) || baseBook.synopsis,
+        subjects: baseBook.subjects,
+        ...(baseBook.series ? { series: baseBook.series } : {}),
       },
       state.settings
     );
@@ -960,23 +978,24 @@ export function createAppStore(storage, deps = {}) {
         ? intakeOptions.notes.trim().slice(0, 1000)
         : '';
 
-    const tagOrigins = mergeTagOrigins(baseBook.tagOrigins, enriched.tags, {
-      rules: enriched.ruleAddedTags,
-      ai: enriched.aiAddedTags,
-    });
+    const syncedAge = syncTargetAgeRange(
+      baseBook.targetAgeRange,
+      enriched.ageMin,
+      enriched.ageMax
+    );
 
     /** @type {import('../types/models.js').Book} */
     const book = {
       ...baseBook,
-      ...(typeof enriched.ageMin === 'number' ? { ageMin: enriched.ageMin } : {}),
-      ...(typeof enriched.ageMax === 'number' ? { ageMax: enriched.ageMax } : {}),
+      ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+      ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+      ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
       readingStage: enriched.readingStage,
       ...(enriched.readingLevelHint
         ? { readingLevelHint: enriched.readingLevelHint }
         : {}),
-      ...(baseBook.categories && baseBook.categories.length > 0 ? { categories: baseBook.categories } : {}),
+      subjects: baseBook.subjects,
       tags: enriched.tags,
-      ...(tagOrigins ? { tagOrigins } : {}),
       collectionStatus,
       condition,
       loved,
@@ -988,9 +1007,10 @@ export function createAppStore(storage, deps = {}) {
       ...(intakeOptions.needsScanReview ? { needsScanReview: true } : {}),
       sources,
     };
-    if (typeof enriched.ageMin !== 'number') {
+    if (typeof syncedAge.ageMin !== 'number') {
       delete book.ageMin;
       delete book.ageMax;
+      delete book.targetAgeRange;
     }
 
     const savedCandidateBook = existingInterested
@@ -1009,6 +1029,9 @@ export function createAppStore(storage, deps = {}) {
         ? state.books.map((b) => (b.id === existingInterested.id ? savedCandidateBook : b))
         : [savedCandidateBook, ...state.books],
     });
+    if (candidate.rawPayloads && state.settings.retainRawProviderPayloads !== false) {
+      await storage.saveBookPayload(savedCandidateBook.id, candidate.rawPayloads);
+    }
     if (savedCandidateBook.coverUrl && !savedCandidateBook.dominantColor) {
       resolveAndPersistBookCoverTint(savedCandidateBook.id, savedCandidateBook.coverUrl);
     }
@@ -1024,18 +1047,24 @@ export function createAppStore(storage, deps = {}) {
    * @param {string} bookId
    * @param {{
    *   title?: string,
+   *   subtitle?: string | null,
    *   authors?: string[],
    *   isbn?: string,
+   *   openLibraryWorkKey?: string | null,
+   *   wikidataQid?: string | null,
    *   publishedYear?: number | null,
    *   pageCount?: number | null,
    *   coverUrl?: string | null,
+   *   synopsis?: string | null,
    *   description?: string | null,
    *   format?: import('../types/models.js').BookFormat,
    *   ageMin?: number | null,
    *   ageMax?: number | null,
+   *   targetAgeRange?: import('../types/models.js').TargetAgeRange | null,
    *   readingStage?: import('../types/models.js').ReadingStage,
+   *   subjects?: string[],
    *   categories?: string[],
-   *   tags?: string[],
+   *   tags?: Array<import('../types/models.js').BookTag | string>,
    *   collectionStatus?: import('../types/models.js').CollectionStatus,
    *   condition?: import('../types/models.js').BookCondition,
    *   loved?: boolean,
@@ -1057,6 +1086,7 @@ export function createAppStore(storage, deps = {}) {
    *   listPriceCurrency?: string | null,
    *   dimensions?: string | Record<string, unknown> | null,
    *   descriptionHighlights?: string[],
+   *   series?: import('../types/models.js').BookSeries | string | null,
    *   seriesName?: string | null,
    *   averageRatingProvider?: 'google-books' | 'open-library' | null
    * }} patch
@@ -1069,6 +1099,11 @@ export function createAppStore(storage, deps = {}) {
     if (!nextTitle) {
       throw new Error('Book title is required.');
     }
+
+    const nextSubtitle =
+      patch.subtitle !== undefined
+        ? String(patch.subtitle || '').trim().slice(0, 140) || undefined
+        : existing.subtitle;
 
     let nextIsbn13 = existing.isbn13;
     let nextIsbn10 = existing.isbn10;
@@ -1086,6 +1121,15 @@ export function createAppStore(storage, deps = {}) {
       nextIsbn13 = isbnCheck.isbn13;
       nextIsbn10 = isbnCheck.isbn10;
     }
+
+    const nextWorkKey =
+      patch.openLibraryWorkKey !== undefined
+        ? normalizeOpenLibraryWorkKey(patch.openLibraryWorkKey)
+        : existing.openLibraryWorkKey;
+    const nextWikidataQid =
+      patch.wikidataQid !== undefined
+        ? normalizeWikidataQid(patch.wikidataQid)
+        : existing.wikidataQid;
 
     const cleanedAuthors =
       patch.authors !== undefined
@@ -1128,42 +1172,96 @@ export function createAppStore(storage, deps = {}) {
     const nextStage = patch.readingStage || existing.readingStage;
     let nextAgeMin = existing.ageMin;
     let nextAgeMax = existing.ageMax;
-    if (patch.ageMin === null || patch.ageMax === null) {
+    let nextTargetAgeRange = existing.targetAgeRange;
+    if (patch.targetAgeRange === null || patch.ageMin === null || patch.ageMax === null) {
       nextAgeMin = undefined;
       nextAgeMax = undefined;
-    } else if (patch.ageMin !== undefined || patch.ageMax !== undefined) {
+      nextTargetAgeRange = undefined;
+    } else if (
+      patch.targetAgeRange !== undefined ||
+      patch.ageMin !== undefined ||
+      patch.ageMax !== undefined
+    ) {
       const resolvedMin =
-        patch.ageMin !== undefined
-          ? Math.max(0, Math.min(120, Math.trunc(Number(patch.ageMin) || 0)))
-          : existing.ageMin ?? 0;
+        patch.targetAgeRange?.min !== undefined
+          ? Math.max(0, Math.min(120, Math.trunc(Number(patch.targetAgeRange.min) || 0)))
+          : patch.ageMin !== undefined
+            ? Math.max(0, Math.min(120, Math.trunc(Number(patch.ageMin) || 0)))
+            : existing.ageMin ?? 0;
       const resolvedMax =
-        patch.ageMax !== undefined
-          ? Math.max(resolvedMin, Math.min(120, Math.trunc(Number(patch.ageMax) || resolvedMin)))
-          : Math.max(resolvedMin, existing.ageMax ?? resolvedMin);
-      nextAgeMin = resolvedMin;
-      nextAgeMax = resolvedMax;
+        patch.targetAgeRange?.max !== undefined
+          ? Math.max(resolvedMin, Math.min(120, Math.trunc(Number(patch.targetAgeRange.max) || resolvedMin)))
+          : patch.ageMax !== undefined
+            ? Math.max(resolvedMin, Math.min(120, Math.trunc(Number(patch.ageMax) || resolvedMin)))
+            : Math.max(resolvedMin, existing.ageMax ?? resolvedMin);
+      const synced = syncTargetAgeRange(
+        patch.targetAgeRange,
+        resolvedMin,
+        resolvedMax,
+        patch.targetAgeRange?.source ||
+          (patch.ageMin !== undefined || patch.ageMax !== undefined
+            ? 'manual'
+            : existing.targetAgeRange?.source || 'manual')
+      );
+      nextAgeMin = synced.ageMin;
+      nextAgeMax = synced.ageMax;
+      nextTargetAgeRange = synced.targetAgeRange;
     }
-    const nextCategories =
-      patch.categories !== undefined
-        ? cleanProviderCategories(patch.categories)
-        : existing.categories;
 
+    const rawSubjectsPatch = patch.subjects !== undefined ? patch.subjects : patch.categories;
+    const nextSubjects =
+      rawSubjectsPatch !== undefined
+        ? normalizeBookSubjectList(rawSubjectsPatch, 16)
+        : normalizeBookSubjectList(existing.subjects, 16);
+
+    const existingTagMap = new Map(
+      normalizeBookTags(existing.tags, { defaultSource: 'manual', maxTags: 30 }).map((t) => [
+        t.slug,
+        t,
+      ])
+    );
     const nextTags =
-      patch.tags !== undefined ? sanitizeTagList(patch.tags, 10) : existing.tags;
-    const newlyAddedPatchTags =
       patch.tags !== undefined
-        ? nextTags.filter((tag) => !existing.tags.includes(tag))
-        : [];
-    const nextTagOrigins = mergeTagOrigins(existing.tagOrigins, nextTags, {
-      manual: newlyAddedPatchTags,
-    });
+        ? normalizeBookTags(
+            patch.tags.map((item) => {
+              if (typeof item === 'string') {
+                const slug = normalizeTagSlugValue(item);
+                const existingStructured = existingTagMap.get(slug);
+                if (existingStructured) return existingStructured;
+                return normalizeBookTag(item, {
+                  defaultSource: 'manual',
+                  detail: 'user:edited',
+                  confidence: 'high',
+                });
+              }
+              return normalizeBookTag(item, { defaultSource: 'manual' });
+            }),
+            { defaultSource: 'manual', maxTags: 16 }
+          )
+        : normalizeBookTags(existing.tags, { defaultSource: 'rule', maxTags: 16 });
+
+    const nextSynopsis =
+      patch.synopsis !== undefined
+        ? cleanBookDescription(patch.synopsis || '') || undefined
+        : patch.description !== undefined
+          ? cleanBookDescription(patch.description || '') || undefined
+          : existing.synopsis;
+
+    const nextSeries =
+      patch.series !== undefined
+        ? normalizeBookSeries(patch.series, 'manual')
+        : patch.seriesName !== undefined
+          ? normalizeBookSeries(patch.seriesName, 'manual')
+          : existing.series;
 
     const nextReadingLevelHint = inferReadingLevelHint({
       readingStage: nextStage,
       format: nextFormat,
       pageCount: nextPages,
-      tags: nextTags,
-      textCorpus: nextTitle,
+      tags: getBookTagSlugs({ tags: nextTags }),
+      textCorpus: [nextTitle, nextSynopsis, getBookSeriesName({ series: nextSeries })]
+        .filter(Boolean)
+        .join(' '),
     });
 
     const nextCollectionStatus =
@@ -1218,20 +1316,12 @@ export function createAppStore(storage, deps = {}) {
       nextDominantColorMode = normalizeTintMode(state.settings?.dynamicCoverTintMode);
     }
 
-    const nextDescription =
-      patch.description !== undefined
-        ? cleanBookDescription(patch.description || '') || undefined
-        : existing.description;
     const nextDescriptionHighlights =
       patch.descriptionHighlights !== undefined
         ? Array.isArray(patch.descriptionHighlights) && patch.descriptionHighlights.length > 0
           ? patch.descriptionHighlights.map((/** @type {unknown} */ h) => String(h || '').trim()).filter(Boolean).slice(0, 5)
           : undefined
         : existing.descriptionHighlights;
-    const nextSeriesName =
-      patch.seriesName !== undefined
-        ? String(patch.seriesName || '').trim() || undefined
-        : existing.seriesName;
     const nextAverageRatingProvider =
       patch.averageRatingProvider !== undefined
         ? patch.averageRatingProvider || undefined
@@ -1333,28 +1423,31 @@ export function createAppStore(storage, deps = {}) {
       id: existing.id,
       isbn13: nextIsbn13,
       ...(nextIsbn10 ? { isbn10: nextIsbn10 } : {}),
+      ...(nextWorkKey ? { openLibraryWorkKey: nextWorkKey } : {}),
+      ...(nextWikidataQid ? { wikidataQid: nextWikidataQid } : {}),
       title: nextTitle,
+      ...(nextSubtitle ? { subtitle: nextSubtitle } : {}),
       authors: nextAuthors,
       ...(nextPubYear ? { publishedYear: nextPubYear } : {}),
       ...(nextPages ? { pageCount: nextPages } : {}),
       format: nextFormat,
+      ...(nextTargetAgeRange ? { targetAgeRange: nextTargetAgeRange } : {}),
       ...(typeof nextAgeMin === 'number' ? { ageMin: nextAgeMin } : {}),
       ...(typeof nextAgeMax === 'number' ? { ageMax: nextAgeMax } : {}),
       readingStage: nextStage,
       ...(nextReadingLevelHint ? { readingLevelHint: nextReadingLevelHint } : {}),
-      ...(nextCategories && nextCategories.length > 0 ? { categories: nextCategories } : {}),
+      subjects: nextSubjects,
       tags: nextTags,
-      ...(nextTagOrigins ? { tagOrigins: nextTagOrigins } : {}),
       ...(nextCollectionStatus ? { collectionStatus: nextCollectionStatus } : {}),
       ...(nextCondition ? { condition: nextCondition } : {}),
       ...(nextLoved !== undefined ? { loved: nextLoved } : {}),
       ...(nextOwners && nextOwners.length > 0 ? { owners: nextOwners } : {}),
       ...(nextCoverUrl ? { coverUrl: nextCoverUrl } : {}),
-      ...(nextDescription ? { description: nextDescription } : {}),
+      ...(nextSynopsis ? { synopsis: nextSynopsis } : {}),
       ...(nextDescriptionHighlights && nextDescriptionHighlights.length > 0
         ? { descriptionHighlights: nextDescriptionHighlights }
         : {}),
-      ...(nextSeriesName ? { seriesName: nextSeriesName } : {}),
+      ...(nextSeries ? { series: nextSeries } : {}),
       ...(nextDominantColor ? { dominantColor: nextDominantColor } : {}),
       ...(nextDominantColor && nextDominantColorSource
         ? { dominantColorSource: nextDominantColorSource }
@@ -1875,7 +1968,7 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Appends a single sanitized tag to an existing catalog book.
+   * Appends a single sanitized tag to an existing catalog book with manual provenance.
    * @param {string} bookId
    * @param {string} rawTag
    */
@@ -1886,19 +1979,24 @@ export function createAppStore(storage, deps = {}) {
     }
     const target = state.books.find((b) => b.id === bookId);
     if (!target) throw new Error('Book not found.');
-    if (target.tags.includes(clean)) {
+    const existingSlugs = getBookTagSlugs(target);
+    if (existingSlugs.includes(clean)) {
       notify(`Tag "${clean}" is already on "${target.title}".`, 'info');
       return target;
     }
 
-    const updatedTags = sanitizeTagList([clean, ...target.tags], 10);
-    const nextTagOrigins = mergeTagOrigins(target.tagOrigins, updatedTags, {
-      manual: [clean],
-    });
+    /** @type {import('../types/models.js').BookTag} */
+    const newTag = {
+      slug: clean,
+      label: humanizeTagSlug(clean),
+      source: 'manual',
+      detail: 'user:added',
+      confidence: 'high',
+    };
+    const updatedTags = mergeStructuredBookTags([newTag], target.tags, { maxTags: 16 });
     const updatedBook = {
       ...target,
       tags: updatedTags,
-      ...(nextTagOrigins ? { tagOrigins: nextTagOrigins } : {}),
     };
     await commit({
       ...state,
@@ -1909,21 +2007,18 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Removes a tag from an existing catalog book.
+   * Removes a tag from an existing catalog book by slug.
    * @param {string} bookId
    * @param {string} tagToRemove
    */
   async function removeBookTag(bookId, tagToRemove) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) return;
-    const nextTags = target.tags.filter((t) => t !== tagToRemove);
-    const nextTagOrigins = mergeTagOrigins(target.tagOrigins, nextTags);
+    const cleanRemove = normalizeTagSlugValue(tagToRemove);
+    const nextTags = normalizeBookTags(target.tags, { defaultSource: 'rule', maxTags: 20 }).filter(
+      (t) => t.slug !== cleanRemove
+    );
     const updatedBook = { ...target, tags: nextTags };
-    if (nextTagOrigins) {
-      updatedBook.tagOrigins = nextTagOrigins;
-    } else {
-      delete updatedBook.tagOrigins;
-    }
     await commit({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
@@ -1941,6 +2036,7 @@ export function createAppStore(storage, deps = {}) {
     const res = await tagging.enrichBook(
       {
         title: target.title,
+        ...(target.subtitle ? { subtitle: target.subtitle } : {}),
         authors: target.authors,
         isbn13: target.isbn13,
         format: target.format,
@@ -1953,7 +2049,10 @@ export function createAppStore(storage, deps = {}) {
         edition: target.edition,
         notes: target.notes,
         bookNotes: target.bookNotes,
-        summary: target.description,
+        synopsis: getBookSynopsis(target),
+        summary: getBookSynopsis(target),
+        subjects: getBookSubjects(target),
+        ...(target.series ? { series: target.series } : {}),
         tags: target.tags,
         usageContext: buildBookUsagePayload(target, state),
       },
@@ -1966,15 +2065,9 @@ export function createAppStore(storage, deps = {}) {
         ? [...target.sources, res.aiProvenance]
         : target.sources;
 
-    const nextTagOrigins = mergeTagOrigins(target.tagOrigins, res.tags, {
-      rules: res.ruleAddedTags,
-      ai: res.aiAddedTags,
-    });
-
     const updatedBook = {
       ...target,
       tags: res.tags,
-      ...(nextTagOrigins ? { tagOrigins: nextTagOrigins } : {}),
       ...(res.readingLevelHint ? { readingLevelHint: res.readingLevelHint } : {}),
       sources: nextSources,
     };
@@ -1985,9 +2078,10 @@ export function createAppStore(storage, deps = {}) {
     });
 
     const sourceLabel = res.usedAi ? `Local Rules + ${res.adapterId}` : 'Local Rules';
+    const addedLabels = res.addedTags.map((t) => t.slug).join(', ');
     notify(
       res.addedTags.length > 0
-        ? `Added ${res.addedTags.length} tag(s) (${res.addedTags.join(', ')}) via ${sourceLabel}.`
+        ? `Added ${res.addedTags.length} tag(s) (${addedLabels}) via ${sourceLabel}.`
         : `Verified tags & reading hint for "${target.title}" (${sourceLabel}).`,
       'success'
     );
@@ -2014,6 +2108,7 @@ export function createAppStore(storage, deps = {}) {
       const res = await tagging.enrichBook(
         {
           title: book.title,
+          ...(book.subtitle ? { subtitle: book.subtitle } : {}),
           authors: book.authors,
           isbn13: book.isbn13,
           format: book.format,
@@ -2026,7 +2121,10 @@ export function createAppStore(storage, deps = {}) {
           edition: book.edition,
           notes: book.notes,
           bookNotes: book.bookNotes,
-          summary: book.description,
+          synopsis: getBookSynopsis(book),
+          summary: getBookSynopsis(book),
+          subjects: getBookSubjects(book),
+          ...(book.series ? { series: book.series } : {}),
           tags: book.tags,
           usageContext: buildBookUsagePayload(book, state),
         },
@@ -2048,15 +2146,9 @@ export function createAppStore(storage, deps = {}) {
           ? [...book.sources, res.aiProvenance]
           : book.sources;
 
-      const nextTagOrigins = mergeTagOrigins(book.tagOrigins, res.tags, {
-        rules: res.ruleAddedTags,
-        ai: res.aiAddedTags,
-      });
-
       nextBooks.push({
         ...book,
         tags: res.tags,
-        ...(nextTagOrigins ? { tagOrigins: nextTagOrigins } : {}),
         ...(res.readingLevelHint ? { readingLevelHint: res.readingLevelHint } : {}),
         sources: nextSources,
       });
@@ -2075,36 +2167,279 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Action 1: Queries LLM for categorized (interactive format, developmental, concepts) + freeform tags.
+   * Returns the archived raw provider & Gemini payloads from `book_payloads` for a book.
    * @param {string} bookId
    */
-  async function queryCategorizedTagsForBook(bookId) {
-    const target = state.books.find((b) => b.id === bookId);
-    if (!target) throw new Error('Book not found.');
-    return queryBookCategorizedTags(target, state.settings);
+  async function getBookPayloadArchive(bookId) {
+    return storage.getBookPayload(bookId);
   }
 
   /**
-   * Applies user-approved or LLM tags & metadata to a catalog book.
+   * Offline recomputation of deterministic provider & rule tags from archived `book_payloads`
+   * for a single book without any external API requests, preserving `manual` and `gemini` tags.
    * @param {string} bookId
-   * @param {{ tags?: string[], readingStage?: import('../types/models.js').ReadingStage, readingLevelHint?: string, descriptionHighlights?: string[], seriesName?: string }} patch
+   */
+  async function recomputeBookRulesFromPayload(bookId) {
+    const target = state.books.find((b) => b.id === bookId);
+    if (!target) throw new Error('Book not found.');
+    const archive = await storage.getBookPayload(bookId);
+    const res = recomputeBookFromPayloads(target, archive, state.settings?.taggingRules, {
+      autoInferAgeRange: state.settings?.autoInferAgeRange === true,
+    });
+    await commit({
+      ...state,
+      books: state.books.map((b) => (b.id === bookId ? res.updatedBook : b)),
+    });
+    notify(
+      `Offline re-tag complete for "${target.title}" (+${res.addedCount} / -${res.removedRuleCount} rule tags).`,
+      'success'
+    );
+    return res;
+  }
+
+  /**
+   * Utility action: recomputes rule-based & deterministic provider tags across the entire
+   * library strictly offline from archived `book_payloads` while preserving `manual` and `gemini` tags.
+   */
+  async function recomputeLibraryRulesFromPayloads() {
+    if (state.books.length === 0) {
+      notify('Add books to your catalog first.', 'info');
+      return { updatedBooksCount: 0, addedRuleTagsCount: 0, removedRuleTagsCount: 0 };
+    }
+    const allPayloads = await storage.getAllBookPayloads();
+    const byBookId = new Map(allPayloads.map((p) => [p.bookId, p]));
+
+    let updatedBooksCount = 0;
+    let addedRuleTagsCount = 0;
+    let removedRuleTagsCount = 0;
+
+    /** @type {import('../types/models.js').Book[]} */
+    const nextBooks = [];
+
+    for (const book of state.books) {
+      const archive = byBookId.get(book.id) || null;
+      const res = recomputeBookFromPayloads(book, archive, state.settings?.taggingRules, {
+        autoInferAgeRange: state.settings?.autoInferAgeRange === true,
+      });
+      addedRuleTagsCount += res.addedCount;
+      removedRuleTagsCount += res.removedRuleCount;
+      if (JSON.stringify(res.updatedBook) !== JSON.stringify(book)) {
+        updatedBooksCount += 1;
+      }
+      nextBooks.push(res.updatedBook);
+    }
+
+    await commit({
+      ...state,
+      books: nextBooks,
+    });
+
+    notify(
+      `Offline library re-tag complete: ${updatedBooksCount} books updated (+${addedRuleTagsCount} / -${removedRuleTagsCount} rule tags, manual & Gemini preserved).`,
+      'success'
+    );
+    return { updatedBooksCount, addedRuleTagsCount, removedRuleTagsCount };
+  }
+
+  /**
+   * Fetches structured Wikidata (`series P179`, `genres P136`, `subjects P921`, `wikidataQid`)
+   * and Wikipedia REST summary extract + archives untouched JSON payloads in `book_payloads`.
+   * @param {string} bookId
+   * @param {{ enrichBookWithWikimedia: (bookInput: any) => Promise<any> }} catalogService
+   */
+  async function enrichBookFromWikimedia(bookId, catalogService) {
+    const target = state.books.find((b) => b.id === bookId);
+    if (!target) throw new Error('Book not found.');
+    if (!catalogService || typeof catalogService.enrichBookWithWikimedia !== 'function') {
+      throw new Error('Wikimedia catalog service is unavailable.');
+    }
+
+    const wikiRes = await catalogService.enrichBookWithWikimedia({
+      title: target.title,
+      authors: target.authors,
+      isbn13: target.isbn13,
+      openLibraryWorkKey: target.openLibraryWorkKey,
+      wikidataQid: target.wikidataQid,
+    });
+
+    const nextQid = normalizeWikidataQid(wikiRes.wikidataQid || target.wikidataQid);
+    const nextSeries =
+      wikiRes.series && (!target.series || (wikiRes.series.number !== undefined && target.series.number === undefined))
+        ? normalizeBookSeries(wikiRes.series)
+        : target.series;
+    const nextSubjects = normalizeBookSubjectList(
+      [...getBookSubjects(target), ...(wikiRes.subjects || [])],
+      16
+    );
+    const nextSynopsis =
+      wikiRes.synopsis && (!target.synopsis || target.synopsis.length < 140)
+        ? cleanBookDescription(wikiRes.synopsis) || target.synopsis
+        : target.synopsis;
+    const mergedTags = mergeStructuredBookTags(target.tags, wikiRes.tags || [], { maxTags: 16 });
+    const syncedAge = syncTargetAgeRange(
+      target.targetAgeRange || wikiRes.targetAgeRange,
+      target.ageMin ?? wikiRes.targetAgeRange?.min,
+      target.ageMax ?? wikiRes.targetAgeRange?.max
+    );
+
+    const nextSources = [...target.sources];
+    for (const incomingSrc of wikiRes.sources || []) {
+      const idx = nextSources.findIndex(
+        (s) => String(s?.provider || '').toLowerCase() === String(incomingSrc?.provider || '').toLowerCase()
+      );
+      if (idx >= 0) {
+        nextSources[idx] = { ...nextSources[idx], ...incomingSrc };
+      } else {
+        nextSources.push(incomingSrc);
+      }
+    }
+
+    /** @type {import('../types/models.js').Book} */
+    const updatedBook = {
+      ...target,
+      ...(nextQid ? { wikidataQid: nextQid } : {}),
+      ...(nextSeries ? { series: nextSeries } : {}),
+      ...(nextSynopsis ? { synopsis: nextSynopsis } : {}),
+      subjects: nextSubjects,
+      tags: mergedTags,
+      ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+      ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+      ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
+      sources: nextSources,
+    };
+
+    if (wikiRes.rawPayloads && state.settings.retainRawProviderPayloads !== false) {
+      await storage.saveBookPayload(bookId, wikiRes.rawPayloads);
+    }
+
+    await commit({
+      ...state,
+      books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
+    });
+
+    notify(
+      wikiRes.wikidataQid || wikiRes.wikipediaUrl || (wikiRes.tags && wikiRes.tags.length > 0)
+        ? `Enriched "${target.title}" from Wikipedia / Wikidata.`
+        : `No matching Wikipedia / Wikidata entry found for "${target.title}".`,
+      wikiRes.wikidataQid || wikiRes.wikipediaUrl ? 'success' : 'info'
+    );
+    return { book: updatedBook, wikiRes };
+  }
+
+  /**
+   * Queries IndexedDB `books` store via its indexed fields.
+   * @param {'by_isbn13' | 'by_isbn10' | 'by_openLibraryWorkKey' | 'by_wikidataQid' | 'by_seriesName' | 'by_collectionStatus' | 'by_subjects' | 'by_tagSlugs'} indexName
+   * @param {string} key
+   */
+  async function queryBooksByIndex(indexName, key) {
+    return storage.queryBooksByIndex(indexName, key);
+  }
+
+  /**
+   * Action 1: Queries LLM for categorized tags + optional synopsis/series/age guidance,
+   * strictly on demand and cached in `book_payloads` keyed by `GEMINI_ENRICHMENT_PROMPT_VERSION`.
+   * @param {string} bookId
+   * @param {{ forceRefresh?: boolean }} [options]
+   */
+  async function queryCategorizedTagsForBook(bookId, options = {}) {
+    const target = state.books.find((b) => b.id === bookId);
+    if (!target) throw new Error('Book not found.');
+
+    if (!options.forceRefresh) {
+      const archive = await storage.getBookPayload(bookId);
+      const cached = archive?.gemini?.byPromptVersion?.[GEMINI_ENRICHMENT_PROMPT_VERSION];
+      if (cached && cached.payload) {
+        const p = cached.payload;
+        return {
+          interactiveFormats: sanitizeTagList(Array.isArray(p.interactiveFormats) ? p.interactiveFormats : [], 6),
+          developmentalThemes: sanitizeTagList(Array.isArray(p.developmentalThemes) ? p.developmentalThemes : [], 6),
+          concepts: sanitizeTagList(Array.isArray(p.concepts) ? p.concepts : [], 6),
+          freeform: sanitizeTagList(Array.isArray(p.freeform) ? p.freeform : [], 6),
+          allTags: sanitizeTagList(Array.isArray(p.tags) ? p.tags : [], 12),
+          readingStage: typeof p.readingStage === 'string' ? p.readingStage : target.readingStage,
+          readingLevelHint: typeof p.readingLevelHint === 'string' ? p.readingLevelHint : '',
+          descriptionHighlights: Array.isArray(p.descriptionHighlights) ? p.descriptionHighlights : [],
+          seriesName: typeof p.seriesName === 'string' ? p.seriesName : '',
+          ...(p.seriesName
+            ? {
+                series: normalizeBookSeries(
+                  { name: p.seriesName, ...(p.seriesNumber != null ? { number: p.seriesNumber } : {}), source: 'gemini' },
+                  'gemini'
+                ),
+              }
+            : {}),
+          ...(typeof p.synopsis === 'string' && p.synopsis.trim() ? { synopsis: p.synopsis.trim() } : {}),
+          promptVersion: cached.promptVersion,
+          modelUsed: cached.model,
+          rawPayload: p,
+          fromCache: true,
+          cachedAt: cached.fetchedAt,
+        };
+      }
+    }
+
+    const res = await queryBookCategorizedTags(target, state.settings);
+    if (state.settings.retainRawProviderPayloads !== false) {
+      await storage.saveBookPayload(bookId, {
+        gemini: {
+          latestPromptVersion: GEMINI_ENRICHMENT_PROMPT_VERSION,
+          byPromptVersion: {
+            [GEMINI_ENRICHMENT_PROMPT_VERSION]: {
+              fetchedAt: new Date().toISOString(),
+              promptVersion: GEMINI_ENRICHMENT_PROMPT_VERSION,
+              model: res.modelUsed || state.settings.llmModel || 'gemini',
+              payload: {
+                ...(res.rawPayload || {}),
+                tags: res.allTags,
+              },
+            },
+          },
+        },
+      });
+    }
+    return {
+      ...res,
+      fromCache: false,
+    };
+  }
+
+  /**
+   * Applies user-approved or LLM tags & metadata to a catalog book with `'gemini'` provenance.
+   * Preserves all non-Gemini tags cleanly.
+   * @param {string} bookId
+   * @param {{
+   *   tags?: Array<import('../types/models.js').BookTag | string>,
+   *   readingStage?: import('../types/models.js').ReadingStage,
+   *   readingLevelHint?: string,
+   *   descriptionHighlights?: string[],
+   *   series?: import('../types/models.js').BookSeries | string,
+   *   seriesName?: string,
+   *   targetAgeRange?: import('../types/models.js').TargetAgeRange,
+   *   synopsis?: string
+   * }} patch
    */
   async function applyLlmTagsToBook(bookId, patch = {}) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) throw new Error('Book not found.');
-    const existingTags = Array.isArray(target.tags) ? target.tags : [];
-    const preservedNonAiTags = existingTags.filter(
-      (tag) => resolveBookTagOrigin(target, tag) !== 'ai'
+    const existingTags = normalizeBookTags(target.tags, { defaultSource: 'rule', maxTags: 24 });
+    const preservedNonAiTags = existingTags.filter((tag) => tag.source !== 'gemini');
+    const incomingGeminiTags = (patch.tags || existingTags)
+      .map((item) =>
+        typeof item === 'string'
+          ? normalizeBookTag(item, {
+              defaultSource: 'gemini',
+              detail: `gemini:${GEMINI_ENRICHMENT_PROMPT_VERSION}`,
+              confidence: 'high',
+            })
+          : normalizeBookTag(item, { defaultSource: 'gemini' })
+      )
+      .filter((/** @type {import('../types/models.js').BookTag | null} */ t) => Boolean(t));
+
+    const mergedTags = mergeStructuredBookTags(
+      preservedNonAiTags,
+      /** @type {import('../types/models.js').BookTag[]} */ (incomingGeminiTags),
+      { maxTags: 16, preferIncomingSameSource: true }
     );
-    const mergedTags = sanitizeTagList(
-      [...preservedNonAiTags, ...(patch.tags || existingTags)],
-      20
-    );
-    const existingSet = new Set(existingTags);
-    const aiAdded = mergedTags.filter((tag) => !existingSet.has(tag));
-    const nextTagOrigins = mergeTagOrigins(target.tagOrigins, mergedTags, {
-      ai: aiAdded,
-    });
     const aiProviderKey = `ai:${state.settings.llmProvider || 'gemini'}`;
     const hasAiProvider = target.sources.some(
       (s) => String(s?.provider || '').toLowerCase() === aiProviderKey.toLowerCase()
@@ -2113,17 +2448,28 @@ export function createAppStore(storage, deps = {}) {
       ? patch.descriptionHighlights.map((h) => String(h || '').trim()).filter(Boolean).slice(0, 5)
       : target.descriptionHighlights;
     const nextSeries =
-      typeof patch.seriesName === 'string' && patch.seriesName.trim()
-        ? patch.seriesName.trim()
-        : target.seriesName;
+      normalizeBookSeries(patch.series || patch.seriesName, 'gemini') || target.series;
+    const nextSynopsis =
+      typeof patch.synopsis === 'string' && patch.synopsis.trim() && (!target.synopsis || target.synopsis.length < 60)
+        ? cleanBookDescription(patch.synopsis)
+        : target.synopsis;
+    const syncedAge = syncTargetAgeRange(
+      patch.targetAgeRange || target.targetAgeRange,
+      patch.targetAgeRange?.min ?? target.ageMin,
+      patch.targetAgeRange?.max ?? target.ageMax
+    );
+
     const updatedBook = {
       ...target,
       tags: mergedTags,
-      ...(nextTagOrigins ? { tagOrigins: nextTagOrigins } : {}),
       ...(patch.readingStage ? { readingStage: patch.readingStage } : {}),
       ...(patch.readingLevelHint ? { readingLevelHint: patch.readingLevelHint } : {}),
       ...(nextHighlights && nextHighlights.length > 0 ? { descriptionHighlights: nextHighlights } : {}),
-      ...(nextSeries ? { seriesName: nextSeries } : {}),
+      ...(nextSeries ? { series: nextSeries } : {}),
+      ...(nextSynopsis ? { synopsis: nextSynopsis } : {}),
+      ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+      ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+      ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
       sources: hasAiProvider
         ? target.sources
         : [
@@ -2342,6 +2688,8 @@ export function createAppStore(storage, deps = {}) {
 
     /** @type {import('../types/models.js').Book[]} */
     const createdBooks = [];
+    /** @type {Array<{ bookId: string, rawPayloads: Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>> }>} */
+    const createdPayloads = [];
     const ruleOnlySettings = { ...state.settings, aiEnrichmentOptIn: false };
 
     for (const candidate of slice) {
@@ -2371,6 +2719,7 @@ export function createAppStore(storage, deps = {}) {
       const enriched = await tagging.enrichBook(
         {
           title: baseBook.title,
+          ...(baseBook.subtitle ? { subtitle: baseBook.subtitle } : {}),
           authors: baseBook.authors,
           isbn13: baseBook.isbn13,
           format: baseBook.format,
@@ -2380,25 +2729,29 @@ export function createAppStore(storage, deps = {}) {
           ageMax: baseBook.ageMax,
           readingStage: baseBook.readingStage,
           tags: baseBook.tags,
-          summary: candidate.summary || baseBook.description,
-          subjects: candidate.subjects,
+          synopsis: getBookSynopsis(candidate) || baseBook.synopsis,
+          summary: getBookSynopsis(candidate) || baseBook.synopsis,
+          subjects: baseBook.subjects,
+          ...(baseBook.series ? { series: baseBook.series } : {}),
         },
         ruleOnlySettings
       );
 
-      const tagOrigins = mergeTagOrigins(baseBook.tagOrigins, enriched.tags, {
-        rules: enriched.ruleAddedTags,
-      });
+      const syncedAge = syncTargetAgeRange(
+        baseBook.targetAgeRange,
+        enriched.ageMin,
+        enriched.ageMax
+      );
 
       /** @type {import('../types/models.js').Book} */
       const savedBook = {
         ...baseBook,
-        ...(typeof enriched.ageMin === 'number' ? { ageMin: enriched.ageMin } : {}),
-        ...(typeof enriched.ageMax === 'number' ? { ageMax: enriched.ageMax } : {}),
+        ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+        ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+        ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
         readingStage: enriched.readingStage,
         ...(enriched.readingLevelHint ? { readingLevelHint: enriched.readingLevelHint } : {}),
         tags: enriched.tags,
-        ...(tagOrigins ? { tagOrigins } : {}),
         collectionStatus: 'interested',
         discoveredAt: nowIso,
         ...(meta.query || candidate.discoveryQuery
@@ -2410,6 +2763,9 @@ export function createAppStore(storage, deps = {}) {
       };
 
       createdBooks.push(savedBook);
+      if (candidate.rawPayloads && state.settings.retainRawProviderPayloads !== false) {
+        createdPayloads.push({ bookId: savedBook.id, rawPayloads: candidate.rawPayloads });
+      }
       if (savedBook.isbn13) knownIsbns.add(savedBook.isbn13);
       if (savedBook.isbn10) knownIsbns.add(savedBook.isbn10);
       for (const s of savedBook.sources || []) {
@@ -2423,6 +2779,9 @@ export function createAppStore(storage, deps = {}) {
         ...state,
         books: [...state.books, ...createdBooks],
       });
+      for (const entry of createdPayloads) {
+        await storage.saveBookPayload(entry.bookId, entry.rawPayloads);
+      }
       scheduleVectorIndexing(createdBooks.slice(0, 25));
     }
 
@@ -2507,6 +2866,13 @@ export function createAppStore(storage, deps = {}) {
       ...state,
       books: [...state.books, createdDiscarded],
     });
+    if (
+      'rawPayloads' in bookOrCandidate &&
+      bookOrCandidate.rawPayloads &&
+      state.settings.retainRawProviderPayloads !== false
+    ) {
+      await storage.saveBookPayload(createdDiscarded.id, bookOrCandidate.rawPayloads);
+    }
     scheduleVectorIndexing([createdDiscarded]);
     notify(`Hid "${createdDiscarded.title}" from Discovery.`, 'info', {
       actionLabel: 'Undo',
@@ -2713,10 +3079,9 @@ export function createAppStore(storage, deps = {}) {
       );
 
       if (vote === 'like') {
-        for (const t of sample.tags || []) {
-          const cleanT = String(t || '').trim().toLowerCase();
-          if (cleanT && !['picture-book', 'board-book', 'early-reader', 'chapter-book'].includes(cleanT)) {
-            likedTagCounts.set(cleanT, (likedTagCounts.get(cleanT) || 0) + 1);
+        for (const t of getBookTagSlugs(sample)) {
+          if (t && !['picture-book', 'board-book', 'early-reader', 'chapter-book'].includes(t)) {
+            likedTagCounts.set(t, (likedTagCounts.get(t) || 0) + 1);
           }
         }
       }
@@ -2828,7 +3193,7 @@ export function createAppStore(storage, deps = {}) {
         ? /** @type {import('../types/models.js').ReadingStage} */ (rec.readingStage)
         : 'picture-book';
 
-    const tags = sanitizeTagList(
+    const slugList = sanitizeTagList(
       [
         ...(rec.category ? [rec.category] : []),
         ...(rec.gapFilled ? [rec.gapFilled] : []),
@@ -2838,7 +3203,20 @@ export function createAppStore(storage, deps = {}) {
       6
     );
 
-    const tagOrigins = mergeTagOrigins(undefined, tags, { ai: tags });
+    const tags = normalizeBookTags(
+      slugList.map((slug) => ({
+        slug,
+        label: humanizeTagSlug(slug),
+        source: /** @type {const} */ ('gemini'),
+        detail: 'ai:recommendation',
+        confidence: /** @type {const} */ ('high'),
+      })),
+      { defaultSource: 'gemini', maxTags: 6 }
+    );
+
+    const ageMin = stage === 'board-toddler' ? 1 : stage === 'early-reader' ? 5 : 3;
+    const ageMax = stage === 'board-toddler' ? 3 : stage === 'early-reader' ? 8 : 7;
+    const syncedAge = syncTargetAgeRange(undefined, ageMin, ageMax, 'gemini');
 
     const nowIso = new Date().toISOString();
     /** @type {import('../types/models.js').Book} */
@@ -2848,12 +3226,13 @@ export function createAppStore(storage, deps = {}) {
       title: cleanTitle,
       authors: [cleanAuthor],
       format: stage === 'board-toddler' ? 'board-book' : 'hardcover',
-      ageMin: stage === 'board-toddler' ? 1 : stage === 'early-reader' ? 5 : 3,
-      ageMax: stage === 'board-toddler' ? 3 : stage === 'early-reader' ? 8 : 7,
+      ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+      ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+      ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
       readingStage: stage,
       readingLevelHint: rec.reason ? rec.reason.slice(0, 80) : '',
+      subjects: rec.category ? normalizeBookSubjectList([rec.category], 8) : [],
       tags,
-      ...(tagOrigins ? { tagOrigins } : {}),
       collectionStatus: 'wishlist',
       condition: 'good',
       loved: false,
@@ -2923,7 +3302,7 @@ export function createAppStore(storage, deps = {}) {
       const hasGoogle = b.sources.some(
         (s) => String(s?.provider || '').toLowerCase() === 'google-books'
       );
-      return !hasGoogle || !b.coverUrl || !b.pageCount || !b.publishedYear || !b.description;
+      return !hasGoogle || !b.coverUrl || !b.pageCount || !b.publishedYear || !b.synopsis;
     };
 
     const candidatesToSync = state.books.filter(needsCatalogSync);
@@ -3051,17 +3430,31 @@ export function createAppStore(storage, deps = {}) {
         addedCoversCount += 1;
       }
 
-      const candidateDescription = cleanBookDescription(matchedCandidate.summary || '');
-      const nextDescription = book.description || candidateDescription || undefined;
-      if (!book.description && nextDescription) {
+      const candidateSynopsis = cleanBookDescription(getBookSynopsis(matchedCandidate));
+      const nextSynopsis = book.synopsis || candidateSynopsis || undefined;
+      if (!book.synopsis && nextSynopsis) {
         addedDescriptionsCount += 1;
       }
 
       const nextLanguage =
         normalizeBookLanguage(book.language) || normalizeBookLanguage(matchedCandidate.language);
       const nextPublisher = book.publisher || matchedCandidate.publisher;
-      const nextSeriesName =
-        book.seriesName || matchedCandidate.seriesName || extractSeriesNameFromTitle(book.title) || undefined;
+      const nextWorkKey = normalizeOpenLibraryWorkKey(
+        book.openLibraryWorkKey || matchedCandidate.openLibraryWorkKey
+      );
+      const nextWikidataQid = normalizeWikidataQid(
+        book.wikidataQid || matchedCandidate.wikidataQid
+      );
+      const nextSubtitle = book.subtitle || matchedCandidate.subtitle;
+      const nextSeries =
+        book.series && book.series.number !== undefined
+          ? book.series
+          : normalizeBookSeries(
+              matchedCandidate.series ||
+                book.series ||
+                extractSeriesNameFromTitle(book.title),
+              matchedCandidate.series?.source || 'rule'
+            ) || book.series;
       const nextDimensions = book.dimensions || matchedCandidate.dimensions;
       const nextAverageRating = book.averageRating ?? matchedCandidate.averageRating;
       const nextRatingsCount = book.ratingsCount ?? matchedCandidate.ratingsCount;
@@ -3073,10 +3466,17 @@ export function createAppStore(storage, deps = {}) {
       const nextListPriceAmount = book.listPriceAmount ?? matchedCandidate.listPriceAmount;
       const nextListPriceCurrency = book.listPriceCurrency || matchedCandidate.listPriceCurrency;
 
-      const combinedSeedTags = sanitizeTagList([...book.tags, ...matchedCandidate.tags], 10);
+      const mergedSubjects = normalizeBookSubjectList(
+        [...getBookSubjects(book), ...getBookSubjects(matchedCandidate)],
+        16
+      );
+      const combinedSeedTags = mergeStructuredBookTags(book.tags, matchedCandidate.tags, {
+        maxTags: 16,
+      });
       const enriched = await tagging.enrichBook(
         {
           title: book.title,
+          ...(nextSubtitle ? { subtitle: nextSubtitle } : {}),
           authors: nextAuthors,
           isbn13: nextIsbn13,
           format: book.format,
@@ -3086,36 +3486,31 @@ export function createAppStore(storage, deps = {}) {
           ageMax: book.ageMax,
           readingStage: book.readingStage,
           tags: combinedSeedTags,
-          summary: candidateDescription || nextDescription,
-          subjects: matchedCandidate.subjects,
+          synopsis: candidateSynopsis || nextSynopsis,
+          summary: candidateSynopsis || nextSynopsis,
+          subjects: mergedSubjects,
+          ...(nextSeries ? { series: nextSeries } : {}),
         },
         state.settings,
         { preserveExplicitAgeAndStage: true }
       );
-      const nextTags = sanitizeTagList([...book.tags, ...enriched.tags], 10);
-      const candidateProviderTags = matchedCandidate.tags.filter(
-        (t) => matchedCandidate.tagOrigins?.[t] === 'provider'
-      );
-      const candidateRuleTags = matchedCandidate.tags.filter(
-        (t) => matchedCandidate.tagOrigins?.[t] === 'rules'
-      );
-      const nextTagOrigins = mergeTagOrigins(book.tagOrigins, nextTags, {
-        provider: candidateProviderTags,
-        rules: [...candidateRuleTags, ...(enriched.ruleAddedTags || [])],
-        ai: enriched.aiAddedTags,
-      });
+      const nextTags = mergeStructuredBookTags(combinedSeedTags, enriched.tags, { maxTags: 16 });
       const nextReadingLevelHint =
         book.readingLevelHint ||
         enriched.readingLevelHint ||
         matchedCandidate.readingLevelHint;
+      const syncedAge = syncTargetAgeRange(
+        book.targetAgeRange || matchedCandidate.targetAgeRange,
+        book.ageMin ?? matchedCandidate.ageMin,
+        book.ageMax ?? matchedCandidate.ageMax
+      );
 
-      // Merge & deduplicate provider sources cleanly
+      // Merge & deduplicate provider sources cleanly (without retaining inline rawPayload)
       /** @type {Map<string, import('../types/models.js').ProviderSource>} */
       const sourceMap = new Map();
       /** @type {import('../types/models.js').ProviderSource[]} */
       const rawCombinedSources = [
         ...matchedCandidate.sources.map((src) => {
-          if (state.settings.retainRawProviderPayloads) return src;
           const { rawPayload: _omitted, ...cleanSrc } = src;
           return cleanSrc;
         }),
@@ -3152,25 +3547,23 @@ export function createAppStore(storage, deps = {}) {
         addedGoogleSourceCount += 1;
       }
 
-      const mergedCategories = cleanProviderCategories([
-        ...(book.categories || []),
-        ...(matchedCandidate.categories || matchedCandidate.subjects || []),
-      ]);
-
       /** @type {import('../types/models.js').Book} */
       const updatedBook = {
         ...book,
         isbn13: nextIsbn13,
         ...(nextIsbn10 ? { isbn10: nextIsbn10 } : {}),
+        ...(nextWorkKey ? { openLibraryWorkKey: nextWorkKey } : {}),
+        ...(nextWikidataQid ? { wikidataQid: nextWikidataQid } : {}),
+        ...(nextSubtitle ? { subtitle: nextSubtitle } : {}),
         authors: nextAuthors,
         ...(nextPublishedYear ? { publishedYear: nextPublishedYear } : {}),
         ...(nextPageCount ? { pageCount: nextPageCount } : {}),
         ...(nextCoverUrl ? { coverUrl: nextCoverUrl } : {}),
-        ...(nextDescription ? { description: nextDescription } : {}),
+        ...(nextSynopsis ? { synopsis: nextSynopsis } : {}),
         ...(nextDescriptionHighlights && nextDescriptionHighlights.length > 0
           ? { descriptionHighlights: nextDescriptionHighlights }
           : {}),
-        ...(nextSeriesName ? { seriesName: nextSeriesName } : {}),
+        ...(nextSeries ? { series: nextSeries } : {}),
         ...(nextLanguage ? { language: nextLanguage } : {}),
         ...(nextPublisher ? { publisher: nextPublisher } : {}),
         ...(nextDimensions ? { dimensions: nextDimensions } : {}),
@@ -3180,17 +3573,23 @@ export function createAppStore(storage, deps = {}) {
         ...(nextPreviewLink ? { previewLink: nextPreviewLink } : {}),
         ...(nextListPriceAmount !== undefined ? { listPriceAmount: nextListPriceAmount } : {}),
         ...(nextListPriceCurrency ? { listPriceCurrency: nextListPriceCurrency } : {}),
+        ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+        ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+        ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
         ...(coverWasAdded ? {} : book.dominantColor ? { dominantColor: book.dominantColor } : {}),
         ...(nextReadingLevelHint ? { readingLevelHint: nextReadingLevelHint } : {}),
-        ...(mergedCategories.length > 0 ? { categories: mergedCategories } : {}),
+        subjects: mergedSubjects,
         tags: nextTags,
-        ...(nextTagOrigins ? { tagOrigins: nextTagOrigins } : {}),
         sources: nextSources,
       };
       if (coverWasAdded) {
         delete updatedBook.dominantColor;
         delete updatedBook.dominantColorSwatches;
         delete updatedBook.dominantColorMode;
+      }
+
+      if (matchedCandidate.rawPayloads && state.settings.retainRawProviderPayloads !== false) {
+        await storage.saveBookPayload(book.id, matchedCandidate.rawPayloads);
       }
 
       const didChange = JSON.stringify(updatedBook) !== JSON.stringify(book);
@@ -3206,16 +3605,17 @@ export function createAppStore(storage, deps = {}) {
         books: nextBooks,
       });
       if (typeof setTimeout !== 'undefined' && typeof document !== 'undefined') {
-        setTimeout(() => {
+        const timer = setTimeout(() => {
           void backfillMissingCoverTints();
         }, 100);
+        /** @type {any} */ (timer)?.unref?.();
       }
     }
 
     const details = [
       addedGoogleSourceCount > 0 ? `${addedGoogleSourceCount} linked to Google Books` : '',
       addedCoversCount > 0 ? `${addedCoversCount} new cover(s)` : '',
-      addedDescriptionsCount > 0 ? `${addedDescriptionsCount} new description(s)` : '',
+      addedDescriptionsCount > 0 ? `${addedDescriptionsCount} new synopsis(es)` : '',
     ]
       .filter(Boolean)
       .join(', ');
@@ -3227,7 +3627,7 @@ export function createAppStore(storage, deps = {}) {
           }.`
         : checkedCount > 0
           ? `Checked ${checkedCount} ${checkedCount === 1 ? 'book' : 'books'} — library metadata is already up to date.`
-          : 'All library books already include Google Books metadata, covers, and descriptions.',
+          : 'All library books already include Google Books metadata, covers, and synopses.',
       updatedCount > 0 ? 'success' : 'info'
     );
 
@@ -3243,7 +3643,7 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Removes a book from catalog and cleans references in rotations.
+   * Removes a book from catalog, its archived raw payloads, and cleans references in rotations.
    * @param {string} bookId
    */
   async function deleteBook(bookId) {
@@ -3256,6 +3656,7 @@ export function createAppStore(storage, deps = {}) {
         }
       }
     }
+    await storage.deleteBookPayload(bookId);
     await commit({
       ...state,
       books: state.books.filter((b) => b.id !== bookId),
@@ -5584,11 +5985,12 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Wipes all local catalog, profile, rotation, and QA snapshot data back to a clean slate.
+   * Wipes all local catalog, profile, rotation, payload archive, and QA snapshot data back to a clean slate.
    */
   async function clearAllTestData() {
     clearQaUserSnapshot();
     clearAuxiliaryLocalStorageKeys();
+    await storage.clearBookPayloads();
     const clean = createEmptyOnboardingState({
       language: state.settings.language,
       theme: state.settings.theme,
@@ -5627,6 +6029,7 @@ export function createAppStore(storage, deps = {}) {
    * Resets local database back to starter sample seed data.
    */
   async function resetToSeedData() {
+    await storage.clearBookPayloads();
     const seeded = createSeedState();
     const now = new Date().toISOString();
     await commit({
@@ -5791,7 +6194,7 @@ export function createAppStore(storage, deps = {}) {
       ].filter((a) => a && a.toLowerCase() !== 'unknown author');
       const resolvedTags = [
         ...tags,
-        ...(targetBook?.tags || []),
+        ...getBookTagSlugs(targetBook),
       ].filter(Boolean);
 
       let likedBookIds = [...currentMem.likedBookIds];
@@ -6039,6 +6442,11 @@ export function createAppStore(storage, deps = {}) {
     removeBookTag,
     enrichSingleBook,
     enrichAllCatalogBooks,
+    getBookPayloadArchive,
+    recomputeBookRulesFromPayload,
+    recomputeLibraryRulesFromPayloads,
+    enrichBookFromWikimedia,
+    queryBooksByIndex,
     syncExistingCatalogMetadata,
     deleteBook,
     setRotationBookStatus,

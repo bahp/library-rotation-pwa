@@ -131,14 +131,96 @@
 
 /**
  * @typedef {Object} ProviderSource
- * @property {string} provider - Identifier such as 'manual', 'seed', 'google-books', 'open-library'
+ * @property {string} provider - Identifier such as 'manual', 'seed', 'google-books', 'open-library', 'wikidata', 'wikipedia', 'gemini'
  * @property {string} [externalId] - Provider-specific record ID
+ * @property {string} [workKey] - Normalized Open Library Work key (e.g. '/works/OL45804W')
+ * @property {string} [qid] - Normalized Wikidata entity QID (e.g. 'Q12345')
  * @property {string} fetchedAt - ISO-8601 timestamp
- * @property {Record<string, unknown>} [rawPayload] - Optional raw payload when debug capture is enabled
+ * @property {Record<string, unknown>} [rawPayload] - Optional transient raw payload during ingestion (archived into book_payloads store)
  */
 
 /**
- * @typedef {'provider' | 'ai' | 'rules' | 'manual'} TagOrigin
+ * @typedef {'rule' | 'openlibrary' | 'wikipedia' | 'wikidata' | 'gemini' | 'manual'} BookTagSource
+ */
+
+/**
+ * @typedef {'high' | 'medium'} BookTagConfidence
+ */
+
+/**
+ * Structured book tag with full source attribution & rule-debug detail.
+ * @typedef {Object} BookTag
+ * @property {string} slug - Canonical lowercase hyphenated slug
+ * @property {string} label - Human-friendly display label
+ * @property {BookTagSource} source - Authoritative source for this tag
+ * @property {string} [detail] - Rule ID + matched token + field, or upstream provider field
+ * @property {BookTagConfidence} [confidence] - Confidence tier ('high' | 'medium')
+ */
+
+/**
+ * @typedef {'manual' | 'openlibrary' | 'wikipedia' | 'wikidata' | 'google-books' | 'gemini' | 'rule' | 'seed'} BookMetadataSource
+ */
+
+/**
+ * Structured series metadata.
+ * @typedef {Object} BookSeries
+ * @property {string} name - Series / collection name
+ * @property {number | string} [number] - Book number / installment within the series
+ * @property {BookMetadataSource} [source] - Metadata source providing the series
+ */
+
+/**
+ * Structured target reading age guidance.
+ * @typedef {Object} TargetAgeRange
+ * @property {number} [min] - Minimum recommended age in years
+ * @property {number} [max] - Maximum recommended age in years
+ * @property {string} [label] - Human-readable label (e.g. 'Ages 3–6' or 'Grade 2–4')
+ * @property {BookMetadataSource} [source] - Source of age guidance
+ */
+
+/**
+ * Raw provider & Gemini payload archive entry persisted in IndexedDB `book_payloads`.
+ * @typedef {Object} BookPayloadArchive
+ * @property {string} bookId - Primary key referencing `books.id`
+ * @property {string} updatedAt - ISO-8601 timestamp
+ * @property {{
+ *   fetchedAt: string,
+ *   externalId?: string,
+ *   volume?: Record<string, any>,
+ *   searchItems?: Array<Record<string, any>>
+ * }} [googleBooks]
+ * @property {{
+ *   fetchedAt: string,
+ *   editionKey?: string,
+ *   workKey?: string,
+ *   edition?: Record<string, any>,
+ *   work?: Record<string, any>,
+ *   searchDoc?: Record<string, any>,
+ *   ratings?: Record<string, any>
+ * }} [openLibrary]
+ * @property {{
+ *   fetchedAt: string,
+ *   pageTitle?: string,
+ *   lang?: string,
+ *   url?: string,
+ *   summary?: Record<string, any>,
+ *   extract?: Record<string, any>
+ * }} [wikipedia]
+ * @property {{
+ *   fetchedAt: string,
+ *   qid?: string,
+ *   entity?: Record<string, any>,
+ *   search?: Record<string, any>
+ * }} [wikidata]
+ * @property {{
+ *   latestPromptVersion?: string,
+ *   byPromptVersion: Record<string, {
+ *     fetchedAt: string,
+ *     promptVersion: string,
+ *     model?: string,
+ *     payload: Record<string, any>
+ *   }>
+ * }} [gemini]
  */
 
 /**
@@ -164,32 +246,36 @@
  */
 
 /**
+ * Lean Core `Book` record persisted in IndexedDB `books` store.
  * @typedef {Object} Book
  * @property {string} id - Stable internal UUID/slug
  * @property {string} isbn13 - Normalized 13-digit ISBN (or empty string if unnumbered vintage book)
  * @property {string} [isbn10] - Optional 10-digit ISBN
+ * @property {string} [openLibraryWorkKey] - Normalized Open Library Work key (e.g. '/works/OL45804W')
+ * @property {string} [wikidataQid] - Normalized Wikidata QID (e.g. 'Q12345')
  * @property {string} title - Book title
+ * @property {string} [subtitle] - Optional book subtitle
  * @property {string[]} authors - List of author names
  * @property {number} [publishedYear] - Publication year
  * @property {number} [pageCount] - Page count
  * @property {BookFormat} format - Physical binding format
- * @property {number} [ageMin] - Optional minimum recommended age in years
- * @property {number} [ageMax] - Optional maximum recommended age in years
+ * @property {number} [ageMin] - Minimum recommended age in years (synced with targetAgeRange.min)
+ * @property {number} [ageMax] - Maximum recommended age in years (synced with targetAgeRange.max)
+ * @property {TargetAgeRange} [targetAgeRange] - Structured target age range with provenance
  * @property {ReadingStage} readingStage - Reading stage hint
  * @property {string} [readingLevelHint] - Human-readable reading complexity and read-aloud duration hint
- * @property {string[]} [categories] - Cleaned catalog categories/subjects supplied by metadata providers
- * @property {string[]} tags - Normalized lowercase topic/theme tags
- * @property {Record<string, TagOrigin>} [tagOrigins] - Provenance of each tag ('provider' | 'ai' | 'rules' | 'manual')
+ * @property {string[]} subjects - Normalized catalog subjects/categories from external providers
+ * @property {BookTag[]} tags - Structured topic/theme tags with provenance & confidence
  * @property {CollectionStatus} [collectionStatus] - Acquisition/shelf status ('owned' default, 'wishlist', 'interested', 'library')
  * @property {BookCondition} [condition] - Physical book condition ('good' default, 'torn', 'broken', 'retired')
  * @property {boolean} [loved] - Whether this book is marked as a family/child favorite
- * @property {string[]} [owners] - Assigned owners (ChildProfile IDs, 'shared', or custom labels like "Cousin Maya" / "Grandma's House")
+ * @property {string[]} [owners] - Assigned owners (ChildProfile IDs, 'shared', or custom labels)
  * @property {string} [coverUrl] - Optional verified cover image URL or data URL
- * @property {string} [description] - Optional book synopsis / publisher blurb for matching & reading context
- * @property {string[]} [descriptionHighlights] - Short takeaway bullet highlights summarizing the book description
- * @property {string} [seriesName] - Optional series or collection name when part of a series
+ * @property {string} [synopsis] - Prioritized book synopsis / description prose
+ * @property {string[]} [descriptionHighlights] - Short takeaway bullet highlights summarizing the book
+ * @property {BookSeries} [series] - Structured series membership (name, optional number, source)
  * @property {string} [dominantColor] - Optional #RRGGBB hex extracted from cover art for dynamic card tinting
- * @property {string[]} [dominantColorSwatches] - Pre-sampled #RRGGBB palette swatches for instant inspector swatches
+ * @property {string[]} [dominantColorSwatches] - Pre-sampled #RRGGBB palette swatches
  * @property {DynamicCoverTintMode} [dominantColorMode] - Extraction mode used when sampling dominantColor
  * @property {'auto' | 'manual'} [dominantColorSource] - Whether dominantColor was auto-extracted or manually chosen
  * @property {string} spineColor - Deterministic archival cloth palette key
@@ -198,7 +284,7 @@
  * @property {number} [rotationCount] - Total number of times placed on a rotation shelf
  * @property {Array<{ rotatedAt: string, rotationId?: string, profileId?: string }>} [rotationHistory] - Bounded log of most recent shelf activations
  * @property {string} [lastReadAt] - ISO-8601 timestamp when most recently marked read
- * @property {string} [language] - Normalized non-English language tag ('spanish', 'italian', etc.)
+ * @property {string} [language] - Normalized language tag ('english', 'spanish', etc.)
  * @property {string | Record<string, unknown>} [dimensions] - Optional physical book dimensions
  * @property {string} [edition] - Optional edition label (e.g. 'First edition', '20th Anniversary')
  * @property {number} [estimatedValue] - User-entered estimated value of this copy
@@ -208,7 +294,7 @@
  * @property {number} [averageRating] - Average rating from provider (e.g. 4.5)
  * @property {number} [ratingsCount] - Total number of ratings/votes
  * @property {'google-books' | 'open-library'} [averageRatingProvider] - Metadata source supplying community rating
- * @property {number} [editionCount] - Total editions known by provider (used for modern/popularity filtering)
+ * @property {number} [editionCount] - Total editions known by provider
  * @property {string} [publisher] - Publisher name
  * @property {string} [previewLink] - Preview URL
  * @property {string} [discoveredAt] - ISO-8601 timestamp when saved automatically from a discovery/search query
@@ -224,7 +310,7 @@
  * @property {BookAudioRecording[]} [recordings] - Family voice/reading audio clip metadata (blobs stored in IndexedDB)
  * @property {boolean} [needsScanReview] - True when newly scanned book awaits user verification
  * @property {string} [verifiedAt] - ISO-8601 timestamp when scan match was verified
- * @property {ProviderSource[]} sources - Metadata provenance list
+ * @property {ProviderSource[]} sources - Compact metadata provenance list (without raw JSON blobs)
  */
 
 /**
@@ -645,7 +731,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} updatedAt - Last state persistence ISO timestamp
  */
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 /**
  * Escapes unsafe characters before interpolating into HTML templates.
@@ -1401,35 +1487,493 @@ export function getBookUserRating(book, profileId) {
   return 0;
 }
 
-const VALID_TAG_ORIGINS = new Set(['provider', 'ai', 'rules', 'manual']);
+/** @type {Set<BookTagSource>} */
+export const VALID_BOOK_TAG_SOURCES = new Set([
+  'rule',
+  'openlibrary',
+  'wikipedia',
+  'wikidata',
+  'gemini',
+  'manual',
+]);
+
+/** @type {Record<BookTagSource, number>} */
+export const BOOK_TAG_SOURCE_PRIORITY = {
+  manual: 6,
+  gemini: 5,
+  wikidata: 4,
+  wikipedia: 3,
+  openlibrary: 2,
+  rule: 1,
+};
+
+const TAG_LABEL_OVERRIDES = new Map([
+  ['art-music', 'Art & Music'],
+  ['fairy-tales', 'Fairy Tales'],
+  ['lift-the-flap', 'Lift-the-Flap'],
+  ['touch-and-feel', 'Touch & Feel'],
+  ['pop-up', 'Pop-Up'],
+  ['read-aloud', 'Read-Aloud'],
+  ['stem', 'STEM'],
+  ['abc', 'ABC'],
+  ['valentines', "Valentine's"],
+  ['board-book', 'Board Book'],
+  ['picture-book', 'Picture Book'],
+  ['early-reader', 'Early Reader'],
+  ['chapter-book', 'Chapter Book'],
+  ['middle-grade', 'Middle Grade'],
+  ['teen-ya', 'Teen / YA'],
+]);
 
 /**
- * Resolves the provenance origin (`'provider' | 'ai' | 'rules' | 'manual'`) for a book's tag,
- * falling back cleanly for legacy/seed records based on `book.sources`.
- *
- * @param {Pick<Book, 'tagOrigins' | 'sources'> | null | undefined} book
- * @param {string} tag
- * @returns {TagOrigin}
+ * Normalizes a raw tag label/slug to a canonical lowercase ASCII hyphenated slug.
+ * @param {unknown} raw
+ * @returns {string}
  */
-export function resolveBookTagOrigin(book, tag) {
-  const explicit = book?.tagOrigins?.[tag];
-  if (explicit && VALID_TAG_ORIGINS.has(explicit)) {
-    return explicit;
+export function normalizeTagSlugValue(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 32);
+}
+
+/**
+ * Converts a lowercase slug into a crisp human-readable label.
+ * @param {string} slug
+ * @returns {string}
+ */
+export function humanizeTagSlug(slug) {
+  const clean = normalizeTagSlugValue(slug);
+  if (!clean) return '';
+  const override = TAG_LABEL_OVERRIDES.get(clean);
+  if (override) return override;
+  return clean
+    .split('-')
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+/**
+ * Maps legacy/provider source strings into canonical `BookTagSource`.
+ * @param {unknown} rawSource
+ * @returns {BookTagSource}
+ */
+export function normalizeBookTagSource(rawSource) {
+  const val = String(rawSource || '').trim().toLowerCase();
+  if (val === 'rule' || val === 'rules') return 'rule';
+  if (val === 'openlibrary' || val === 'open-library' || val === 'provider') return 'openlibrary';
+  if (val === 'wikipedia') return 'wikipedia';
+  if (val === 'wikidata') return 'wikidata';
+  if (val === 'gemini' || val === 'ai' || val.startsWith('ai:')) return 'gemini';
+  if (val === 'manual') return 'manual';
+  return 'rule';
+}
+
+/**
+ * Normalizes a single structured or string tag into a `BookTag`.
+ * @param {BookTag | string | unknown} raw
+ * @param {{ defaultSource?: BookTagSource, detail?: string, confidence?: BookTagConfidence }} [options]
+ * @returns {BookTag | null}
+ */
+export function normalizeBookTag(raw, options = {}) {
+  const defaultSource = options.defaultSource || 'rule';
+  if (typeof raw === 'string') {
+    const slug = normalizeTagSlugValue(raw);
+    if (!slug || slug.length < 2) return null;
+    return {
+      slug,
+      label: humanizeTagSlug(slug),
+      source: defaultSource,
+      ...(options.detail ? { detail: options.detail } : {}),
+      ...(options.confidence ? { confidence: options.confidence } : {}),
+    };
+  }
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = /** @type {Record<string, any>} */ (raw);
+  const slug = normalizeTagSlugValue(obj.slug || obj.label || '');
+  if (!slug || slug.length < 2) return null;
+  const labelRaw = typeof obj.label === 'string' && obj.label.trim() ? obj.label.trim().slice(0, 48) : '';
+  const source = obj.source ? normalizeBookTagSource(obj.source) : defaultSource;
+  const detail =
+    typeof obj.detail === 'string' && obj.detail.trim()
+      ? obj.detail.trim().slice(0, 140)
+      : options.detail;
+  const confidence =
+    obj.confidence === 'high' || obj.confidence === 'medium'
+      ? obj.confidence
+      : options.confidence;
+  return {
+    slug,
+    label: labelRaw || humanizeTagSlug(slug),
+    source,
+    ...(detail ? { detail } : {}),
+    ...(confidence ? { confidence } : {}),
+  };
+}
+
+/**
+ * Deduplicates and normalizes mixed `BookTag | string` inputs cleanly into `BookTag[]`.
+ * When duplicate slugs appear, keeps the higher-priority source (`manual > gemini > wikidata > wikipedia > openlibrary > rule`)
+ * and prefers high confidence + non-empty `detail`.
+ * @param {Iterable<BookTag | string | unknown> | null | undefined} rawTags
+ * @param {{ defaultSource?: BookTagSource, maxTags?: number }} [options]
+ * @returns {BookTag[]}
+ */
+export function normalizeBookTags(rawTags, options = {}) {
+  if (!rawTags) return [];
+  const defaultSource = options.defaultSource || 'rule';
+  const maxTags = typeof options.maxTags === 'number' && options.maxTags > 0 ? options.maxTags : 24;
+  /** @type {Map<string, BookTag>} */
+  const bySlug = new Map();
+
+  for (const item of rawTags) {
+    const normalized = normalizeBookTag(item, { defaultSource });
+    if (!normalized) continue;
+    const prev = bySlug.get(normalized.slug);
+    if (!prev) {
+      bySlug.set(normalized.slug, normalized);
+      continue;
+    }
+    const prevPrio = BOOK_TAG_SOURCE_PRIORITY[prev.source] || 0;
+    const nextPrio = BOOK_TAG_SOURCE_PRIORITY[normalized.source] || 0;
+    if (
+      nextPrio > prevPrio ||
+      (nextPrio === prevPrio && normalized.confidence === 'high' && prev.confidence !== 'high') ||
+      (nextPrio === prevPrio && Boolean(normalized.detail) && !prev.detail)
+    ) {
+      bySlug.set(normalized.slug, {
+        ...normalized,
+        detail: normalized.detail || prev.detail,
+        confidence: normalized.confidence || prev.confidence,
+      });
+    }
+  }
+
+  return Array.from(bySlug.values()).slice(0, maxTags);
+}
+
+/**
+ * Merges two tag arrays cleanly while preserving provenance, deduplicating by slug.
+ * @param {Array<BookTag | string> | null | undefined} existing
+ * @param {Array<BookTag | string> | null | undefined} incoming
+ * @param {{ maxTags?: number, preferIncomingSameSource?: boolean }} [options]
+ * @returns {BookTag[]}
+ */
+export function mergeStructuredBookTags(existing, incoming, options = {}) {
+  const maxTags = typeof options.maxTags === 'number' && options.maxTags > 0 ? options.maxTags : 20;
+  /** @type {Map<string, BookTag>} */
+  const bySlug = new Map();
+
+  for (const tag of normalizeBookTags(existing, { maxTags: 40 })) {
+    bySlug.set(tag.slug, tag);
+  }
+  for (const next of normalizeBookTags(incoming, { maxTags: 40 })) {
+    const prev = bySlug.get(next.slug);
+    if (!prev) {
+      bySlug.set(next.slug, next);
+      continue;
+    }
+    const prevPrio = BOOK_TAG_SOURCE_PRIORITY[prev.source] || 0;
+    const nextPrio = BOOK_TAG_SOURCE_PRIORITY[next.source] || 0;
+    if (
+      nextPrio > prevPrio ||
+      (nextPrio === prevPrio && options.preferIncomingSameSource) ||
+      (nextPrio === prevPrio && Boolean(next.detail) && !prev.detail)
+    ) {
+      bySlug.set(next.slug, {
+        ...next,
+        detail: next.detail || prev.detail,
+        confidence: next.confidence || prev.confidence,
+      });
+    }
+  }
+
+  return Array.from(bySlug.values()).slice(0, maxTags);
+}
+
+/**
+ * Extracts normalized slug strings from a Book or partial tag container.
+ * Accepts structured `BookTag[]` cleanly (and gracefully tolerates plain string arrays if encountered in drafts).
+ * @param {Pick<Book, 'tags'> | { tags?: Array<BookTag | string> } | null | undefined} book
+ * @returns {string[]}
+ */
+export function getBookTagSlugs(book) {
+  if (!book || !Array.isArray(book.tags)) return [];
+  /** @type {string[]} */
+  const slugs = [];
+  const seen = new Set();
+  for (const t of book.tags) {
+    const slug = typeof t === 'string' ? normalizeTagSlugValue(t) : normalizeTagSlugValue(t?.slug || '');
+    if (slug && !seen.has(slug)) {
+      seen.add(slug);
+      slugs.push(slug);
+    }
+  }
+  return slugs;
+}
+
+/**
+ * Returns true if the book contains a tag matching `slug`.
+ * @param {Pick<Book, 'tags'> | { tags?: Array<BookTag | string> } | null | undefined} book
+ * @param {string} slug
+ * @returns {boolean}
+ */
+export function hasBookTag(book, slug) {
+  const norm = normalizeTagSlugValue(slug);
+  if (!norm || !book || !Array.isArray(book.tags)) return false;
+  return book.tags.some((t) =>
+    typeof t === 'string' ? normalizeTagSlugValue(t) === norm : normalizeTagSlugValue(t?.slug) === norm
+  );
+}
+
+/**
+ * Finds the structured `BookTag` matching `slug` on a Book.
+ * @param {Pick<Book, 'tags'> | null | undefined} book
+ * @param {string} slug
+ * @returns {BookTag | undefined}
+ */
+export function findBookTag(book, slug) {
+  const norm = normalizeTagSlugValue(slug);
+  if (!norm || !book || !Array.isArray(book.tags)) return undefined;
+  return book.tags.find((t) => typeof t === 'object' && normalizeTagSlugValue(t?.slug) === norm);
+}
+
+/**
+ * Normalizes an Open Library Work key into `/works/OL...W`.
+ * @param {unknown} rawKey
+ * @returns {string | undefined}
+ */
+export function normalizeOpenLibraryWorkKey(rawKey) {
+  if (typeof rawKey !== 'string') return undefined;
+  const trimmed = rawKey.trim();
+  if (!trimmed) return undefined;
+  const match = /(OL\d+W)/i.exec(trimmed);
+  if (match && match[1]) {
+    return `/works/${match[1].toUpperCase()}`;
+  }
+  return undefined;
+}
+
+/**
+ * Normalizes a Wikidata QID into `Q<digits>`.
+ * @param {unknown} rawQid
+ * @returns {string | undefined}
+ */
+export function normalizeWikidataQid(rawQid) {
+  if (typeof rawQid !== 'string') return undefined;
+  const match = /\b(Q\d+)\b/i.exec(rawQid.trim());
+  return match && match[1] ? match[1].toUpperCase() : undefined;
+}
+
+/**
+ * Normalizes a structured `BookSeries` or legacy series string.
+ * @param {BookSeries | string | null | undefined} rawSeries
+ * @param {BookMetadataSource} [fallbackSource]
+ * @returns {BookSeries | undefined}
+ */
+export function normalizeBookSeries(rawSeries, fallbackSource) {
+  if (!rawSeries) return undefined;
+  if (typeof rawSeries === 'string') {
+    const clean = rawSeries.trim().slice(0, 100);
+    if (!clean) return undefined;
+    return {
+      name: clean,
+      ...(fallbackSource ? { source: fallbackSource } : {}),
+    };
+  }
+  if (typeof rawSeries !== 'object') return undefined;
+  const name = typeof rawSeries.name === 'string' ? rawSeries.name.trim().slice(0, 100) : '';
+  if (!name) return undefined;
+  let number;
+  if (typeof rawSeries.number === 'number' && Number.isFinite(rawSeries.number) && rawSeries.number > 0) {
+    number = rawSeries.number;
+  } else if (typeof rawSeries.number === 'string' && rawSeries.number.trim()) {
+    const trimmedNum = rawSeries.number.trim().slice(0, 16);
+    const parsedNum = Number(trimmedNum);
+    number = Number.isFinite(parsedNum) && /^\d+(?:\.\d+)?$/.test(trimmedNum) ? parsedNum : trimmedNum;
+  }
+  const source = rawSeries.source || fallbackSource;
+  return {
+    name,
+    ...(number !== undefined ? { number } : {}),
+    ...(source ? { source } : {}),
+  };
+}
+
+/**
+ * Returns the canonical series name for a Book or BookCandidate.
+ * @param {Pick<Book, 'series'> | { series?: BookSeries | string, seriesName?: string } | null | undefined} book
+ * @returns {string}
+ */
+export function getBookSeriesName(book) {
+  if (!book) return '';
+  if (typeof book.series === 'string' && book.series.trim()) {
+    return book.series.trim();
+  }
+  if (book.series && typeof book.series === 'object' && typeof book.series.name === 'string' && book.series.name.trim()) {
+    return book.series.name.trim();
+  }
+  if (typeof (/** @type {any} */ (book).seriesName) === 'string') {
+    return String(/** @type {any} */ (book).seriesName).trim();
+  }
+  return '';
+}
+
+/**
+ * Returns the optional series installment number for a Book.
+ * @param {Pick<Book, 'series'> | null | undefined} book
+ * @returns {number | string | undefined}
+ */
+export function getBookSeriesNumber(book) {
+  return book?.series?.number;
+}
+
+/**
+ * Formats a concise series label (`"Magic Tree House #1"` or `"Magic Tree House"`).
+ * @param {BookSeries | string | null | undefined} rawSeries
+ * @returns {string}
+ */
+export function formatBookSeriesLabel(rawSeries) {
+  const s = normalizeBookSeries(rawSeries);
+  if (!s) return '';
+  return s.number !== undefined ? `${s.name} #${s.number}` : s.name;
+}
+
+/**
+ * Returns the canonical synopsis prose for a Book or BookCandidate.
+ * @param {Pick<Book, 'synopsis'> | { synopsis?: string, description?: string, summary?: string } | null | undefined} book
+ * @returns {string}
+ */
+export function getBookSynopsis(book) {
+  if (!book) return '';
+  const anyBook = /** @type {any} */ (book);
+  const raw = anyBook.synopsis ?? anyBook.description ?? anyBook.summary ?? '';
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+/**
+ * Normalizes and deduplicates an array of catalog subject strings.
+ * @param {unknown} rawSubjects
+ * @param {number} [maxSubjects=16]
+ * @returns {string[]}
+ */
+export function normalizeBookSubjectList(rawSubjects, maxSubjects = 16) {
+  if (!Array.isArray(rawSubjects)) return [];
+  /** @type {string[]} */
+  const out = [];
+  const seen = new Set();
+  for (const item of rawSubjects) {
+    const clean = String(item || '').replace(/\s+/g, ' ').trim().slice(0, 72);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxSubjects) break;
+  }
+  return out;
+}
+
+/**
+ * Returns normalized catalog subjects from a Book or BookCandidate.
+ * @param {Pick<Book, 'subjects'> | { subjects?: string[], categories?: string[] } | null | undefined} book
+ * @returns {string[]}
+ */
+export function getBookSubjects(book) {
+  if (!book) return [];
+  const anyBook = /** @type {any} */ (book);
+  if (Array.isArray(anyBook.subjects)) return anyBook.subjects;
+  if (Array.isArray(anyBook.categories)) return anyBook.categories;
+  return [];
+}
+
+/**
+ * Synchronizes `targetAgeRange` with numeric `ageMin`/`ageMax`.
+ * @param {TargetAgeRange | null | undefined} rawRange
+ * @param {number | undefined} rawMin
+ * @param {number | undefined} rawMax
+ * @param {BookMetadataSource} [fallbackSource]
+ * @returns {{ targetAgeRange?: TargetAgeRange, ageMin?: number, ageMax?: number }}
+ */
+export function syncTargetAgeRange(rawRange, rawMin, rawMax, fallbackSource) {
+  const minCandidate =
+    typeof rawRange?.min === 'number' && Number.isFinite(rawRange.min)
+      ? Math.max(0, Math.round(rawRange.min))
+      : typeof rawMin === 'number' && Number.isFinite(rawMin)
+        ? Math.max(0, Math.round(rawMin))
+        : undefined;
+  const maxCandidateRaw =
+    typeof rawRange?.max === 'number' && Number.isFinite(rawRange.max)
+      ? Math.round(rawRange.max)
+      : typeof rawMax === 'number' && Number.isFinite(rawMax)
+        ? Math.round(rawMax)
+        : undefined;
+  const maxCandidate =
+    minCandidate !== undefined && maxCandidateRaw !== undefined
+      ? Math.max(minCandidate, Math.min(99, maxCandidateRaw))
+      : maxCandidateRaw !== undefined
+        ? Math.max(0, Math.min(99, maxCandidateRaw))
+        : undefined;
+
+  const explicitLabel =
+    typeof rawRange?.label === 'string' && rawRange.label.trim()
+      ? rawRange.label.trim().slice(0, 48)
+      : minCandidate !== undefined
+        ? formatBookAgeLabel(minCandidate, maxCandidate)
+        : undefined;
+
+  const source = rawRange?.source || fallbackSource;
+
+  if (minCandidate === undefined && maxCandidate === undefined && !explicitLabel) {
+    return {};
+  }
+
+  /** @type {TargetAgeRange} */
+  const targetAgeRange = {
+    ...(minCandidate !== undefined ? { min: minCandidate } : {}),
+    ...(maxCandidate !== undefined ? { max: maxCandidate } : {}),
+    ...(explicitLabel ? { label: explicitLabel } : {}),
+    ...(source ? { source } : {}),
+  };
+
+  return {
+    targetAgeRange,
+    ...(minCandidate !== undefined ? { ageMin: minCandidate } : {}),
+    ...(maxCandidate !== undefined ? { ageMax: maxCandidate } : {}),
+  };
+}
+
+/**
+ * Resolves provenance of a tag on a Book, supporting structured `BookTag[]`.
+ * @param {Pick<Book, 'tags' | 'sources'> | null | undefined} book
+ * @param {string} slug
+ * @returns {BookTagSource}
+ */
+export function resolveBookTagSource(book, slug) {
+  const found = findBookTag(book, slug);
+  if (found && VALID_BOOK_TAG_SOURCES.has(found.source)) {
+    return found.source;
   }
   const sources = Array.isArray(book?.sources) ? book.sources : [];
   const providers = new Set(
     sources.map((s) => String(s?.provider || '').trim().toLowerCase()).filter(Boolean)
   );
-  if (providers.has('google-books') || providers.has('open-library')) {
-    return 'provider';
-  }
-  if (Array.from(providers).some((p) => p.startsWith('ai:'))) {
-    return 'ai';
-  }
-  if (providers.has('manual') && !providers.has('seed')) {
-    return 'manual';
-  }
-  return 'rules';
+  if (providers.has('open-library')) return 'openlibrary';
+  if (providers.has('wikidata')) return 'wikidata';
+  if (providers.has('wikipedia')) return 'wikipedia';
+  if (Array.from(providers).some((p) => p === 'gemini' || p.startsWith('ai:'))) return 'gemini';
+  if (providers.has('manual') && !providers.has('seed')) return 'manual';
+  return 'rule';
 }
+
 
 

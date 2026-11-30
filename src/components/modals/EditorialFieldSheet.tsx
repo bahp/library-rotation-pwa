@@ -6,6 +6,8 @@ import {
   formatBookLanguage,
   formatCollectionStatus,
   formatReadingStage,
+  getBookSynopsis,
+  getBookTagSlugs,
   normalizeBookLanguage,
   normalizeBookLanguageList,
   normalizeCollectionStatus,
@@ -226,7 +228,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
         setTextValue(formatBookDimensionsLabel(book.dimensions));
         break;
       case 'description':
-        setTextValue(book.description || '');
+        setTextValue(getBookSynopsis(book) || '');
         break;
       default:
         setTextValue('');
@@ -245,12 +247,14 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
     return () => window.clearTimeout(focusTimer);
   }, [field, book, currentYear]);
 
+  const tagSlugs = useMemo(() => getBookTagSlugs(book), [book]);
+
   const filteredGenreRows = useMemo(() => {
     const q = genreSearch.trim().toLowerCase();
     const combined = Array.from(
       new Set([
         ...POPULAR_GENRE_PILLS,
-        ...book.tags.map((tag) =>
+        ...tagSlugs.map((tag) =>
           tag
             .split('-')
             .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -260,7 +264,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
     );
     if (!q) return combined;
     return combined.filter((g) => g.toLowerCase().includes(q));
-  }, [genreSearch, book.tags]);
+  }, [genreSearch, tagSlugs]);
 
   const filteredPublishers = useMemo(() => {
     const q = publisherQuery.trim().toLowerCase();
@@ -337,7 +341,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
         await commitAndClose({ dimensions: textValue.trim() });
         return;
       case 'description':
-        await commitAndClose({ description: textValue.trim() || null });
+        await commitAndClose({ synopsis: textValue.trim() || null });
         return;
       case 'pageCount': {
         const trimmed = textValue.trim();
@@ -465,7 +469,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
   const toggleGenreTag = async (label: string) => {
     const slug = normalizeTagSlug(label);
     if (!slug) return;
-    if (book.tags.includes(slug)) {
+    if (tagSlugs.includes(slug)) {
       await onRemoveTag(slug);
     } else {
       await onAddTag(slug);
@@ -540,7 +544,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {POPULAR_GENRE_PILLS.slice(0, 6).map((label) => {
-                      const active = book.tags.includes(normalizeTagSlug(label));
+                      const active = tagSlugs.includes(normalizeTagSlug(label));
                       return (
                         <button
                           key={label}
@@ -561,7 +565,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                   </div>
                 </div>
 
-                {genreSearch.trim() && !book.tags.includes(normalizeTagSlug(genreSearch)) && (
+                {genreSearch.trim() && !tagSlugs.includes(normalizeTagSlug(genreSearch)) && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -577,7 +581,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
 
                 <div className="space-y-1.5 pt-1">
                   {filteredGenreRows.map((label) => {
-                    const active = book.tags.includes(normalizeTagSlug(label));
+                    const active = tagSlugs.includes(normalizeTagSlug(label));
                     return (
                       <button
                         key={label}

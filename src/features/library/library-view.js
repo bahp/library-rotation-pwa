@@ -27,6 +27,9 @@ import {
   formatBookBinding,
   formatBookCondition,
   formatCollectionStatus,
+  getBookSeriesName,
+  getBookSubjects,
+  getBookTagSlugs,
   isBookRotatable,
   normalizeBookCondition,
   normalizeCollectionStatus,
@@ -611,8 +614,7 @@ export function renderLibraryView({ state, uiState, referenceDate = new Date() }
         customOwnerMap.set(lower, rawOwner);
       }
     }
-    for (const rawTag of book.tags || []) {
-      const tag = String(rawTag || '').trim().toLowerCase();
+    for (const tag of getBookTagSlugs(book)) {
       if (!tag) continue;
       themeCounts.set(tag, (themeCounts.get(tag) || 0) + 1);
     }
@@ -666,7 +668,7 @@ export function renderLibraryView({ state, uiState, referenceDate = new Date() }
     }
 
     if (selectedThemesLower.size > 0) {
-      const bookTagsLower = (book.tags || []).map((t) => String(t).toLowerCase());
+      const bookTagsLower = getBookTagSlugs(book);
       const matchesAnyTheme = bookTagsLower.some((t) => selectedThemesLower.has(t));
       if (!matchesAnyTheme) return false;
     }
@@ -715,7 +717,9 @@ export function renderLibraryView({ state, uiState, referenceDate = new Date() }
       book.title,
       book.authors.join(' '),
       book.isbn13,
-      book.tags.join(' '),
+      getBookSeriesName(book),
+      getBookTagSlugs(book).join(' '),
+      getBookSubjects(book).join(' '),
       book.readingLevelHint || '',
       formatCollectionStatus(status),
       formatBookCondition(condition),

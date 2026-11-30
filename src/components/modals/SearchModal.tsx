@@ -10,7 +10,11 @@ import type { FoundBookIntakeOptions } from './FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { parseUnifiedCatalogQuery } from '../../features/scan/scan-shell-view.js';
-import { findMatchingLibraryBook } from '../../features/catalog/library-match.js';
+import {
+  filterPersonalLibraryMatches,
+  isPersonalLibraryBook,
+  matchOnlineCatalogEntry,
+} from '../../features/catalog/library-match.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import { createBarcodeDecoder } from '../../features/scan/barcode-decoder.js';
 import {
@@ -22,7 +26,8 @@ import { createOcrEngine } from '../../features/scan/ocr-engine.js';
 import {
   formatBookBinding,
   formatCollectionStatus,
-  normalizeCollectionStatus,
+  getBookSubjects,
+  getBookTagSlugs,
   normalizeIsbn,
 } from '../../types/models.js';
 import { AVATAR_TONES } from '../../config/index.js';
@@ -355,56 +360,46 @@ export const SearchModal: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [query, isSearchOpen, isOpenLibraryEnabled, configuredProviders, runOnlineSearch]);
 
-  // Live filter matching books in the user's library
+  // Live filter matching books in the user's personal library (excluding Discovery suggestions)
   const libraryMatches = useMemo(() => {
-    const trimmed = query.trim().toLowerCase();
-    if (!trimmed) return [];
-    const digitsOnly = trimmed.replace(/[^0-9x]/g, '');
-
-    return state.books
-      .filter((book) => {
-        if (book.title.toLowerCase().includes(trimmed)) return true;
-        if (book.authors.some((a) => a.toLowerCase().includes(trimmed))) return true;
-        if (book.tags && book.tags.some((tag) => tag.toLowerCase().includes(trimmed))) return true;
-        if (book.publisher && book.publisher.toLowerCase().includes(trimmed)) return true;
-        if (digitsOnly.length >= 4) {
-          if (book.isbn13 && book.isbn13.toLowerCase().includes(digitsOnly)) return true;
-          if (book.isbn10 && book.isbn10.toLowerCase().includes(digitsOnly)) return true;
-        }
-        return false;
-      })
-      .slice(0, 6);
-  }, [query, state.books]);
+    return filterPersonalLibraryMatches(state.books, query, {
+      activeProfileId: activeProfile?.id,
+      limit: 6,
+    });
+  }, [query, state.books, activeProfile?.id]);
 
   const onlineMatchEntries = useMemo(() => {
-    return onlineCandidates.map((candidate) => ({
-      candidate,
-      matchedBook: findMatchingLibraryBook(candidate, state.books),
-    }));
-  }, [onlineCandidates, state.books]);
+    return onlineCandidates.map((candidate) =>
+      matchOnlineCatalogEntry(candidate, state.books, activeProfile?.id)
+    );
+  }, [onlineCandidates, state.books, activeProfile?.id]);
 
   const visibleOnlineEntries = useMemo(() => {
     if (!hideOwnedOnline) return onlineMatchEntries;
-    return onlineMatchEntries.filter((entry) => !entry.matchedBook);
+    return onlineMatchEntries.filter((entry) => !entry.isInPersonalLibrary);
   }, [onlineMatchEntries, hideOwnedOnline]);
 
   const hiddenOwnedCount = onlineMatchEntries.length - visibleOnlineEntries.length;
 
-  // Count books per popular category for helpful subtle context
+  // Count personal library books per popular category for helpful subtle context
   const categoryMatchCounts = useMemo(() => {
     const counts: Record<string, number> = {};
+    const personalBooks = state.books.filter((b) =>
+      isPersonalLibraryBook(b, activeProfile?.id)
+    );
     for (const cat of POPULAR_CATEGORIES) {
       const q = cat.query.toLowerCase();
-      counts[cat.id] = state.books.filter((book) => {
+      counts[cat.id] = personalBooks.filter((book) => {
         if (book.title.toLowerCase().includes(q)) return true;
-        if (book.tags && book.tags.some((t) => t.toLowerCase().includes(q))) return true;
+        if (getBookTagSlugs(book).some((slug) => slug.includes(q))) return true;
+        if (getBookSubjects(book).some((s) => s.toLowerCase().includes(q))) return true;
         if (cat.id === 'board-books' && book.format === 'board-book') return true;
         if (cat.id === 'picture-books' && book.readingStage === 'picture-book') return true;
         return false;
       }).length;
     }
     return counts;
-  }, [state.books]);
+  }, [state.books, activeProfile?.id]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -959,7 +954,7 @@ export const SearchModal: React.FC = () => {
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {onlineMatchEntries.some((e) => Boolean(e.matchedBook)) && (
+                      {onlineMatchEntries.some((e) => e.isInPersonalLibrary) && (
                         <button
                           type="button"
                           onClick={() => setHideOwnedOnline((v) => !v)}
@@ -1011,32 +1006,30 @@ export const SearchModal: React.FC = () => {
                       }}
                       className="rounded-2xl border backdrop-blur-md divide-y divide-edge-subtle/70 px-3.5 shadow-xs"
                     >
-                      {visibleOnlineEntries.map(({ candidate: cand, matchedBook }, idx) => {
-                        const pseudoBook = {
-                          ...cand,
-                          id: `search_cand_${idx}`,
-                          addedAt: '',
-                        };
-                        const matchedStatus = matchedBook
-                          ? normalizeCollectionStatus(matchedBook.collectionStatus)
-                          : null;
-                        const matchedBadgeLabel =
-                          matchedStatus === 'wishlist'
-                            ? 'Wishlist'
-                            : matchedStatus === 'library'
-                              ? 'Loan'
-                              : matchedStatus === 'interested'
-                                ? 'Discovery'
-                                : 'In Library';
-                        const openEntry = () => {
-                          recordRecentSearch(trimmedQuery);
-                          if (matchedBook) {
-                            closeSearch();
-                            setInspectedBookId(matchedBook.id);
-                          } else {
-                            setFoundCandidate(cand);
-                          }
-                        };
+                      {visibleOnlineEntries.map(
+                        ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
+                          const pseudoBook = {
+                            ...cand,
+                            id: `search_cand_${idx}`,
+                            addedAt: '',
+                          };
+                          const matchedBadgeLabel =
+                            matchedStatus === 'wishlist'
+                              ? 'Wishlist'
+                              : matchedStatus === 'library'
+                                ? 'Loan'
+                                : matchedStatus === 'interested'
+                                  ? 'Discovery'
+                                  : 'In Library';
+                          const openEntry = () => {
+                            recordRecentSearch(trimmedQuery);
+                            if (isInPersonalLibrary && matchedBook) {
+                              closeSearch();
+                              setInspectedBookId(matchedBook.id);
+                            } else {
+                              setFoundCandidate(cand);
+                            }
+                          };
 
                         return (
                           <article
@@ -1105,7 +1098,7 @@ export const SearchModal: React.FC = () => {
                               </div>
                             </button>
 
-                            {matchedBook ? (
+                            {isInPersonalLibrary ? (
                               <button
                                 type="button"
                                 onClick={openEntry}

@@ -162,10 +162,10 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                         <div className="flex gap-1 mt-1 truncate">
                           {book.tags.slice(0, 3).map((t) => (
                             <span
-                              key={t}
+                              key={t.slug}
                               className="text-[10px] px-1.5 py-0.5 rounded-md bg-surface-elevated border border-edge-subtle text-ink-secondary"
                             >
-                              #{t}
+                              #{t.slug}
                             </span>
                           ))}
                         </div>

@@ -20,6 +20,7 @@ import {
   formatBookLanguage,
   formatCollectionStatus,
   formatReadingStage,
+  getBookTagSlugs,
   getBookUserRating,
   isBookRotatable,
   normalizeBookCondition,
@@ -275,7 +276,7 @@ export function renderBookInspectorModal({
       >
         <input type="hidden" name="collectionStatus" value="${escapeHtml(currentStatus)}" />
         <input type="hidden" name="condition" value="${escapeHtml(currentCondition)}" />
-        <input type="hidden" name="tags" value="${escapeHtml(book.tags.join(', '))}" />
+        <input type="hidden" name="tags" value="${escapeHtml(getBookTagSlugs(book).join(', '))}" />
 
         <div class="flex items-center justify-between gap-2">
           <p class="text-xs font-bold text-forest-900 dark:text-white">
@@ -1135,10 +1136,10 @@ export function renderBookInspectorModal({
             </div>
 
             ${
-              book.tags.length > 0
+              getBookTagSlugs(book).length > 0
                 ? `
                   <div class="flex flex-wrap items-center gap-1.5">
-                    ${book.tags
+                    ${getBookTagSlugs(book)
                       .map(
                         (tag) => `
                           <button

@@ -7,7 +7,7 @@
  */
 
 import { DEFAULT_ROTATION_PRESETS } from '../../data/rotation-presets-config.js';
-import { createId, escapeHtml, isBookRotatable } from '../../types/models.js';
+import { createId, escapeHtml, getBookTagSlugs, isBookRotatable } from '../../types/models.js';
 import { renderIcon } from '../../ui/icons.js';
 import { sanitizeTagList } from '../tagging/rule-tagger.js';
 import { parseRotationObjective } from './rotation-engine.js';
@@ -487,7 +487,7 @@ export function countMatchingCatalogBooksForPreset(books, preset) {
 
   let thematicMatchCount = 0;
   for (const book of rotatable) {
-    const bookTags = (book.tags || []).map((t) => t.toLowerCase());
+    const bookTags = getBookTagSlugs(book);
     const hasTagHit = bookTags.some((t) => tagSet.has(t));
     const hay = `${book.title} ${bookTags.join(' ')}`.toLowerCase();
     const hasKeywordHit = Array.from(keywordSet).some((kw) => hay.includes(kw));

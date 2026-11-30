@@ -20,13 +20,15 @@ import {
   scoreSimilarBooksForAnchor,
 } from '../../../features/tagging/recommendations.js';
 import { scoreEligibleBooks } from '../../../features/rotations/rotation-engine.js';
-import type {
-  BookSimilarityWeights,
-  CustomTagRule,
-  MatchingWeightsConfig,
-  ProfileRecommendationWeights,
-  RotationScoringWeights,
-  TaggingRulesConfig,
+import {
+  getBookSubjects,
+  getBookSynopsis,
+  type BookSimilarityWeights,
+  type CustomTagRule,
+  type MatchingWeightsConfig,
+  type ProfileRecommendationWeights,
+  type RotationScoringWeights,
+  type TaggingRulesConfig,
 } from '../../../types/models.js';
 
 interface MatchingRulesSubViewProps {
@@ -248,8 +250,11 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
       return explainLocalTagMatches(
         {
           title: selected.title,
+          subtitle: selected.subtitle,
           authors: selected.authors,
-          summary: [selected.description || '', selected.notes || ''].filter(Boolean).join(' '),
+          series: selected.series,
+          subjects: getBookSubjects(selected),
+          synopsis: [getBookSynopsis(selected), selected.notes || ''].filter(Boolean).join(' '),
           format: selected.format,
           pageCount: selected.pageCount,
           language: selected.language,
@@ -260,7 +265,7 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
     return explainLocalTagMatches(
       {
         title: testerCustomTitle,
-        summary: testerCustomSummary,
+        synopsis: testerCustomSummary,
       },
       taggingRules
     );
@@ -446,7 +451,16 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
     store.notify('Restored default built-in tagging rules.', 'info');
   };
 
-  const handleRetagLibrary = async () => {
+  const handleRecomputeOfflineFromPayloads = async () => {
+    setIsRetagging(true);
+    try {
+      await store.recomputeLibraryRulesFromPayloads();
+    } finally {
+      setIsRetagging(false);
+    }
+  };
+
+  const handleRetagLibraryOnline = async () => {
     setIsRetagging(true);
     try {
       await store.enrichAllCatalogBooks();
@@ -838,13 +852,23 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => void handleRetagLibrary()}
+                onClick={() => void handleRecomputeOfflineFromPayloads()}
                 disabled={isRetagging}
                 data-action="retag-library-from-rules"
+                title="Recompute rule & deterministic provider tags strictly offline from stored book_payloads while preserving Manual and Gemini tags"
                 className="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 <Icon name="refresh" className={`w-3.5 h-3.5 ${isRetagging ? 'animate-spin' : ''}`} />
-                <span>{isRetagging ? 'Re-tagging…' : 'Re-Tag Library'}</span>
+                <span>{isRetagging ? 'Recomputing…' : 'Recompute Rules Offline'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRetagLibraryOnline()}
+                disabled={isRetagging}
+                title="Fetch fresh catalog metadata online and re-tag books"
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <span>Sync Online</span>
               </button>
             </div>
           </section>
@@ -964,13 +988,27 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
                   <p className="text-ink">
                     <span className="font-semibold text-ink-secondary">Output tags: </span>
                     <span className="font-mono text-primary">
-                      {testerExplanation.tags.join(', ') || 'none'}
+                      {testerExplanation.tagSlugs.join(', ') || 'none'}
                     </span>
                   </p>
                   <p className="text-[11px] text-ink-muted font-mono-tabular">
-                    Ages {testerExplanation.ageMin}–{testerExplanation.ageMax} · {testerExplanation.readingStage}
+                    {typeof testerExplanation.ageMin === 'number' &&
+                    typeof testerExplanation.ageMax === 'number'
+                      ? `Ages ${testerExplanation.ageMin}–${testerExplanation.ageMax} · `
+                      : ''}
+                    {testerExplanation.readingStage}
                   </p>
                 </div>
+
+                {Array.isArray(testerExplanation.strippedFluff) &&
+                  testerExplanation.strippedFluff.length > 0 && (
+                    <p className="text-[11px] text-ink-muted">
+                      Scrubbed promo fluff:{' '}
+                      <span className="font-mono">
+                        {testerExplanation.strippedFluff.join(' | ')}
+                      </span>
+                    </p>
+                  )}
               </div>
             )}
           </section>

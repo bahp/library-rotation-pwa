@@ -4,6 +4,8 @@
  */
 
 import { stripDiacritics } from '../tagging/rule-tagger.js';
+import { getBookTagSlugs, normalizeCollectionStatus } from '../../types/models.js';
+import { isBookDiscardedForProfile } from '../tagging/discovery-engine.js';
 
 /**
  * Normalizes a book title stem for loose deduplication against online catalog candidates.
@@ -32,6 +34,23 @@ function extractAuthorLastName(authors) {
   if (!first || first === 'unknown author' || first === 'unknown') return '';
   const parts = first.replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/);
   return parts[parts.length - 1] || '';
+}
+
+/**
+ * Checks whether a saved book belongs to the user's personal library
+ * (Owned, Loan, or Wishlist) rather than auto-saved Discovery ('interested') suggestions
+ * or discarded items.
+ *
+ * @param {import('../../types/models.js').Book | null | undefined} book
+ * @param {string | null | undefined} [activeProfileId]
+ * @returns {boolean}
+ */
+export function isPersonalLibraryBook(book, activeProfileId) {
+  if (!book) return false;
+  const status = normalizeCollectionStatus(book.collectionStatus);
+  if (status === 'interested') return false;
+  if (isBookDiscardedForProfile(book, activeProfileId)) return false;
+  return true;
 }
 
 /**
@@ -83,3 +102,84 @@ export function findMatchingLibraryBook(candidate, books) {
 
   return null;
 }
+
+/**
+ * Searches saved books that actually belong to the user's personal library
+ * (Owned, Loan, Wishlist), excluding Discovery ('interested') suggestions
+ * so queried external results never duplicate into "In Your Library".
+ *
+ * @param {import('../../types/models.js').Book[] | null | undefined} books
+ * @param {string} rawQuery
+ * @param {{ activeProfileId?: string | null, limit?: number }} [options]
+ * @returns {import('../../types/models.js').Book[]}
+ */
+export function filterPersonalLibraryMatches(books, rawQuery, options = {}) {
+  const trimmed = String(rawQuery || '').trim().toLowerCase();
+  if (!trimmed || !Array.isArray(books) || books.length === 0) return [];
+  const limit = Number.isFinite(options.limit) ? Number(options.limit) : 6;
+  const digitsOnly = trimmed.replace(/[^0-9x]/g, '');
+
+  return books
+    .filter((book) => {
+      if (!isPersonalLibraryBook(book, options.activeProfileId)) return false;
+      if (book.title && book.title.toLowerCase().includes(trimmed)) return true;
+      if (Array.isArray(book.authors) && book.authors.some((a) => a.toLowerCase().includes(trimmed))) {
+        return true;
+      }
+      if (getBookTagSlugs(book).some((slug) => slug.includes(trimmed))) {
+        return true;
+      }
+      if (book.publisher && book.publisher.toLowerCase().includes(trimmed)) return true;
+      if (digitsOnly.length >= 4) {
+        if (book.isbn13 && book.isbn13.toLowerCase().includes(digitsOnly)) return true;
+        if (book.isbn10 && book.isbn10.toLowerCase().includes(digitsOnly)) return true;
+      }
+      return false;
+    })
+    .slice(0, limit);
+}
+
+/**
+ * Classifies an online catalog candidate against the user's catalog.
+ * Prioritizes personal library books (Owned/Loan/Wishlist) over Discovery ('interested')
+ * entries, and treats Discovery-only matches as not yet owned (`isInPersonalLibrary: false`)
+ * while retaining `matchedStatus: 'interested'` so the Discovery badge still shows.
+ *
+ * @param {import('./normalizer.js').BookCandidate} candidate
+ * @param {import('../../types/models.js').Book[] | null | undefined} books
+ * @param {string | null | undefined} [activeProfileId]
+ */
+export function matchOnlineCatalogEntry(candidate, books, activeProfileId) {
+  if (!candidate || !Array.isArray(books) || books.length === 0) {
+    return {
+      candidate,
+      matchedBook: null,
+      matchedStatus: /** @type {import('../../types/models.js').CollectionStatus | null} */ (null),
+      isInPersonalLibrary: false,
+    };
+  }
+
+  const personalBooks = books.filter((b) => isPersonalLibraryBook(b, activeProfileId));
+  const personalMatch = findMatchingLibraryBook(candidate, personalBooks);
+  if (personalMatch) {
+    return {
+      candidate,
+      matchedBook: personalMatch,
+      matchedStatus: normalizeCollectionStatus(personalMatch.collectionStatus),
+      isInPersonalLibrary: true,
+    };
+  }
+
+  const discoveryMatch = findMatchingLibraryBook(candidate, books);
+  const discoveryStatus = discoveryMatch
+    ? normalizeCollectionStatus(discoveryMatch.collectionStatus)
+    : null;
+
+  return {
+    candidate,
+    matchedBook: discoveryMatch,
+    matchedStatus: discoveryStatus,
+    isInPersonalLibrary: false,
+  };
+}
+

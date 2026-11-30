@@ -37,6 +37,8 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
     readingLevelHint?: string;
     descriptionHighlights?: string[];
     seriesName?: string;
+    fromCache?: boolean;
+    promptVersion?: string;
   } | null>(null);
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
 
@@ -54,11 +56,11 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
 
   if (!isOpen || !book) return null;
 
-  const handleRunQuery = async (id: string) => {
+  const handleRunQuery = async (id: string, forceRefresh = false) => {
     setIsLoading(true);
     setError('');
     try {
-      const res = await store.queryCategorizedTagsForBook(id);
+      const res = await store.queryCategorizedTagsForBook(id, { forceRefresh });
       setTagResults(res);
       setSelectedTags(new Set(res.allTags || []));
     } catch (err) {
@@ -216,6 +218,21 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
             </div>
           ) : tagResults ? (
             <div className="space-y-4">
+              {tagResults.fromCache && (
+                <div className="p-2.5 rounded-lg bg-surface-subtle border border-edge flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-ink-secondary">
+                    Loaded cached Gemini enrichment
+                    {tagResults.promptVersion ? ` (${tagResults.promptVersion})` : ''}.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRunQuery(book.id, true)}
+                    className="font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              )}
               {tagResults.readingLevelHint && (
                 <div className="p-3 rounded-lg bg-secondary/12 border border-secondary/35">
                   <span className="font-semibold text-primary block mb-0.5">
@@ -307,10 +324,13 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
                   <div className="flex flex-wrap gap-1">
                     {book.tags.map((existingTag) => (
                       <span
-                        key={existingTag}
-                        className="px-2 py-0.5 rounded bg-surface border border-edge text-[11px] font-medium text-ink-secondary"
+                        key={existingTag.slug}
+                        className="px-2 py-0.5 rounded bg-surface border border-edge text-[11px] font-medium text-ink-secondary inline-flex items-center gap-1"
                       >
-                        #{existingTag}
+                        <span>#{existingTag.slug}</span>
+                        <span className="text-[9px] uppercase text-ink-muted">
+                          {existingTag.source}
+                        </span>
                       </span>
                     ))}
                   </div>

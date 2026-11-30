@@ -67,7 +67,11 @@ import {
   createDefaultDiscoverySettings,
   createDefaultMatchingWeights,
 } from '../src/config/defaults.js';
-import { formatBookAgeLabel } from '../src/types/models.js';
+import {
+  formatBookAgeLabel,
+  getBookTagSlugs,
+  normalizeBookTags,
+} from '../src/types/models.js';
 
 describe('Tagging, Taxonomy & Recommendations Suite', () => {
   it('rule-tagger extracts topics and filters noise', () => {
@@ -230,7 +234,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 5,
         readingStage: 'picture-book',
-        tags: ['trucks'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks']),
         spineColor: 'teal',
         collectionStatus: 'owned',
         condition: 'good',
@@ -247,7 +252,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['trucks', 'bedtime'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks', 'bedtime']),
         spineColor: 'amber',
         collectionStatus: 'owned',
         condition: 'good',
@@ -264,7 +270,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 5,
         readingStage: 'picture-book',
-        tags: ['trucks'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks']),
         spineColor: 'amber',
         collectionStatus: 'owned',
         condition: 'good',
@@ -280,7 +287,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 5,
         readingStage: 'picture-book',
-        tags: ['trucks', 'construction'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks', 'construction']),
         spineColor: 'rose',
         collectionStatus: 'owned',
         condition: 'good',
@@ -296,7 +304,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 5,
         readingStage: 'picture-book',
-        tags: ['trucks', 'bedtime'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks', 'bedtime']),
         spineColor: 'teal',
         collectionStatus: 'wishlist',
         condition: 'good',
@@ -312,7 +321,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 5,
         readingStage: 'picture-book',
-        tags: ['trucks', 'bedtime'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks', 'bedtime']),
         spineColor: 'indigo',
         collectionStatus: 'library',
         condition: 'good',
@@ -328,7 +338,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 3,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['animals', 'forest'],
+        subjects: [],
+        tags: normalizeBookTags(['animals', 'forest']),
         spineColor: 'sage',
         collectionStatus: 'owned',
         condition: 'good',
@@ -345,7 +356,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 3,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['animals', 'forest'],
+        subjects: [],
+        tags: normalizeBookTags(['animals', 'forest']),
         spineColor: 'sage',
         collectionStatus: 'owned',
         condition: 'good',
@@ -444,11 +456,12 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
     });
 
     assert.ok(updated);
-    assert.ok(updated.tags.includes('watercolor'));
-    assert.ok(updated.tags.includes('winter'));
-    assert.ok(updated.tags.includes('bedtime'));
-    assert.ok(updated.tags.includes('woodland'));
-    assert.ok(updated.tags.includes('friendship'));
+    const updatedSlugs = getBookTagSlugs(updated);
+    assert.ok(updatedSlugs.includes('watercolor'));
+    assert.ok(updatedSlugs.includes('winter'));
+    assert.ok(updatedSlugs.includes('bedtime'));
+    assert.ok(updatedSlugs.includes('woodland'));
+    assert.ok(updatedSlugs.includes('friendship'));
   });
 
   it('builds mood, dusty gems, re-read, author, language, seasonal, and wishlist shelves for Home discovery', () => {
@@ -483,8 +496,9 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['bedtime', 'calm'],
-        description: 'A soothing lullaby for sleepy woodland friends.',
+        subjects: [],
+        tags: normalizeBookTags(['bedtime', 'calm']),
+        synopsis: 'A soothing lullaby for sleepy woodland friends.',
         spineColor: 'indigo',
         collectionStatus: 'owned',
         condition: 'good',
@@ -504,7 +518,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['autumn', 'halloween'],
+        subjects: [],
+        tags: normalizeBookTags(['autumn', 'halloween']),
         spineColor: 'amber',
         collectionStatus: 'owned',
         condition: 'good',
@@ -523,7 +538,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 2,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['autumn', 'animals'],
+        subjects: [],
+        tags: normalizeBookTags(['autumn', 'animals']),
         spineColor: 'rose',
         collectionStatus: 'owned',
         condition: 'good',
@@ -544,7 +560,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 3,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['bedtime'],
+        subjects: [],
+        tags: normalizeBookTags(['bedtime']),
         spineColor: 'teal',
         collectionStatus: 'wishlist',
         condition: 'good',
@@ -623,10 +640,10 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
       ruleConfig
     );
 
-    assert.ok(explanation.tags.includes('bedtime'));
-    assert.ok(explanation.tags.includes('rainy-day'));
-    assert.equal(explanation.tags.includes('animals'), false);
-    assert.equal(explanation.tags.includes('publisher-imprint'), false);
+    assert.ok(explanation.tagSlugs.includes('bedtime'));
+    assert.ok(explanation.tagSlugs.includes('rainy-day'));
+    assert.equal(explanation.tagSlugs.includes('animals'), false);
+    assert.equal(explanation.tagSlugs.includes('publisher-imprint'), false);
 
     const disabledHit = explanation.ruleHits.find((h) => h.tag === 'animals');
     assert.equal(disabledHit?.enabled, false);
@@ -662,7 +679,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 3,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['trucks'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks']),
         spineColor: 'teal',
         collectionStatus: 'owned',
         condition: 'good',
@@ -679,7 +697,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 3,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['trains'],
+        subjects: [],
+        tags: normalizeBookTags(['trains']),
         spineColor: 'amber',
         collectionStatus: 'owned',
         condition: 'good',
@@ -696,7 +715,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         ageMin: 3,
         ageMax: 6,
         readingStage: 'picture-book',
-        tags: ['trucks', 'construction'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks', 'construction']),
         spineColor: 'terracotta',
         collectionStatus: 'owned',
         condition: 'good',
@@ -790,7 +810,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         authors: ['Vera Woods'],
         format: 'hardcover',
         readingStage: 'picture-book',
-        tags: ['animals', 'nature'],
+        subjects: [],
+        tags: normalizeBookTags(['animals', 'nature']),
         spineColor: 'teal',
         collectionStatus: 'owned',
         condition: 'good',
@@ -847,7 +868,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         authors: ['Clara Moon'],
         format: 'hardcover',
         readingStage: 'picture-book',
-        tags: ['bedtime', 'animals'],
+        subjects: [],
+        tags: normalizeBookTags(['bedtime', 'animals']),
         spineColor: 'teal',
         collectionStatus: 'owned',
         condition: 'good',
@@ -862,7 +884,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         authors: ['Disliked Author'],
         format: 'hardcover',
         readingStage: 'picture-book',
-        tags: ['loud-monsters'],
+        subjects: [],
+        tags: normalizeBookTags(['loud-monsters']),
         spineColor: 'amber',
         collectionStatus: 'interested',
         condition: 'good',
@@ -923,6 +946,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
           editionCount: 1,
           format: 'paperback',
           readingStage: 'picture-book',
+          subjects: [],
           tags: [],
           spineColor: 'teal',
           sources: [],
@@ -944,7 +968,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
           editionCount: 42,
           format: 'hardcover',
           readingStage: 'picture-book',
-          tags: ['bedtime'],
+          subjects: [],
+          tags: normalizeBookTags(['bedtime']),
           spineColor: 'teal',
           sources: [],
         },
@@ -965,7 +990,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         readingStage: 'picture-book',
         ageMin: 3,
         ageMax: 6,
-        tags: ['bedtime', 'animals'],
+        subjects: [],
+        tags: normalizeBookTags(['bedtime', 'animals']),
         spineColor: 'teal',
         collectionStatus: 'owned',
         condition: 'good',
@@ -980,7 +1006,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         authors: ['Rex Loud'],
         format: 'hardcover',
         readingStage: 'picture-book',
-        tags: ['racing'],
+        subjects: [],
+        tags: normalizeBookTags(['racing']),
         spineColor: 'amber',
         collectionStatus: 'interested',
         condition: 'good',
@@ -1003,12 +1030,13 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         editionCount: 12,
         averageRating: 4.9,
         coverUrl: 'https://example.com/woods.jpg',
-        summary: 'A cozy illustrated bedtime adventure with woodland animals winding down for sleep.',
+        synopsis: 'A cozy illustrated bedtime adventure with woodland animals winding down for sleep.',
         format: 'hardcover',
         readingStage: 'picture-book',
         ageMin: 3,
         ageMax: 6,
-        tags: ['bedtime', 'animals'],
+        subjects: [],
+        tags: normalizeBookTags(['bedtime', 'animals']),
         spineColor: 'teal',
         sources: [
           {
@@ -1024,10 +1052,11 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         title: 'Noisy Cars Night Race',
         authors: ['Rex Loud'],
         publishedYear: 2020,
-        summary: 'Fast racing cars making loud noise.',
+        synopsis: 'Fast racing cars making loud noise.',
         format: 'hardcover',
         readingStage: 'picture-book',
-        tags: ['racing'],
+        subjects: [],
+        tags: normalizeBookTags(['racing']),
         spineColor: 'amber',
         sources: [
           {
@@ -1045,7 +1074,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         publishedYear: 2016,
         format: /** @type {const} */ ('hardcover'),
         readingStage: /** @type {const} */ ('picture-book'),
-        tags: ['general'],
+        subjects: [],
+        tags: normalizeBookTags(['general']),
         spineColor: 'sage',
         sources: [
           {
@@ -1118,7 +1148,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
           authors: ownedBook.authors,
           format: 'hardcover',
           readingStage: 'picture-book',
-          tags: ['animals'],
+          subjects: [],
+          tags: normalizeBookTags(['animals']),
           spineColor: 'teal',
           sources: [
             {
@@ -1137,7 +1168,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
           publishedYear: 2024,
           format: 'hardcover',
           readingStage: 'picture-book',
-          tags: ['bedtime'],
+          subjects: [],
+          tags: normalizeBookTags(['bedtime']),
           spineColor: 'sage',
           sources: [
             {
@@ -1155,7 +1187,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
           authors: ['Clara Feather'],
           format: 'paperback',
           readingStage: 'picture-book',
-          tags: ['bedtime'],
+          subjects: [],
+          tags: normalizeBookTags(['bedtime']),
           spineColor: 'sage',
           sources: [
             {
@@ -1217,7 +1250,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         authors: ['Ana Moon'],
         format: 'hardcover',
         readingStage: 'picture-book',
-        tags: ['bedtime'],
+        subjects: [],
+        tags: normalizeBookTags(['bedtime']),
         spineColor: 'teal',
         collectionStatus: 'owned',
         condition: 'good',
@@ -1241,7 +1275,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         authors: ['Sam Builder'],
         format: 'hardcover',
         readingStage: 'picture-book',
-        tags: ['trucks'],
+        subjects: [],
+        tags: normalizeBookTags(['trucks']),
         spineColor: 'amber',
         collectionStatus: 'owned',
         condition: 'good',
@@ -1324,7 +1359,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
     const anchor = await store.addManualBook({
       isbn: '9780000012340',
       title: 'Questioneers: Rosie Revere, Engineer',
-      seriesName: 'The Questioneers',
+      series: { name: 'The Questioneers', source: 'manual' },
       authors: ['Andrea Beaty'],
       format: 'hardcover',
       readingStage: 'picture-book',
@@ -1341,16 +1376,17 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
           candidateKey: 'ol:/works/OL_Q2W',
           isbn13: '',
           title: 'Sofia Valdez, Future Prez',
-          seriesName: 'The Questioneers',
+          series: { name: 'The Questioneers', source: 'openlibrary' },
           authors: ['Andrea Beaty'],
           format: 'hardcover',
           ageMin: 4,
           ageMax: 8,
           readingStage: 'picture-book',
-          tags: ['stem'],
+          subjects: [],
+          tags: normalizeBookTags(['stem']),
           spineColor: 'teal',
           publishedYear: 2019,
-          summary: 'Curious young civic leader designs a community park project.',
+          synopsis: 'Curious young civic leader designs a community park project.',
           sources: [],
         },
         {
@@ -1362,10 +1398,11 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
           ageMin: 4,
           ageMax: 7,
           readingStage: 'picture-book',
-          tags: ['trucks'],
+          subjects: [],
+          tags: normalizeBookTags(['trucks']),
           spineColor: 'amber',
           publishedYear: 2020,
-          summary: 'Colorful construction trucks rolling down the highway.',
+          synopsis: 'Colorful construction trucks rolling down the highway.',
           sources: [],
         },
       ],
@@ -1469,7 +1506,8 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         authors: ['Mary Pope Osborne'],
         format: 'paperback',
         readingStage: 'early-reader',
-        tags: ['adventure'],
+        subjects: [],
+        tags: normalizeBookTags(['adventure']),
         spineColor: 'teal',
         collectionStatus: 'owned',
         condition: 'good',
@@ -1481,11 +1519,12 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
         id: 'bk_low_rated_series',
         isbn13: '9780000009002',
         title: 'Skip Series Book (Boring Series #1)',
-        seriesName: 'Boring Series',
+        series: { name: 'Boring Series', source: 'manual' },
         authors: ['Some Author'],
         format: 'paperback',
         readingStage: 'early-reader',
-        tags: ['adventure'],
+        subjects: [],
+        tags: normalizeBookTags(['adventure']),
         spineColor: 'amber',
         collectionStatus: 'owned',
         condition: 'good',

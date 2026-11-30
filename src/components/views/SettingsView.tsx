@@ -41,6 +41,9 @@ import {
 } from '../common/BookCoverCard.js';
 import type { SectionBookLayout } from '../common/BookSectionViewToggle.js';
 import {
+  getBookSynopsis,
+  getBookTagSlugs,
+  normalizeBookTags,
   type Book,
   type ThemePresetId,
   type BookDetailStyle,
@@ -392,7 +395,7 @@ export const SettingsView: React.FC = () => {
       const hasGoogle = b.sources.some(
         (s) => String(s?.provider || '').toLowerCase() === 'google-books'
       );
-      return !hasGoogle || !b.coverUrl || !b.pageCount || !b.publishedYear || !b.description;
+      return !hasGoogle || !b.coverUrl || !b.pageCount || !b.publishedYear || !getBookSynopsis(b);
     }).length;
   }, [state.books]);
 
@@ -927,9 +930,9 @@ export const SettingsView: React.FC = () => {
         ? `AI Adapter (${probe.adapterId})`
         : `Local Rules (${probe.fallbackReason || 'offline'})`;
       setLastAdapterTestReport(
-        `Sample probe ("The Snowy Day") -> Topics: ${probe.tags.join(', ')} · ${
-          probe.readingLevelHint
-        } · Engine: ${engineDesc}`
+        `Sample probe ("The Snowy Day") -> Topics: ${(
+          probe.tagSlugs || getBookTagSlugs({ tags: probe.tags })
+        ).join(', ')} · ${probe.readingLevelHint} · Engine: ${engineDesc}`
       );
     } catch (err) {
       setLastAdapterTestReport(err instanceof Error ? err.message : 'Pipeline test failed.');
@@ -1526,7 +1529,8 @@ export const SettingsView: React.FC = () => {
                             ageMin: 2,
                             ageMax: 6,
                             readingStage: 'picture-book',
-                            tags: ['winter', 'bedtime'],
+                            tags: normalizeBookTags(['winter', 'bedtime']),
+                            subjects: ['Winter', 'Bedtime'],
                             collectionStatus: 'owned',
                             condition: 'good',
                             loved: true,
@@ -1546,7 +1550,8 @@ export const SettingsView: React.FC = () => {
                             ageMin: 3,
                             ageMax: 8,
                             readingStage: 'picture-book',
-                            tags: ['imagination', 'animals'],
+                            tags: normalizeBookTags(['imagination', 'animals']),
+                            subjects: ['Monsters', 'Imagination'],
                             collectionStatus: 'owned',
                             condition: 'good',
                             loved: false,
@@ -1566,7 +1571,8 @@ export const SettingsView: React.FC = () => {
                             ageMin: 0,
                             ageMax: 4,
                             readingStage: 'board-toddler',
-                            tags: ['bedtime'],
+                            tags: normalizeBookTags(['bedtime']),
+                            subjects: ['Bedtime'],
                             collectionStatus: 'wishlist',
                             condition: 'good',
                             loved: false,
@@ -5110,6 +5116,15 @@ export const SettingsView: React.FC = () => {
                       bytes: ds
                         ? ds.catalogMetadataBytes
                         : Math.max(0, storageUsage.stateBytes - inlinePhotoFallbackBytes),
+                    },
+                    {
+                      id: 'book-payloads',
+                      icon: 'fileText',
+                      label: 'Archived Provider & AI Payloads',
+                      detail: ds
+                        ? `${ds.bookPayloadsCount} ${ds.bookPayloadsCount === 1 ? 'book archive' : 'book archives'} stored in IndexedDB (book_payloads)`
+                        : 'Raw Google Books, Open Library, Wikimedia & Gemini archives',
+                      bytes: ds ? ds.bookPayloadsBytes : 0,
                     },
                     {
                       id: 'artwork',

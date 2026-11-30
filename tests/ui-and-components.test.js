@@ -20,7 +20,13 @@ import { renderProfileFormSheet } from '../src/ui/components/profile-sheets.js';
 import { renderPlayView, createDefaultPlayUiState } from '../src/features/play/play-view.js';
 import { resolvePlayBookPool, pickStorytimeBooks } from '../src/features/play/play-activities.js';
 import { resolveBookCardTintHex } from '../src/features/catalog/cover-color-extractor.js';
-import { getBookUserRating, resolveBookTagOrigin } from '../src/types/models.js';
+import {
+  findBookTag,
+  getBookTagSlugs,
+  getBookUserRating,
+  normalizeBookTags,
+  resolveBookTagSource,
+} from '../src/types/models.js';
 import { normalizeGoogleBooksItem } from '../src/features/catalog/normalizer.js';
 import { SUPPORTED_LANGUAGES, t } from '../src/config/i18n.js';
 import {
@@ -245,7 +251,7 @@ describe('UI & Components Suite', () => {
     assert.equal(getBookUserRating(updated, p2.id), 2);
   });
 
-  it('Tag provenance distinguishes provider, ai, rules, and manual origins', async () => {
+  it('Tag provenance distinguishes rule, openlibrary, gemini, and manual sources', async () => {
     const candidate = normalizeGoogleBooksItem({
       id: 'vol_123',
       volumeInfo: {
@@ -257,27 +263,32 @@ describe('UI & Components Suite', () => {
       },
     });
     assert.ok(candidate);
-    assert.equal(candidate.tagOrigins?.animals, 'provider');
-    assert.equal(candidate.tagOrigins?.bedtime, 'rules');
+    const animalsTag = findBookTag(candidate, 'animals');
+    const bedtimeTag = findBookTag(candidate, 'bedtime');
+    assert.equal(animalsTag?.source, 'rule');
+    assert.ok(animalsTag?.detail?.includes('subjects'));
+    assert.equal(animalsTag?.confidence, 'high');
+    assert.equal(bedtimeTag?.source, 'rule');
+    assert.ok(bedtimeTag?.detail?.includes('title'));
 
     const store = await createTestStore();
     const book = store.getState().books[0];
 
     await store.addBookTag(book.id, 'family-favorite');
     let updated = store.getState().books.find((b) => b.id === book.id);
-    assert.equal(resolveBookTagOrigin(updated, 'family-favorite'), 'manual');
+    assert.equal(resolveBookTagSource(updated, 'family-favorite'), 'manual');
 
     await store.applyLlmTagsToBook(book.id, {
-      tags: [...(updated?.tags || []), 'lift-the-flap'],
+      tags: [...getBookTagSlugs(updated), 'lift-the-flap'],
     });
     updated = store.getState().books.find((b) => b.id === book.id);
-    assert.equal(resolveBookTagOrigin(updated, 'family-favorite'), 'manual');
-    assert.equal(resolveBookTagOrigin(updated, 'lift-the-flap'), 'ai');
+    assert.equal(resolveBookTagSource(updated, 'family-favorite'), 'manual');
+    assert.equal(resolveBookTagSource(updated, 'lift-the-flap'), 'gemini');
 
     await store.enrichSingleBook(book.id);
     updated = store.getState().books.find((b) => b.id === book.id);
-    assert.equal(resolveBookTagOrigin(updated, 'family-favorite'), 'manual');
-    assert.equal(resolveBookTagOrigin(updated, 'lift-the-flap'), 'ai');
+    assert.equal(resolveBookTagSource(updated, 'family-favorite'), 'manual');
+    assert.equal(resolveBookTagSource(updated, 'lift-the-flap'), 'gemini');
   });
 
   it('Settings Force Refresh i18n keys resolve in en, es, and it', () => {
@@ -495,8 +506,9 @@ describe('UI & Components Suite', () => {
       authors: ['Eric Hill'],
       format: 'board-book',
       readingStage: 'board-toddler',
-      tags: ['lift-the-flap', 'animals'],
-      description: 'Lift the flaps to discover friendly farm animals.',
+      subjects: [],
+      tags: normalizeBookTags(['lift-the-flap', 'animals']),
+      synopsis: 'Lift the flaps to discover friendly farm animals.',
       bookNotes: [
         {
           id: 'n1',
@@ -528,9 +540,10 @@ describe('UI & Components Suite', () => {
       authors: ['Sam Taplin'],
       format: 'board-book',
       readingStage: 'board-toddler',
-      tags: ['woodland'],
-      description: 'Press the button sound book with tactile furry patches and peek-through holes.',
-      seriesName: 'Little Sounds',
+      subjects: [],
+      tags: normalizeBookTags(['woodland']),
+      synopsis: 'Press the button sound book with tactile furry patches and peek-through holes.',
+      series: { name: 'Little Sounds', source: 'manual' },
       averageRating: 4.6,
       sources: [{ provider: 'open-library', fetchedAt: '2026-01-01T00:00:00.000Z' }],
     };
@@ -546,9 +559,10 @@ describe('UI & Components Suite', () => {
       authors: ['Jane Writer'],
       format: 'hardcover',
       readingStage: 'picture-book',
-      tags: ['bedtime'],
+      subjects: [],
+      tags: normalizeBookTags(['bedtime']),
       notes: '  ',
-      description: '',
+      synopsis: '',
     };
 
     assert.equal(bookHasComments(noteWithImageBook), true);

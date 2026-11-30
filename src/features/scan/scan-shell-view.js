@@ -15,6 +15,7 @@ import {
   formatBookCondition,
   formatCollectionStatus,
   formatReadingStage,
+  getBookTagSlugs,
   normalizeBookCondition,
   normalizeCollectionStatus,
   normalizeIsbn,
@@ -598,9 +599,9 @@ function renderFoundBookSheet({
               </div>
 
               ${
-                candidate.tags.length > 0
+                getBookTagSlugs(candidate).length > 0
                   ? `<p class="text-[11px] font-medium text-forest-700 dark:text-[#5ED3DA] mt-1.5">Topics: ${escapeHtml(
-                      candidate.tags.join(' · ')
+                      getBookTagSlugs(candidate).join(' · ')
                     )}</p>`
                   : ''
               }
@@ -707,9 +708,9 @@ function renderCandidateRow({
           </div>
 
           ${
-            candidate.tags.length
+            getBookTagSlugs(candidate).length
               ? `<p class="text-[11px] text-forest-700 dark:text-[#5ED3DA] mt-0.5 truncate">Topics: ${escapeHtml(
-                  candidate.tags.join(' · ')
+                  getBookTagSlugs(candidate).join(' · ')
                 )}</p>`
               : ''
           }

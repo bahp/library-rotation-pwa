@@ -10,7 +10,7 @@ import {
   getAllRotationPresets,
 } from '../../features/rotations/rotation-presets.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
-import { isBookRotatable } from '../../types/models.js';
+import { getBookTagSlugs, isBookRotatable } from '../../types/models.js';
 import type { BookFormat, RotationPreset } from '../../types/models.js';
 
 export type QuickRuleId =
@@ -534,7 +534,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
           const anyLoved = shuffle(rotatable.filter((b) => b.loved === true));
           const topicMatch = shuffle(
             rotatable.filter((b) =>
-              (b.tags || []).some((t) => favoriteTagSet.has(t.toLowerCase()))
+              getBookTagSlugs(b).some((slug) => favoriteTagSet.has(slug))
             )
           );
           const bookIds = pickWithPoolPriority(

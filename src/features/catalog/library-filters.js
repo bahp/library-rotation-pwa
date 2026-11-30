@@ -7,7 +7,13 @@
  * - Reading stage, series membership, and language filtering
  */
 
-import { getBookUserRating } from '../../types/models.js';
+import {
+  getBookSeriesName,
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
+  getBookUserRating,
+} from '../../types/models.js';
 import { extractSeriesNameFromTitle } from './normalizer.js';
 import { stripDiacritics } from '../tagging/rule-tagger.js';
 
@@ -160,7 +166,7 @@ export function bookHasAttachedImages(book) {
  * @returns {boolean}
  */
 export function bookHasDescription(book) {
-  return typeof book?.description === 'string' && book.description.trim().length > 0;
+  return getBookSynopsis(book).length > 0;
 }
 
 /**
@@ -169,7 +175,7 @@ export function bookHasDescription(book) {
  * @returns {boolean}
  */
 export function bookIsInSeries(book) {
-  if (typeof book?.seriesName === 'string' && book.seriesName.trim().length > 0) return true;
+  if (getBookSeriesName(book).length > 0) return true;
   return Boolean(extractSeriesNameFromTitle(book?.title));
 }
 
@@ -183,13 +189,13 @@ export function bookIsInSeries(book) {
  */
 export function matchesInteractiveFeature(book, featureId) {
   if (!book || !featureId) return false;
-  const tagsLower = new Set((book.tags || []).map((t) => String(t).trim().toLowerCase()));
+  const tagsLower = new Set(getBookTagSlugs(book));
   const textCorpus = stripDiacritics(
     [
       book.title || '',
-      book.description || '',
+      getBookSynopsis(book),
       book.readingLevelHint || '',
-      ...(book.categories || []),
+      ...getBookSubjects(book),
     ].join(' ')
   ).toLowerCase();
 

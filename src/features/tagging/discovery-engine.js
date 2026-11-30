@@ -19,8 +19,13 @@ import {
   resolveVectorEntityKey,
 } from './vector-store.js';
 import {
+  getBookSeriesName,
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
   getBookUserRating,
   normalizeBookLanguageList,
+  normalizeBookTags,
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import { cleanBookDescription, extractSeriesNameFromTitle } from '../catalog/normalizer.js';
@@ -103,7 +108,7 @@ export function expandDiscoveryQueriesLocal({
   const subjects = [];
 
   const targetSeries = String(
-    seriesName || seedBook?.seriesName || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
+    seriesName || getBookSeriesName(seedBook) || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
   ).trim();
   const seedAuthor =
     seedBook?.authors?.[0] && seedBook.authors[0] !== 'Unknown Author'
@@ -130,7 +135,7 @@ export function expandDiscoveryQueriesLocal({
   }
 
   if (seedBook && intent !== 'series' && intent !== 'author') {
-    const seedTags = (seedBook.tags || [])
+    const seedTags = getBookTagSlugs(seedBook)
       .filter((t) => !['picture-book', 'board-book', 'early-reader', 'chapter-book'].includes(t))
       .slice(0, 3)
       .map((t) => t.replace(/-/g, ' '));
@@ -344,7 +349,7 @@ export function isDiscoveryCandidateEligible(candidate, options = {}) {
   const year = candidate.publishedYear;
   const editionCount = typeof candidate.editionCount === 'number' ? candidate.editionCount : 0;
 
-  const textBlob = `${candidate.title} ${(candidate.subjects || []).join(' ')} ${candidate.summary || ''}`;
+  const textBlob = `${candidate.title} ${(candidate.subjects || []).join(' ')} ${getBookSynopsis(candidate)}`;
   if (NON_CHILDREN_NOISE_REGEX.test(textBlob)) {
     return false;
   }
@@ -613,7 +618,7 @@ export async function rerankDiscoveryCandidates({
     const st = normalizeCollectionStatus(b.collectionStatus);
     const rating = getBookUserRating(b, profile?.id) ?? 0;
     if (b.loved || rating >= 4 || st === 'wishlist') {
-      const sName = String(b.seriesName || extractSeriesNameFromTitle(b.title) || '').trim().toLowerCase();
+      const sName = String(getBookSeriesName(b) || extractSeriesNameFromTitle(b.title) || '').trim().toLowerCase();
       if (sName) likedSeries.add(sName);
       for (const a of b.authors || []) {
         const cleanA = String(a || '').trim().toLowerCase();
@@ -624,7 +629,7 @@ export async function rerankDiscoveryCandidates({
     }
   }
   const targetSeriesLower = String(
-    seriesName || seedBook?.seriesName || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
+    seriesName || getBookSeriesName(seedBook) || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
   )
     .trim()
     .toLowerCase();
@@ -667,7 +672,7 @@ export async function rerankDiscoveryCandidates({
 
     // Series continuation boost (missing books from a liked/wishlisted series)
     const candSeriesRaw = String(
-      candidate.seriesName || extractSeriesNameFromTitle(candidate.title) || ''
+      getBookSeriesName(candidate) || extractSeriesNameFromTitle(candidate.title) || ''
     ).trim();
     const candSeriesLower = candSeriesRaw.toLowerCase();
     const titleLower = String(candidate.title || '').toLowerCase();
@@ -676,7 +681,7 @@ export async function rerankDiscoveryCandidates({
       (candSeriesLower === targetSeriesLower || titleLower.includes(targetSeriesLower))
     ) {
       score += 26;
-      reasons.push(`${seriesName || seedBook?.seriesName || candSeriesRaw} series`);
+      reasons.push(`${seriesName || getBookSeriesName(seedBook) || candSeriesRaw} series`);
     } else if (candSeriesLower && likedSeries.has(candSeriesLower)) {
       score += 22;
       reasons.push(`${candSeriesRaw} series`);
@@ -720,10 +725,11 @@ export async function rerankDiscoveryCandidates({
     }
 
     // Topic overlap & local keyword enrichment check
+    const candTagSlugs = getBookTagSlugs(candidate);
     const candTags = new Set(
-      (candidate.tags || []).length > 0
-        ? candidate.tags.map((t) => t.toLowerCase())
-        : inferLocalTopicTags({ title: candidate.title, summary: candidate.summary }).map((t) =>
+      candTagSlugs.length > 0
+        ? candTagSlugs
+        : inferLocalTopicTags({ title: candidate.title, summary: getBookSynopsis(candidate) }).map((t) =>
             t.toLowerCase()
           )
     );
@@ -768,15 +774,15 @@ export async function rerankDiscoveryCandidates({
 
     // Metadata richness & cover quality
     if (candidate.coverUrl) score += 10;
-    if (cleanBookDescription(candidate.summary || '').length >= 40) score += 6;
+    if (cleanBookDescription(getBookSynopsis(candidate)).length >= 40) score += 6;
     if (typeof candidate.averageRating === 'number' && candidate.averageRating >= 4.0) score += 6;
     if (candidate.isbn13) score += 3;
 
     if (reasons.length === 0) {
       if (typeof year === 'number' && year >= 2005) {
         reasons.push(`Published ${year}`);
-      } else if (candidate.tags?.[0]) {
-        reasons.push(candidate.tags[0].replace(/-/g, ' '));
+      } else if (candTagSlugs[0]) {
+        reasons.push(candTagSlugs[0].replace(/-/g, ' '));
       } else {
         reasons.push('Discovery pick');
       }
@@ -902,6 +908,8 @@ export async function runTwoStageDiscoveryPipeline({
  */
 function savedBookToCandidate(book) {
   const primarySrc = (book.sources || [])[0];
+  const synopsis = getBookSynopsis(book);
+  const subjects = getBookSubjects(book);
   return {
     candidateKey:
       (primarySrc?.provider && primarySrc?.externalId
@@ -910,25 +918,28 @@ function savedBookToCandidate(book) {
       (book.isbn13 ? `isbn:${book.isbn13}` : `book:${book.id}`),
     isbn13: book.isbn13 || '',
     ...(book.isbn10 ? { isbn10: book.isbn10 } : {}),
+    ...(book.openLibraryWorkKey ? { openLibraryWorkKey: book.openLibraryWorkKey } : {}),
+    ...(book.wikidataQid ? { wikidataQid: book.wikidataQid } : {}),
     title: book.title,
+    ...(book.subtitle ? { subtitle: book.subtitle } : {}),
     authors: book.authors || ['Unknown Author'],
     ...(book.publishedYear ? { publishedYear: book.publishedYear } : {}),
     ...(book.pageCount ? { pageCount: book.pageCount } : {}),
     format: book.format || 'hardcover',
+    ...(book.targetAgeRange ? { targetAgeRange: book.targetAgeRange } : {}),
     ...(typeof book.ageMin === 'number' ? { ageMin: book.ageMin } : {}),
     ...(typeof book.ageMax === 'number' ? { ageMax: book.ageMax } : {}),
     readingStage: book.readingStage || 'picture-book',
     ...(book.readingLevelHint ? { readingLevelHint: book.readingLevelHint } : {}),
-    ...(book.seriesName ? { seriesName: book.seriesName } : {}),
-    ...(book.categories ? { categories: book.categories } : {}),
-    tags: book.tags || [],
-    ...(book.tagOrigins ? { tagOrigins: book.tagOrigins } : {}),
+    ...(book.series ? { series: book.series } : {}),
+    subjects,
+    tags: normalizeBookTags(book.tags),
     collectionStatus: 'interested',
     condition: book.condition || 'good',
     loved: Boolean(book.loved),
     owners: book.owners || ['shared'],
     ...(book.coverUrl ? { coverUrl: book.coverUrl } : {}),
-    ...(book.description ? { summary: book.description, description: book.description } : {}),
+    ...(synopsis ? { synopsis } : {}),
     ...(book.language ? { language: book.language } : {}),
     ...(book.publisher ? { publisher: book.publisher } : {}),
     ...(typeof book.averageRating === 'number' ? { averageRating: book.averageRating } : {}),
@@ -990,7 +1001,7 @@ export function rankStoredSuggestionsForShelf({
     const cand = savedBookToCandidate(b);
     const libMatch = matchCandidateInLibrary(cand, ownedOrWishlistBooks, profile?.id);
     if (libMatch.alreadyInLibrary) return false;
-    if (NON_CHILDREN_NOISE_REGEX.test(`${b.title} ${b.description || ''}`)) return false;
+    if (NON_CHILDREN_NOISE_REGEX.test(`${b.title} ${getBookSynopsis(b)}`)) return false;
     if (
       recencyPreference === 'modern' &&
       typeof b.publishedYear === 'number' &&
@@ -1028,7 +1039,7 @@ export function rankStoredSuggestionsForShelf({
   const seedVec = seedBook ? vectorsByBookKey.get(resolveVectorEntityKey(seedBook)) || null : null;
 
   const targetSeriesLower = String(
-    seriesName || seedBook?.seriesName || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
+    seriesName || getBookSeriesName(seedBook) || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
   )
     .trim()
     .toLowerCase();
@@ -1056,7 +1067,7 @@ export function rankStoredSuggestionsForShelf({
     }
 
     const candSeriesRaw = String(
-      book.seriesName || extractSeriesNameFromTitle(book.title) || ''
+      getBookSeriesName(book) || extractSeriesNameFromTitle(book.title) || ''
     ).trim();
     const candSeriesLower = candSeriesRaw.toLowerCase();
     const titleLower = String(book.title || '').toLowerCase();
@@ -1085,9 +1096,12 @@ export function rankStoredSuggestionsForShelf({
     }
 
     if (intent === 'bedtime') {
+      const bookSlugSet = new Set(getBookTagSlugs(book));
       const isBedtime =
-        (book.tags || []).some((t) => t === 'bedtime' || t === 'sleep' || t === 'calm') ||
-        /\b(bedtime|sleep|goodnight|moon|lullaby|night)\b/i.test(`${book.title} ${book.description || ''}`);
+        bookSlugSet.has('bedtime') ||
+        bookSlugSet.has('sleep') ||
+        bookSlugSet.has('calm') ||
+        /\b(bedtime|sleep|goodnight|moon|lullaby|night)\b/i.test(`${book.title} ${getBookSynopsis(book)}`);
       if (isBedtime) {
         score += 24;
         reasons.push('Bedtime pick');
@@ -1120,7 +1134,7 @@ export function rankStoredSuggestionsForShelf({
       }
     }
 
-    const bookTags = new Set((book.tags || []).map((t) => String(t).toLowerCase()));
+    const bookTags = new Set(getBookTagSlugs(book));
     let matchedTopics = 0;
     for (const tag of bookTags) {
       if (favTopics.has(tag)) matchedTopics += 1;
@@ -1142,7 +1156,7 @@ export function rankStoredSuggestionsForShelf({
     }
 
     if (book.coverUrl) score += 8;
-    if (cleanBookDescription(book.description || '').length >= 40) score += 5;
+    if (cleanBookDescription(getBookSynopsis(book)).length >= 40) score += 5;
 
     if (reasons.length === 0) {
       if (seedBook && seedCos >= 0.2) {
@@ -1166,7 +1180,7 @@ export function rankStoredSuggestionsForShelf({
   // For highly specific shelves (series/author/language), only keep actual relevant hits
   const filtered = scored.filter((item) => {
     if (intent === 'series' && targetSeriesLower) {
-      const s = String(item.savedBook.seriesName || extractSeriesNameFromTitle(item.savedBook.title) || '').toLowerCase();
+      const s = String(getBookSeriesName(item.savedBook) || extractSeriesNameFromTitle(item.savedBook.title) || '').toLowerCase();
       return s === targetSeriesLower || item.savedBook.title.toLowerCase().includes(targetSeriesLower);
     }
     if (intent === 'author' && targetAuthorLower) {

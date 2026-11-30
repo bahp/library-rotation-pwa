@@ -17,7 +17,12 @@ import {
   createEmptyLibrarianMemory,
   runLibrarianTurn,
 } from '../../features/librarian/librarian-engine.js';
-import { createId, normalizeCollectionStatus } from '../../types/models.js';
+import {
+  createId,
+  getBookTagSlugs,
+  normalizeBookTags,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
 import type {
   Book,
   LibrarianBookPick,
@@ -311,8 +316,9 @@ function pickToCandidate(pick: LibrarianBookPick): BookCandidate {
       ageMax: pick.candidate.ageMax ?? pick.ageMax,
       pageCount: pick.candidate.pageCount ?? pick.pageCount,
       publishedYear: pick.candidate.publishedYear ?? pick.publishedYear,
-      tags: pick.candidate.tags || pick.tags || [],
-      summary: pick.candidate.summary || pick.whyText,
+      tags: normalizeBookTags(pick.candidate.tags || pick.tags || [], { defaultSource: 'gemini' }),
+      subjects: Array.isArray(pick.candidate.subjects) ? pick.candidate.subjects : [],
+      synopsis: pick.candidate.synopsis || pick.whyText,
       sources: pick.candidate.sources || [
         { provider: 'ai:bunko', fetchedAt: new Date().toISOString() },
       ],
@@ -331,8 +337,9 @@ function pickToCandidate(pick: LibrarianBookPick): BookCandidate {
     ageMax: pick.ageMax,
     pageCount: pick.pageCount,
     publishedYear: pick.publishedYear,
-    tags: pick.tags || [],
-    summary: pick.whyText,
+    tags: normalizeBookTags(pick.tags || [], { defaultSource: 'gemini' }),
+    subjects: [],
+    synopsis: pick.whyText,
     sources: [{ provider: 'ai:bunko', fetchedAt: new Date().toISOString() }],
   };
 }
@@ -704,7 +711,7 @@ export const LibrarianView: React.FC = () => {
           bookId: saved.id,
           vote: status === 'interested' ? 'like' : 'accept',
           authors: cand.authors,
-          tags: cand.tags,
+          tags: getBookTagSlugs(cand),
         });
       }
       store.notify(`Added "${cand.title}" to your library.`, 'success');

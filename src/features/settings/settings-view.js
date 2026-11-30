@@ -17,6 +17,7 @@ import {
   escapeHtml,
   formatProfileAgeLabel,
   formatReadingStage,
+  getBookSynopsis,
 } from '../../types/models.js';
 import { estimateAppStorageUsage, formatStorageBytes } from '../../core/storage.js';
 import { APP_DOCS_LINKS, APP_VERSION } from '../../version.js';
@@ -182,7 +183,7 @@ export function renderSettingsView({
     const hasGoogle = b.sources.some(
       (s) => String(s?.provider || '').toLowerCase() === 'google-books'
     );
-    return !hasGoogle || !b.coverUrl || !b.pageCount || !b.publishedYear || !b.description;
+    return !hasGoogle || !b.coverUrl || !b.pageCount || !b.publishedYear || !getBookSynopsis(b);
   }).length;
 
   const profilesSummaryHtml = state.profiles

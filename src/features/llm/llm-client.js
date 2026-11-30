@@ -9,8 +9,18 @@
 import { sanitizeTagList, VALID_READING_STAGES } from '../tagging/rule-tagger.js';
 import { DEFAULT_LLM_PROMPTS } from '../../config/defaults.js';
 import { filterNonRedundantHighlights } from '../catalog/normalizer.js';
-import { isBookRotatable } from '../../types/models.js';
+import {
+  getBookSeriesName,
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
+  isBookRotatable,
+  normalizeBookSeries,
+  syncTargetAgeRange,
+} from '../../types/models.js';
 import { queryLogger } from '../telemetry/query-logger.js';
+
+export const GEMINI_ENRICHMENT_PROMPT_VERSION = '2026-11-v3';
 
 /**
  * @param {unknown} rawModel
@@ -326,17 +336,18 @@ async function dispatchLlmQuery(settings, queryParams) {
  * @param {import('../../types/models.js').AppSettings} settings
  */
 export async function queryBookCategorizedTags(book, settings) {
-  const rawDesc = String((/** @type {any} */ (book).description || /** @type {any} */ (book).summary || '')).slice(0, 700);
+  const rawDesc = getBookSynopsis(book).slice(0, 700);
+  const existingSeries = getBookSeriesName(book);
   const prompt = JSON.stringify({
     title: book.title,
     authors: book.authors || [],
     format: book.format || 'hardcover',
     pageCount: book.pageCount || null,
     publishedYear: book.publishedYear || null,
-    existingTags: book.tags || [],
-    existingSeries: /** @type {any} */ (book).seriesName || null,
+    existingTags: getBookTagSlugs(book),
+    existingSeries: existingSeries || null,
     description: rawDesc,
-    subjects: (/** @type {any} */ (book).subjects || book.categories || []).slice(0, 8),
+    subjects: getBookSubjects(book).slice(0, 8),
   });
 
   const formatList = INTERACTIVE_FORMAT_CATEGORIES.map((c) => c.id).join(', ');
@@ -355,6 +366,11 @@ Analyze the provided book metadata in ONE consolidated response and return valid
 6. "readingLevelHint": Concise read-aloud pacing note (e.g. "Sensory & Interactive · ~3–5 min" or "Storytime Read-Aloud · Rhyming verse · ~5–7 min").
 7. "descriptionHighlights": Array of 2 to 3 concise editorial takeaways (each <= 12 words, plain text) ONLY when the description is long (>280 chars). NEVER copy or paraphrase sentences from the description — summarize read-aloud appeal, tone, or educational value instead, or return [].
 8. "seriesName": Official series/collection name if this book belongs to a series, or empty string "" if standalone.
+9. "seriesNumber": Optional integer/string installment number in the series if known, or null.
+10. "targetAgeMin": Optional minimum recommended age integer (0..18) or null.
+11. "targetAgeMax": Optional maximum recommended age integer (0..18) or null.
+12. "targetAgeLabel": Optional short age guidance label (e.g. "Ages 3–6") or empty string.
+13. "synopsis": Optional 1-2 sentence spoiler-free book synopsis ONLY if existing description is empty or < 60 chars, otherwise "".
 
 Respond ONLY with valid JSON.`;
 
@@ -396,6 +412,40 @@ Respond ONLY with valid JSON.`;
     typeof result.seriesName === 'string' && result.seriesName.trim()
       ? result.seriesName.trim().slice(0, 80)
       : '';
+  const series = seriesName
+    ? normalizeBookSeries(
+        {
+          name: seriesName,
+          ...(result.seriesNumber !== undefined && result.seriesNumber !== null && String(result.seriesNumber).trim()
+            ? { number: result.seriesNumber }
+            : {}),
+          source: 'gemini',
+        },
+        'gemini'
+      )
+    : undefined;
+
+  const parsedAgeMin =
+    typeof result.targetAgeMin === 'number' && Number.isFinite(result.targetAgeMin)
+      ? Math.max(0, Math.min(18, Math.round(result.targetAgeMin)))
+      : undefined;
+  const parsedAgeMax =
+    typeof result.targetAgeMax === 'number' && Number.isFinite(result.targetAgeMax)
+      ? Math.max(parsedAgeMin ?? 0, Math.min(18, Math.round(result.targetAgeMax)))
+      : undefined;
+  const ageSynced = syncTargetAgeRange(
+    typeof result.targetAgeLabel === 'string' && result.targetAgeLabel.trim()
+      ? { min: parsedAgeMin, max: parsedAgeMax, label: result.targetAgeLabel.trim(), source: 'gemini' }
+      : undefined,
+    parsedAgeMin,
+    parsedAgeMax,
+    parsedAgeMin !== undefined || parsedAgeMax !== undefined ? 'gemini' : undefined
+  );
+
+  const synopsis =
+    typeof result.synopsis === 'string' && result.synopsis.trim().length >= 24
+      ? result.synopsis.trim().slice(0, 800)
+      : '';
 
   return {
     interactiveFormats,
@@ -407,6 +457,12 @@ Respond ONLY with valid JSON.`;
     readingLevelHint: typeof result.readingLevelHint === 'string' ? result.readingLevelHint : '',
     descriptionHighlights,
     seriesName,
+    ...(series ? { series } : {}),
+    ...(ageSynced.targetAgeRange ? { targetAgeRange: ageSynced.targetAgeRange } : {}),
+    ...(synopsis ? { synopsis } : {}),
+    promptVersion: GEMINI_ENRICHMENT_PROMPT_VERSION,
+    modelUsed: response.modelUsed,
+    rawPayload: result,
   };
 }
 
@@ -431,9 +487,9 @@ export function formatCompactCandidateBooks(
       title: b.title,
       author: b.authors[0] || 'Unknown',
       format: b.format,
-      age: `${b.ageMin ?? 1}-${b.ageMax ?? 6}`,
+      age: b.targetAgeRange?.label || `${b.ageMin ?? 1}-${b.ageMax ?? 6}`,
       stage: b.readingStage,
-      tags: (b.tags || []).slice(0, 5),
+      tags: getBookTagSlugs(b).slice(0, 5),
       loved: Boolean(b.loved),
       read: readBookIds.has(b.id),
       onShelfNow: activeBookIds.has(b.id),
@@ -475,8 +531,8 @@ export async function querySmartRotationPlan(params) {
   const objectiveLower = (rules.objective || '').toLowerCase();
   const sortedCandidates = [...rotatableBooks].sort((a, b) => {
     // If objective mentions format or tags, boost matches
-    const aMatch = (a.tags || []).some((t) => objectiveLower.includes(t)) || objectiveLower.includes(a.format);
-    const bMatch = (b.tags || []).some((t) => objectiveLower.includes(t)) || objectiveLower.includes(b.format);
+    const aMatch = getBookTagSlugs(a).some((t) => objectiveLower.includes(t)) || objectiveLower.includes(a.format);
+    const bMatch = getBookTagSlugs(b).some((t) => objectiveLower.includes(t)) || objectiveLower.includes(b.format);
     if (aMatch && !bMatch) return -1;
     if (!aMatch && bMatch) return 1;
 
@@ -601,12 +657,12 @@ export async function queryLibraryRecommendations(params) {
   const totalBooks = libraryBooks.length;
   const lovedBooks = libraryBooks
     .filter((b) => b.loved)
-    .map((b) => `"${b.title}" by ${b.authors[0] || 'Unknown'} (${(b.tags || []).slice(0, 3).join(', ')})`);
+    .map((b) => `"${b.title}" by ${b.authors[0] || 'Unknown'} (${getBookTagSlugs(b).slice(0, 3).join(', ')})`);
 
   // Count top topics in library
   const topicFrequency = /** @type {Record<string, number>} */ ({});
   for (const b of libraryBooks) {
-    for (const t of b.tags || []) {
+    for (const t of getBookTagSlugs(b)) {
       topicFrequency[t] = (topicFrequency[t] || 0) + 1;
     }
   }
@@ -905,7 +961,7 @@ export async function queryDiscoveryExpansionWithLlm({
   const discoveryDirective = String(settings?.llmPrompts?.discoveryExpansion || DEFAULT_LLM_PROMPTS.discoveryExpansion).trim();
   const intentHint =
     intent === 'series'
-      ? `Focus specifically on finding other books and missing installments in the "${topic || seedBook?.seriesName || seedBook?.title || ''}" series or collection.`
+      ? `Focus specifically on finding other books and missing installments in the "${topic || getBookSeriesName(seedBook) || seedBook?.title || ''}" series or collection.`
       : intent === 'author'
         ? `Focus specifically on acclaimed books by author "${topic || seedBook?.authors?.[0] || ''}" matching this reader's age and stage.`
         : '';
@@ -927,14 +983,15 @@ Avoid academic textbooks, workbooks, literary criticism, adult non-fiction, and 
     seedBook: seedBook
       ? {
           title: seedBook.title,
-          seriesName: seedBook.seriesName || undefined,
+          seriesName: getBookSeriesName(seedBook) || undefined,
           authors: seedBook.authors,
-          tags: seedBook.tags,
+          tags: getBookTagSlugs(seedBook),
           readingStage: seedBook.readingStage,
           ageRange:
-            typeof seedBook.ageMin === 'number'
+            seedBook.targetAgeRange?.label ||
+            (typeof seedBook.ageMin === 'number'
               ? `${seedBook.ageMin}-${seedBook.ageMax || seedBook.ageMin}`
-              : undefined,
+              : undefined),
         }
       : undefined,
     lovedExamples: lovedTitles.slice(0, 6),

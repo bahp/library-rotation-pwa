@@ -1,13 +1,13 @@
 /**
  * @fileoverview Open Library API adapter implementing the MetadataProvider interface.
- * Combines `api/books?jscmd=data` with a `search.json?isbn=...` fallback so Spanish, Italian,
- * and translated editions indexed in Open Library's Solr search index (or inheriting a parent
- * Work's `cover_i` jacket image) are found reliably.
+ * Combines `api/books?jscmd=data` + `/works/{key}.json` + `search.json?isbn=...` fallback
+ * to extract structured `openLibraryWorkKey`, `series`, `subjects`, `synopsis`, ratings, and
+ * full untouched JSON payloads for offline archival in IndexedDB `book_payloads`.
  */
 
-import { computeIsbn10FromIsbn13 } from '../../../types/models.js';
+import { computeIsbn10FromIsbn13, normalizeOpenLibraryWorkKey } from '../../../types/models.js';
 import {
-  cleanBookDescription,
+  extractMetadataFromOpenLibraryPayload,
   mergeBookCandidates,
   normalizeOpenLibraryDataRecord,
   normalizeOpenLibrarySearchDoc,
@@ -16,7 +16,7 @@ import {
 const OPEN_LIBRARY_BOOKS_ENDPOINT = 'https://openlibrary.org/api/books';
 const OPEN_LIBRARY_SEARCH_ENDPOINT = 'https://openlibrary.org/search.json';
 const SEARCH_FIELDS =
-  'key,title,author_name,first_publish_year,first_sentence,isbn,number_of_pages_median,subject,cover_i,format,language,edition_count,ratings_average,ratings_count';
+  'key,title,subtitle,author_name,first_publish_year,first_sentence,isbn,number_of_pages_median,subject,series,cover_i,format,language,edition_count,ratings_average,ratings_count';
 
 /**
  * Creates an Open Library metadata provider adapter.
@@ -24,20 +24,21 @@ const SEARCH_FIELDS =
  */
 export function createOpenLibraryProvider(httpClient) {
   /**
-   * Fetches parent Work description when the edition record lacks one. Non-fatal on error.
+   * Fetches full parent Work JSON (`/works/{id}.json`). Non-fatal on error.
    * @param {string | undefined} workKey
    * @param {AbortSignal} [signal]
-   * @returns {Promise<string>}
+   * @returns {Promise<Record<string, any> | null>}
    */
-  async function fetchWorkDescription(workKey, signal) {
-    if (!workKey || typeof workKey !== 'string' || !workKey.startsWith('/works/')) return '';
+  async function fetchWorkPayload(workKey, signal) {
+    const normalizedKey = normalizeOpenLibraryWorkKey(workKey);
+    if (!normalizedKey) return null;
     try {
-      const workPayload = await httpClient.getJson(`https://openlibrary.org${workKey}.json`, {
+      const workPayload = await httpClient.getJson(`https://openlibrary.org${normalizedKey}.json`, {
         signal,
       });
-      return cleanBookDescription(workPayload?.description || workPayload?.first_sentence);
+      return workPayload && typeof workPayload === 'object' ? workPayload : null;
     } catch (_) {
-      return '';
+      return null;
     }
   }
 
@@ -45,12 +46,13 @@ export function createOpenLibraryProvider(httpClient) {
    * Fetches community star ratings and ratings count for an Open Library parent Work.
    * @param {string | undefined} workKey
    * @param {AbortSignal} [signal]
-   * @returns {Promise<{ averageRating: number, ratingsCount?: number, averageRatingProvider: 'open-library' } | null>}
+   * @returns {Promise<{ averageRating: number, ratingsCount?: number, averageRatingProvider: 'open-library', rawRatings?: Record<string, any> } | null>}
    */
   async function fetchWorkRatings(workKey, signal) {
-    if (!workKey || typeof workKey !== 'string' || !workKey.startsWith('/works/')) return null;
+    const normalizedKey = normalizeOpenLibraryWorkKey(workKey);
+    if (!normalizedKey) return null;
     try {
-      const res = await httpClient.getJson(`https://openlibrary.org${workKey}/ratings.json`, {
+      const res = await httpClient.getJson(`https://openlibrary.org${normalizedKey}/ratings.json`, {
         signal,
       });
       const avg = res?.summary?.average;
@@ -60,6 +62,7 @@ export function createOpenLibraryProvider(httpClient) {
           averageRating: Math.round(avg * 10) / 10,
           ratingsCount: typeof count === 'number' && count > 0 ? Math.trunc(count) : undefined,
           averageRatingProvider: 'open-library',
+          rawRatings: res,
         };
       }
       return null;
@@ -69,9 +72,72 @@ export function createOpenLibraryProvider(httpClient) {
   }
 
   /**
+   * Attaches parent Work metadata + raw JSON onto an Open Library candidate cleanly.
+   * @param {import('../normalizer.js').BookCandidate} candidate
+   * @param {string | undefined} workKey
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<import('../normalizer.js').BookCandidate>}
+   */
+  async function hydrateCandidateFromWork(candidate, workKey, signal) {
+    const normalizedKey = normalizeOpenLibraryWorkKey(workKey || candidate.openLibraryWorkKey);
+    if (!normalizedKey) return candidate;
+
+    const existingArchive = candidate.rawPayloads?.openLibrary;
+    const needsWorkFetch = !existingArchive?.work;
+    const needsRatingsFetch = candidate.averageRating === undefined && !existingArchive?.ratings;
+
+    const [workPayload, workRatings] = await Promise.all([
+      needsWorkFetch ? fetchWorkPayload(normalizedKey, signal) : Promise.resolve(existingArchive?.work || null),
+      needsRatingsFetch ? fetchWorkRatings(normalizedKey, signal) : Promise.resolve(null),
+    ]);
+
+    const nextArchive = {
+      fetchedAt: existingArchive?.fetchedAt || new Date().toISOString(),
+      ...(existingArchive?.editionKey ? { editionKey: existingArchive.editionKey } : {}),
+      workKey: normalizedKey,
+      ...(existingArchive?.edition ? { edition: existingArchive.edition } : {}),
+      ...(workPayload ? { work: workPayload } : {}),
+      ...(existingArchive?.searchDoc ? { searchDoc: existingArchive.searchDoc } : {}),
+      ...(workRatings?.rawRatings
+        ? { ratings: workRatings.rawRatings }
+        : existingArchive?.ratings
+          ? { ratings: existingArchive.ratings }
+          : {}),
+    };
+
+    const extracted = extractMetadataFromOpenLibraryPayload(nextArchive);
+    const mergedCandidate = {
+      ...candidate,
+      openLibraryWorkKey: normalizedKey,
+      ...(extracted.series && !candidate.series ? { series: extracted.series } : {}),
+      ...(extracted.synopsis && !candidate.synopsis ? { synopsis: extracted.synopsis } : {}),
+      subjects:
+        extracted.subjects.length > (candidate.subjects?.length || 0)
+          ? extracted.subjects
+          : candidate.subjects || extracted.subjects,
+      tags: extracted.tags.length >= (candidate.tags?.length || 0) ? extracted.tags : candidate.tags,
+      ...(workRatings
+        ? {
+            averageRating: workRatings.averageRating,
+            averageRatingProvider: /** @type {const} */ ('open-library'),
+            ...(workRatings.ratingsCount ? { ratingsCount: workRatings.ratingsCount } : {}),
+          }
+        : {}),
+      sources: (candidate.sources || []).map((s) =>
+        s.provider === 'open-library' && !s.workKey ? { ...s, workKey: normalizedKey } : s
+      ),
+      rawPayloads: {
+        ...(candidate.rawPayloads || {}),
+        openLibrary: nextArchive,
+      },
+    };
+
+    return mergedCandidate;
+  }
+
+  /**
    * Looks up a single book by normalized ISBN-13 using Open Library Books API (`jscmd=data`),
-   * and falls back to `search.json?isbn=...` when the edition is missing from `api/books` or
-   * lacks an edition-specific cover (inheriting the parent Work's `cover_i` when available).
+   * Work JSON (`/works/{id}.json`), and `search.json?isbn=...` fallback.
    * @param {string} isbn13
    * @param {{ retainRaw?: boolean, signal?: AbortSignal }} [options]
    * @returns {Promise<import('../normalizer.js').BookCandidate | null>}
@@ -103,7 +169,7 @@ export function createOpenLibraryProvider(httpClient) {
         (bibkey10 ? payload[bibkey10] : undefined) ||
         Object.values(payload)[0];
       if (record) {
-        dataWorkKey = typeof record?.works?.[0]?.key === 'string' ? record.works[0].key : undefined;
+        dataWorkKey = normalizeOpenLibraryWorkKey(record?.works?.[0]?.key);
         dataCandidate = normalizeOpenLibraryDataRecord(record, {
           retainRaw: options.retainRaw,
           queriedIsbn: isbn13,
@@ -112,30 +178,20 @@ export function createOpenLibraryProvider(httpClient) {
     }
 
     if (dataCandidate && dataWorkKey) {
-      const needsDesc = !dataCandidate.summary;
-      const needsRatings = dataCandidate.averageRating === undefined;
-      if (needsDesc || needsRatings) {
-        const [workDesc, workRatings] = await Promise.all([
-          needsDesc ? fetchWorkDescription(dataWorkKey, options.signal) : Promise.resolve(''),
-          needsRatings ? fetchWorkRatings(dataWorkKey, options.signal) : Promise.resolve(null),
-        ]);
-        if (workDesc) {
-          dataCandidate.summary = workDesc;
-        }
-        if (workRatings) {
-          dataCandidate.averageRating = workRatings.averageRating;
-          dataCandidate.averageRatingProvider = 'open-library';
-          if (workRatings.ratingsCount) dataCandidate.ratingsCount = workRatings.ratingsCount;
-        }
-      }
+      dataCandidate = await hydrateCandidateFromWork(dataCandidate, dataWorkKey, options.signal);
     }
 
-    if (dataCandidate && dataCandidate.coverUrl && dataCandidate.summary && dataCandidate.averageRating !== undefined) {
+    if (
+      dataCandidate &&
+      dataCandidate.coverUrl &&
+      dataCandidate.synopsis &&
+      dataCandidate.averageRating !== undefined
+    ) {
       return dataCandidate;
     }
 
     // Secondary Solr lookup: rescues Spanish/Italian editions missing from `api/books`
-    // and attaches parent Work `cover_i` covers when edition-specific covers weren't uploaded.
+    // and attaches parent Work `cover_i` covers + series/subjects when edition lacks them.
     try {
       const searchParams = new URLSearchParams({
         isbn: isbn13,
@@ -153,44 +209,21 @@ export function createOpenLibraryProvider(httpClient) {
           queriedIsbn: isbn13,
         });
         if (!searchCandidate) continue;
-        const resolved = dataCandidate
+        let resolved = dataCandidate
           ? {
               ...mergeBookCandidates(dataCandidate, searchCandidate),
               sources: [mergeBookCandidates(dataCandidate, searchCandidate).sources[0]],
             }
           : searchCandidate;
         const fallbackWorkKey =
-          dataWorkKey || (typeof doc?.key === 'string' && doc.key.startsWith('/works/') ? doc.key : undefined);
+          dataWorkKey || normalizeOpenLibraryWorkKey(doc?.key);
         if (fallbackWorkKey) {
-          resolved.sources = (resolved.sources || []).map((s) =>
-            s.provider === 'open-library' && !/** @type {{ workId?: string }} */ (s).workId
-              ? { ...s, workId: fallbackWorkKey.replace(/^\/works\//i, '') }
-              : s
-          );
-          const needsDesc = !resolved.summary;
-          const needsRatings = resolved.averageRating === undefined;
-          if (needsDesc || needsRatings) {
-            const [desc, workRatings] = await Promise.all([
-              needsDesc ? fetchWorkDescription(fallbackWorkKey, options.signal) : Promise.resolve(''),
-              needsRatings ? fetchWorkRatings(fallbackWorkKey, options.signal) : Promise.resolve(null),
-            ]);
-            if (desc) resolved.summary = desc;
-            if (workRatings) {
-              resolved.averageRating = workRatings.averageRating;
-              resolved.averageRatingProvider = 'open-library';
-              if (workRatings.ratingsCount) resolved.ratingsCount = workRatings.ratingsCount;
-            }
-          }
+          resolved = await hydrateCandidateFromWork(resolved, fallbackWorkKey, options.signal);
         }
         return resolved;
       }
     } catch (_) {
       // Non-fatal: return whatever `api/books` produced if Solr search fallback is unreachable
-    }
-
-    if (dataCandidate && !dataCandidate.summary && dataWorkKey) {
-      const desc = await fetchWorkDescription(dataWorkKey, options.signal);
-      if (desc) return { ...dataCandidate, summary: desc };
     }
 
     return dataCandidate;

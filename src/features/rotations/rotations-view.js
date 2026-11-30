@@ -13,6 +13,7 @@ import {
   formatBookBinding,
   formatProfileAgeLabel,
   formatReadingStage,
+  getBookTagSlugs,
   isBookRotatable,
 } from '../../types/models.js';
 import { renderBookCover } from '../../ui/components/book-cover.js';
@@ -426,7 +427,7 @@ function renderRotationPickerModal({ state, editorState, referenceDate = new Dat
       }
     }
     if (!q) return true;
-    const hay = `${book.title} ${book.authors.join(' ')} ${book.tags.join(' ')} ${book.isbn13}`.toLowerCase();
+    const hay = `${book.title} ${book.authors.join(' ')} ${getBookTagSlugs(book).join(' ')} ${book.isbn13}`.toLowerCase();
     return hay.includes(q);
   });
 
@@ -762,8 +763,9 @@ function renderRotationSection({
           .map((book) => {
             const isRead = completedSet.has(book.id);
             const canRemove = books.length > 1;
+            const bookSlugs = getBookTagSlugs(book);
             const topicsLabel =
-              book.tags.length > 0 ? book.tags.slice(0, 4).join(' · ') : 'general';
+              bookSlugs.length > 0 ? bookSlugs.slice(0, 4).join(' · ') : 'general';
             const ownerBadgesHtml = renderOwnerBadgesStrip(book, profiles);
             const usage = computeBookUsageSummary(book, {
               profiles,

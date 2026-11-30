@@ -93,6 +93,8 @@ function itemMatchesQueriedIsbn(item, isbn13, isbn10) {
 function mergeMatchingIsbnItems(items, opts) {
   /** @type {import('../normalizer.js').BookCandidate | null} */
   let merged = null;
+  /** @type {any[]} */
+  const matchedRawItems = [];
 
   for (const item of items) {
     if (
@@ -101,6 +103,7 @@ function mergeMatchingIsbnItems(items, opts) {
     ) {
       continue;
     }
+    matchedRawItems.push(item);
     const normalized = normalizeGoogleBooksItem(item, {
       retainRaw: opts.retainRaw,
       fallbackIsbn: opts.isbn13,
@@ -113,6 +116,21 @@ function mergeMatchingIsbnItems(items, opts) {
     merged = {
       ...merged,
       sources: [merged.sources[0]],
+    };
+  }
+  if (merged && matchedRawItems.length > 1) {
+    const existingGb = merged.rawPayloads?.googleBooks;
+    merged = {
+      ...merged,
+      rawPayloads: {
+        ...(merged.rawPayloads || {}),
+        googleBooks: {
+          fetchedAt: existingGb?.fetchedAt || new Date().toISOString(),
+          ...(existingGb?.externalId ? { externalId: existingGb.externalId } : {}),
+          volume: existingGb?.volume || matchedRawItems[0],
+          searchItems: matchedRawItems,
+        },
+      },
     };
   }
   return merged;

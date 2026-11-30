@@ -18,6 +18,7 @@ import { sanitizeTagList, VALID_READING_STAGES } from './rule-tagger.js';
 /**
  * @typedef {Object} TaggingBookInput
  * @property {string} title
+ * @property {string} [subtitle]
  * @property {string[]} [authors]
  * @property {string} [isbn13]
  * @property {import('../../types/models.js').BookFormat} [format]
@@ -26,9 +27,11 @@ import { sanitizeTagList, VALID_READING_STAGES } from './rule-tagger.js';
  * @property {number} [ageMin]
  * @property {number} [ageMax]
  * @property {import('../../types/models.js').ReadingStage} [readingStage]
- * @property {string[]} [tags]
+ * @property {Array<import('../../types/models.js').BookTag | string>} [tags]
+ * @property {string} [synopsis]
  * @property {string} [summary]
  * @property {string[]} [subjects]
+ * @property {import('../../types/models.js').BookSeries} [series]
  * @property {string} [language]
  * @property {string} [edition]
  * @property {string} [notes]

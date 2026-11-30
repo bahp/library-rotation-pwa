@@ -22,6 +22,7 @@ import {
 import { createSafeDefaultSettings, createStorageAdapter } from '../src/core/storage.js';
 import { normalizeSidebarDividerStyle } from '../src/config/defaults.js';
 import { createAppStore } from '../src/core/store.js';
+import { getBookTagSlugs, normalizeBookTags } from '../src/types/models.js';
 
 /**
  * Builds an artificial RGBA buffer divided vertically into colored bands.
@@ -225,10 +226,11 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
         ageMin: 3,
         ageMax: 7,
         readingStage: 'picture-book',
-        tags: ['humor'],
+        subjects: [],
+        tags: normalizeBookTags(['humor']),
         coverUrl: 'https://covers.openlibrary.org/b/id/12345-M.jpg',
         spineColor: 'amber',
-        summary: 'Poor Duncan just wants to color, until his crayons go on strike.',
+        synopsis: 'Poor Duncan just wants to color, until his crayons go on strike.',
         sources: [{ provider: 'open-library', fetchedAt: '2026-10-01T00:00:00.000Z' }],
       },
       {
@@ -243,16 +245,16 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
     assert.deepEqual(added.dominantColorSwatches, ['#D4563E', '#2A7B6E']);
     assert.equal(added.dominantColorMode, 'prominent');
     assert.equal(added.dominantColorSource, 'auto');
-    assert.ok(added.description?.includes('Duncan'));
+    assert.ok(added.synopsis?.includes('Duncan'));
 
     const clearedCover = await store.updateBook(added.id, {
       coverUrl: '',
-      description: 'Edited parent synopsis for bedtime reading.',
+      synopsis: 'Edited parent synopsis for bedtime reading.',
     });
     assert.equal(clearedCover?.coverUrl, undefined);
     assert.equal(clearedCover?.dominantColor, undefined);
     assert.equal(clearedCover?.dominantColorSwatches, undefined);
-    assert.equal(clearedCover?.description, 'Edited parent synopsis for bedtime reading.');
+    assert.equal(clearedCover?.synopsis, 'Edited parent synopsis for bedtime reading.');
   });
 
   it('normalizes showBookDescription and syncs missing descriptions + forceAll and description-aware re-tagging', async () => {
@@ -280,14 +282,15 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
       ageMin: 3,
       ageMax: 7,
       readingStage: 'picture-book',
-      tags: ['bears'],
+      subjects: [],
+      tags: normalizeBookTags(['bears']),
       spineColor: 'teal',
       publishedYear: 1976,
       pageCount: 32,
       coverUrl: 'https://covers.openlibrary.org/b/id/8231456-M.jpg',
       sources: [{ provider: 'google-books', fetchedAt: '2026-01-01T00:00:00.000Z' }],
     });
-    assert.equal(added.description, undefined);
+    assert.equal(added.synopsis, undefined);
 
     let lookupCalls = 0;
     const mockCatalogService = {
@@ -310,8 +313,9 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
             ageMax: 7,
             readingStage: 'picture-book',
             spineColor: 'teal',
-            tags: ['bears'],
-            summary: '<p>A little teddy bear searches for his missing button at bedtime.</p>',
+            subjects: [],
+            tags: normalizeBookTags(['bears']),
+            synopsis: '<p>A little teddy bear searches for his missing button at bedtime.</p>',
             publisher: 'Viking Press',
             sources: [
               {
@@ -335,7 +339,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
     assert.equal(syncRes.addedDescriptionsCount, 1);
     const updated = store.getState().books.find((b) => b.id === added.id);
     assert.equal(
-      updated?.description,
+      updated?.synopsis,
       'A little teddy bear searches for his missing button at bedtime.'
     );
     assert.equal(updated?.publisher, 'Viking Press');
@@ -351,7 +355,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
     assert.equal(forceSync.checkedCount, 1);
     assert.equal(lookupCalls, 2);
 
-    // Re-enrich uses persisted description when deriving tags
+    // Re-enrich uses persisted synopsis when deriving tags
     const moonBook = await store.addManualBook({
       isbn: '',
       title: 'Sleepy Night Bear',
@@ -360,12 +364,12 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
       ageMin: 0,
       ageMax: 3,
       readingStage: 'board-toddler',
-      description: 'A gentle bedtime story under the stars for calm wind-down.',
+      synopsis: 'A gentle bedtime story under the stars for calm wind-down.',
       tags: [],
     });
     await store.enrichAllCatalogBooks();
     const retagged = store.getState().books.find((b) => b.id === moonBook.id);
-    assert.ok(retagged?.tags.includes('bedtime'));
+    assert.ok(getBookTagSlugs(retagged).includes('bedtime'));
   });
 
   it('normalizes and persists homeActiveRotationStyle, matchingWeights, and taggingRules', async () => {

@@ -5,7 +5,12 @@ import { Icon } from '../common/Icon.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 import { createSeedState } from '../../data/seed.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
-import { normalizeCollectionStatus } from '../../types/models.js';
+import {
+  formatBookSeriesLabel,
+  getBookSeriesName,
+  getBookSynopsis,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
 import type { Book } from '../../types/models.js';
 
 interface TasteCalibrationModalProps {
@@ -249,26 +254,26 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                         {currentBook.ageMax ? `–${currentBook.ageMax}` : '+'}
                       </span>
                     )}
-                    {currentBook.seriesName && (
+                    {(formatBookSeriesLabel(currentBook.series) || getBookSeriesName(currentBook)) && (
                       <span className="px-2 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-medium truncate max-w-[150px]">
-                        {currentBook.seriesName}
+                        {formatBookSeriesLabel(currentBook.series) || getBookSeriesName(currentBook)}
                       </span>
                     )}
                   </div>
 
                   {Array.isArray(currentBook.tags) && currentBook.tags.length > 0 && (
                     <div className="pt-1 flex flex-wrap items-center justify-center gap-1">
-                      {currentBook.tags.slice(0, 3).map((tag, idx) => (
-                        <span key={idx} className="text-[10px] text-ink-muted">
-                          #{tag}
+                      {currentBook.tags.slice(0, 3).map((tag) => (
+                        <span key={tag.slug} className="text-[10px] text-ink-muted">
+                          #{tag.slug}
                         </span>
                       ))}
                     </div>
                   )}
 
-                  {currentBook.description && (
+                  {getBookSynopsis(currentBook) && (
                     <p className="pt-1.5 text-[11px] text-ink-secondary leading-relaxed line-clamp-3">
-                      {currentBook.description}
+                      {getBookSynopsis(currentBook)}
                     </p>
                   )}
                 </div>

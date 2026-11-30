@@ -8,6 +8,7 @@
 
 import {
   formatBookBinding,
+  getBookTagSlugs,
   isBookRotatable,
   normalizeOwnersList,
 } from '../../types/models.js';
@@ -258,15 +259,13 @@ export function collectQuickTopics({ books, activeRotation, activeProfile, limit
   const counts = new Map();
   // Weight active shelf tags higher so tonight's shelf topics surface first
   for (const b of activeShelfBooks) {
-    for (const rawTag of b.tags || []) {
-      const t = String(rawTag || '').trim().toLowerCase();
+    for (const t of getBookTagSlugs(b)) {
       if (!t) continue;
       counts.set(t, (counts.get(t) || 0) + 3);
     }
   }
   for (const b of readerLibraryBooks) {
-    for (const rawTag of b.tags || []) {
-      const t = String(rawTag || '').trim().toLowerCase();
+    for (const t of getBookTagSlugs(b)) {
       if (!t) continue;
       counts.set(t, (counts.get(t) || 0) + 1);
     }
@@ -308,7 +307,8 @@ export function scoreBookForTopic(book, rawTopicQuery) {
 
   const normalizedTitle = normalizePlayText(book.title);
   const normalizedAuthors = normalizePlayText((book.authors || []).join(' '));
-  const normalizedTags = (book.tags || []).map((t) => normalizePlayText(t));
+  const rawTagSlugs = getBookTagSlugs(book);
+  const normalizedTags = rawTagSlugs.map((t) => normalizePlayText(t));
   const normalizedMeta = normalizePlayText(
     `${book.readingStage || ''} ${book.format || ''} ${book.readingLevelHint || ''}`
   );
@@ -338,7 +338,7 @@ export function scoreBookForTopic(book, rawTopicQuery) {
         const pts = isDirect ? 8 : 5;
         if (pts > termBest) {
           termBest = pts;
-          termLabel = book.tags[matchingRawTagIndex] || candidate;
+          termLabel = rawTagSlugs[matchingRawTagIndex] || candidate;
         }
       }
 
@@ -550,7 +550,7 @@ export function pickStorytimeBooks({
  */
 export function buildBookHuntClue(book) {
   const titleText = String(book.title || '').trim();
-  const tags = (book.tags || []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean);
+  const tags = getBookTagSlugs(book);
   const bindingLabel = formatBookBinding(book.format);
   const primaryAuthor = book.authors && book.authors[0] ? book.authors[0] : '';
 

@@ -26,8 +26,11 @@ import {
   filterNonRedundantHighlights,
 } from '../src/features/catalog/normalizer.js';
 import {
+  findBookTag,
   formatBookLanguage,
   formatCollectionStatus,
+  getBookSeriesName,
+  getBookTagSlugs,
   normalizeBookLanguage,
   normalizeBookLanguageList,
 } from '../src/types/models.js';
@@ -36,7 +39,11 @@ import { createHttpClient } from '../src/features/catalog/providers/http-client.
 import { createGoogleBooksProvider } from '../src/features/catalog/providers/google-books-provider.js';
 import { createOpenLibraryProvider } from '../src/features/catalog/providers/open-library-provider.js';
 import { createCatalogService } from '../src/features/catalog/catalog-service.js';
-import { findMatchingLibraryBook } from '../src/features/catalog/library-match.js';
+import {
+  filterPersonalLibraryMatches,
+  findMatchingLibraryBook,
+  matchOnlineCatalogEntry,
+} from '../src/features/catalog/library-match.js';
 import { fetchOpenLibrarySubjectShelf } from '../src/features/catalog/discovery-cache.js';
 
 const MOCK_GOOGLE_VOLUME = {
@@ -246,9 +253,9 @@ describe('Catalog & Metadata Providers Suite', () => {
 
     const candidate = normalizeGoogleBooksItem(MOCK_GOOGLE_VOLUME);
     assert.ok(candidate);
-    assert.ok(candidate.summary?.includes('teddy bear'));
+    assert.ok(candidate.synopsis?.includes('teddy bear'));
     const book = candidateToBook(candidate);
-    assert.equal(book.description, candidate.summary);
+    assert.equal(book.synopsis, candidate.synopsis);
   });
 
   it('findMatchingLibraryBook detects saved books by ISBN or normalized title + author', () => {
@@ -273,7 +280,7 @@ describe('Catalog & Metadata Providers Suite', () => {
 
     assert.equal(
       findMatchingLibraryBook(
-        { candidateKey: '1', isbn13: '9780140501735', title: 'Corduroy Story', authors: ['Don Freeman'], format: 'hardcover', ageMin: 2, ageMax: 6, readingStage: 'picture-book', tags: [], spineColor: 'teal', sources: [] },
+        { candidateKey: '1', isbn13: '9780140501735', title: 'Corduroy Story', authors: ['Don Freeman'], format: 'hardcover', ageMin: 2, ageMax: 6, readingStage: 'picture-book', subjects: [], tags: [], spineColor: 'teal', sources: [] },
         library
       )?.id,
       'b_corduroy'
@@ -281,7 +288,7 @@ describe('Catalog & Metadata Providers Suite', () => {
 
     assert.equal(
       findMatchingLibraryBook(
-        { candidateKey: '2', isbn13: '9789999999999', title: 'We Are Going on a Bear Hunt', authors: ['Michael Rosen'], format: 'hardcover', ageMin: 2, ageMax: 6, readingStage: 'picture-book', tags: [], spineColor: 'teal', sources: [] },
+        { candidateKey: '2', isbn13: '9789999999999', title: 'We Are Going on a Bear Hunt', authors: ['Michael Rosen'], format: 'hardcover', ageMin: 2, ageMax: 6, readingStage: 'picture-book', subjects: [], tags: [], spineColor: 'teal', sources: [] },
         library
       )?.id,
       'b_bear'
@@ -289,11 +296,92 @@ describe('Catalog & Metadata Providers Suite', () => {
 
     assert.equal(
       findMatchingLibraryBook(
-        { candidateKey: '3', isbn13: '9781111111111', title: 'Corduroy', authors: ['Different Author'], format: 'hardcover', ageMin: 2, ageMax: 6, readingStage: 'picture-book', tags: [], spineColor: 'teal', sources: [] },
+        { candidateKey: '3', isbn13: '9781111111111', title: 'Corduroy', authors: ['Different Author'], format: 'hardcover', ageMin: 2, ageMax: 6, readingStage: 'picture-book', subjects: [], tags: [], spineColor: 'teal', sources: [] },
         library
       ),
       null
     );
+  });
+
+  it('filterPersonalLibraryMatches excludes Discovery (interested) books while matchOnlineCatalogEntry preserves Discovery badge with isInPersonalLibrary=false', () => {
+    /** @type {any[]} */
+    const books = [
+      {
+        id: 'b_owned',
+        isbn13: '9780140501735',
+        title: 'Corduroy',
+        authors: ['Don Freeman'],
+        tags: ['bear'],
+        collectionStatus: 'owned',
+      },
+      {
+        id: 'b_discovery',
+        isbn13: '9780803741713',
+        title: 'The Gruffalo',
+        authors: ['Julia Donaldson'],
+        tags: ['forest'],
+        collectionStatus: 'interested',
+      },
+      {
+        id: 'b_wishlist',
+        isbn13: '9780060256654',
+        title: 'Where the Wild Things Are',
+        authors: ['Maurice Sendak'],
+        tags: ['monsters'],
+        collectionStatus: 'wishlist',
+      },
+    ];
+
+    // Queried Discovery books must not show up in "In Your Library"
+    const gruffaloPersonal = filterPersonalLibraryMatches(books, 'Gruffalo');
+    assert.equal(gruffaloPersonal.length, 0);
+
+    // Owned and Wishlist books do show up in "In Your Library"
+    assert.equal(filterPersonalLibraryMatches(books, 'Corduroy').length, 1);
+    assert.equal(filterPersonalLibraryMatches(books, 'Wild Things').length, 1);
+
+    // Online catalog match for a Discovery-only book still carries matchedStatus: 'interested'
+    // (for the Discovery badge) while treating it as not in the personal library (shows Add button)
+    const onlineDiscoveryMatch = matchOnlineCatalogEntry(
+      /** @type {any} */ ({
+        candidateKey: 'ext_gruffalo',
+        isbn13: '9780803741713',
+        title: 'The Gruffalo',
+        authors: ['Julia Donaldson'],
+        format: 'hardcover',
+        ageMin: 2,
+        ageMax: 6,
+        readingStage: 'picture-book',
+        tags: [],
+        spineColor: 'teal',
+        sources: [],
+      }),
+      books
+    );
+    assert.equal(onlineDiscoveryMatch.matchedBook?.id, 'b_discovery');
+    assert.equal(onlineDiscoveryMatch.matchedStatus, 'interested');
+    assert.equal(onlineDiscoveryMatch.isInPersonalLibrary, false);
+
+    // Online catalog match for an owned book sets isInPersonalLibrary: true (shows Open button)
+    const onlineOwnedMatch = matchOnlineCatalogEntry(
+      /** @type {any} */ ({
+        candidateKey: 'ext_corduroy',
+        isbn13: '9780140501735',
+        title: 'Corduroy',
+        authors: ['Don Freeman'],
+        format: 'hardcover',
+        ageMin: 2,
+        ageMax: 6,
+        readingStage: 'picture-book',
+        tags: [],
+        spineColor: 'teal',
+        sources: [],
+      }),
+      books
+    );
+    assert.equal(onlineOwnedMatch.matchedBook?.id, 'b_owned');
+    assert.equal(onlineOwnedMatch.matchedStatus, 'owned');
+    assert.equal(onlineOwnedMatch.isInPersonalLibrary, true);
   });
 
   it('fetchOpenLibrarySubjectShelf normalizes works and serves repeated calls from cache', async () => {
@@ -355,15 +443,15 @@ describe('Catalog & Metadata Providers Suite', () => {
       },
     });
     assert.ok(candidate);
-    assert.deepEqual(candidate.categories, ['Social Themes', 'Friendship']);
-    assert.ok(!candidate.tags.includes('social-themes'));
-    assert.ok(candidate.tags.includes('friendship'));
-    assert.ok(candidate.tags.includes('bedtime'));
+    assert.deepEqual(candidate.subjects, ['Social Themes', 'Friendship']);
+    assert.ok(!getBookTagSlugs(candidate).includes('social-themes'));
+    assert.ok(getBookTagSlugs(candidate).includes('friendship'));
+    assert.ok(getBookTagSlugs(candidate).includes('bedtime'));
     assert.equal(candidate.ageMin, undefined);
     assert.equal(candidate.ageMax, undefined);
 
     const book = candidateToBook(candidate);
-    assert.deepEqual(book.categories, ['Social Themes', 'Friendship']);
+    assert.deepEqual(book.subjects, ['Social Themes', 'Friendship']);
     assert.equal(book.ageMin, undefined);
     assert.equal(book.ageMax, undefined);
     assert.equal(formatCollectionStatus('interested'), 'Discovery');
@@ -468,7 +556,7 @@ describe('Catalog & Metadata Providers Suite', () => {
     assert.equal(olCand.averageRating, 4.6);
     assert.equal(olCand.ratingsCount, 142);
     assert.equal(olCand.averageRatingProvider, 'open-library');
-    assert.equal(olCand.seriesName, 'Colección Emociones');
+    assert.equal(getBookSeriesName(olCand), 'Colección Emociones');
 
     const gbCand = normalizeGoogleBooksItem({
       id: 'gb_rate_1',
@@ -495,8 +583,8 @@ describe('Catalog & Metadata Providers Suite', () => {
     });
     assert.ok(olEnglishWork);
     assert.equal(olEnglishWork.language, 'english');
-    assert.equal(olEnglishWork.tags.includes('french'), false);
-    assert.equal(olEnglishWork.tagOrigins?.french, undefined);
+    assert.equal(getBookTagSlugs(olEnglishWork).includes('french'), false);
+    assert.equal(findBookTag(olEnglishWork, 'french'), undefined);
 
     // Canonical alphabetical multi-language normalization drops 'Bilingual' and 'en'/'es' codes
     assert.equal(normalizeBookLanguage('es, English, Bilingual'), 'english, spanish');
@@ -591,7 +679,8 @@ describe('Catalog & Metadata Providers Suite', () => {
     assert.equal(enriched.averageRating, 4.4);
     assert.equal(enriched.ratingsCount, 198);
     assert.equal(enriched.averageRatingProvider, 'open-library');
-    assert.equal(/** @type {any} */ (enriched.sources?.[0])?.workId, 'OL555W');
+    assert.equal(enriched.openLibraryWorkKey, '/works/OL555W');
+    assert.equal(enriched.sources?.[0]?.workKey, '/works/OL555W');
     assert.ok(requested.some((u) => u.includes('/works/OL555W/ratings.json')));
   });
 });

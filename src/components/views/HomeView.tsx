@@ -35,7 +35,12 @@ import {
 import { getAllRotationPresets } from '../../features/rotations/rotation-presets.js';
 import { computeRotationSchedule } from '../../features/rotations/rotation-schedule.js';
 import { resolveBookCardDisplayConfig } from '../../config/index.js';
-import { formatCollectionStatus, normalizeCollectionStatus } from '../../types/models.js';
+import {
+  formatCollectionStatus,
+  getBookSeriesName,
+  getBookTagSlugs,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
 import type { Book, BookCardSize, RotationShelf } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 
@@ -579,10 +584,10 @@ export const HomeView: React.FC = () => {
         : shelf.anchorBook
           ? {
               intent: 'similar',
-              topic: shelf.anchorBook.tags?.[0] || '',
+              topic: getBookTagSlugs(shelf.anchorBook)[0] || '',
               anchorBookId: shelf.anchorBook.id,
               language: '',
-              seriesName: shelf.anchorBook.seriesName || '',
+              seriesName: getBookSeriesName(shelf.anchorBook) || '',
               author: shelf.anchorBook.authors?.[0] || '',
             }
           : shelf.key === 'mood-bedtime'
@@ -590,7 +595,7 @@ export const HomeView: React.FC = () => {
             : {
                 intent: 'profile',
                 topic:
-                  shelf.items[0]?.book?.tags?.[0] ||
+                  getBookTagSlugs(shelf.items[0]?.book)[0] ||
                   activeProfile?.favoriteTopics?.[0] ||
                   '',
                 anchorBookId: '',

@@ -12,6 +12,7 @@ import {
   parseUnifiedCatalogQuery,
   resolveScanEntryState,
 } from '../../features/scan/scan-shell-view.js';
+import { isPersonalLibraryBook } from '../../features/catalog/library-match.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 import type {
   Book,
@@ -257,6 +258,7 @@ export const ScanView: React.FC = () => {
     const target10 = parsed.valid ? parsed.isbn10 : '';
 
     for (const candidate of booksRef.current) {
+      if (!isPersonalLibraryBook(candidate, activeProfile?.id)) continue;
       const b13 = candidate.isbn13 ? String(candidate.isbn13).replace(/[^0-9]/g, '') : '';
       const b10 = candidate.isbn10 ? String(candidate.isbn10).replace(/[^0-9Xx]/g, '').toUpperCase() : '';
       if (target13 && b13 && b13 === target13) return candidate;

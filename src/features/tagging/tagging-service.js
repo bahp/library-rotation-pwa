@@ -2,6 +2,7 @@
  * @fileoverview Tagging & Enrichment Orchestrator Service.
  * Combines fast offline rule-based tagging (`rule-tagger.js`) with optional, explicit user-opt-in
  * AI enrichment adapters (`ai-tag-adapter.js`), enforcing bounded timeouts and graceful fallback.
+ * Produces structured `BookTag[]` with provenance (`source: 'rule' | 'gemini' | ...`).
  */
 
 import { enrichBookWithLocalRules, sanitizeTagList } from './rule-tagger.js';
@@ -10,13 +11,20 @@ import {
   createCustomEndpointAiAdapter,
   createLlmApiAdapter,
 } from './ai-tag-adapter.js';
+import {
+  getBookTagSlugs,
+  humanizeTagSlug,
+  mergeStructuredBookTags,
+  normalizeBookTags,
+} from '../../types/models.js';
 
 /**
  * @typedef {Object} BookEnrichmentResult
- * @property {string[]} tags
- * @property {string[]} addedTags
- * @property {string[]} ruleAddedTags
- * @property {string[]} aiAddedTags
+ * @property {import('../../types/models.js').BookTag[]} tags
+ * @property {string[]} tagSlugs
+ * @property {import('../../types/models.js').BookTag[]} addedTags
+ * @property {import('../../types/models.js').BookTag[]} ruleAddedTags
+ * @property {import('../../types/models.js').BookTag[]} aiAddedTags
  * @property {number} [ageMin]
  * @property {number} [ageMax]
  * @property {import('../../types/models.js').ReadingStage} readingStage
@@ -83,7 +91,7 @@ export function createTaggingService(config = {}) {
    * Enriches a book record using Local Rules first, then optionally merges output from the
    * user-selected AI adapter ONLY when `settings.aiEnrichmentOptIn === true`.
    *
-   * @param {import('./ai-tag-adapter.js').TaggingBookInput} bookInput
+   * @param {import('./ai-tag-adapter.js').TaggingBookInput & { subtitle?: string, synopsis?: string, series?: import('../../types/models.js').BookSeries | string, tags?: Array<import('../../types/models.js').BookTag | string> }} bookInput
    * @param {import('../../types/models.js').AppSettings} settings
    * @param {{ forceLocalRules?: boolean, preserveExplicitAgeAndStage?: boolean }} [options]
    * @returns {Promise<BookEnrichmentResult>}
@@ -92,16 +100,29 @@ export function createTaggingService(config = {}) {
     const shouldRunLocal = options.forceLocalRules || settings.autoLocalTagging !== false;
     const autoInferAgeRange = settings?.autoInferAgeRange === true;
 
+    const initialNormalized = normalizeBookTags(bookInput.tags || [], {
+      defaultSource: 'manual',
+      maxTags: 14,
+    });
+
     const baseLocal = shouldRunLocal
-      ? enrichBookWithLocalRules(bookInput, {
-          preserveExplicitAgeAndStage: options.preserveExplicitAgeAndStage,
-          taggingRules: settings?.taggingRules,
-          autoInferAgeRange,
-          separateCategories: true,
-        })
+      ? enrichBookWithLocalRules(
+          {
+            ...bookInput,
+            tags: initialNormalized,
+          },
+          {
+            preserveExplicitAgeAndStage: options.preserveExplicitAgeAndStage,
+            taggingRules: settings?.taggingRules,
+            autoInferAgeRange,
+            separateCategories: true,
+          }
+        )
       : {
-          tags: sanitizeTagList(bookInput.tags || [], 14),
-          addedTags: [],
+          tags: initialNormalized,
+          tagSlugs: getBookTagSlugs({ tags: initialNormalized }),
+          addedTags: /** @type {import('../../types/models.js').BookTag[]} */ ([]),
+          addedTagSlugs: /** @type {string[]} */ ([]),
           ...(typeof bookInput.ageMin === 'number' ? { ageMin: bookInput.ageMin } : {}),
           ...(typeof bookInput.ageMax === 'number' ? { ageMax: bookInput.ageMax } : {}),
           readingStage: bookInput.readingStage || 'picture-book',
@@ -109,9 +130,15 @@ export function createTaggingService(config = {}) {
         };
 
     const localResult = {
-      ...baseLocal,
+      tags: baseLocal.tags,
+      tagSlugs: baseLocal.tagSlugs,
+      addedTags: baseLocal.addedTags,
       ruleAddedTags: baseLocal.addedTags,
-      aiAddedTags: /** @type {string[]} */ ([]),
+      aiAddedTags: /** @type {import('../../types/models.js').BookTag[]} */ ([]),
+      ...(typeof baseLocal.ageMin === 'number' ? { ageMin: baseLocal.ageMin } : {}),
+      ...(typeof baseLocal.ageMax === 'number' ? { ageMax: baseLocal.ageMax } : {}),
+      readingStage: baseLocal.readingStage,
+      readingLevelHint: baseLocal.readingLevelHint,
     };
 
     // Strict Privacy & Safe-Default Gate: NEVER invoke AI adapters unless explicitly opted in
@@ -149,12 +176,13 @@ export function createTaggingService(config = {}) {
     const timeoutMs = Math.max(1000, Math.min(20000, Number(settings.aiTimeoutMs) || 6000));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    /** @type {any} */ (timer)?.unref?.();
 
     try {
       const aiResult = await adapter.enrichBook(
         {
           ...bookInput,
-          tags: baseLocal.tags,
+          tags: baseLocal.tagSlugs,
         },
         {
           settings,
@@ -162,11 +190,23 @@ export function createTaggingService(config = {}) {
         }
       );
 
-      const originalSet = new Set(sanitizeTagList(bookInput.tags || [], 14));
-      const baseLocalSet = new Set(baseLocal.tags);
-      const mergedTags = sanitizeTagList([...baseLocal.tags, ...aiResult.tags], 14);
-      const addedTags = mergedTags.filter((t) => !originalSet.has(t));
-      const aiAddedTags = mergedTags.filter((t) => !baseLocalSet.has(t));
+      const originalSet = new Set(initialNormalized.map((t) => t.slug));
+      const baseLocalSet = new Set(baseLocal.tagSlugs);
+
+      const aiStructuredTags = sanitizeTagList(aiResult.tags || [], 8).map((slug) => ({
+        slug,
+        label: humanizeTagSlug(slug),
+        source: /** @type {const} */ ('gemini'),
+        detail: `adapter:${adapter.id}`,
+        confidence: /** @type {const} */ ('high'),
+      }));
+
+      const mergedTags = mergeStructuredBookTags(baseLocal.tags, aiStructuredTags, {
+        maxTags: 14,
+      });
+      const mergedSlugs = getBookTagSlugs({ tags: mergedTags });
+      const addedTags = mergedTags.filter((t) => !originalSet.has(t.slug));
+      const aiAddedTags = mergedTags.filter((t) => !baseLocalSet.has(t.slug));
 
       const finalAgeMin =
         !options.preserveExplicitAgeAndStage && aiResult.ageMin !== undefined
@@ -189,6 +229,7 @@ export function createTaggingService(config = {}) {
 
       return {
         tags: mergedTags,
+        tagSlugs: mergedSlugs,
         addedTags,
         ruleAddedTags: baseLocal.addedTags,
         aiAddedTags,

@@ -1,21 +1,32 @@
 /**
  * @fileoverview Normalizes disparate external book metadata payloads (Google Books,
- * Open Library, or custom adapters) into the internal BookCandidate / Book schema,
- * and merges multi-provider records without data loss.
+ * Open Library, Wikimedia, or custom adapters) into the internal BookCandidate / Book schema,
+ * merges multi-provider records without data loss, and separates raw payloads into `book_payloads`.
  */
 
 import {
   createId,
+  getBookSeriesName,
+  getBookSubjects,
+  getBookSynopsis,
+  getBookTagSlugs,
   inferLanguageTagFromIsbn,
+  mergeStructuredBookTags,
   normalizeBookLanguage,
   normalizeBookLanguageList,
+  normalizeBookSeries,
+  normalizeBookSubjectList,
+  normalizeBookTags,
   normalizeIsbn,
+  normalizeOpenLibraryWorkKey,
+  normalizeWikidataQid,
+  syncTargetAgeRange,
 } from '../../types/models.js';
 import {
+  evaluateLocalRules,
   inferAgeAndStageFromSignals,
   inferLocalTopicTags,
   inferReadingLevelHint,
-  sanitizeTagList,
   stripDiacritics,
 } from '../tagging/rule-tagger.js';
 
@@ -24,9 +35,8 @@ const SPINE_COLORS = ['teal', 'indigo', 'amber', 'rose', 'emerald'];
 /**
  * @typedef {Omit<import('../../types/models.js').Book, 'id' | 'addedAt'> & {
  *   candidateKey: string,
- *   summary?: string,
- *   subjects?: string[],
- *   editionCount?: number
+ *   editionCount?: number,
+ *   rawPayloads?: Partial<Omit<import('../../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>>
  * }} BookCandidate
  */
 
@@ -185,7 +195,7 @@ export function cleanProviderCategories(rawCategories) {
       if (seen.has(lower)) continue;
       seen.add(lower);
       out.push(cleaned.slice(0, 64));
-      if (out.length >= 12) return out;
+      if (out.length >= 16) return out;
     }
   }
   return out;
@@ -202,8 +212,7 @@ export function inferAgeAndStage({ hints, pageCount, format, autoInferAgeRange =
 }
 
 /**
- * Extracts clean topic tags from provider subjects/categories, title, and summary text,
- * keeping raw provider categories separated from curated tags.
+ * Extracts clean topic tag slugs from provider subjects/categories, title, and summary text.
  * @param {string[]} rawSubjects
  * @param {string} [summary]
  * @param {string} [title]
@@ -214,7 +223,7 @@ export function extractNormalizedTags(rawSubjects, summary = '', title = '', exi
   return inferLocalTopicTags({
     title,
     subjects: rawSubjects,
-    summary,
+    synopsis: summary,
     existingTags,
     maxTags: 8,
     separateCategories: true,
@@ -222,24 +231,52 @@ export function extractNormalizedTags(rawSubjects, summary = '', title = '', exi
 }
 
 /**
- * Separates provider-supplied tags (from categories/subjects/language) from rule-inferred tags
- * (matched only from title/description prose).
+ * Builds structured `BookTag[]` for a normalized catalog candidate.
+ * Matches from explicit catalog `subjects` retain their catalog provider attribution
+ * (e.g. `'openlibrary'` when coming from Open Library), whereas title/synopsis rule matches
+ * get `source: 'rule'` with matched rule + token `detail`.
  *
- * @param {string[]} tags
- * @param {string[]} rawSubjects
- * @param {string[]} [existingProviderTags]
- * @returns {Record<string, import('../../types/models.js').TagOrigin>}
+ * @param {{
+ *   title: string,
+ *   subtitle?: string,
+ *   series?: import('../../types/models.js').BookSeries,
+ *   subjects: string[],
+ *   synopsis?: string,
+ *   subjectSource?: import('../../types/models.js').BookTagSource,
+ *   subjectDetailPrefix?: string
+ * }} input
+ * @returns {import('../../types/models.js').BookTag[]}
  */
-function buildCandidateTagOrigins(tags, rawSubjects, existingProviderTags = []) {
-  const providerTags = new Set(
-    extractNormalizedTags(rawSubjects, '', '', existingProviderTags)
-  );
-  /** @type {Record<string, import('../../types/models.js').TagOrigin>} */
-  const origins = {};
-  for (const tag of tags) {
-    origins[tag] = providerTags.has(tag) ? 'provider' : 'rules';
-  }
-  return origins;
+export function buildCandidateStructuredTags(input) {
+  const subjectEval = input.subjects.length
+    ? evaluateLocalRules({
+        subjects: input.subjects,
+        maxTags: 10,
+        separateCategories: true,
+      })
+    : { tags: [] };
+
+  const subjectTags = subjectEval.tags.map((t) => ({
+    ...t,
+    source: input.subjectSource || t.source,
+    detail:
+      input.subjectSource && input.subjectSource !== 'rule'
+        ? `${input.subjectDetailPrefix || input.subjectSource} (${t.detail || 'subjects'})`
+        : t.detail,
+    confidence: /** @type {const} */ ('high'),
+  }));
+
+  const fullEval = evaluateLocalRules({
+    title: input.title,
+    subtitle: input.subtitle,
+    series: input.series,
+    subjects: input.subjects,
+    synopsis: input.synopsis || '',
+    maxTags: 12,
+    separateCategories: true,
+  });
+
+  return mergeStructuredBookTags(subjectTags, fullEval.tags, { maxTags: 12 });
 }
 
 /**
@@ -322,9 +359,6 @@ export function cleanBookDescription(raw, maxLen = 1800) {
 
 /**
  * Splits a book description into clean readable paragraphs.
- * If the text is a single long wall of text (> 340 chars) with multiple sentences,
- * groups sentences into balanced 2-3 sentence paragraphs for comfortable reading.
- *
  * @param {string | undefined | null} rawText
  * @returns {string[]}
  */
@@ -359,7 +393,7 @@ export function splitDescriptionParagraphs(rawText) {
  * when LLM-generated descriptionHighlights are not yet stored.
  *
  * @param {string | undefined | null} rawText
- * @param {{ readingLevelHint?: string, tags?: string[], seriesName?: string }} [meta]
+ * @param {{ readingLevelHint?: string, tags?: Array<import('../../types/models.js').BookTag | string>, series?: import('../../types/models.js').BookSeries | string, seriesName?: string }} [meta]
  * @returns {string[]}
  */
 export function extractLocalDescriptionHighlights(rawText, meta = {}) {
@@ -381,17 +415,15 @@ export function extractLocalDescriptionHighlights(rawText, meta = {}) {
     highlights.push(clean);
   };
 
-  // 1. Synthesize series context if known
-  if (meta?.seriesName) {
-    pushHighlight(`Part of the ${meta.seriesName} series`);
+  const resolvedSeriesName = getBookSeriesName(meta);
+  if (resolvedSeriesName) {
+    pushHighlight(`Part of the ${resolvedSeriesName} series`);
   }
 
-  // 2. Synthesize reading level / stage hint if known
   if (meta?.readingLevelHint) {
     pushHighlight(meta.readingLevelHint);
   }
 
-  // 3. Detect recognized literary awards/accolades in description text without copying narrative sentences
   if (cleaned) {
     const awardMatches = [
       { regex: /\b(Caldecott (?:Medal|Honor)[^.!?,\n]*)/i, label: 'Caldecott Honor book' },
@@ -406,32 +438,13 @@ export function extractLocalDescriptionHighlights(rawText, meta = {}) {
         break;
       }
     }
+  }
 
-    // 4. Synthesize top theme summary only if helpful highlights are sparse
-    if (highlights.length < 2 && Array.isArray(meta?.tags) && meta.tags.length > 0) {
-      const contentTags = meta.tags
-        .map((t) => String(t || '').trim())
-        .filter(
-          (t) =>
-            t &&
-            !['board-book', 'picture-book', 'early-reader', 'chapter-book', 'middle-grade'].includes(
-              t.toLowerCase()
-            )
-        )
-        .slice(0, 3);
-      if (contentTags.length > 0) {
-        pushHighlight(`Themes: ${contentTags.join(', ')}`);
-      }
-    }
-  } else if (highlights.length < 2 && Array.isArray(meta?.tags) && meta.tags.length > 0) {
-    const contentTags = meta.tags
-      .map((t) => String(t || '').trim())
+  const slugList = getBookTagSlugs({ tags: meta?.tags || [] });
+  if (highlights.length < 2 && slugList.length > 0) {
+    const contentTags = slugList
       .filter(
-        (t) =>
-          t &&
-          !['board-book', 'picture-book', 'early-reader', 'chapter-book', 'middle-grade'].includes(
-            t.toLowerCase()
-          )
+        (t) => !['board-book', 'picture-book', 'early-reader', 'chapter-book', 'middle-grade'].includes(t)
       )
       .slice(0, 3);
     if (contentTags.length > 0) {
@@ -444,8 +457,6 @@ export function extractLocalDescriptionHighlights(rawText, meta = {}) {
 
 /**
  * Removes any highlight bullet that verbatim-copies or closely echoes sentences from the description.
- * Ensures highlights only appear when they synthesize distinct editorial value.
- *
  * @param {string[] | undefined | null} highlights
  * @param {string | undefined | null} rawDescription
  * @returns {string[]}
@@ -487,12 +498,10 @@ export function filterNonRedundantHighlights(highlights, rawDescription) {
     if (!hNorm || hNorm.length < 8) continue;
     if (seen.has(hNorm)) continue;
 
-    // Reject substring copies of description text (ignoring short synthesized cues like "Themes: ...")
     if (descNorm && hNorm.length >= 16 && descNorm.includes(hNorm)) {
       continue;
     }
 
-    // Reject close paraphrases / truncated sentence copies of any single description sentence
     const hWords = significantWords(hNorm);
     if (hWords.length >= 3) {
       const isEcho = descSentences.some((sent) => {
@@ -515,69 +524,225 @@ export function filterNonRedundantHighlights(highlights, rawDescription) {
 }
 
 /**
- * Extracts a likely book series/collection name from catalog title or subject tags.
+ * Parses a raw series string (e.g. `"Magic Tree House #3"` or `"Mercy Watson, Book 2"`)
+ * into a structured `{ name, number?, source }` object.
  *
- * @param {string | undefined | null} title
- * @param {string[]} [subjects]
- * @returns {string | undefined}
+ * @param {string | undefined | null} rawSeries
+ * @param {import('../../types/models.js').BookMetadataSource} [source]
+ * @returns {import('../../types/models.js').BookSeries | undefined}
  */
-export function extractSeriesNameFromTitle(title, subjects = []) {
-  const cleanTitle = String(title || '').trim();
+export function parseSeriesString(rawSeries, source) {
+  const clean = String(rawSeries || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return undefined;
+
+  const numMatch = clean.match(
+    /^(.{2,80}?)(?:,?\s*(?:#|no\.?|number|book|vol\.?|volume|bk\.?|pt\.?)\s*|\s*;\s*v\.?\s*)(\d+(?:\.\d+)?)\s*$/i
+  );
+  if (numMatch && numMatch[1]) {
+    const name = numMatch[1].replace(/[,;:\-]+$/, '').trim();
+    const number = Number(numMatch[2]);
+    if (name.length >= 2) {
+      return normalizeBookSeries(
+        { name, number: Number.isFinite(number) ? number : numMatch[2], source },
+        source
+      );
+    }
+  }
+  return normalizeBookSeries({ name: clean, source }, source);
+}
+
+/**
+ * Extracts structured `BookSeries` from title, subjects, and explicit provider series arrays.
+ * @param {{
+ *   title?: string,
+ *   subjects?: string[],
+ *   rawSeries?: string[] | string,
+ *   source?: import('../../types/models.js').BookMetadataSource
+ * }} input
+ * @returns {import('../../types/models.js').BookSeries | undefined}
+ */
+export function extractStructuredSeries(input) {
+  const source = input.source;
+  const rawSeriesList = Array.isArray(input.rawSeries)
+    ? input.rawSeries
+    : typeof input.rawSeries === 'string' && input.rawSeries.trim()
+      ? [input.rawSeries]
+      : [];
+
+  for (const item of rawSeriesList) {
+    const parsed = parseSeriesString(item, source);
+    if (parsed) return parsed;
+  }
+
+  const cleanTitle = String(input.title || '').trim();
   if (cleanTitle) {
-    // Patterns like "Title (Series Name, Book 2)" or "Title (Series Name #3)"
-    const parenMatch = cleanTitle.match(
-      /[(\[](?:An?\s+)?([^()\[\]]{3,60}?)(?:,?\s*(?:#|book|vol\.?|volume|part)\s*\d+|\s+series)[)\]]/i
+    const parenWithNum = cleanTitle.match(
+      /[(\[](?:An?\s+)?([^()\[\]]{2,60}?),?\s*(?:#|book|vol\.?|volume|part)\s*(\d+(?:\.\d+)?)[)\]]/i
     );
-    if (parenMatch && parenMatch[1]) {
-      const candidate = parenMatch[1].replace(/[,\-:]+$/, '').trim();
-      if (candidate.length >= 3 && !/illustrated|anniversary|edition|reprint/i.test(candidate)) {
-        return candidate;
+    if (parenWithNum && parenWithNum[1]) {
+      const candidate = parenWithNum[1].replace(/[,\-:]+$/, '').trim();
+      if (candidate.length >= 2 && !/illustrated|anniversary|edition|reprint/i.test(candidate)) {
+        return normalizeBookSeries(
+          { name: candidate, number: Number(parenWithNum[2]), source },
+          source
+        );
       }
     }
 
-    // Patterns like "(A Pete the Cat Book)" or "(An Elephant & Piggie Book)"
+    const parenSeries = cleanTitle.match(/[(\[](?:An?\s+)?([^()\[\]]{3,60}?)\s+series[)\]]/i);
+    if (parenSeries && parenSeries[1]) {
+      const candidate = parenSeries[1].replace(/[,\-:]+$/, '').trim();
+      if (candidate.length >= 3 && !/illustrated|anniversary|edition|reprint/i.test(candidate)) {
+        return normalizeBookSeries({ name: candidate, source }, source);
+      }
+    }
+
     const parenStoryMatch = cleanTitle.match(
       /[(\[](?:An?\s+)?([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s+(?:Book|Story|Adventure)[)\]]/i
     );
     if (parenStoryMatch && parenStoryMatch[1]) {
       const candidate = parenStoryMatch[1].trim();
       if (candidate.length >= 3 && !/picture|board|chapter|reading/i.test(candidate)) {
-        return candidate;
+        return normalizeBookSeries({ name: candidate, source }, source);
       }
     }
 
-    // Patterns like "Title: A Llama Llama Book" or "Series Name: Title"
-    const aBookMatch = cleanTitle.match(/:\s+(?:An?\s+)([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s+(?:Book|Story|Adventure)$/i);
+    const aBookMatch = cleanTitle.match(
+      /:\s+(?:An?\s+)([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s+(?:Book|Story|Adventure)$/i
+    );
     if (aBookMatch && aBookMatch[1]) {
       const candidate = aBookMatch[1].trim();
       if (candidate.length >= 3 && !/picture|board|chapter|reading/i.test(candidate)) {
-        return candidate;
+        return normalizeBookSeries({ name: candidate, source }, source);
       }
     }
 
-    // Prefix pattern like "Magic Tree House #1: Dinosaurs Before Dark"
-    const prefixMatch = cleanTitle.match(/^([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s*(?:#\s*\d+|:\s*Book\s*\d+)\s*:/i);
+    const prefixMatch = cleanTitle.match(
+      /^([A-Z][A-Za-z0-9'&\-\s]{2,36}?)\s*(?:#\s*(\d+)|:\s*Book\s*(\d+))\s*:/i
+    );
     if (prefixMatch && prefixMatch[1]) {
       const candidate = prefixMatch[1].trim();
+      const num = Number(prefixMatch[2] || prefixMatch[3]);
       if (candidate.length >= 3 && !/chapter|edition|volume/i.test(candidate)) {
-        return candidate;
+        return normalizeBookSeries(
+          { name: candidate, number: Number.isFinite(num) ? num : undefined, source },
+          source
+        );
       }
     }
   }
 
-  for (const subj of subjects || []) {
+  for (const subj of input.subjects || []) {
     const s = String(subj || '').trim();
     const match = s.match(/^series\s*:\s*(.+)$/i);
     if (match && match[1]) {
-      const clean = match[1].trim().slice(0, 60);
-      if (clean.length >= 3) return clean;
+      const parsed = parseSeriesString(match[1], source);
+      if (parsed) return parsed;
     }
   }
+
   return undefined;
 }
 
 /**
+ * Convenience string helper returning just the series name.
+ * @param {string | undefined | null} title
+ * @param {string[]} [subjects]
+ * @returns {string | undefined}
+ */
+export function extractSeriesNameFromTitle(title, subjects = []) {
+  return extractStructuredSeries({ title: title || '', subjects })?.name;
+}
+
+/**
+ * Pure deterministic extractor for Open Library raw payload archive (`edition`, `work`, `searchDoc`).
+ * Shared by online Open Library normalization AND offline `recomputeBookFromPayloads`.
+ *
+ * @param {NonNullable<import('../../types/models.js').BookPayloadArchive['openLibrary']>} olPayload
+ * @returns {{
+ *   openLibraryWorkKey?: string,
+ *   series?: import('../../types/models.js').BookSeries,
+ *   subjects: string[],
+ *   synopsis?: string,
+ *   tags: import('../../types/models.js').BookTag[]
+ * }}
+ */
+export function extractMetadataFromOpenLibraryPayload(olPayload) {
+  if (!olPayload || typeof olPayload !== 'object') {
+    return { subjects: [], tags: [] };
+  }
+  const { edition, work, searchDoc } = olPayload;
+  const openLibraryWorkKey = normalizeOpenLibraryWorkKey(
+    olPayload.workKey ||
+      work?.key ||
+      edition?.works?.[0]?.key ||
+      searchDoc?.key
+  );
+
+  const rawEditionSubjects = Array.isArray(edition?.subjects)
+    ? edition.subjects.map((/** @type {any} */ s) => String(s?.name || s || '').trim())
+    : [];
+  const rawWorkSubjects = [
+    ...(Array.isArray(work?.subjects) ? work.subjects : []),
+    ...(Array.isArray(work?.subject_places) ? work.subject_places : []),
+    ...(Array.isArray(work?.subject_times) ? work.subject_times : []),
+  ].map((s) => String(s || '').trim());
+  const rawSearchSubjects = Array.isArray(searchDoc?.subject)
+    ? searchDoc.subject.slice(0, 20).map((/** @type {any} */ s) => String(s || '').trim())
+    : [];
+
+  const subjects = normalizeBookSubjectList(
+    cleanProviderCategories([...rawWorkSubjects, ...rawEditionSubjects, ...rawSearchSubjects]),
+    16
+  );
+
+  const rawSeriesList = [
+    ...(Array.isArray(edition?.series) ? edition.series : []),
+    ...(Array.isArray(work?.series) ? work.series : []),
+    ...(Array.isArray(searchDoc?.series) ? searchDoc.series : []),
+  ].map((s) => String(s || '').trim());
+
+  const title = String(work?.title || edition?.title || searchDoc?.title || '').trim();
+  const series = extractStructuredSeries({
+    title,
+    subjects: [...rawWorkSubjects, ...rawEditionSubjects],
+    rawSeries: rawSeriesList,
+    source: 'openlibrary',
+  });
+
+  const synopsis =
+    cleanBookDescription(
+      work?.description ||
+        edition?.description ||
+        (Array.isArray(edition?.excerpts) && edition.excerpts[0]?.text) ||
+        searchDoc?.description ||
+        searchDoc?.first_sentence ||
+        ''
+    ) || undefined;
+
+  const tags = buildCandidateStructuredTags({
+    title,
+    series,
+    subjects,
+    synopsis,
+    subjectSource: 'openlibrary',
+    subjectDetailPrefix: 'openlibrary:subject',
+  });
+
+  return {
+    ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
+    ...(series ? { series } : {}),
+    subjects,
+    ...(synopsis ? { synopsis } : {}),
+    tags,
+  };
+}
+
+/**
  * Normalizes a Google Books API Volume item into a BookCandidate.
+ * Always captures untouched raw JSON inside `candidate.rawPayloads.googleBooks`
+ * while omitting heavy raw blobs from `candidate.sources`.
+ *
  * @param {Record<string, any>} item
  * @param {{ retainRaw?: boolean, fallbackIsbn?: string, autoInferAgeRange?: boolean }} [options]
  * @returns {BookCandidate | null}
@@ -586,9 +751,9 @@ export function normalizeGoogleBooksItem(item, options = {}) {
   const info = item && typeof item.volumeInfo === 'object' ? item.volumeInfo : null;
   if (!info || !info.title) return null;
 
-  const title = info.subtitle
-    ? `${String(info.title).trim()}: ${String(info.subtitle).trim()}`
-    : String(info.title).trim();
+  const baseTitle = String(info.title).trim();
+  const subtitle = typeof info.subtitle === 'string' && info.subtitle.trim() ? info.subtitle.trim() : undefined;
+  const title = subtitle ? `${baseTitle}: ${subtitle}` : baseTitle;
 
   const authors = Array.isArray(info.authors)
     ? info.authors.map((/** @type {unknown} */ a) => String(a).trim()).filter(Boolean)
@@ -622,22 +787,21 @@ export function normalizeGoogleBooksItem(item, options = {}) {
       ? Math.trunc(info.pageCount)
       : undefined;
   const publishedYear = parsePublishedYear(info.publishedDate);
-  const categories = Array.isArray(info.categories)
+  const rawCategories = Array.isArray(info.categories)
     ? info.categories.map((/** @type {unknown} */ c) => String(c))
     : [];
-  const description = cleanBookDescription(
-    info.description || item?.searchInfo?.textSnippet || ''
-  );
+  const synopsis =
+    cleanBookDescription(info.description || item?.searchInfo?.textSnippet || '') || undefined;
 
-  const formatHints = [...categories, String(info.printType || ''), title];
+  const formatHints = [...rawCategories, String(info.printType || ''), title];
   const format = inferBookFormat(formatHints, pageCount);
   const { ageMin, ageMax, readingStage } = inferAgeAndStage({
-    hints: [title, ...categories, description],
+    hints: [title, ...rawCategories, synopsis || ''],
     pageCount,
     format,
     autoInferAgeRange: Boolean(options.autoInferAgeRange),
   });
-  const cleanedCategories = cleanProviderCategories(categories);
+  const subjects = normalizeBookSubjectList(cleanProviderCategories(rawCategories), 14);
 
   const links = info.imageLinks || {};
   const coverUrl = sanitizeCoverUrl(
@@ -649,14 +813,25 @@ export function normalizeGoogleBooksItem(item, options = {}) {
   );
 
   const language = resolveLanguageTag(info.language, isbn13);
-  const tags = extractNormalizedTags(categories, description, title);
-  const tagOrigins = buildCandidateTagOrigins(tags, categories);
+  const series = extractStructuredSeries({
+    title,
+    subjects: rawCategories,
+    source: 'google-books',
+  });
+  const tags = buildCandidateStructuredTags({
+    title,
+    subtitle,
+    series,
+    subjects,
+    synopsis,
+  });
+
   const readingLevelHint = inferReadingLevelHint({
     readingStage,
     format,
     pageCount,
     tags,
-    textCorpus: `${title} ${categories.join(' ')} ${description}`,
+    textCorpus: `${title} ${subjects.join(' ')} ${synopsis || ''}`,
   });
 
   const cleanGoogleId = cleanProviderExternalId(typeof item.id === 'string' ? item.id : undefined);
@@ -680,14 +855,19 @@ export function normalizeGoogleBooksItem(item, options = {}) {
       ? salePriceObj.currencyCode.trim().toUpperCase()
       : undefined;
 
-  const seriesName = extractSeriesNameFromTitle(title, categories);
+  const syncedAge = syncTargetAgeRange(
+    undefined,
+    ageMin,
+    ageMax,
+    ageMin !== undefined ? 'google-books' : undefined
+  );
 
+  const fetchedAt = new Date().toISOString();
   /** @type {import('../../types/models.js').ProviderSource} */
   const source = {
     provider: 'google-books',
     ...(cleanGoogleId ? { externalId: cleanGoogleId } : {}),
-    fetchedAt: new Date().toISOString(),
-    ...(options.retainRaw ? { rawPayload: item } : {}),
+    fetchedAt,
   };
 
   return {
@@ -695,21 +875,21 @@ export function normalizeGoogleBooksItem(item, options = {}) {
     isbn13,
     ...(isbn10 ? { isbn10 } : {}),
     title,
+    ...(subtitle ? { subtitle } : {}),
     authors,
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
     format,
-    ...(typeof ageMin === 'number' ? { ageMin } : {}),
-    ...(typeof ageMax === 'number' ? { ageMax } : {}),
+    ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+    ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+    ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
     readingStage,
     readingLevelHint,
-    ...(cleanedCategories.length ? { categories: cleanedCategories } : {}),
+    subjects,
     tags,
-    tagOrigins,
     ...(coverUrl ? { coverUrl } : {}),
-    ...(description ? { summary: description } : {}),
-    ...(seriesName ? { seriesName } : {}),
-    ...(categories.length ? { subjects: categories.slice(0, 12) } : {}),
+    ...(synopsis ? { synopsis } : {}),
+    ...(series ? { series } : {}),
     ...(language ? { language } : {}),
     ...(dimensions ? { dimensions } : {}),
     ...(listPriceAmount !== undefined ? { listPriceAmount } : {}),
@@ -720,23 +900,32 @@ export function normalizeGoogleBooksItem(item, options = {}) {
     ...(previewLink ? { previewLink } : {}),
     spineColor: pickDeterministicSpineColor(isbn13 || title),
     sources: [source],
+    rawPayloads: {
+      googleBooks: {
+        fetchedAt,
+        ...(cleanGoogleId ? { externalId: cleanGoogleId } : {}),
+        volume: item,
+      },
+    },
   };
 }
 
 /**
- * Normalizes an Open Library `api/books?jscmd=data` record into a BookCandidate.
- * Only sets `coverUrl` when Open Library explicitly confirms a `cover` object on the record
- * (avoiding blind `covers.openlibrary.org/...?default=false` URLs that 404 in browsers).
+ * Normalizes an Open Library `api/books?jscmd=data` record (+ optional Work record) into a BookCandidate.
+ * Only sets `coverUrl` when Open Library explicitly confirms a `cover` object on the record.
  * @param {Record<string, any>} record
- * @param {{ retainRaw?: boolean, queriedIsbn?: string, autoInferAgeRange?: boolean }} [options]
+ * @param {{ retainRaw?: boolean, queriedIsbn?: string, autoInferAgeRange?: boolean, workPayload?: Record<string, any> }} [options]
  * @returns {BookCandidate | null}
  */
 export function normalizeOpenLibraryDataRecord(record, options = {}) {
   if (!record || typeof record !== 'object' || !record.title) return null;
 
-  const title = record.subtitle
-    ? `${String(record.title).trim()}: ${String(record.subtitle).trim()}`
-    : String(record.title).trim();
+  const baseTitle = String(record.title).trim();
+  const subtitle =
+    typeof record.subtitle === 'string' && record.subtitle.trim()
+      ? record.subtitle.trim()
+      : undefined;
+  const title = subtitle ? `${baseTitle}: ${subtitle}` : baseTitle;
 
   const authors =
     Array.isArray(record.authors) && record.authors.length > 0
@@ -769,82 +958,85 @@ export function normalizeOpenLibraryDataRecord(record, options = {}) {
       : undefined;
   const publishedYear = parsePublishedYear(record.publish_date);
 
-  const subjects = Array.isArray(record.subjects)
-    ? record.subjects
-        .map((/** @type {any} */ s) => String(s?.name || s || '').trim())
-        .filter(Boolean)
-    : [];
+  const openLibraryWorkKey = normalizeOpenLibraryWorkKey(
+    options.workPayload?.key || record?.works?.[0]?.key
+  );
+  const fetchedAt = new Date().toISOString();
+  const olArchive = {
+    fetchedAt,
+    editionKey: cleanProviderExternalId(typeof record.key === 'string' ? record.key : undefined),
+    ...(openLibraryWorkKey ? { workKey: openLibraryWorkKey } : {}),
+    edition: record,
+    ...(options.workPayload ? { work: options.workPayload } : {}),
+  };
 
+  const extracted = extractMetadataFromOpenLibraryPayload(olArchive);
+  const subjects = extracted.subjects;
   const physicalFormat = typeof record.physical_format === 'string' ? record.physical_format : '';
   const format = inferBookFormat([physicalFormat, ...subjects, title], pageCount);
   const { ageMin, ageMax, readingStage } = inferAgeAndStage({
-    hints: [title, ...subjects],
+    hints: [title, ...subjects, extracted.synopsis || ''],
     pageCount,
     format,
     autoInferAgeRange: Boolean(options.autoInferAgeRange),
   });
-  const cleanedCategories = cleanProviderCategories(subjects);
 
   const coverObj = record.cover || {};
   const coverUrl = sanitizeCoverUrl(coverObj.large || coverObj.medium || coverObj.small);
-
   const langTag = resolveLanguageTag(record.languages, isbn13);
-  const tags = extractNormalizedTags(subjects, '', title);
-  const tagOrigins = buildCandidateTagOrigins(tags, subjects);
+  const tags = extracted.tags;
+
   const readingLevelHint = inferReadingLevelHint({
     readingStage,
     format,
     pageCount,
     tags,
-    textCorpus: `${title} ${subjects.join(' ')}`,
+    textCorpus: `${title} ${subjects.join(' ')} ${extracted.synopsis || ''}`,
   });
 
-  const olDescription = cleanBookDescription(
-    record.description ||
-      (Array.isArray(record.excerpts) && record.excerpts[0]?.text) ||
-      record.notes ||
-      ''
+  const cleanOlDataId = olArchive.editionKey;
+  const syncedAge = syncTargetAgeRange(
+    undefined,
+    ageMin,
+    ageMax,
+    ageMin !== undefined ? 'openlibrary' : undefined
   );
-  const cleanOlDataId = cleanProviderExternalId(
-    typeof record.key === 'string' ? record.key : undefined
-  );
-  const cleanOlWorkId = cleanProviderExternalId(
-    typeof record?.works?.[0]?.key === 'string' ? record.works[0].key : undefined
-  );
-  /** @type {import('../../types/models.js').ProviderSource & { workId?: string }} */
+
+  /** @type {import('../../types/models.js').ProviderSource} */
   const source = {
     provider: 'open-library',
     ...(cleanOlDataId ? { externalId: cleanOlDataId } : {}),
-    ...(cleanOlWorkId ? { workId: cleanOlWorkId } : {}),
-    fetchedAt: new Date().toISOString(),
-    ...(options.retainRaw ? { rawPayload: record } : {}),
+    ...(openLibraryWorkKey ? { workKey: openLibraryWorkKey } : {}),
+    fetchedAt,
   };
-
-  const seriesName = extractSeriesNameFromTitle(title, subjects);
 
   return {
     candidateKey: buildCandidateKey(isbn13, title, authors),
     isbn13,
     ...(isbn10 ? { isbn10 } : {}),
+    ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
     title,
+    ...(subtitle ? { subtitle } : {}),
     authors,
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
     format,
-    ...(typeof ageMin === 'number' ? { ageMin } : {}),
-    ...(typeof ageMax === 'number' ? { ageMax } : {}),
+    ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+    ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+    ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
     readingStage,
     readingLevelHint,
-    ...(cleanedCategories.length ? { categories: cleanedCategories } : {}),
+    subjects,
     tags,
-    tagOrigins,
     ...(coverUrl ? { coverUrl } : {}),
-    ...(olDescription ? { summary: olDescription } : {}),
-    ...(seriesName ? { seriesName } : {}),
-    ...(subjects.length ? { subjects: subjects.slice(0, 12) } : {}),
+    ...(extracted.synopsis ? { synopsis: extracted.synopsis } : {}),
+    ...(extracted.series ? { series: extracted.series } : {}),
     ...(langTag ? { language: langTag } : {}),
     spineColor: pickDeterministicSpineColor(isbn13 || title),
     sources: [source],
+    rawPayloads: {
+      openLibrary: olArchive,
+    },
   };
 }
 
@@ -858,6 +1050,8 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
   if (!doc || typeof doc !== 'object' || !doc.title) return null;
 
   const title = String(doc.title).trim();
+  const subtitle =
+    typeof doc.subtitle === 'string' && doc.subtitle.trim() ? doc.subtitle.trim() : undefined;
   const authors =
     Array.isArray(doc.author_name) && doc.author_name.length > 0
       ? doc.author_name.map((/** @type {unknown} */ a) => String(a).trim()).filter(Boolean)
@@ -892,21 +1086,27 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
       : undefined;
   const publishedYear = parsePublishedYear(doc.first_publish_year);
 
-  const subjects = Array.isArray(doc.subject)
-    ? doc.subject.slice(0, 20).map((/** @type {unknown} */ s) => String(s))
-    : [];
+  const openLibraryWorkKey = normalizeOpenLibraryWorkKey(doc.key);
+  const fetchedAt = new Date().toISOString();
+  const olArchive = {
+    fetchedAt,
+    ...(openLibraryWorkKey ? { workKey: openLibraryWorkKey } : {}),
+    searchDoc: doc,
+  };
+  const extracted = extractMetadataFromOpenLibraryPayload(olArchive);
+  const subjects = extracted.subjects;
+
   const formats = Array.isArray(doc.format)
     ? doc.format.map((/** @type {unknown} */ f) => String(f))
     : [];
 
   const format = inferBookFormat([...formats, ...subjects, title], pageCount);
   const { ageMin, ageMax, readingStage } = inferAgeAndStage({
-    hints: [title, ...subjects],
+    hints: [title, ...subjects, extracted.synopsis || ''],
     pageCount,
     format,
     autoInferAgeRange: Boolean(options.autoInferAgeRange),
   });
-  const cleanedCategories = cleanProviderCategories(subjects);
 
   const coverUrl =
     typeof doc.cover_i === 'number' && doc.cover_i > 0
@@ -914,8 +1114,7 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
       : undefined;
 
   const langTag = resolveLanguageTag(doc.language, isbn13, { isWorkLanguageList: true });
-  const tags = extractNormalizedTags(subjects, '', title);
-  const tagOrigins = buildCandidateTagOrigins(tags, subjects);
+  const tags = extracted.tags;
   const readingLevelHint = inferReadingLevelHint({
     readingStage,
     format,
@@ -924,7 +1123,6 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
     textCorpus: `${title} ${subjects.join(' ')}`,
   });
 
-  const searchSummary = cleanBookDescription(doc.description || doc.first_sentence);
   const editionCount =
     typeof doc.edition_count === 'number' && doc.edition_count > 0
       ? Math.trunc(doc.edition_count)
@@ -942,53 +1140,63 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
   const cleanOlSearchId = cleanProviderExternalId(
     typeof doc.key === 'string' ? doc.key : undefined
   );
+  const syncedAge = syncTargetAgeRange(
+    undefined,
+    ageMin,
+    ageMax,
+    ageMin !== undefined ? 'openlibrary' : undefined
+  );
+
   /** @type {import('../../types/models.js').ProviderSource} */
   const source = {
     provider: 'open-library',
     ...(cleanOlSearchId ? { externalId: cleanOlSearchId } : {}),
-    fetchedAt: new Date().toISOString(),
-    ...(options.retainRaw ? { rawPayload: doc } : {}),
+    ...(openLibraryWorkKey ? { workKey: openLibraryWorkKey } : {}),
+    fetchedAt,
   };
-
-  const seriesName = extractSeriesNameFromTitle(title, subjects);
 
   return {
     candidateKey: buildCandidateKey(isbn13, title, authors),
     isbn13,
     ...(isbn10 ? { isbn10 } : {}),
+    ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
     title,
+    ...(subtitle ? { subtitle } : {}),
     authors,
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
     format,
-    ...(typeof ageMin === 'number' ? { ageMin } : {}),
-    ...(typeof ageMax === 'number' ? { ageMax } : {}),
+    ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+    ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+    ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
     readingStage,
     readingLevelHint,
-    ...(cleanedCategories.length ? { categories: cleanedCategories } : {}),
+    subjects,
     tags,
-    tagOrigins,
     ...(coverUrl ? { coverUrl } : {}),
-    ...(searchSummary ? { summary: searchSummary } : {}),
-    ...(seriesName ? { seriesName } : {}),
-    ...(subjects.length ? { subjects: subjects.slice(0, 12) } : {}),
+    ...(extracted.synopsis ? { synopsis: extracted.synopsis } : {}),
+    ...(extracted.series ? { series: extracted.series } : {}),
     ...(langTag ? { language: langTag } : {}),
     ...(editionCount !== undefined ? { editionCount } : {}),
     ...(averageRating !== undefined ? { averageRating, averageRatingProvider: 'open-library' } : {}),
     ...(ratingsCount !== undefined ? { ratingsCount } : {}),
     spineColor: pickDeterministicSpineColor(isbn13 || title),
     sources: [source],
+    rawPayloads: {
+      openLibrary: olArchive,
+    },
   };
 }
 
 /**
- * Merges two BookCandidates representing the same edition/work, combining metadata and provenance.
+ * Merges two BookCandidates representing the same edition/work, combining metadata,
+ * structured `BookTag[]` provenance, `openLibraryWorkKey`, `wikidataQid`, and archived raw payloads.
  * @param {BookCandidate} primary
  * @param {BookCandidate} secondary
  * @returns {BookCandidate}
  */
 export function mergeBookCandidates(primary, secondary) {
-  const mergedTags = sanitizeTagList([...primary.tags, ...secondary.tags], 8);
+  const mergedTags = mergeStructuredBookTags(primary.tags, secondary.tags, { maxTags: 14 });
   const mergedAuthors =
     primary.authors[0] === 'Unknown Author' && secondary.authors[0] !== 'Unknown Author'
       ? secondary.authors
@@ -998,15 +1206,25 @@ export function mergeBookCandidates(primary, secondary) {
 
   const isbn13 = primary.isbn13 || secondary.isbn13;
   const isbn10 = primary.isbn10 || secondary.isbn10;
+  const openLibraryWorkKey =
+    normalizeOpenLibraryWorkKey(primary.openLibraryWorkKey || secondary.openLibraryWorkKey);
+  const wikidataQid = normalizeWikidataQid(primary.wikidataQid || secondary.wikidataQid);
+  const subtitle = primary.subtitle || secondary.subtitle;
   const coverUrl = primary.coverUrl || secondary.coverUrl;
   const publishedYear = primary.publishedYear || secondary.publishedYear;
   const pageCount = primary.pageCount || secondary.pageCount;
-  const summary = primary.summary || secondary.summary;
+
+  // Prefer fuller clean synopsis
+  const pSyn = getBookSynopsis(primary);
+  const sSyn = getBookSynopsis(secondary);
+  const synopsis = (pSyn.length >= sSyn.length ? pSyn : sSyn) || undefined;
+
   const readingLevelHint = primary.readingLevelHint || secondary.readingLevelHint;
   const language =
     normalizeBookLanguage(primary.language || secondary.language) || undefined;
   const dimensions = primary.dimensions || secondary.dimensions;
-  const averageRating = primary.averageRating !== undefined ? primary.averageRating : secondary.averageRating;
+  const averageRating =
+    primary.averageRating !== undefined ? primary.averageRating : secondary.averageRating;
   const averageRatingProvider =
     primary.averageRating !== undefined
       ? primary.averageRatingProvider
@@ -1019,7 +1237,19 @@ export function mergeBookCandidates(primary, secondary) {
         : primary.ratingsCount !== undefined
           ? primary.ratingsCount
           : secondary.ratingsCount;
-  const seriesName = primary.seriesName || secondary.seriesName;
+
+  // Prefer series with both name and installment number when available
+  const primarySeries = normalizeBookSeries(primary.series);
+  const secondarySeries = normalizeBookSeries(secondary.series);
+  const series =
+    primarySeries && secondarySeries
+      ? {
+          name: primarySeries.name,
+          number: primarySeries.number ?? secondarySeries.number,
+          source: primarySeries.source || secondarySeries.source,
+        }
+      : primarySeries || secondarySeries;
+
   const descriptionHighlights =
     Array.isArray(primary.descriptionHighlights) && primary.descriptionHighlights.length > 0
       ? primary.descriptionHighlights
@@ -1036,46 +1266,56 @@ export function mergeBookCandidates(primary, secondary) {
   const listPriceAmount =
     primary.listPriceAmount !== undefined ? primary.listPriceAmount : secondary.listPriceAmount;
   const listPriceCurrency = primary.listPriceCurrency || secondary.listPriceCurrency;
-  const mergedSubjects = Array.from(
-    new Set([...(primary.subjects || []), ...(secondary.subjects || [])])
-  ).slice(0, 14);
-  const mergedCategories = cleanProviderCategories([
-    ...(primary.categories || []),
-    ...(secondary.categories || []),
-  ]);
-  const mergedAgeMin = primary.ageMin !== undefined ? primary.ageMin : secondary.ageMin;
-  const mergedAgeMax = primary.ageMax !== undefined ? primary.ageMax : secondary.ageMax;
-  /** @type {Record<string, import('../../types/models.js').TagOrigin>} */
-  const mergedTagOrigins = {};
-  for (const tag of mergedTags) {
-    const pOrigin = primary.tagOrigins?.[tag];
-    const sOrigin = secondary.tagOrigins?.[tag];
-    if (pOrigin === 'provider' || sOrigin === 'provider') {
-      mergedTagOrigins[tag] = 'provider';
-    } else if (pOrigin) {
-      mergedTagOrigins[tag] = pOrigin;
-    } else if (sOrigin) {
-      mergedTagOrigins[tag] = sOrigin;
-    }
-  }
+
+  const subjects = normalizeBookSubjectList(
+    [...getBookSubjects(primary), ...getBookSubjects(secondary)],
+    16
+  );
+
+  const syncedAge = syncTargetAgeRange(
+    primary.targetAgeRange || secondary.targetAgeRange,
+    primary.ageMin !== undefined ? primary.ageMin : secondary.ageMin,
+    primary.ageMax !== undefined ? primary.ageMax : secondary.ageMax
+  );
+
+  /** @type {BookCandidate['rawPayloads']} */
+  const rawPayloads = {
+    ...(secondary.rawPayloads || {}),
+    ...(primary.rawPayloads || {}),
+    ...(primary.rawPayloads?.openLibrary || secondary.rawPayloads?.openLibrary
+      ? {
+          openLibrary: {
+            ...(secondary.rawPayloads?.openLibrary || {}),
+            ...(primary.rawPayloads?.openLibrary || {}),
+            fetchedAt:
+              primary.rawPayloads?.openLibrary?.fetchedAt ||
+              secondary.rawPayloads?.openLibrary?.fetchedAt ||
+              new Date().toISOString(),
+          },
+        }
+      : {}),
+  };
 
   return {
     ...primary,
     candidateKey: buildCandidateKey(isbn13, primary.title, mergedAuthors),
     isbn13,
     ...(isbn10 ? { isbn10 } : {}),
+    ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
+    ...(wikidataQid ? { wikidataQid } : {}),
+    ...(subtitle ? { subtitle } : {}),
     authors: mergedAuthors.length ? mergedAuthors : ['Unknown Author'],
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
     ...(coverUrl ? { coverUrl } : {}),
-    ...(summary ? { summary } : {}),
+    ...(synopsis ? { synopsis } : {}),
     ...(descriptionHighlights?.length ? { descriptionHighlights } : {}),
-    ...(seriesName ? { seriesName } : {}),
+    ...(series ? { series } : {}),
     ...(readingLevelHint ? { readingLevelHint } : {}),
-    ...(typeof mergedAgeMin === 'number' ? { ageMin: mergedAgeMin } : {}),
-    ...(typeof mergedAgeMax === 'number' ? { ageMax: mergedAgeMax } : {}),
-    ...(mergedCategories.length ? { categories: mergedCategories } : {}),
-    ...(mergedSubjects.length ? { subjects: mergedSubjects } : {}),
+    ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+    ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+    ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
+    subjects,
     ...(language ? { language } : {}),
     ...(dimensions ? { dimensions } : {}),
     ...(edition ? { edition } : {}),
@@ -1089,13 +1329,16 @@ export function mergeBookCandidates(primary, secondary) {
     ...(previewLink ? { previewLink } : {}),
     format: primary.format !== 'hardcover' ? primary.format : secondary.format,
     tags: mergedTags,
-    ...(Object.keys(mergedTagOrigins).length > 0 ? { tagOrigins: mergedTagOrigins } : {}),
     sources: [...primary.sources, ...secondary.sources],
+    ...(Object.keys(rawPayloads).length > 0 ? { rawPayloads } : {}),
   };
 }
 
 /**
- * Materializes a BookCandidate into a persisted Book entity.
+ * Materializes a BookCandidate into a lean core persisted Book entity
+ * (stripping any transient raw JSON blobs from `Book.sources` because untouched raw payloads
+ * are stored cleanly in the `book_payloads` store).
+ *
  * @param {BookCandidate} candidate
  * @param {{
  *   retainRaw?: boolean,
@@ -1108,24 +1351,23 @@ export function mergeBookCandidates(primary, secondary) {
  */
 export function candidateToBook(candidate, options = {}) {
   const now = new Date().toISOString();
-  const sources = candidate.sources.map((src) => {
-    if (options.retainRaw) return src;
+  const sources = (candidate.sources || []).map((src) => {
     const { rawPayload: _omitted, ...cleanSource } = src;
     return cleanSource;
   });
-  const tags = sanitizeTagList(candidate.tags, 8);
-  const categories = cleanProviderCategories(candidate.categories || candidate.subjects || []);
-  /** @type {Record<string, import('../../types/models.js').TagOrigin>} */
-  const tagOrigins = {};
-  if (candidate.tagOrigins) {
-    for (const tag of tags) {
-      if (candidate.tagOrigins[tag]) {
-        tagOrigins[tag] = candidate.tagOrigins[tag];
-      }
-    }
-  }
 
-  const description = cleanBookDescription(candidate.summary || '');
+  const tags = normalizeBookTags(candidate.tags, { defaultSource: 'rule', maxTags: 14 });
+  const subjects = normalizeBookSubjectList(getBookSubjects(candidate), 16);
+  const synopsis = cleanBookDescription(getBookSynopsis(candidate)) || undefined;
+  const series = normalizeBookSeries(candidate.series ?? /** @type {any} */ (candidate).seriesName);
+  const openLibraryWorkKey = normalizeOpenLibraryWorkKey(candidate.openLibraryWorkKey);
+  const wikidataQid = normalizeWikidataQid(candidate.wikidataQid);
+  const syncedAge = syncTargetAgeRange(
+    candidate.targetAgeRange,
+    candidate.ageMin,
+    candidate.ageMax
+  );
+
   const resolvedStatus = options.collectionStatus || candidate.collectionStatus;
   const resolvedDiscoveredAt = options.discoveredAt || candidate.discoveredAt;
   const resolvedDiscoveryQuery = options.discoveryQuery || candidate.discoveryQuery;
@@ -1135,25 +1377,28 @@ export function candidateToBook(candidate, options = {}) {
     id: createId('book'),
     isbn13: candidate.isbn13,
     ...(candidate.isbn10 ? { isbn10: candidate.isbn10 } : {}),
+    ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
+    ...(wikidataQid ? { wikidataQid } : {}),
     title: candidate.title,
+    ...(candidate.subtitle ? { subtitle: candidate.subtitle } : {}),
     authors: candidate.authors.length ? candidate.authors : ['Unknown Author'],
     ...(candidate.publishedYear ? { publishedYear: candidate.publishedYear } : {}),
     ...(candidate.pageCount ? { pageCount: candidate.pageCount } : {}),
     format: candidate.format,
-    ...(typeof candidate.ageMin === 'number' ? { ageMin: candidate.ageMin } : {}),
-    ...(typeof candidate.ageMax === 'number' ? { ageMax: candidate.ageMax } : {}),
+    ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
+    ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
+    ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
     readingStage: candidate.readingStage,
     ...(candidate.readingLevelHint ? { readingLevelHint: candidate.readingLevelHint } : {}),
-    ...(categories.length ? { categories } : {}),
+    subjects,
     tags,
-    ...(Object.keys(tagOrigins).length > 0 ? { tagOrigins } : {}),
     ...(resolvedStatus ? { collectionStatus: resolvedStatus } : {}),
     ...(candidate.coverUrl ? { coverUrl: candidate.coverUrl } : {}),
-    ...(description ? { description } : {}),
+    ...(synopsis ? { synopsis } : {}),
     ...(Array.isArray(candidate.descriptionHighlights) && candidate.descriptionHighlights.length > 0
       ? { descriptionHighlights: candidate.descriptionHighlights }
       : {}),
-    ...(candidate.seriesName ? { seriesName: candidate.seriesName } : {}),
+    ...(series ? { series } : {}),
     ...(normalizeBookLanguage(candidate.language)
       ? { language: normalizeBookLanguage(candidate.language) }
       : {}),
@@ -1164,7 +1409,9 @@ export function candidateToBook(candidate, options = {}) {
       : {}),
     ...(candidate.listPriceCurrency ? { listPriceCurrency: candidate.listPriceCurrency } : {}),
     ...(candidate.editionCount !== undefined ? { editionCount: candidate.editionCount } : {}),
-    ...(candidate.averageRating !== undefined ? { averageRating: candidate.averageRating } : {}),
+    ...(candidate.averageRating !== undefined
+      ? { averageRating: candidate.averageRating }
+      : {}),
     ...(candidate.averageRatingProvider
       ? { averageRatingProvider: candidate.averageRatingProvider }
       : {}),
@@ -1174,8 +1421,7 @@ export function candidateToBook(candidate, options = {}) {
     ...(resolvedDiscoveredAt ? { discoveredAt: resolvedDiscoveredAt } : {}),
     ...(resolvedDiscoveryQuery ? { discoveryQuery: resolvedDiscoveryQuery } : {}),
     ...(resolvedDiscoveryShelfKey ? { discoveryShelfKey: resolvedDiscoveryShelfKey } : {}),
-    spineColor:
-      candidate.spineColor || pickDeterministicSpineColor(candidate.isbn13 || candidate.title),
+    spineColor: candidate.spineColor || pickDeterministicSpineColor(candidate.isbn13 || candidate.title),
     addedAt: now,
     sources,
   };

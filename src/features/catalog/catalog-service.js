@@ -1,8 +1,9 @@
 /**
  * @fileoverview Extensible provider registry and catalog lookup orchestrator.
  * Queries configured providers in parallel, tolerates partial provider outages,
- * deduplicates search candidates, merges complementary metadata fields, and
- * automatically enriches missing ISBN edition covers from matching sibling editions.
+ * deduplicates search candidates, merges complementary metadata fields, enriches
+ * missing ISBN edition covers from sibling editions, and offers on-demand Wikimedia
+ * (Wikipedia + Wikidata) bibliographic enrichment.
  */
 
 import { normalizeIsbn } from '../../types/models.js';
@@ -11,6 +12,7 @@ import { mergeBookCandidates } from './normalizer.js';
 import { createHttpClient } from './providers/http-client.js';
 import { createGoogleBooksProvider } from './providers/google-books-provider.js';
 import { createOpenLibraryProvider } from './providers/open-library-provider.js';
+import { createWikimediaEnrichmentProvider } from './providers/wikidata-wikipedia-provider.js';
 
 /**
  * @typedef {Object} MetadataProvider
@@ -51,15 +53,17 @@ function titlesMatchForCoverEnrichment(targetTitle, candidateTitle) {
 }
 
 /**
- * Creates the catalog metadata lookup service with pluggable providers.
+ * Creates the catalog metadata lookup service with pluggable providers + Wikimedia enrichment.
  * @param {{
  *   providers?: MetadataProvider[],
+ *   wikimediaProvider?: ReturnType<typeof createWikimediaEnrichmentProvider>,
  *   httpClient?: ReturnType<typeof createHttpClient>,
+ *   fetchImpl?: typeof fetch,
  *   useServerProxy?: boolean
  * }} [config]
  */
 export function createCatalogService(config = {}) {
-  const client = config.httpClient || createHttpClient();
+  const client = config.httpClient || createHttpClient({ fetchImpl: config.fetchImpl });
   const useServerProxy =
     config.useServerProxy !== undefined
       ? config.useServerProxy
@@ -71,6 +75,8 @@ export function createCatalogService(config = {}) {
         createGoogleBooksProvider(client, { useServerProxy }),
         createOpenLibraryProvider(client),
       ];
+  const wikimediaProvider =
+    config.wikimediaProvider || createWikimediaEnrichmentProvider({ httpClient: client });
 
   /**
    * Registers an additional external metadata provider adapter at runtime.
@@ -197,8 +203,6 @@ export function createCatalogService(config = {}) {
       merged = { ...merged, isbn10: checked.isbn10 };
     }
 
-    // If the scanned ISBN edition returned bibliographic metadata without cover art,
-    // automatically search sibling editions by title + author to recover the book's cover.
     if (merged && !merged.coverUrl) {
       const siblingCover = await findSiblingCoverUrl(merged, activeProviders, options.signal);
       if (siblingCover) {
@@ -304,7 +308,6 @@ export function createCatalogService(config = {}) {
       );
     }
 
-    // Prioritize candidates with cover images and verified ISBNs
     const ranked = Array.from(deduped.values()).sort((a, b) => {
       const aScore = (a.coverUrl ? 2 : 0) + (a.isbn13 ? 1 : 0);
       const bScore = (b.coverUrl ? 2 : 0) + (b.isbn13 ? 1 : 0);
@@ -318,26 +321,20 @@ export function createCatalogService(config = {}) {
   }
 
   /**
-   * Executes a live connectivity & payload probe against a specific metadata provider
-   * (defaults to `'google-books'` with ISBN `9780064430173` — *Goodnight Moon*) so users can
-   * verify in-app that the API is reachable and returning volume title, ID, and cover image links.
+   * Fetches structured Wikidata (`series P179`, `genres P136`, `subjects P921`, `wikidataQid`)
+   * and Wikipedia REST summary extract + full raw JSON payloads for a book.
+   *
+   * @param {Parameters<typeof wikimediaProvider.enrichBook>[0]} bookInput
+   */
+  async function enrichBookWithWikimedia(bookInput) {
+    return wikimediaProvider.enrichBook(bookInput);
+  }
+
+  /**
+   * Executes a live connectivity & payload probe against a specific metadata provider.
    *
    * @param {string} [providerId='google-books']
    * @param {{ probeIsbn?: string, signal?: AbortSignal }} [options]
-   * @returns {Promise<{
-   *   ok: boolean,
-   *   providerId: string,
-   *   providerLabel: string,
-   *   probeIsbn: string,
-   *   latencyMs: number,
-   *   matchedTitle: string,
-   *   hasCover: boolean,
-   *   externalId: string,
-   *   endpointUrl: string,
-   *   checkedAt: string,
-   *   keyConfigured?: boolean,
-   *   error?: string
-   * }>}
    */
   async function checkProviderHealth(providerId = 'google-books', options = {}) {
     const probeIsbn = options.probeIsbn || '9780064430173';
@@ -432,6 +429,7 @@ export function createCatalogService(config = {}) {
     registerProvider,
     lookupByIsbn,
     searchBooks,
+    enrichBookWithWikimedia,
     checkProviderHealth,
   };
 }

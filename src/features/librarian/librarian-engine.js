@@ -17,6 +17,9 @@ import {
   formatBookAgeLabel,
   formatBookBinding,
   formatReadingStage,
+  getBookSeriesName,
+  getBookSynopsis,
+  getBookTagSlugs,
   getBookUserRating,
   getEffectiveProfileAge,
   isBookRotatable,
@@ -122,7 +125,8 @@ export function bookToLibrarianPick(book, whyText, memory = null) {
       ? 'disliked'
       : null;
 
-  return {
+    const seriesLabel = getBookSeriesName(book);
+    return {
     key: `book:${book.id}`,
     bookId: book.id,
     title: book.title,
@@ -135,8 +139,8 @@ export function bookToLibrarianPick(book, whyText, memory = null) {
     ...(typeof book.ageMax === 'number' ? { ageMax: book.ageMax } : {}),
     ...(typeof book.pageCount === 'number' ? { pageCount: book.pageCount } : {}),
     ...(typeof book.publishedYear === 'number' ? { publishedYear: book.publishedYear } : {}),
-    tags: (book.tags || []).slice(0, 6),
-    ...(book.seriesName ? { seriesName: book.seriesName } : {}),
+    tags: getBookTagSlugs(book).slice(0, 6),
+    ...(seriesLabel ? { seriesName: seriesLabel } : {}),
     matchSource,
     whyText: whyText || 'Matched from your home collection.',
     ...(feedback ? { feedback } : {}),
@@ -166,8 +170,8 @@ export function candidateToLibrarianPick(candidate, whyText, idxKey = '') {
     ...(typeof candidate.ageMax === 'number' ? { ageMax: candidate.ageMax } : {}),
     ...(typeof candidate.pageCount === 'number' ? { pageCount: candidate.pageCount } : {}),
     ...(typeof candidate.publishedYear === 'number' ? { publishedYear: candidate.publishedYear } : {}),
-    tags: Array.isArray(candidate.tags) ? candidate.tags.slice(0, 6) : [],
-    ...(candidate.seriesName ? { seriesName: candidate.seriesName } : {}),
+    tags: getBookTagSlugs(candidate).slice(0, 6),
+    ...(getBookSeriesName(candidate) ? { seriesName: getBookSeriesName(candidate) } : {}),
     matchSource: 'external',
     whyText: whyText || 'Recommended beyond your current shelves.',
     candidate,
@@ -206,16 +210,16 @@ export function buildSanitizedLibrarianContext({ books = [], rotations = [], pro
     authors: (b.authors || []).slice(0, 2),
     format: b.format,
     readingStage: b.readingStage,
-    tags: (b.tags || []).slice(0, 5),
+    tags: getBookTagSlugs(b).slice(0, 5),
     loved: Boolean(b.loved),
-    seriesName: b.seriesName || extractSeriesNameFromTitle(b.title) || undefined,
+    seriesName: getBookSeriesName(b) || extractSeriesNameFromTitle(b.title) || undefined,
     onActiveShelf: Boolean(activeRot && activeRot.bookIds.includes(b.id)),
   }));
 
   const wishlistDigest = wishlistBooks.slice(0, 12).map((b) => ({
     title: b.title,
     authors: (b.authors || []).slice(0, 2),
-    tags: (b.tags || []).slice(0, 4),
+    tags: getBookTagSlugs(b).slice(0, 4),
   }));
 
   return {
@@ -352,11 +356,8 @@ export function analyzeLibraryForProfile({
       }
     }
 
-    for (const tag of book.tags || []) {
-      const clean = String(tag || '').trim().toLowerCase();
-      if (clean) {
-        themeCounts.set(clean, (themeCounts.get(clean) || 0) + 1);
-      }
+    for (const tag of getBookTagSlugs(book)) {
+      themeCounts.set(tag, (themeCounts.get(tag) || 0) + 1);
     }
 
     for (const author of book.authors || []) {
@@ -366,7 +367,7 @@ export function analyzeLibraryForProfile({
       }
     }
 
-    const sName = String(book.seriesName || extractSeriesNameFromTitle(book.title) || '').trim();
+    const sName = String(getBookSeriesName(book) || extractSeriesNameFromTitle(book.title) || '').trim();
     if (sName) {
       const key = sName.toLowerCase();
       const existing = seriesMap.get(key) || { seriesName: sName, ownedTitles: [], books: [] };
@@ -405,7 +406,7 @@ export function analyzeLibraryForProfile({
   /** @type {Map<string, number>} */
   const favAuthorCounts = new Map();
   for (const fb of favoriteBooks) {
-    for (const t of fb.tags || []) {
+    for (const t of getBookTagSlugs(fb)) {
       favThemeCounts.set(t, (favThemeCounts.get(t) || 0) + 1);
     }
     for (const a of fb.authors || []) {
@@ -552,8 +553,9 @@ export function computeBunkoDiscoveries({
             : `resting off-shelf ${usage.daysSinceLastRotated}d`
         );
       }
-      const matchedTopics = (book.tags || []).filter(
-        (t) => favTopics.has(t.toLowerCase()) || prefGenres.has(t.toLowerCase())
+      const bookTags = getBookTagSlugs(book);
+      const matchedTopics = bookTags.filter(
+        (t) => favTopics.has(t) || prefGenres.has(t)
       );
       if (matchedTopics.length > 0) {
         score += matchedTopics.length * 8;
@@ -567,7 +569,7 @@ export function computeBunkoDiscoveries({
         score += 6;
         reasons.push('already a warm favorite');
       }
-      if ((book.tags || []).some((t) => avoided.has(t.toLowerCase()))) {
+      if (bookTags.some((t) => avoided.has(t))) {
         score -= 25;
       }
 
@@ -617,12 +619,14 @@ export function buildUnexpectedPairing({ books = [], profile = null, memory = nu
         a.authors[0].toLowerCase() === b.authors[0].toLowerCase();
       if (sameAuthor) continue;
 
-      const tagsA = new Set((a.tags || []).map((t) => t.toLowerCase()));
-      const tagsB = new Set((b.tags || []).map((t) => t.toLowerCase()));
+      const slugsA = getBookTagSlugs(a);
+      const slugsB = getBookTagSlugs(b);
+      const tagsA = new Set(slugsA);
+      const tagsB = new Set(slugsB);
       const sharedTags = [...tagsA].filter((t) => tagsB.has(t));
       const diffFormat = a.format !== b.format ? 1 : 0;
       const diffStage = a.readingStage !== b.readingStage ? 1 : 0;
-      const diffPrimaryTag = (a.tags?.[0] || '') !== (b.tags?.[0] || '') ? 1 : 0;
+      const diffPrimaryTag = (slugsA[0] || '') !== (slugsB[0] || '') ? 1 : 0;
 
       const sim = cosineSimilarity(vectors[i], vectors[j]);
       // Sweet spot: contrasting packaging/genres yet meaningful semantic/thematic bridge
@@ -653,7 +657,7 @@ export function buildUnexpectedPairing({ books = [], profile = null, memory = nu
   const explanation =
     sharedTags.length > 0
       ? `Even though "${a.title}" (${formatBookBinding(a.format)}) and "${b.title}" (${formatBookBinding(b.format)}) feel very different on the cover, both gently explore ${humanizeTag(sharedTags[0]).toLowerCase()} from fresh angles.`
-      : `Pair "${a.title}" and "${b.title}" side by side tonight—one brings ${humanizeTag(a.tags?.[0] || a.readingStage)} energy while the other balances it with ${humanizeTag(b.tags?.[0] || b.readingStage)}.`;
+      : `Pair "${a.title}" and "${b.title}" side by side tonight—one brings ${humanizeTag(getBookTagSlugs(a)[0] || a.readingStage)} energy while the other balances it with ${humanizeTag(getBookTagSlugs(b)[0] || b.readingStage)}.`;
 
   return {
     title: 'Unexpected Pairing',
@@ -723,7 +727,7 @@ export function buildReadingPath({ books = [], profile = null, topicOrGoal = '',
   const ranked = owned
     .map((book, idx) => {
       let score = 0;
-      const haystack = `${book.title} ${(book.tags || []).join(' ')} ${book.description || ''} ${book.authors.join(' ')}`.toLowerCase();
+      const haystack = `${book.title} ${getBookTagSlugs(book).join(' ')} ${getBookSynopsis(book)} ${book.authors.join(' ')}`.toLowerCase();
       if (queryLower && haystack.includes(queryLower)) score += 16;
       if (queryVec) score += cosineSimilarity(queryVec, bookVecs[idx]) * 18;
       if (profile && book.readingStage === profile.readingStage) score += 6;
@@ -757,7 +761,7 @@ export function buildReadingPath({ books = [], profile = null, topicOrGoal = '',
         ? `Accessible ${formatBookBinding(entry.book.format).toLowerCase()} entry point into this theme.`
         : idx === picked.length - 1
           ? `A richer closing read to linger on together.`
-          : `Expands the conversation with ${humanizeTag(entry.book.tags?.[0] || entry.book.readingStage).toLowerCase()}.`;
+          : `Expands the conversation with ${humanizeTag(getBookTagSlugs(entry.book)[0] || entry.book.readingStage).toLowerCase()}.`;
     return {
       stepNumber: idx + 1,
       label,
@@ -809,8 +813,8 @@ export function compareTwoBooks({ bookA, bookB, profile = null, memory = null })
     },
     {
       label: 'Key Themes',
-      valueA: (bookA.tags || []).slice(0, 3).map(humanizeTag).join(', ') || 'General',
-      valueB: (bookB.tags || []).slice(0, 3).map(humanizeTag).join(', ') || 'General',
+      valueA: getBookTagSlugs(bookA).slice(0, 3).map(humanizeTag).join(', ') || 'General',
+      valueB: getBookTagSlugs(bookB).slice(0, 3).map(humanizeTag).join(', ') || 'General',
     },
     {
       label: 'Read Status',
@@ -888,9 +892,10 @@ function searchBooksLocally(query, books, profile, memory, opts = {}) {
       const reasons = [];
       const titleLower = (book.title || '').toLowerCase();
       const authorLower = (book.authors || []).join(' ').toLowerCase();
-      const tagsLower = (book.tags || []).map((t) => t.toLowerCase());
-      const descLower = (book.description || '').toLowerCase();
-      const seriesLower = (book.seriesName || '').toLowerCase();
+      const tagsLower = getBookTagSlugs(book);
+      const descLower = getBookSynopsis(book).toLowerCase();
+      const seriesLabel = getBookSeriesName(book);
+      const seriesLower = seriesLabel.toLowerCase();
 
       if (cleanQ && titleLower.includes(cleanQ)) {
         score += 36;
@@ -902,7 +907,7 @@ function searchBooksLocally(query, books, profile, memory, opts = {}) {
       }
       if (cleanQ && seriesLower && seriesLower.includes(cleanQ)) {
         score += 24;
-        reasons.push(`in the ${book.seriesName} series`);
+        reasons.push(`in the ${seriesLabel} series`);
       }
 
       let tokenHits = 0;
@@ -1472,7 +1477,7 @@ export async function runLibrarianTurn({
         ? 'Never rotated onto an active shelf yet.'
         : !usage?.isReadByActiveProfile
           ? 'Unread pick that brings fresh variety.'
-          : `Balances ${humanizeTag(b.tags?.[0] || formatBookBinding(b.format)).toLowerCase()} on this shelf.`;
+          : `Balances ${humanizeTag(getBookTagSlugs(b)[0] || formatBookBinding(b.format)).toLowerCase()} on this shelf.`;
       reasonsByBookId[b.id] = reason;
       return bookToLibrarianPick(b, reason, memory);
     });
@@ -1562,12 +1567,12 @@ export async function runLibrarianTurn({
     const others = books.filter((b) => b.id !== seedBook.id);
     const seedVec = embedTextsLocal([buildBookEmbeddingText(seedBook)])[0];
     const otherVecs = embedTextsLocal(others.map((b) => buildBookEmbeddingText(b)));
-    const seedTags = new Set((seedBook.tags || []).map((t) => t.toLowerCase()));
+    const seedTags = new Set(getBookTagSlugs(seedBook));
 
     const localSimilar = others
       .map((b, idx) => {
         const sim = cosineSimilarity(seedVec, otherVecs[idx]);
-        const overlap = (b.tags || []).filter((t) => seedTags.has(t.toLowerCase()));
+        const overlap = getBookTagSlugs(b).filter((t) => seedTags.has(t));
         const sameAuthor =
           seedBook.authors?.[0] &&
           b.authors?.[0]?.toLowerCase() === seedBook.authors[0].toLowerCase();
@@ -1588,7 +1593,7 @@ export async function runLibrarianTurn({
     // Optionally augment with external ideas
     const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
     const ext = await fetchExternalSuggestions({
-      searchQuery: `${seedBook.tags?.[0] || seedBook.title} children book`,
+      searchQuery: `${getBookTagSlugs(seedBook)[0] || seedBook.title} children book`,
       llmPrompt: `Suggest 3 real published books similar in tone, charm, and reading level to "${seedBook.title}" by ${seedBook.authors?.[0] || 'Unknown'}.`,
       promptMode: 'discover',
       anonymizedContext: sanitized,
@@ -1667,7 +1672,7 @@ export async function runLibrarianTurn({
   if (intent === 'discover-different' || intent === 'taste-stretch') {
     const topTagSet = new Set(analysis.topThemes.slice(0, 3).map((t) => t.tag));
     const stretchOwned = analysis.ownedBooks
-      .filter((b) => (b.tags || []).every((t) => !topTagSet.has(t.toLowerCase())))
+      .filter((b) => getBookTagSlugs(b).every((t) => !topTagSet.has(t)))
       .slice(0, 3)
       .map((b) =>
         bookToLibrarianPick(
@@ -1771,7 +1776,7 @@ export async function runLibrarianTurn({
         introText = 'Your wishlist is empty right now, so here are fresh ideas tuned to what you already love:';
       } else {
         const wlTitles = analysis.wishlistBooks.slice(0, 4).map((b) => `"${b.title}"`).join(', ');
-        searchQuery = `${analysis.wishlistBooks[0].tags?.[0] || analysis.wishlistBooks[0].title}`;
+        searchQuery = `${getBookTagSlugs(analysis.wishlistBooks[0])[0] || analysis.wishlistBooks[0].title}`;
         llmPrompt = `Based on existing wishlist entries (${wlTitles}), suggest 4 real books with similar appeal.`;
         introText = `Inspired by the books already on your wishlist (${wlTitles}):`;
       }

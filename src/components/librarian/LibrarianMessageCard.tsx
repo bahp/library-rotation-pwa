@@ -5,6 +5,7 @@ import { BunkoIllustration } from './BunkoIllustration.js';
 import {
   formatBookBinding,
   formatReadingStage,
+  normalizeBookTags,
 } from '../../types/models.js';
 import type {
   Book,
@@ -52,7 +53,8 @@ function toPseudoBook(pick: LibrarianBookPick, existing?: Book): Book {
     ageMin: pick.ageMin,
     ageMax: pick.ageMax,
     readingStage: (pick.readingStage as Book['readingStage']) || 'picture-book',
-    tags: pick.tags || [],
+    tags: normalizeBookTags(pick.tags || []),
+    subjects: [],
     collectionStatus: pick.matchSource === 'wishlist' ? 'wishlist' : 'owned',
     condition: 'good',
     loved: false,
