@@ -374,6 +374,7 @@ export const LibrarianView: React.FC = () => {
   const [draftMessages, setDraftMessages] = useState<LibrarianMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
 
   // Inline pickers inside submenu
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
@@ -394,7 +395,13 @@ export const LibrarianView: React.FC = () => {
     [savedConversations, activeConversationId]
   );
 
-  const messages = activeConversation ? activeConversation.messages : draftMessages;
+  useEffect(() => {
+    if (activeConversation && draftMessages.length === 0) {
+      setDraftMessages(activeConversation.messages);
+    }
+  }, [activeConversation, draftMessages.length]);
+
+  const messages = draftMessages.length > 0 ? draftMessages : (activeConversation ? activeConversation.messages : []);
 
   // Reset active thread cleanly when switching reader profile
   useEffect(() => {
@@ -1167,8 +1174,11 @@ export const LibrarianView: React.FC = () => {
                 {isThinking && (
                   <div className="flex items-center gap-3">
                     <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
-                    <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-2.5 text-xs text-ink-secondary">
-                      Bunko is looking through your shelves…
+                    <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 flex items-center gap-1.5 shadow-2xs">
+                      <span className="text-xs text-ink-secondary mr-1">Bunko is thinking</span>
+                      <span className="w-2 h-2 rounded-full bg-primary animate-bounce [animation-delay:-0.32s]"></span>
+                      <span className="w-2 h-2 rounded-full bg-primary animate-bounce [animation-delay:-0.16s]"></span>
+                      <span className="w-2 h-2 rounded-full bg-primary animate-bounce"></span>
                     </div>
                   </div>
                 )}
@@ -1178,48 +1188,111 @@ export const LibrarianView: React.FC = () => {
             )}
           </div>
 
-          {/* Sticky Bottom Composer + Single-Line Contextual Suggestions */}
-          <div className="shrink-0 pt-2 border-t border-edge-subtle/70 bg-canvas/90 backdrop-blur-md space-y-2">
-            {/* Single-line contextual suggestion buttons */}
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          {/* Sticky Bottom Composer + Side-to-Side Contextual Suggestions */}
+          <div className="shrink-0 pt-2 border-t border-edge-subtle/70 bg-transparent space-y-2">
+            {/* Single-line contextual suggestion buttons reaching side to side */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 px-0.5">
               {contextualSuggestions.map((label) => (
                 <button
                   key={label}
                   type="button"
                   disabled={isThinking}
                   onClick={() => void executeTurn({ userText: label })}
-                  className="min-h-[34px] px-3 py-1 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="min-h-[34px] px-3.5 py-1 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-2xs"
                 >
                   {label}
                 </button>
               ))}
             </div>
 
-            {/* Persistent Free-Text Input */}
-            <form
-              onSubmit={handleComposerSubmit}
-              className="flex items-center gap-2 rounded-2xl bg-surface border border-edge px-3 py-1.5 shadow-xs focus-within:border-primary transition-colors"
-            >
-              <input
-                ref={inputRef}
-                type="text"
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder={
-                  mode === 'chat' ? 'Ask another question...' : 'Ask Bunko anything...'
-                }
-                aria-label="Ask Bunko anything"
-                className="flex-1 min-w-0 min-h-[40px] bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!inputText.trim() || isThinking}
-                aria-label="Send message to Bunko"
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-40 text-primary-fg flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            {/* Persistent Free-Text Input with + attachment button */}
+            <div className="relative">
+              {isAttachmentMenuOpen && (
+                <div className="absolute bottom-full mb-2 left-0 w-64 rounded-2xl bg-surface border border-edge p-2 shadow-xl z-20 space-y-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-secondary px-2 py-1">
+                    Ask about...
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAttachmentMenuOpen(false);
+                      setPickerMode('seed-similar');
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <Icon name="book" className="w-4 h-4 text-primary" />
+                    <span>A specific book from my library</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAttachmentMenuOpen(false);
+                      void executeTurn({ userText: 'Show unread books in my library', intentOverride: 'explore-unread' });
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <Icon name="clock" className="w-4 h-4 text-ink-secondary" />
+                    <span>Unread books &amp; neglected shelves</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAttachmentMenuOpen(false);
+                      void executeTurn({ userText: 'Suggest a seasonal book rotation', intentOverride: 'rotation-seasonal' });
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <Icon name="rotations" className="w-4 h-4 text-accent" />
+                    <span>Create or refresh a book rotation</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAttachmentMenuOpen(false);
+                      void executeTurn({ userText: 'Find books to add to my wishlist', intentOverride: 'wishlist-ideas' });
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                  >
+                    <Icon name="wishlist" className="w-4 h-4 text-primary" />
+                    <span>Wishlist &amp; missing series books</span>
+                  </button>
+                </div>
+              )}
+
+              <form
+                onSubmit={handleComposerSubmit}
+                className="flex items-center gap-2 rounded-2xl bg-surface border border-edge px-2.5 py-1.5 shadow-xs focus-within:border-primary transition-colors"
               >
-                <Icon name="send" className="w-4 h-4" />
-              </button>
-            </form>
+                <button
+                  type="button"
+                  onClick={() => setIsAttachmentMenuOpen(!isAttachmentMenuOpen)}
+                  aria-label="Add book or topic"
+                  title="Add book or topic"
+                  className="min-h-[40px] min-w-[40px] rounded-xl text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <Icon name="plus" className="w-4 h-4" />
+                </button>
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  placeholder={
+                    mode === 'chat' ? 'Ask another question...' : 'Ask Bunko anything...'
+                  }
+                  aria-label="Ask Bunko anything"
+                  className="flex-1 min-w-0 min-h-[40px] bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!inputText.trim() || isThinking}
+                  aria-label="Send message to Bunko"
+                  className="min-h-[40px] min-w-[40px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-40 text-primary-fg flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <Icon name="send" className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
           </div>
         </div>
 
