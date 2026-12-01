@@ -173,6 +173,7 @@ describe('Clean-Slate Two-Tier DB, Tightened Rule Tagger & Metadata Providers', 
     const store = createAppStore(storage);
     await store.init();
     assert.equal(store.getState().schemaVersion, CURRENT_SCHEMA_VERSION);
+    assert.equal(store.getState().settings.retainRawProviderPayloads, true);
 
     const gbCandidate = normalizeGoogleBooksItem({
       id: 'gb_space_1',

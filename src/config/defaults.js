@@ -432,7 +432,7 @@ export function createDefaultAppSettings() {
     staleBookDays: NUMERIC_BOUNDS.staleBookDaysDefault,
     preferredScanMode: 'barcode',
     enabledMetadataProviders: ['google-books', 'open-library'],
-    retainRawProviderPayloads: false,
+    retainRawProviderPayloads: true,
     searchWhileTyping: false,
     autoLocalTagging: true,
     aiEnrichmentOptIn: false,
