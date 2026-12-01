@@ -482,6 +482,28 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
+ * Privacy-safe curated recommendation entry stored in `curated-canon.json` or synced from GitHub.
+ * @typedef {Object} CanonBookEntry
+ * @property {string} id - Stable canon entry slug/id
+ * @property {string} title - Book title
+ * @property {string[]} authors - Author names
+ * @property {string} [isbn13] - 13-digit ISBN when available
+ * @property {string} [isbn10] - 10-digit ISBN when available
+ * @property {number} [publishedYear] - Publication year
+ * @property {BookFormat} [format] - Recommended binding format
+ * @property {ReadingStage} [readingStage] - Target reading stage
+ * @property {number} [ageMin] - Minimum target age in years
+ * @property {number} [ageMax] - Maximum target age in years
+ * @property {string} [language] - Normalized language tag ('english', 'spanish', etc.)
+ * @property {string} [seriesName] - Optional series name
+ * @property {string[]} tags - Curated topic/theme slugs
+ * @property {string} [coverUrl] - Verified HTTPS cover URL
+ * @property {string} [whyRecommended] - 1-sentence editorial pitch for parents
+ * @property {string} [synopsis] - Concise summary
+ * @property {string} [addedAt] - ISO-8601 timestamp when added to canon
+ */
+
+/**
  * @typedef {Object} DiscoverySettings
  * @property {number} candidatePoolSize - Candidate pool size to fetch per discovery run (20..150, default: 60)
  * @property {DiscoveryEmbeddingEngine} embeddingEngine - Embedding & semantic reranking engine
@@ -491,6 +513,11 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {number} [refreshIntervalHours] - Minimum hours between automatic Home discovery queries per profile (24 daily default, 12, 6, 0 always, -1 manual only)
  * @property {string[]} pinnedShelfKeys - Home discovery shelf keys pinned near the top
  * @property {string[]} disabledShelfKeys - Home discovery shelf keys hidden by the user
+ * @property {boolean} [useCuratedCanon] - Prioritize entries from the built-in or GitHub-hosted Curated Discovery Canon (default: true)
+ * @property {string} [discoveryCanonUrl] - Optional GitHub raw/blob URL or HTTPS JSON link to sync a shared discovery canon
+ * @property {string} [canonSourceLabel] - Human-readable label for the active canon source
+ * @property {string} [canonLastSyncedAt] - ISO-8601 timestamp of last remote canon sync
+ * @property {CanonBookEntry[]} [canonEntries] - Custom/synced discovery canon draft overriding bundled seed when present
  */
 
 /**
@@ -668,10 +695,19 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {number} [publishedYear]
  * @property {string[]} [tags]
  * @property {string} [seriesName]
+ * @property {string} [restingLabel] - Explicit resting duration label (e.g. 'Resting 42d' or 'Never rotated')
  * @property {'owned' | 'wishlist' | 'interested' | 'library' | 'external'} matchSource
  * @property {string} whyText - Concise Bunko rationale tying back to reader/collection
  * @property {'liked' | 'disliked' | null} [feedback] - User feedback recorded on this pick
  * @property {Record<string, any>} [candidate] - Optional external BookCandidate payload for one-tap wishlist/library add
+ */
+
+/**
+ * @typedef {Object} LibrarianProgressStep
+ * @property {string} phase
+ * @property {string} label
+ * @property {'local' | 'gemini' | 'catalog'} sourceKind
+ * @property {string} [detail]
  */
 
 /**
@@ -684,7 +720,13 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} [category]
  * @property {string} [styleTag]
  * @property {LibrarianBookPick[]} [bookCards]
- * @property {{ title: string, explanation: string, sharedThread: string, books: LibrarianBookPick[] }} [unexpectedPairing]
+ * @property {number} [initialVisibleCount] - Initial count displayed before inline "See more" expansion
+ * @property {number} [totalMatchingCount] - Total matching count when subset or expandable batch is shown
+ * @property {'local' | 'gemini' | 'catalog' | 'hybrid'} [responseSource] - Honest engine/agent source used for this response
+ * @property {string} [agentModelUsed] - External model name when answered with an AI agent
+ * @property {boolean} [agentConnected] - Whether an external AI agent was connected for this turn
+ * @property {LibrarianProgressStep[]} [progressTrace] - Trace of local shelves / AI agent / catalog steps visited
+ * @property {{ title: string, explanation: string, sharedThread: string, books: LibrarianBookPick[], pairKey?: string }} [unexpectedPairing]
  * @property {{ title: string, summary: string, steps: Array<{ stepNumber: number, label: string, book: LibrarianBookPick, why: string }> }} [readingPath]
  * @property {{ bookA: LibrarianBookPick, bookB: LibrarianBookPick, dimensions: Array<{ label: string, valueA: string, valueB: string }>, verdict: string }} [comparison]
  * @property {{ title: string, description: string, objective: string, bookIds: string[], preferredTags: string[], swapDays: number, cooldownDays: number, reasonsByBookId: Record<string, string>, appliedRotationId?: string }} [rotationProposal]

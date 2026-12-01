@@ -13,12 +13,15 @@ import assert from 'node:assert/strict';
 
 import {
   analyzeLibraryForProfile,
+  buildForgottenShelf,
   buildReadingPath,
   buildSanitizedLibrarianContext,
   buildUnexpectedPairing,
   compareTwoBooks,
+  computeBunkoDiscoveries,
   runLibrarianTurn,
 } from '../src/features/librarian/librarian-engine.js';
+import { formatLastReadPillLabel } from '../src/features/rotations/usage-insights.js';
 import { createStorageAdapter, migrateState } from '../src/core/storage.js';
 import { createAppStore } from '../src/core/store.js';
 
@@ -423,5 +426,199 @@ describe('Bunko Personal Librarian Suite', () => {
     assert.ok(openReply.text.length > 10);
     assert.ok(openReply.offlineNotice?.toLowerCase().includes('offline'));
     assert.ok(openReply.bookCards && openReply.bookCards.length > 0);
+  });
+
+  it('read-tonight stays strictly at home, unread vs hidden gems differentiate & expand, forgotten shows restingLabel, pairings & discoveries rotate, and agent status is honest', async () => {
+    const daysAgo = (/** @type {number} */ d) =>
+      new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+    const books = makeFixtureBooks();
+    // Add extra unread owned books & a Discovery ('interested') book
+    for (let i = 6; i <= 15; i += 1) {
+      books.push({
+        id: `b${i}`,
+        isbn13: `97800000000${i}`,
+        title: `Owned Story ${i}`,
+        authors: [`Author ${i}`],
+        format: i % 2 === 0 ? 'hardcover' : 'paperback',
+        readingStage: 'picture-book',
+        ageMin: 3,
+        ageMax: 7,
+        pageCount: 32,
+        tags: i % 2 === 0 ? ['nature', 'bedtime'] : ['animals', 'friendship'],
+        collectionStatus: 'owned',
+        addedAt: daysAgo(50 - i),
+        lastRotatedAt: i % 3 === 0 ? daysAgo(42) : undefined,
+        spineColor: '#0d9488',
+        sources: [{ provider: 'manual', fetchedAt: daysAgo(40) }],
+      });
+    }
+    books.push({
+      id: 'b_disc',
+      isbn13: '9780000000099',
+      title: 'Discovery Bedtime Not Owned',
+      authors: ['Outside Author'],
+      format: 'hardcover',
+      readingStage: 'picture-book',
+      ageMin: 3,
+      ageMax: 6,
+      pageCount: 32,
+      tags: ['bedtime', 'calm'],
+      collectionStatus: 'interested',
+      addedAt: daysAgo(2),
+      spineColor: '#4f46e5',
+      sources: [{ provider: 'googlebooks', fetchedAt: daysAgo(2) }],
+    });
+
+    const profile = makeFixtureProfile();
+
+    // 1. "what should we read tonight?" MUST NEVER include 'interested' or 'wishlist'
+    const tonightProgress = [];
+    const tonightReply = await runLibrarianTurn({
+      query: 'what should we read tonight?',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: true,
+      llmAgentStatus: {
+        connected: false,
+        providerLabel: 'Gemini',
+      },
+      onProgress: (step) => tonightProgress.push(step),
+    });
+    assert.ok(tonightProgress.length >= 1);
+    assert.ok(tonightReply.bookCards && tonightReply.bookCards.length > 0);
+    assert.ok(
+      tonightReply.bookCards.every(
+        (c) => c.matchSource === 'owned' || c.matchSource === 'library'
+      )
+    );
+    assert.ok(!tonightReply.bookCards.some((c) => c.bookId === 'b_disc' || c.bookId === 'b5'));
+    assert.ok(tonightReply.offlineNotice?.toLowerCase().includes('no external ai agent'));
+
+    // 2. Unread vs Hidden Gems differentiate when transitioned in conversation
+    const unreadTurn = await runLibrarianTurn({
+      query: 'Show unread books in my library',
+      intentOverride: 'explore-unread',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(unreadTurn.initialVisibleCount, 6);
+    assert.ok((unreadTurn.bookCards?.length || 0) > 6);
+    assert.equal(unreadTurn.totalMatchingCount, unreadTurn.bookCards?.length);
+
+    const gemsTurn = await runLibrarianTurn({
+      query: 'Find hidden gems in my collection',
+      intentOverride: 'discover-hidden-gems',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+      conversationMessages: [unreadTurn],
+    });
+    const unreadInitialIds = new Set(
+      (unreadTurn.bookCards || []).slice(0, 6).map((c) => c.bookId)
+    );
+    const gemsInitialIds = (gemsTurn.bookCards || [])
+      .slice(0, gemsTurn.initialVisibleCount || 5)
+      .map((c) => c.bookId);
+    assert.ok(gemsInitialIds.some((id) => !unreadInitialIds.has(id)));
+    assert.ok(
+      gemsTurn.text.toLowerCase().includes('why hidden gems') &&
+        gemsTurn.text.toLowerCase().includes('overlooked')
+    );
+
+    // 3. Forgotten shelf carries restingLabel ('Never rotated' / 'Resting ...') & full expandable count
+    const forgottenTurn = await runLibrarianTurn({
+      query: 'Show forgotten books on my shelves',
+      intentOverride: 'explore-forgotten',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(forgottenTurn.initialVisibleCount, 6);
+    assert.equal(forgottenTurn.totalMatchingCount, forgottenTurn.bookCards?.length);
+    assert.ok((forgottenTurn.bookCards || []).some((p) => p.restingLabel === 'Never rotated'));
+    assert.ok(
+      (forgottenTurn.bookCards || []).some((p) => (p.restingLabel || '').startsWith('Resting '))
+    );
+    const sidebarForgotten = buildForgottenShelf({ books, rotations: [], profile, limit: 5 });
+    assert.ok(sidebarForgotten.length > 0 && sidebarForgotten.every((p) => Boolean(p.restingLabel)));
+
+    // 4. Unexpected pairing rotates cleanly when excludePairKeys is passed
+    const pair1 = buildUnexpectedPairing({ books, profile });
+    assert.ok(pair1);
+    const pair2 = buildUnexpectedPairing({
+      books,
+      profile,
+      excludePairKeys: [pair1.pairKey],
+    });
+    assert.ok(pair2);
+    assert.notEqual(pair1.pairKey, pair2.pairKey);
+
+    // 5. Bunko's Discoveries vary across calendar days
+    const dayOne = computeBunkoDiscoveries({
+      books,
+      rotations: [],
+      profile,
+      limit: 3,
+      referenceDate: new Date('2026-06-01T10:00:00Z'),
+    });
+    const dayTwo = computeBunkoDiscoveries({
+      books,
+      rotations: [],
+      profile,
+      limit: 3,
+      referenceDate: new Date('2026-06-02T10:00:00Z'),
+    });
+    const sig1 = dayOne.map((d) => d.bookId).join(',');
+    const sig2 = dayTwo.map((d) => d.bookId).join(',');
+    assert.notEqual(sig1, sig2);
+  });
+
+  it('formatLastReadPillLabel & store intake alreadyRead support', async () => {
+    const ref = new Date(2026, 4, 20, 14, 0, 0); // May 20, 2026
+    assert.equal(formatLastReadPillLabel(new Date(2026, 4, 20, 9, 0, 0).toISOString(), ref), 'Last read today');
+    assert.equal(formatLastReadPillLabel(new Date(2026, 4, 17, 12, 0, 0).toISOString(), ref), 'Last read 3d ago');
+    assert.equal(formatLastReadPillLabel('2025-05-13', ref), 'Last read 13 May 2025');
+
+    const storage = createStorageAdapter({ forceMemory: true });
+    const store = createAppStore(storage);
+    await store.init();
+    const p1 = store.getState().profiles[0];
+
+    const saved = await store.addBookFromCandidate(
+      {
+        candidateKey: 'cand_read_test',
+        isbn13: '9781234567897',
+        title: 'Already Read Classic',
+        authors: ['Jane Doe'],
+        format: 'hardcover',
+        readingStage: 'picture-book',
+        ageMin: 3,
+        ageMax: 6,
+        spineColor: '#0d9488',
+        tags: [{ slug: 'bedtime', label: 'Bedtime', source: 'manual' }],
+        subjects: ['Bedtime'],
+        sources: [{ provider: 'manual', fetchedAt: new Date().toISOString() }],
+      },
+      {
+        collectionStatus: 'owned',
+        loved: true,
+        alreadyRead: true,
+        readByProfileId: p1.id,
+      }
+    );
+
+    assert.ok(saved.lastReadAt);
+    assert.equal(saved.loved, true);
+    const updatedProfile = store.getState().profiles.find((p) => p.id === p1.id);
+    assert.ok(updatedProfile?.readHistoryBookIds.includes(saved.id));
   });
 });

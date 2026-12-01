@@ -18,6 +18,10 @@ import {
   runLibrarianTurn,
 } from '../../features/librarian/librarian-engine.js';
 import {
+  checkServerLlmStatus,
+  resolveLlmAgentStatus,
+} from '../../features/llm/llm-client.js';
+import {
   createId,
   getBookTagSlugs,
   normalizeBookTags,
@@ -28,6 +32,7 @@ import type {
   LibrarianBookPick,
   LibrarianConversation,
   LibrarianMessage,
+  LibrarianProgressStep,
 } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 
@@ -381,11 +386,35 @@ export const LibrarianView: React.FC = () => {
   const [draftMessages, setDraftMessages] = useState<LibrarianMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  const [thinkingSteps, setThinkingSteps] = useState<LibrarianProgressStep[]>([]);
+  const [discoveriesSalt, setDiscoveriesSalt] = useState(0);
+  const [serverLlmStatus, setServerLlmStatus] = useState<{
+    serverKeyConfigured?: boolean;
+    model?: string;
+    activeModel?: string;
+  } | null>(null);
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
 
   // Inline pickers inside submenu
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    checkServerLlmStatus()
+      .then((res) => {
+        if (!cancelled && res) setServerLlmStatus(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [state.settings?.llmProvider, pwaStatus.isOnline]);
+
+  const llmAgentStatus = useMemo(
+    () => resolveLlmAgentStatus(state.settings, serverLlmStatus),
+    [state.settings, serverLlmStatus]
+  );
 
   // Drawers & Modals
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -433,9 +462,10 @@ export const LibrarianView: React.FC = () => {
         rotations: state.rotations,
         profile: activeProfile,
         memory: profileMemory,
+        salt: discoveriesSalt > 0 ? `refresh:${discoveriesSalt}` : '',
         limit: 3,
       }),
-    [state.books, state.rotations, activeProfile, profileMemory]
+    [state.books, state.rotations, activeProfile, profileMemory, discoveriesSalt]
   );
 
   const forgottenShelf = useMemo(
@@ -522,6 +552,13 @@ export const LibrarianView: React.FC = () => {
     setInputText('');
     setDraftMessages(optimisticMessages);
     setActiveConversationId(convId);
+    setThinkingSteps([
+      {
+        phase: 'shelf',
+        label: 'Scanning household shelves…',
+        sourceKind: 'local',
+      },
+    ]);
     setIsThinking(true);
 
     try {
@@ -540,6 +577,16 @@ export const LibrarianView: React.FC = () => {
         settings: state.settings,
         catalogService,
         isOnline: pwaStatus.isOnline,
+        llmAgentStatus,
+        discoveriesSalt: discoveriesSalt > 0 ? `refresh:${discoveriesSalt}` : '',
+        onProgress: (step: LibrarianProgressStep) => {
+          setThinkingSteps((prev) => {
+            if (prev.some((p) => p.phase === step.phase && p.label === step.label)) {
+              return prev;
+            }
+            return [...prev, step];
+          });
+        },
         conversationMessages: optimisticMessages,
       });
 
@@ -573,6 +620,7 @@ export const LibrarianView: React.FC = () => {
       setDraftMessages([...optimisticMessages, errorMsg]);
     } finally {
       setIsThinking(false);
+      setThinkingSteps([]);
     }
   };
 
@@ -701,6 +749,8 @@ export const LibrarianView: React.FC = () => {
         condition: opts?.condition || 'good',
         owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
         loved: opts?.loved || false,
+        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
+        readByProfileId: activeProfile?.id,
         dominantColor: opts?.dominantColor,
         dominantColorSwatches: opts?.dominantColorSwatches,
         dominantColorMode: opts?.dominantColorMode,
@@ -879,6 +929,42 @@ export const LibrarianView: React.FC = () => {
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3 sm:pt-5">
         {/* Primary Canvas (Landing / Submenu / Chat + Bottom Composer) */}
         <div className="lg:col-span-8 min-h-0 flex flex-col">
+          {/* Honest AI Agent / Local-Only Status Strip */}
+          {(!pwaStatus.isOnline || !llmAgentStatus.connected) ? (
+            <div
+              data-librarian-agent-status="local-only"
+              className="mb-2.5 rounded-xl bg-surface-subtle border border-edge px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <div className="flex items-center gap-2 min-w-0 text-ink-secondary">
+                <Icon name="info" className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span className="truncate">
+                  {!pwaStatus.isOnline
+                    ? 'Offline — Bunko is answering from your saved household shelves.'
+                    : 'No AI agent connected — replies use deterministic local shelf logic.'}
+                </span>
+              </div>
+              {pwaStatus.isOnline && (
+                <button
+                  type="button"
+                  onClick={() => navigate('settings')}
+                  className="text-xs font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+                >
+                  Connect AI Agent
+                </button>
+              )}
+            </div>
+          ) : (
+            <div
+              data-librarian-agent-status="connected"
+              className="mb-2 flex items-center justify-between gap-2 px-1 text-[11px] text-ink-secondary"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" aria-hidden="true" />
+                <span>{llmAgentStatus.providerLabel} connected for open questions</span>
+              </span>
+            </div>
+          )}
+
           {/* Scrollable Content Region */}
           <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-5 pb-3">
             {mode === 'landing' && (
@@ -1179,13 +1265,64 @@ export const LibrarianView: React.FC = () => {
                 ))}
 
                 {isThinking && (
-                  <div className="flex items-center gap-3">
-                    <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
-                    <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 flex items-center gap-1.5 shadow-2xs">
-                      <span className="text-xs text-ink-secondary mr-1">Bunko is thinking</span>
-                      <span className="w-2 h-2 rounded-full bg-primary animate-bounce [animation-delay:-0.32s]"></span>
-                      <span className="w-2 h-2 rounded-full bg-primary animate-bounce [animation-delay:-0.16s]"></span>
-                      <span className="w-2 h-2 rounded-full bg-primary animate-bounce"></span>
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-librarian-thinking="true"
+                    className="flex items-start gap-3"
+                  >
+                    <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0 mt-0.5" />
+                    <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 shadow-2xs space-y-2 max-w-md">
+                      {/* Animated Page/Agent Journey Icons */}
+                      <div className="flex items-center gap-2">
+                        {[
+                          { kind: 'local', icon: 'book', title: 'Household Shelves' },
+                          { kind: 'gemini', icon: 'sparkles', title: 'Gemini Agent' },
+                          { kind: 'catalog', icon: 'globe', title: 'Google Books & Open Library' },
+                        ].map((node, idx) => {
+                          const latestStep = thinkingSteps[thinkingSteps.length - 1];
+                          const isCurrent = latestStep?.sourceKind === node.kind;
+                          const wasVisited = thinkingSteps.some((s) => s.sourceKind === node.kind);
+                          return (
+                            <React.Fragment key={node.kind}>
+                              {idx > 0 && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`h-0.5 w-4 rounded-full transition-colors ${
+                                    wasVisited ? 'bg-primary/60' : 'bg-edge'
+                                  }`}
+                                />
+                              )}
+                              <span
+                                title={node.title}
+                                className={`w-7 h-7 rounded-full border flex items-center justify-center transition-all ${
+                                  isCurrent
+                                    ? 'bg-primary text-primary-fg border-primary animate-pulse shadow-2xs scale-105'
+                                    : wasVisited
+                                      ? 'bg-primary/12 text-primary border-primary/30'
+                                      : 'bg-surface-subtle text-ink-muted border-edge-subtle opacity-60'
+                                }`}
+                              >
+                                <Icon name={node.icon} className="w-3.5 h-3.5" />
+                              </span>
+                            </React.Fragment>
+                          );
+                        })}
+                        <span className="text-xs font-medium text-ink ml-1">
+                          {thinkingSteps[thinkingSteps.length - 1]?.label || 'Bunko is checking…'}
+                        </span>
+                      </div>
+
+                      {thinkingSteps.length > 1 && (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-ink-muted">
+                          {thinkingSteps.slice(0, -1).map((step, idx) => (
+                            <span key={`${step.phase}-${idx}`} className="inline-flex items-center gap-1">
+                              <Icon name="check" className="w-2.5 h-2.5 text-success" />
+                              <span>{step.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1315,21 +1452,32 @@ export const LibrarianView: React.FC = () => {
                 <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">
                   Bunko’s Discoveries
                 </p>
-                <p className="text-xs text-ink-secondary">Quiet picks for today</p>
+                <p className="text-xs text-ink-secondary">Fresh picks for today</p>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  void executeTurn({
-                    userText: 'Show me today’s Bunko discoveries',
-                    intentOverride: 'bunko-discoveries',
-                    startFreshThread: true,
-                  })
-                }
-                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-              >
-                Explore
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDiscoveriesSalt((prev) => prev + 1)}
+                  aria-label="Refresh Bunko's daily discoveries"
+                  title="Shuffle fresh daily discoveries"
+                  className="min-h-[28px] min-w-[28px] rounded-lg text-ink-secondary hover:text-primary hover:bg-surface-subtle flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Icon name="refresh" className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void executeTurn({
+                      userText: 'Show me today’s Bunko discoveries',
+                      intentOverride: 'bunko-discoveries',
+                      startFreshThread: true,
+                    })
+                  }
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  Explore
+                </button>
+              </div>
             </div>
 
             {bunkoDiscoveries.length > 0 ? (
@@ -1402,11 +1550,24 @@ export const LibrarianView: React.FC = () => {
                       onClick={() => setInspectedBookId(book.id)}
                       className="w-full py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-left hover:bg-surface-subtle/50 rounded-lg px-1 cursor-pointer"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-0.5">
                         <p className="font-display text-xs font-semibold text-ink truncate">
                           {book.title}
                         </p>
-                        <p className="text-[11px] text-ink-muted truncate">{pick.whyText}</p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {pick.restingLabel && (
+                            <span
+                              className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.2 rounded border ${
+                                pick.restingLabel === 'Never rotated'
+                                  ? 'bg-surface-subtle text-ink-secondary border-edge-subtle'
+                                  : 'bg-primary/10 text-primary border-primary/25'
+                              }`}
+                            >
+                              {pick.restingLabel}
+                            </span>
+                          )}
+                          <p className="text-[11px] text-ink-muted truncate">{pick.whyText}</p>
+                        </div>
                       </div>
                       <Icon name="chevronRight" className="w-3.5 h-3.5 text-ink-muted shrink-0" />
                     </button>

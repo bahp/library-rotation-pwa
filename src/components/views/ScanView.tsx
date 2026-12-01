@@ -408,6 +408,7 @@ export const ScanView: React.FC = () => {
       condition?: BookCondition;
       owners?: string[];
       loved?: boolean;
+      alreadyRead?: boolean;
       dominantColor?: string;
       dominantColorSwatches?: string[];
       dominantColorMode?: 'prominent' | 'dominant' | 'soft';
@@ -419,6 +420,8 @@ export const ScanView: React.FC = () => {
         condition: opts?.condition || 'good',
         owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
         loved: opts?.loved || false,
+        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
+        readByProfileId: activeProfile?.id,
         dominantColor: opts?.dominantColor,
         dominantColorSwatches: opts?.dominantColorSwatches,
         dominantColorMode: opts?.dominantColorMode,

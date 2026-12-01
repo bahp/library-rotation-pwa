@@ -29,6 +29,10 @@ import {
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import { cleanBookDescription, extractSeriesNameFromTitle } from '../catalog/normalizer.js';
+import {
+  getEffectiveCanonEntries,
+  rankCanonCandidatesForProfile,
+} from '../catalog/canon-engine.js';
 import { inferLocalTopicTags } from './rule-tagger.js';
 
 const NON_CHILDREN_NOISE_REGEX =
@@ -874,8 +878,48 @@ export async function runTwoStageDiscoveryPipeline({
     signal,
   });
 
+  let candidatesToRerank = fetched.candidates;
+  /** @type {Map<string, any>} */
+  const canonReasonsByKey = new Map();
+
+  if (page === 1 && ds?.useCuratedCanon !== false) {
+    const canonEntries = getEffectiveCanonEntries(settings);
+    const canonRanked = rankCanonCandidatesForProfile({
+      canonEntries,
+      books: existingBooks,
+      profile,
+      intent,
+      topic,
+      language,
+      seriesName,
+      author,
+      seedBook,
+      limit: Math.min(12, Math.max(6, limit)),
+    });
+    if (canonRanked.length > 0) {
+      const seenPoolKeys = new Set();
+      for (const fc of fetched.candidates) {
+        if (fc.isbn13) seenPoolKeys.add(`isbn:${fc.isbn13}`);
+        seenPoolKeys.add(`ta:${String(fc.title || '').toLowerCase()}::${String(fc.authors?.[0] || '').toLowerCase()}`);
+      }
+      const extraCanonCandidates = [];
+      for (const c of canonRanked) {
+        const isbnKey = c.candidate.isbn13 ? `isbn:${c.candidate.isbn13}` : '';
+        const taKey = `ta:${String(c.candidate.title || '').toLowerCase()}::${String(c.candidate.authors?.[0] || '').toLowerCase()}`;
+        canonReasonsByKey.set(c.candidate.candidateKey, c);
+        if ((isbnKey && seenPoolKeys.has(isbnKey)) || seenPoolKeys.has(taKey)) continue;
+        if (isbnKey) seenPoolKeys.add(isbnKey);
+        seenPoolKeys.add(taKey);
+        extraCanonCandidates.push(c.candidate);
+      }
+      if (extraCanonCandidates.length > 0) {
+        candidatesToRerank = [...fetched.candidates, ...extraCanonCandidates];
+      }
+    }
+  }
+
   const reranked = await rerankDiscoveryCandidates({
-    candidates: fetched.candidates,
+    candidates: candidatesToRerank,
     profile,
     existingBooks,
     seedBook,
@@ -888,8 +932,23 @@ export async function runTwoStageDiscoveryPipeline({
     author,
   });
 
+  const mergedItems = reranked.ranked
+    .map((item) => {
+      const canonMeta = canonReasonsByKey.get(item.candidate.candidateKey);
+      if (!canonMeta && item.candidate.sources?.[0]?.provider !== 'curated-canon') return item;
+      const mergedReasons = Array.from(
+        new Set([...(item.matchReasons || []), ...(canonMeta?.matchReasons || ['Curated Canon'])])
+      ).slice(0, 3);
+      return {
+        ...item,
+        score: Math.round((item.score + 6) * 10) / 10,
+        matchReasons: mergedReasons,
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+
   return {
-    items: reranked.ranked.slice(0, limit),
+    items: mergedItems.slice(0, limit),
     allFetchedCandidates: fetched.candidates,
     rawFetchedCount: fetched.rawFetchedCount,
     queriesUsed: expansion.queries,
@@ -898,6 +957,57 @@ export async function runTwoStageDiscoveryPipeline({
     engineUsed: reranked.engineUsed,
     providerErrors: fetched.providerErrors,
   };
+}
+
+/**
+ * Returns offline-ready Curated Discovery Canon items formatted for Home discovery shelves
+ * when external catalog calls haven't run or are unavailable.
+ *
+ * @param {{
+ *   settings?: import('../../types/models.js').AppSettings | null,
+ *   books?: import('../../types/models.js').Book[],
+ *   profile?: import('../../types/models.js').ChildProfile | null,
+ *   intent?: string,
+ *   topic?: string,
+ *   language?: string,
+ *   seriesName?: string,
+ *   author?: string,
+ *   seedBook?: import('../../types/models.js').Book | null,
+ *   limit?: number
+ * }} params
+ */
+export function getImmediateCanonShelfFallback({
+  settings = null,
+  books = [],
+  profile = null,
+  intent = 'profile',
+  topic = '',
+  language = '',
+  seriesName = '',
+  author = '',
+  seedBook = null,
+  limit = 10,
+}) {
+  if (settings?.discoverySettings?.useCuratedCanon === false) return [];
+  const canonEntries = getEffectiveCanonEntries(settings);
+  return rankCanonCandidatesForProfile({
+    canonEntries,
+    books,
+    profile,
+    intent,
+    topic,
+    language,
+    seriesName,
+    author,
+    seedBook,
+    limit,
+  }).map((item) => ({
+    candidate: item.candidate,
+    score: item.score,
+    semanticScore: item.semanticScore,
+    matchReasons: item.matchReasons,
+    savedBook: null,
+  }));
 }
 
 /**

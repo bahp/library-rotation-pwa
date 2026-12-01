@@ -89,6 +89,7 @@ import {
 } from './settings/SettingsInfoSections.js';
 import { QueryUsageSubView } from './settings/QueryUsageSubView.js';
 import { MatchingRulesSubView } from './settings/MatchingRulesSubView.js';
+import { DiscoveryCanonStudio } from './settings/DiscoveryCanonStudio.js';
 import { StorageMediaSheet, type StorageMediaMode } from './settings/StorageMediaSheet.js';
 import { queryLogger } from '../../features/telemetry/query-logger.js';
 import { ArtworkPickerModal } from '../presets/ArtworkPickerModal.js';
@@ -5534,6 +5535,9 @@ export const SettingsView: React.FC = () => {
                   </button>
                 </div>
               </section>
+
+              {/* Curated Discovery Canon Studio & GitHub JSON Sync */}
+              <DiscoveryCanonStudio />
 
               {/* Sample Data & QA User State Switching */}
               <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-3.5">

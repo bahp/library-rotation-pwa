@@ -5,6 +5,11 @@
  * stale-book thresholds, or starter preferences across the entire app.
  */
 
+import {
+  normalizeCanonEntryList,
+  normalizeGitHubCanonUrl,
+} from '../features/catalog/canon-engine.js';
+
 /**
  * Numeric bounds and fallback defaults shared by Store, Rotation Engine, Presets, Play, and UI forms.
  * Note: `rotationBooksMax` is intentionally `null` (unlimited) so families and classrooms can create
@@ -783,6 +788,10 @@ export const DEFAULT_DISCOVERY_SETTINGS = Object.freeze({
   refreshIntervalHours: 24,
   pinnedShelfKeys: /** @type {string[]} */ ([]),
   disabledShelfKeys: /** @type {string[]} */ ([]),
+  useCuratedCanon: true,
+  discoveryCanonUrl: '',
+  canonSourceLabel: '',
+  canonLastSyncedAt: '',
 });
 
 /**
@@ -855,6 +864,26 @@ export function normalizeDiscoverySettings(raw) {
         ).slice(0, 30)
       : [];
 
+  const rawCanonUrl =
+    typeof src.discoveryCanonUrl === 'string' ? src.discoveryCanonUrl.trim().slice(0, 500) : '';
+  let discoveryCanonUrl = '';
+  if (rawCanonUrl) {
+    const check = normalizeGitHubCanonUrl(rawCanonUrl);
+    discoveryCanonUrl = check.ok ? check.normalizedUrl : '';
+  }
+
+  const canonSourceLabel =
+    typeof src.canonSourceLabel === 'string'
+      ? src.canonSourceLabel.trim().slice(0, 120)
+      : '';
+  const canonLastSyncedAt =
+    typeof src.canonLastSyncedAt === 'string'
+      ? src.canonLastSyncedAt.trim().slice(0, 40)
+      : '';
+  const canonEntries = Array.isArray(src.canonEntries)
+    ? normalizeCanonEntryList(src.canonEntries)
+    : undefined;
+
   return {
     candidatePoolSize,
     embeddingEngine,
@@ -864,6 +893,11 @@ export function normalizeDiscoverySettings(raw) {
     refreshIntervalHours,
     pinnedShelfKeys: sanitizeShelfKeys(src.pinnedShelfKeys),
     disabledShelfKeys: sanitizeShelfKeys(src.disabledShelfKeys),
+    useCuratedCanon: src.useCuratedCanon !== false,
+    discoveryCanonUrl,
+    canonSourceLabel,
+    canonLastSyncedAt,
+    ...(canonEntries !== undefined ? { canonEntries } : {}),
   };
 }
 

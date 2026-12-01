@@ -86,6 +86,7 @@ import {
 import { createTaggingService } from '../features/tagging/tagging-service.js';
 import { recomputeBookFromPayloads } from '../features/tagging/payload-retagger.js';
 import {
+  createDefaultDiscoverySettings,
   normalizeBookCardShadow,
   normalizeLanguage,
   normalizePositiveBookCount,
@@ -103,6 +104,14 @@ import {
   matchCandidateInLibrary,
   runTwoStageDiscoveryPipeline,
 } from '../features/tagging/discovery-engine.js';
+import {
+  bookToCanonEntry,
+  fetchRemoteCanon,
+  getEffectiveCanonEntries,
+  normalizeCanonEntryList,
+  parseCanonJsonPayload,
+} from '../features/catalog/canon-engine.js';
+import { DEFAULT_CURATED_CANON_ENTRIES } from '../data/curated-canon.js';
 
 const SPINE_COLORS = ['teal', 'indigo', 'amber', 'rose', 'emerald'];
 
@@ -910,7 +919,9 @@ export function createAppStore(storage, deps = {}) {
    *   dominantColorSwatches?: string[],
    *   dominantColorMode?: import('../types/models.js').DynamicCoverTintMode,
    *   notes?: string,
-   *   needsScanReview?: boolean
+   *   needsScanReview?: boolean,
+   *   alreadyRead?: boolean,
+   *   readByProfileId?: string
    * }} [intakeOptions]
    */
   async function addBookFromCandidate(candidate, intakeOptions = {}) {
@@ -1023,23 +1034,41 @@ export function createAppStore(storage, deps = {}) {
         }
       : book;
 
+    const markAlreadyRead = Boolean(intakeOptions.alreadyRead);
+    const readTimestamp = new Date().toISOString();
+    const targetReadProfileId =
+      String(intakeOptions.readByProfileId || state.activeProfileId || state.profiles[0]?.id || '').trim();
+    const bookWithReadAt = markAlreadyRead
+      ? { ...savedCandidateBook, lastReadAt: savedCandidateBook.lastReadAt || readTimestamp }
+      : savedCandidateBook;
+    const nextProfilesForIntake =
+      markAlreadyRead && targetReadProfileId
+        ? state.profiles.map((p) => {
+            if (p.id !== targetReadProfileId) return p;
+            const historySet = new Set(p.readHistoryBookIds || []);
+            historySet.add(bookWithReadAt.id);
+            return { ...p, readHistoryBookIds: Array.from(historySet) };
+          })
+        : state.profiles;
+
     await commit({
       ...state,
+      profiles: nextProfilesForIntake,
       books: existingInterested
-        ? state.books.map((b) => (b.id === existingInterested.id ? savedCandidateBook : b))
-        : [savedCandidateBook, ...state.books],
+        ? state.books.map((b) => (b.id === existingInterested.id ? bookWithReadAt : b))
+        : [bookWithReadAt, ...state.books],
     });
     if (candidate.rawPayloads && state.settings.retainRawProviderPayloads !== false) {
-      await storage.saveBookPayload(savedCandidateBook.id, candidate.rawPayloads);
+      await storage.saveBookPayload(bookWithReadAt.id, candidate.rawPayloads);
     }
-    if (savedCandidateBook.coverUrl && !savedCandidateBook.dominantColor) {
-      resolveAndPersistBookCoverTint(savedCandidateBook.id, savedCandidateBook.coverUrl);
+    if (bookWithReadAt.coverUrl && !bookWithReadAt.dominantColor) {
+      resolveAndPersistBookCoverTint(bookWithReadAt.id, bookWithReadAt.coverUrl);
     }
-    scheduleVectorIndexing([savedCandidateBook]);
+    scheduleVectorIndexing([bookWithReadAt]);
     const destLabel =
       collectionStatus === 'owned' ? 'your library' : formatCollectionStatus(collectionStatus);
-    notify(`Added "${savedCandidateBook.title}" to ${destLabel}.`, 'success');
-    return savedCandidateBook;
+    notify(`Added "${bookWithReadAt.title}" to ${destLabel}.`, 'success');
+    return bookWithReadAt;
   }
 
   /**
@@ -6399,6 +6428,156 @@ export function createAppStore(storage, deps = {}) {
     });
   }
 
+  /**
+   * Adds household books into the active Curated Discovery Canon draft (stripping all private PII).
+   * @param {string[]} bookIds
+   * @param {Record<string, Partial<import('../types/models.js').CanonBookEntry>>} [overridesById]
+   */
+  async function addBooksToDiscoveryCanon(bookIds = [], overridesById = {}) {
+    const idSet = new Set((bookIds || []).filter(Boolean));
+    if (idSet.size === 0) return { addedCount: 0, entries: getEffectiveCanonEntries(state.settings) };
+
+    const currentEntries = getEffectiveCanonEntries(state.settings);
+    /** @type {import('../types/models.js').CanonBookEntry[]} */
+    const nextAdd = [];
+    for (const book of state.books) {
+      if (!idSet.has(book.id)) continue;
+      const entry = bookToCanonEntry(book, overridesById[book.id] || {});
+      if (entry) nextAdd.push(entry);
+    }
+
+    const merged = normalizeCanonEntryList([...nextAdd, ...currentEntries]);
+    const addedCount = Math.max(0, merged.length - currentEntries.length);
+
+    await updateSettings({
+      discoverySettings: {
+        ...createDefaultDiscoverySettings(),
+        ...(state.settings.discoverySettings || {}),
+        canonEntries: merged,
+        canonSourceLabel: state.settings.discoverySettings?.canonSourceLabel || 'Local Studio Draft',
+      },
+    });
+
+    notify(
+      addedCount > 0
+        ? `Added ${addedCount} ${addedCount === 1 ? 'book' : 'books'} to Discovery Canon.`
+        : 'Selected books are already in Discovery Canon.',
+      addedCount > 0 ? 'success' : 'info'
+    );
+    return { addedCount, entries: merged };
+  }
+
+  /**
+   * Updates editorial fields for a single entry inside the active Discovery Canon draft.
+   * @param {string} entryId
+   * @param {Partial<import('../types/models.js').CanonBookEntry>} patch
+   */
+  async function updateDiscoveryCanonEntry(entryId, patch) {
+    if (!entryId || !patch) return;
+    const currentEntries = getEffectiveCanonEntries(state.settings);
+    const updated = normalizeCanonEntryList(
+      currentEntries.map((entry) => (entry.id === entryId ? { ...entry, ...patch, id: entry.id } : entry))
+    );
+    await updateSettings({
+      discoverySettings: {
+        ...createDefaultDiscoverySettings(),
+        ...(state.settings.discoverySettings || {}),
+        canonEntries: updated,
+        canonSourceLabel: state.settings.discoverySettings?.canonSourceLabel || 'Local Studio Draft',
+      },
+    });
+  }
+
+  /**
+   * Removes an entry by ID from the active Discovery Canon draft.
+   * @param {string} entryId
+   */
+  async function removeDiscoveryCanonEntry(entryId) {
+    if (!entryId) return;
+    const currentEntries = getEffectiveCanonEntries(state.settings);
+    const filtered = currentEntries.filter((entry) => entry.id !== entryId);
+    await updateSettings({
+      discoverySettings: {
+        ...createDefaultDiscoverySettings(),
+        ...(state.settings.discoverySettings || {}),
+        canonEntries: filtered,
+        canonSourceLabel: state.settings.discoverySettings?.canonSourceLabel || 'Local Studio Draft',
+      },
+    });
+    notify('Removed entry from Discovery Canon.', 'info');
+  }
+
+  /**
+   * Imports a validated `curated-canon.json` payload (replacing or merging into the active canon).
+   * @param {string} rawJson
+   * @param {{ merge?: boolean, sourceLabel?: string }} [options]
+   */
+  async function importDiscoveryCanonJson(rawJson, { merge = false, sourceLabel = 'Imported JSON' } = {}) {
+    const parsed = parseCanonJsonPayload(rawJson);
+    const currentEntries = merge ? getEffectiveCanonEntries(state.settings) : [];
+    const nextEntries = merge
+      ? normalizeCanonEntryList([...parsed.entries, ...currentEntries])
+      : parsed.entries;
+    await updateSettings({
+      discoverySettings: {
+        ...createDefaultDiscoverySettings(),
+        ...(state.settings.discoverySettings || {}),
+        canonEntries: nextEntries,
+        canonSourceLabel: sourceLabel || parsed.name,
+        canonLastSyncedAt: new Date().toISOString(),
+      },
+    });
+    notify(`Loaded ${nextEntries.length} curated books (${sourceLabel}).`, 'success');
+    return { entries: nextEntries, name: parsed.name };
+  }
+
+  /**
+   * Syncs curated canon recommendations directly from a GitHub Raw / repo blob / HTTPS JSON URL.
+   * @param {string} rawUrl
+   * @param {{ merge?: boolean }} [options]
+   */
+  async function syncDiscoveryCanonFromUrl(rawUrl, { merge = false } = {}) {
+    const fetched = await fetchRemoteCanon(rawUrl);
+    const currentEntries = merge ? getEffectiveCanonEntries(state.settings) : [];
+    const nextEntries = merge
+      ? normalizeCanonEntryList([...fetched.entries, ...currentEntries])
+      : fetched.entries;
+    const nowIso = new Date().toISOString();
+    await updateSettings({
+      discoverySettings: {
+        ...createDefaultDiscoverySettings(),
+        ...(state.settings.discoverySettings || {}),
+        discoveryCanonUrl: fetched.normalizedUrl,
+        canonSourceLabel: fetched.displayLabel,
+        canonLastSyncedAt: nowIso,
+        canonEntries: nextEntries,
+      },
+    });
+    notify(`Synced ${nextEntries.length} curated books from ${fetched.displayLabel}.`, 'success');
+    return {
+      ...fetched,
+      entries: nextEntries,
+      syncedAt: nowIso,
+    };
+  }
+
+  /**
+   * Resets custom/remote Discovery Canon back to the app's bundled curated starter canon.
+   */
+  async function resetDiscoveryCanonToDefault() {
+    await updateSettings({
+      discoverySettings: {
+        ...createDefaultDiscoverySettings(),
+        ...(state.settings.discoverySettings || {}),
+        discoveryCanonUrl: '',
+        canonSourceLabel: '',
+        canonLastSyncedAt: '',
+        canonEntries: undefined,
+      },
+    });
+    notify(`Reset to bundled starter canon (${DEFAULT_CURATED_CANON_ENTRIES.length} books).`, 'info');
+  }
+
   return {
     init,
     getState: () => state,
@@ -6516,6 +6695,12 @@ export function createAppStore(storage, deps = {}) {
     updateLibrarianMemorySettings,
     resetLibrarianMemory,
     markLibrarianProposalApplied,
+    addBooksToDiscoveryCanon,
+    updateDiscoveryCanonEntry,
+    removeDiscoveryCanonEntry,
+    importDiscoveryCanonJson,
+    syncDiscoveryCanonFromUrl,
+    resetDiscoveryCanonToDefault,
     importBackupJson,
     resetToSeedData,
   };

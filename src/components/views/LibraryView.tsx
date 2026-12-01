@@ -100,6 +100,7 @@ export const LibraryView: React.FC = () => {
     useState<Promise<MediaStream> | null>(null);
   const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
   const [showDiscardedSuggestions, setShowDiscardedSuggestions] = useState(false);
+  const [isQuickMarkMode, setIsQuickMarkMode] = useState(false);
 
   React.useEffect(() => {
     setSearchQuery(globalSearchQuery);
@@ -710,6 +711,7 @@ export const LibraryView: React.FC = () => {
       condition?: BookCondition;
       owners?: string[];
       loved?: boolean;
+      alreadyRead?: boolean;
       dominantColor?: string;
       dominantColorSwatches?: string[];
       dominantColorMode?: 'prominent' | 'dominant' | 'soft';
@@ -721,6 +723,8 @@ export const LibraryView: React.FC = () => {
         condition: opts?.condition || 'good',
         owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
         loved: opts?.loved || false,
+        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
+        readByProfileId: activeProfile?.id,
         dominantColor: opts?.dominantColor,
         dominantColorSwatches: opts?.dominantColorSwatches,
         dominantColorMode: opts?.dominantColorMode,
@@ -992,6 +996,21 @@ export const LibraryView: React.FC = () => {
                 />
                 <span>Loved</span>
                 <span className="font-mono-tabular text-[11px] opacity-85">{lovedCount}</span>
+              </button>
+
+              <button
+                type="button"
+                data-action="toggle-quick-mark-mode"
+                aria-pressed={isQuickMarkMode ? 'true' : 'false'}
+                onClick={() => setIsQuickMarkMode((prev) => !prev)}
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isQuickMarkMode
+                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
+                }`}
+              >
+                <Icon name="checklist" className="w-3.5 h-3.5" />
+                <span>Quick Mark</span>
               </button>
 
               {/* Unified Multi-Select Book Type & Interactive Slide-Up Trigger Pill */}
@@ -1308,6 +1327,25 @@ export const LibraryView: React.FC = () => {
             data-library-books-scroll="true"
             className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain -mx-4 sm:-mx-6 lg:-mx-3 px-4 sm:px-6 lg:px-3 pt-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pb-8"
           >
+            {isQuickMarkMode && (
+              <div
+                data-quick-mark-banner="true"
+                className="mb-3 rounded-xl bg-primary/8 border border-primary/25 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <span className="text-ink">
+                  <strong>Quick Mark active</strong> — tap Check to toggle Read
+                  {activeProfile ? ` for ${activeProfile.name}` : ''} or Heart for Favorites.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsQuickMarkMode(false)}
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            )}
+
             {catalogFilter === 'interested' && (
               <div className="mb-3 rounded-xl bg-surface-subtle border border-edge px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-ink-secondary">
@@ -1340,6 +1378,8 @@ export const LibraryView: React.FC = () => {
                     const isSuggestion =
                       normalizeCollectionStatus(book.collectionStatus) === 'interested';
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
+                    const bookUsage = usageByBookId.get(book.id);
+                    const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
                     return (
                       <BookCoverCard
                         key={book.id}
@@ -1356,7 +1396,7 @@ export const LibraryView: React.FC = () => {
                         showUsageAdorno={showCoverUsageAdornos}
                         showRotationHistory={showRotationHistory}
                         fields={libraryCardConfig.fields}
-                        usage={usageByBookId.get(book.id)}
+                        usage={bookUsage}
                         hideBookCoverInternalBadges
                         onInspect={(b) => setInspectedBookId(b.id)}
                         listTrailingAction={
@@ -1396,6 +1436,61 @@ export const LibraryView: React.FC = () => {
                                 <Icon name="eyeOff" className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                          ) : isQuickMarkMode ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-action="quick-mark-read"
+                                aria-pressed={isReadByActive ? 'true' : 'false'}
+                                aria-label={
+                                  isReadByActive
+                                    ? `Unmark ${book.title} as read`
+                                    : `Mark ${book.title} as read`
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void store.setProfileBookReadingStatus(
+                                    activeProfile?.id,
+                                    book.id,
+                                    isReadByActive ? 'to-read' : 'read'
+                                  );
+                                }}
+                                className={`min-h-[36px] min-w-[36px] px-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                                  isReadByActive
+                                    ? 'bg-success/15 border-success/35 text-success'
+                                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary'
+                                }`}
+                              >
+                                <Icon
+                                  name={isReadByActive ? 'checkCircle' : 'check'}
+                                  className="w-3.5 h-3.5"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                data-action="quick-mark-loved"
+                                aria-pressed={book.loved ? 'true' : 'false'}
+                                aria-label={
+                                  book.loved
+                                    ? `Remove ${book.title} from favorites`
+                                    : `Mark ${book.title} as favorite`
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void store.toggleBookLoved(book.id);
+                                }}
+                                className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                                  book.loved
+                                    ? 'bg-loved border-loved text-loved-fg shadow-2xs'
+                                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
+                                }`}
+                              >
+                                <Icon
+                                  name={book.loved ? 'heartFilled' : 'heart'}
+                                  className="w-3.5 h-3.5"
+                                />
+                              </button>
+                            </div>
                           ) : undefined
                         }
                       />
@@ -1413,6 +1508,9 @@ export const LibraryView: React.FC = () => {
                     const isSuggestion =
                       normalizeCollectionStatus(book.collectionStatus) === 'interested';
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
+                    const bookUsage = usageByBookId.get(book.id);
+                    const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
+
                     const topRightAction = isDiscarded ? (
                       <button
                         type="button"
@@ -1441,6 +1539,36 @@ export const LibraryView: React.FC = () => {
                           <Icon name="eyeOff" className="w-3.5 h-3.5" />
                         </span>
                       </button>
+                    ) : isQuickMarkMode ? (
+                      <button
+                        type="button"
+                        data-action="quick-mark-loved"
+                        aria-pressed={book.loved ? 'true' : 'false'}
+                        aria-label={
+                          book.loved
+                            ? `Remove ${book.title} from favorites`
+                            : `Mark ${book.title} as favorite`
+                        }
+                        title={book.loved ? 'Favorite' : 'Mark as favorite'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void store.toggleBookLoved(book.id);
+                        }}
+                        className="absolute top-0.5 right-0.5 z-30 min-h-[38px] min-w-[38px] flex items-start justify-end p-1.5 cursor-pointer"
+                      >
+                        <span
+                          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+                            book.loved
+                              ? 'bg-loved border-loved text-loved-fg'
+                              : 'bg-surface/95 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
+                          }`}
+                        >
+                          <Icon
+                            name={book.loved ? 'heartFilled' : 'heart'}
+                            className="w-3.5 h-3.5"
+                          />
+                        </span>
+                      </button>
                     ) : undefined;
                     const bottomRightAction =
                       isSuggestion && !isDiscarded ? (
@@ -1456,6 +1584,40 @@ export const LibraryView: React.FC = () => {
                         >
                           <span className="w-7 h-7 rounded-full bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-ink shadow-xs flex items-center justify-center transition-colors">
                             <Icon name="plus" className="w-3.5 h-3.5" />
+                          </span>
+                        </button>
+                      ) : isQuickMarkMode && !isDiscarded ? (
+                        <button
+                          type="button"
+                          data-action="quick-mark-read"
+                          aria-pressed={isReadByActive ? 'true' : 'false'}
+                          aria-label={
+                            isReadByActive
+                              ? `Unmark ${book.title} as read`
+                              : `Mark ${book.title} as read`
+                          }
+                          title={isReadByActive ? 'Already Read' : 'Mark as Read'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void store.setProfileBookReadingStatus(
+                              activeProfile?.id,
+                              book.id,
+                              isReadByActive ? 'to-read' : 'read'
+                            );
+                          }}
+                          className="absolute -bottom-1 -right-1 z-30 min-h-[40px] min-w-[40px] flex items-end justify-end p-2 cursor-pointer"
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+                              isReadByActive
+                                ? 'bg-success text-primary-fg border-success'
+                                : 'bg-surface/95 hover:bg-primary hover:text-primary-fg border-edge text-ink-secondary'
+                            }`}
+                          >
+                            <Icon
+                              name={isReadByActive ? 'checkCircle' : 'check'}
+                              className="w-3.5 h-3.5"
+                            />
                           </span>
                         </button>
                       ) : undefined;
@@ -1475,7 +1637,7 @@ export const LibraryView: React.FC = () => {
                         showUsageAdorno={showCoverUsageAdornos}
                         showRotationHistory={showRotationHistory}
                         fields={libraryCardConfig.fields}
-                        usage={usageByBookId.get(book.id)}
+                        usage={bookUsage}
                         hideBookCoverInternalBadges
                         onInspect={(b) => setInspectedBookId(b.id)}
                         topRightCoverAction={topRightAction}

@@ -35,6 +35,7 @@ import {
   filterNonRedundantHighlights,
   splitDescriptionParagraphs,
 } from '../../features/catalog/normalizer.js';
+import { getEffectiveCanonEntries } from '../../features/catalog/canon-engine.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import {
   computeBookUsageSummary,
@@ -627,6 +628,30 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
   const handleRestoreDiscardedBook = async () => {
     await store.restoreDiscardedBook(book.id, discardProfileId);
+  };
+
+  const showCanonQuickAction = Boolean(
+    state.settings.devModeUnlocked || (import.meta as any).env?.DEV
+  );
+  const matchedCanonEntry = useMemo(() => {
+    if (!showCanonQuickAction) return null;
+    const entries = getEffectiveCanonEntries(state.settings);
+    const titleLower = book.title.trim().toLowerCase();
+    return (
+      entries.find(
+        (e) =>
+          (book.isbn13 && e.isbn13 === book.isbn13) ||
+          e.title.trim().toLowerCase() === titleLower
+      ) || null
+    );
+  }, [showCanonQuickAction, state.settings, book.isbn13, book.title]);
+
+  const handleToggleDiscoveryCanon = async () => {
+    if (matchedCanonEntry) {
+      await store.removeDiscoveryCanonEntry(matchedCanonEntry.id);
+    } else {
+      await store.addBooksToDiscoveryCanon([book.id]);
+    }
   };
 
   const rawOwners = normalizeOwnersList(book.owners);
@@ -2000,6 +2025,25 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     <span>Gift / Buy</span>
                   </button>
 
+                  {showCanonQuickAction && (
+                    <button
+                      type="button"
+                      data-action="toggle-discovery-canon"
+                      onClick={handleToggleDiscoveryCanon}
+                      className={`min-h-[32px] px-3 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        matchedCanonEntry
+                          ? 'bg-primary/15 border-primary/45 text-primary'
+                          : 'bg-surface-subtle/90 hover:bg-surface-elevated border-edge text-ink'
+                      }`}
+                    >
+                      <Icon
+                        name={matchedCanonEntry ? 'check' : 'plus'}
+                        className="w-3.5 h-3.5"
+                      />
+                      <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
+                    </button>
+                  )}
+
                   {isDiscardedForProfile ? (
                     <button
                       type="button"
@@ -3086,6 +3130,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
                   <span>Gift / Buy</span>
                 </button>
+
+                {showCanonQuickAction && (
+                  <button
+                    type="button"
+                    data-action="toggle-discovery-canon"
+                    onClick={handleToggleDiscoveryCanon}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      matchedCanonEntry
+                        ? 'bg-primary/15 border-primary/45 text-primary'
+                        : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                    }`}
+                  >
+                    <Icon name={matchedCanonEntry ? 'check' : 'plus'} className="w-3.5 h-3.5" />
+                    <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
+                  </button>
+                )}
               </div>
             </div>
 

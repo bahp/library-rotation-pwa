@@ -80,6 +80,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
 }) => {
   const [expandedWhyKeys, setExpandedWhyKeys] = useState<Record<string, boolean>>({});
   const [addedWishlistKeys, setAddedWishlistKeys] = useState<Record<string, boolean>>({});
+  const [expandedCards, setExpandedCards] = useState(false);
 
   const toggleWhy = (key: string) => {
     setExpandedWhyKeys((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -157,6 +158,11 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
             <p className="text-[10px] text-ink-muted truncate mt-0.5">
               {statusLabel} · {formatBookBinding(pseudo.format)}
             </p>
+            {pick.restingLabel && (
+              <p className="text-[10px] font-medium text-primary/90 truncate mt-0.5">
+                {pick.restingLabel}
+              </p>
+            )}
           </button>
 
           {/* Ask Bunko Why */}
@@ -251,6 +257,45 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
       <div className="flex-1 min-w-0 space-y-3">
         {/* Main Spoken Reply */}
         <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 shadow-2xs space-y-2">
+          {message.responseSource && (
+            <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                  message.responseSource === 'gemini' || message.responseSource === 'hybrid'
+                    ? 'bg-primary/10 text-primary border-primary/25'
+                    : message.responseSource === 'catalog'
+                      ? 'bg-accent/12 text-accent border-accent/25'
+                      : 'bg-surface-subtle text-ink-secondary border-edge-subtle'
+                }`}
+              >
+                <Icon
+                  name={
+                    message.responseSource === 'gemini' || message.responseSource === 'hybrid'
+                      ? 'sparkles'
+                      : message.responseSource === 'catalog'
+                        ? 'globe'
+                        : 'book'
+                  }
+                  className="w-2.5 h-2.5 shrink-0"
+                />
+                <span>
+                  {message.responseSource === 'hybrid'
+                    ? 'Shelves + Gemini Agent'
+                    : message.responseSource === 'gemini'
+                      ? 'Gemini Agent'
+                      : message.responseSource === 'catalog'
+                        ? 'Catalog + Shelves'
+                        : 'Local Shelves'}
+                </span>
+              </span>
+              {message.agentModelUsed && (
+                <span className="text-[10px] font-mono-tabular text-ink-muted">
+                  {message.agentModelUsed}
+                </span>
+              )}
+            </div>
+          )}
+
           <p className="text-sm text-ink leading-relaxed">{message.text}</p>
 
           {message.offlineNotice && (
@@ -334,11 +379,70 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
         )}
 
         {/* Standard Book Carousel (when not already embedded in rotationProposal) */}
-        {!message.rotationProposal && message.bookCards && message.bookCards.length > 0 && (
-          <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
-            {message.bookCards.map((pick) => renderPickCard(pick))}
-          </div>
-        )}
+        {!message.rotationProposal && message.bookCards && message.bookCards.length > 0 && (() => {
+          const totalCards = message.bookCards.length;
+          const initialLimit =
+            typeof message.initialVisibleCount === 'number' && message.initialVisibleCount > 0
+              ? message.initialVisibleCount
+              : totalCards;
+          const hasMoreCards = totalCards > initialLimit;
+          const visibleCards =
+            expandedCards || !hasMoreCards
+              ? message.bookCards
+              : message.bookCards.slice(0, initialLimit);
+          const remainingCount = totalCards - visibleCards.length;
+          const displayTotal =
+            typeof message.totalMatchingCount === 'number' && message.totalMatchingCount >= totalCards
+              ? message.totalMatchingCount
+              : totalCards;
+
+          return (
+            <div className="space-y-1.5">
+              {(hasMoreCards || displayTotal > totalCards) && (
+                <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-ink-secondary">
+                  <span className="font-mono-tabular">
+                    Showing {visibleCards.length} of {displayTotal}
+                    {displayTotal > totalCards ? ` (${totalCards} loaded)` : ''}
+                  </span>
+                  {hasMoreCards && (
+                    <button
+                      type="button"
+                      onClick={() => setExpandedCards((prev) => !prev)}
+                      className="font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      {expandedCards ? 'Show fewer' : `See +${remainingCount} more`}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
+                {visibleCards.map((pick) => renderPickCard(pick))}
+
+                {hasMoreCards && !expandedCards && (
+                  <button
+                    type="button"
+                    data-action="expand-librarian-picks"
+                    onClick={() => setExpandedCards(true)}
+                    className="w-[146px] sm:w-[158px] shrink-0 snap-start rounded-2xl bg-surface-subtle/75 hover:bg-surface-elevated border border-dashed border-edge hover:border-primary/45 p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-colors cursor-pointer group"
+                  >
+                    <span className="w-10 h-10 rounded-full bg-surface border border-edge group-hover:border-primary/40 text-primary flex items-center justify-center shadow-2xs">
+                      <Icon name="plus" className="w-4 h-4" />
+                    </span>
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold text-ink group-hover:text-primary">
+                        See +{remainingCount} more
+                      </p>
+                      <p className="text-[10px] text-ink-muted leading-snug">
+                        Load remaining picks from {displayTotal} matches
+                      </p>
+                    </div>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Wishlist Proposal Carousel */}
         {message.wishlistProposal && message.wishlistProposal.books.length > 0 && (

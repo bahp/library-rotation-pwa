@@ -22,6 +22,7 @@ export interface FoundBookIntakeOptions {
   condition?: BookCondition;
   owners?: string[];
   loved?: boolean;
+  alreadyRead?: boolean;
   dominantColor?: string;
   dominantColorSwatches?: string[];
   dominantColorMode?: DynamicCoverTintMode;
@@ -51,6 +52,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
   const { state, store, activeProfile, setInspectedBookId, setIsSearchOpen } = useApp();
 
   const [intakeLoved, setIntakeLoved] = useState(false);
+  const [intakeAlreadyRead, setIntakeAlreadyRead] = useState(false);
   const [intakeCondition, setIntakeCondition] = useState<BookCondition>('good');
   const [targetStatus] = useState<CollectionStatus>('owned');
   const [isOpeningDetails, setIsOpeningDetails] = useState(false);
@@ -92,6 +94,12 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
       cancelled = true;
     };
   }, [isOpen, candidate?.coverUrl, tintMode]);
+
+  useEffect(() => {
+    setIntakeLoved(false);
+    setIntakeAlreadyRead(false);
+    setIntakeCondition('good');
+  }, [candidate?.candidateKey, isOpen]);
 
   useBodyScrollLock(isOpen && Boolean(candidate));
 
@@ -137,6 +145,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
       condition: intakeCondition,
       owners: intakeOwners,
       loved: intakeLoved,
+      alreadyRead: intakeAlreadyRead,
       ...precomputedTint,
     });
   };
@@ -335,6 +344,51 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {existingStatus === 'owned' && (() => {
+                  const isReadByActive = Boolean(
+                    activeProfile &&
+                      Array.isArray(activeProfile.readHistoryBookIds) &&
+                      activeProfile.readHistoryBookIds.includes(existingBook.id)
+                  );
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        data-action="toggle-existing-read"
+                        aria-pressed={isReadByActive ? 'true' : 'false'}
+                        onClick={() =>
+                          void store.setProfileBookReadingStatus(
+                            activeProfile?.id,
+                            existingBook.id,
+                            isReadByActive ? 'to-read' : 'read'
+                          )
+                        }
+                        className={`min-h-[42px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                          isReadByActive
+                            ? 'bg-success/14 border-success/35 text-success'
+                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                        }`}
+                      >
+                        <Icon name={isReadByActive ? 'checkCircle' : 'check'} className="w-3.5 h-3.5" />
+                        <span>{isReadByActive ? 'Read' : 'Mark Read'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-action="toggle-existing-loved"
+                        aria-pressed={existingBook.loved ? 'true' : 'false'}
+                        onClick={() => void store.toggleBookLoved(existingBook.id)}
+                        className={`min-h-[42px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                          existingBook.loved
+                            ? 'bg-loved text-loved-fg border-loved shadow-xs'
+                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                        }`}
+                      >
+                        <Icon name={existingBook.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+                        <span>{existingBook.loved ? 'Favorite' : 'Favorite'}</span>
+                      </button>
+                    </>
+                  );
+                })()}
                 {existingStatus !== 'owned' && (
                   <button
                     type="button"
@@ -384,33 +438,54 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
             </div>
           ) : (
             <div className="space-y-3">
-              {/* Action Buttons: Love, Wishlist, Add to Library (+ optional Save Suggestion) */}
+              {/* Quick Read & Favorite Marks + Save Actions */}
               <div className="space-y-2">
-                <div className="grid grid-cols-12 gap-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-action="toggle-intake-already-read"
+                    aria-pressed={intakeAlreadyRead ? 'true' : 'false'}
+                    aria-label={intakeAlreadyRead ? 'Marked already read' : 'Mark as already read'}
+                    onClick={() => setIntakeAlreadyRead((prev) => !prev)}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      intakeAlreadyRead
+                        ? 'bg-success/14 text-success border border-success/35 shadow-2xs'
+                        : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink border border-edge'
+                    }`}
+                  >
+                    <Icon
+                      name={intakeAlreadyRead ? 'checkCircle' : 'check'}
+                      className="w-4 h-4 shrink-0"
+                    />
+                    <span>{intakeAlreadyRead ? 'Already Read' : 'Mark Already Read'}</span>
+                  </button>
+
                   <button
                     type="button"
                     data-action="toggle-intake-loved"
                     aria-pressed={intakeLoved ? 'true' : 'false'}
                     aria-label={intakeLoved ? 'Remove Loved mark' : 'Mark as Loved favorite'}
-                    title="Mark as Loved"
+                    title="Mark as Favorite"
                     onClick={() => setIntakeLoved(!intakeLoved)}
-                    className={`col-span-3 min-h-[48px] px-2.5 py-2 rounded-lg text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 transition-colors cursor-pointer ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                       intakeLoved
                         ? 'bg-loved text-loved-fg shadow-xs'
-                        : 'bg-surface-subtle hover:bg-surface-elevated text-ink border border-edge'
+                        : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink border border-edge'
                     }`}
                   >
-                    <Icon name={intakeLoved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
-                    <span>{intakeLoved ? 'Loved' : 'Love'}</span>
+                    <Icon name={intakeLoved ? 'heartFilled' : 'heart'} className="w-4 h-4 shrink-0" />
+                    <span>{intakeLoved ? 'Favorite' : 'Mark Favorite'}</span>
                   </button>
+                </div>
 
+                <div className="grid grid-cols-12 gap-2">
                   <button
                     type="button"
                     data-action="save-found-wishlist"
                     aria-label={`Save ${candidate.title} to Wishlist`}
                     title="Save to Wishlist"
                     onClick={handleSaveWishlist}
-                    className="col-span-4 min-h-[48px] px-3 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-accent flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="col-span-5 min-h-[48px] px-3 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-accent inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Icon name="wishlist" className="w-4 h-4" />
                     <span>Wishlist</span>
@@ -421,7 +496,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     data-action="save-found-library"
                     aria-label={`Add to Library for ${candidate.title}`}
                     onClick={handleSaveLibrary}
-                    className="col-span-5 min-h-[48px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-xs sm:text-sm font-semibold text-primary-fg flex flex-col sm:flex-row items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                    className="col-span-7 min-h-[48px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-xs sm:text-sm font-semibold text-primary-fg inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   >
                     <Icon name="plus" className="w-4 h-4" />
                     <span>Add to Library</span>

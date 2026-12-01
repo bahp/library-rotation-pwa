@@ -154,15 +154,28 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   const [manualStage, setManualStage] = useState<ReadingStage>(
     activeProfile?.readingStage || 'picture-book'
   );
+  const [manualLoved, setManualLoved] = useState(false);
+  const [manualAlreadyRead, setManualAlreadyRead] = useState(false);
   const [manualError, setManualError] = useState('');
 
-  // Starter collection state
+  // Starter collection & Added-to-Shelf quick-mark state
   const [importingSample, setImportingSample] = useState(false);
   const [starterImported, setStarterImported] = useState(false);
+  const [showAllAddedBooks, setShowAllAddedBooks] = useState(false);
+  const [markingProfileId, setMarkingProfileId] = useState<string>(
+    primaryProfileId || activeProfile?.id || ''
+  );
 
   // Found book sheet
   const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
   const [lastScanViaModal, setLastScanViaModal] = useState(false);
+
+  useEffect(() => {
+    const fallbackId = primaryProfileId || activeProfile?.id || state.profiles[0]?.id || '';
+    if (!markingProfileId && fallbackId) {
+      setMarkingProfileId(fallbackId);
+    }
+  }, [primaryProfileId, activeProfile?.id, state.profiles, markingProfileId]);
 
   useBodyScrollLock(activeSheet !== 'none');
 
@@ -289,7 +302,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
       };
       const [ageMin, ageMax] = stageAgeMap[manualStage] || [Math.max(1, baseAge - 1), baseAge + 2];
 
-      await store.addManualBook({
+      const addedBook = await store.addManualBook({
         title: manualTitle.trim(),
         authors: manualAuthors
           .split(',')
@@ -300,12 +313,22 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         readingStage: manualStage,
         ageMin,
         ageMax,
+        loved: manualLoved,
         tags: manualCategory ? [manualCategory] : [],
         owners: targetOwner ? [targetOwner, 'shared'] : ['shared'],
       });
+      if (manualAlreadyRead && addedBook?.id) {
+        await store.setProfileBookReadingStatus(
+          markingProfileId || targetOwner || activeProfile?.id,
+          addedBook.id,
+          'read'
+        );
+      }
       setManualTitle('');
       setManualAuthors('');
       setManualIsbn('');
+      setManualLoved(false);
+      setManualAlreadyRead(false);
       setActiveSheet('none');
       store.notify('Book added to your shelf!', 'success');
     } catch (err) {
@@ -386,6 +409,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
       condition?: BookCondition;
       owners?: string[];
       loved?: boolean;
+      alreadyRead?: boolean;
       dominantColor?: string;
       dominantColorSwatches?: string[];
       dominantColorMode?: 'prominent' | 'dominant' | 'soft';
@@ -395,11 +419,14 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
       primaryProfileId || activeProfile?.id
         ? [primaryProfileId || activeProfile!.id, 'shared']
         : ['shared'];
+    const targetReaderId = markingProfileId || primaryProfileId || activeProfile?.id;
     await store.addBookFromCandidate(candidate, {
       collectionStatus: status,
       condition: opts?.condition || 'good',
       owners: opts?.owners || defaultOwners,
       loved: opts?.loved || false,
+      alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
+      readByProfileId: targetReaderId,
       dominantColor: opts?.dominantColor,
       dominantColorSwatches: opts?.dominantColorSwatches,
       dominantColorMode: opts?.dominantColorMode,
@@ -541,53 +568,185 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         </div>
       )}
 
-      {/* Live Added-Books Counter & Preview Tray */}
-      <div className="rounded-xl bg-surface border border-edge p-3.5 space-y-2.5 shadow-2xs">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-            Added to Shelf
-          </span>
-          <span className="text-xs font-mono-tabular font-semibold text-primary">
-            {state.books.length} {state.books.length === 1 ? 'book' : 'books'}
-          </span>
-        </div>
+      {/* Live Added-Books Counter & Quick-Mark Read/Favorite Tray */}
+      {(() => {
+        const targetReader =
+          state.profiles.find((p) => p.id === markingProfileId) ||
+          activeProfile ||
+          state.profiles[0] ||
+          null;
+        const readSet = new Set(targetReader?.readHistoryBookIds || []);
+        const readCount = state.books.filter((b) => readSet.has(b.id)).length;
+        const lovedCount = state.books.filter((b) => b.loved).length;
+        const visibleBooks = showAllAddedBooks ? state.books : state.books.slice(0, 12);
 
-        {state.books.length === 0 ? (
-          <div className="py-3 text-center">
-            <p className="text-xs text-ink-secondary">
-              No books added yet · Scan a barcode or tap Starter Collection above.
-            </p>
-          </div>
-        ) : (
-          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
-            {state.books.slice(0, 12).map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => setInspectedBookId(b.id)}
-                title={`Inspect ${b.title}`}
-                className="shrink-0 w-14 text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-lg space-y-1 active:scale-95 transition-transform"
-              >
-                <BookCover
-                  book={b}
-                  size="sm"
-                  aspectRatio="portrait"
-                  showBadges={false}
-                  hideRotationAdorno={true}
-                />
-                <p className="text-[10px] font-medium text-ink truncate">
-                  {b.title}
+        return (
+          <div className="rounded-xl bg-surface border border-edge p-3.5 space-y-2.5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                  Added to Shelf
+                </span>
+                {state.books.length > 0 && (
+                  <p className="text-[11px] text-ink-muted">
+                    Tap Check (already read) or Heart (favorite) so Bunko starts calibrated
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {state.books.length > 0 && (
+                  <span className="text-[11px] font-mono-tabular text-ink-secondary">
+                    {readCount} read · {lovedCount} fav
+                  </span>
+                )}
+                <span className="text-xs font-mono-tabular font-semibold text-primary">
+                  {state.books.length} {state.books.length === 1 ? 'book' : 'books'}
+                </span>
+              </div>
+            </div>
+
+            {state.books.length > 0 && state.profiles.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] text-ink-secondary">Marking read for:</span>
+                {state.profiles.map((p) => {
+                  const selected = (targetReader?.id || '') === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setMarkingProfileId(p.id)}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-primary text-primary-fg'
+                          : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {state.books.length === 0 ? (
+              <div className="py-3 text-center">
+                <p className="text-xs text-ink-secondary">
+                  No books added yet · Scan a barcode or tap Starter Collection above.
                 </p>
-              </button>
-            ))}
-            {state.books.length > 12 && (
-              <div className="shrink-0 flex items-center px-2 text-xs font-mono-tabular font-semibold text-ink-secondary">
-                +{state.books.length - 12}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div
+                  className={
+                    showAllAddedBooks
+                      ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5'
+                      : 'flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1'
+                  }
+                >
+                  {visibleBooks.map((b) => {
+                    const isRead = readSet.has(b.id);
+                    const isLoved = Boolean(b.loved);
+                    return (
+                      <div
+                        key={b.id}
+                        className={`${
+                          showAllAddedBooks ? 'w-full' : 'shrink-0 w-[86px]'
+                        } rounded-xl bg-surface-subtle/60 border border-edge-subtle p-1.5 flex flex-col justify-between gap-1.5`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setInspectedBookId(b.id)}
+                          title={`Inspect ${b.title}`}
+                          className="w-full text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-lg space-y-1"
+                        >
+                          <div className="flex justify-center">
+                            <BookCover
+                              book={b}
+                              size="sm"
+                              aspectRatio="portrait"
+                              showBadges={false}
+                              hideRotationAdorno={true}
+                            />
+                          </div>
+                          <p className="text-[10px] font-medium text-ink truncate">
+                            {b.title}
+                          </p>
+                        </button>
+
+                        {/* 1-Tap Read & Favorite toggles */}
+                        <div className="grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            data-action="onboarding-toggle-read"
+                            data-book-id={b.id}
+                            aria-pressed={isRead ? 'true' : 'false'}
+                            aria-label={
+                              isRead
+                                ? `Unmark ${b.title} as already read`
+                                : `Mark ${b.title} as already read`
+                            }
+                            title={isRead ? 'Already read' : 'Mark as already read'}
+                            onClick={() =>
+                              void store.setProfileBookReadingStatus(
+                                targetReader?.id,
+                                b.id,
+                                isRead ? 'to-read' : 'read'
+                              )
+                            }
+                            className={`min-h-[28px] rounded-md flex items-center justify-center border text-[10px] font-semibold transition-colors cursor-pointer ${
+                              isRead
+                                ? 'bg-success/15 border-success/35 text-success'
+                                : 'bg-surface hover:bg-surface-elevated border-edge text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            <Icon name={isRead ? 'checkCircle' : 'check'} className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            data-action="onboarding-toggle-loved"
+                            data-book-id={b.id}
+                            aria-pressed={isLoved ? 'true' : 'false'}
+                            aria-label={
+                              isLoved
+                                ? `Remove ${b.title} from favorites`
+                                : `Mark ${b.title} as favorite`
+                            }
+                            title={isLoved ? 'Favorite' : 'Mark as favorite'}
+                            onClick={() => void store.toggleBookLoved(b.id)}
+                            className={`min-h-[28px] rounded-md flex items-center justify-center border text-[10px] font-semibold transition-colors cursor-pointer ${
+                              isLoved
+                                ? 'bg-loved border-loved text-loved-fg shadow-2xs'
+                                : 'bg-surface hover:bg-surface-elevated border-edge text-ink-muted hover:text-loved'
+                            }`}
+                          >
+                            <Icon name={isLoved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {state.books.length > 6 && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllAddedBooks((prev) => !prev)}
+                      className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      {showAllAddedBooks
+                        ? 'Collapse shelf row'
+                        : `Show all ${state.books.length} books to mark Read / Favorite`}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Modal Sheet: Search Title / Author (Google Books + Open Library) */}
       {activeSheet === 'search' && (
@@ -862,6 +1021,35 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                     className="w-full min-h-[46px] px-3.5 py-2.5 rounded-lg bg-surface-subtle border border-edge text-sm text-ink focus:border-primary focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  aria-pressed={manualAlreadyRead ? 'true' : 'false'}
+                  onClick={() => setManualAlreadyRead((prev) => !prev)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    manualAlreadyRead
+                      ? 'bg-success/14 border-success/35 text-success'
+                      : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary'
+                  }`}
+                >
+                  <Icon name={manualAlreadyRead ? 'checkCircle' : 'check'} className="w-4 h-4" />
+                  <span>{manualAlreadyRead ? 'Already Read' : 'Mark Already Read'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={manualLoved ? 'true' : 'false'}
+                  onClick={() => setManualLoved((prev) => !prev)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    manualLoved
+                      ? 'bg-loved border-loved text-loved-fg shadow-2xs'
+                      : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary'
+                  }`}
+                >
+                  <Icon name={manualLoved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
+                  <span>{manualLoved ? 'Favorite' : 'Mark Favorite'}</span>
+                </button>
               </div>
 
               <div className="pt-2">

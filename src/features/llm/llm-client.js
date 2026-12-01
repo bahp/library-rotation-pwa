@@ -135,6 +135,52 @@ export async function checkServerLlmStatus() {
 }
 
 /**
+ * Resolves whether an external AI companion agent is configured and ready given
+ * app settings and the server `/api/llm/status` response.
+ *
+ * @param {import('../../types/models.js').AppSettings | null | undefined} settings
+ * @param {{ ok?: boolean, serverKeyConfigured?: boolean, defaultModel?: string } | null | undefined} serverStatus
+ * @returns {{ connected: boolean, provider: string, providerLabel: string, reason: 'ready' | 'missing-key' | 'missing-endpoint' }}
+ */
+export function resolveLlmAgentStatus(settings, serverStatus) {
+  const provider = settings?.llmProvider || 'server-gemini';
+  if (provider === 'byok-gemini') {
+    const hasKey = Boolean(settings?.llmApiKey && settings.llmApiKey.trim());
+    return {
+      connected: hasKey,
+      provider,
+      providerLabel: 'Gemini (Personal Key)',
+      reason: hasKey ? 'ready' : 'missing-key',
+    };
+  }
+  if (provider === 'byok-openai') {
+    const hasKey = Boolean(settings?.llmApiKey && settings.llmApiKey.trim());
+    return {
+      connected: hasKey,
+      provider,
+      providerLabel: 'AI Companion (Custom Key)',
+      reason: hasKey ? 'ready' : 'missing-key',
+    };
+  }
+  if (provider === 'cloudflare-worker') {
+    const hasUrl = Boolean(settings?.llmCloudflareUrl && settings.llmCloudflareUrl.trim());
+    return {
+      connected: hasUrl,
+      provider,
+      providerLabel: 'Gemini (Worker Proxy)',
+      reason: hasUrl ? 'ready' : 'missing-endpoint',
+    };
+  }
+  const serverReady = Boolean(serverStatus?.serverKeyConfigured);
+  return {
+    connected: serverReady,
+    provider: 'server-gemini',
+    providerLabel: serverStatus?.defaultModel ? `Gemini (${serverStatus.defaultModel})` : 'Gemini Agent',
+    reason: serverReady ? 'ready' : 'missing-key',
+  };
+}
+
+/**
  * Sends a lightweight 5-token query to verify connection to the configured LLM provider.
  * @param {import('../../types/models.js').AppSettings} settings
  */
@@ -1067,6 +1113,8 @@ Avoid academic textbooks, workbooks, literary criticism, adult non-fiction, and 
  *   userPrompt: string,
  *   anonymizedContext: Record<string, any>,
  *   promptMode?: 'chat' | 'discover' | 'taste' | 'wishlist' | 'series' | 'rotation',
+ *   conversationHistory?: Array<{ role: string, text: string }>,
+ *   homeOnlyRule?: boolean,
  *   settings?: import('../../types/models.js').AppSettings
  * }} params
  * @returns {Promise<{
@@ -1081,19 +1129,25 @@ export async function queryLibrarianCompanionWithLlm({
   userPrompt,
   anonymizedContext,
   promptMode = 'chat',
+  conversationHistory = [],
+  homeOnlyRule = false,
   settings,
 }) {
   const bunkoDirective = String(
     settings?.llmPrompts?.librarianChat || DEFAULT_LLM_PROMPTS.librarianChat
   ).trim();
 
+  const homeAvailabilityRule = homeOnlyRule
+    ? '- CRITICAL HOME-ONLY RULE: The user is asking what to read right now / tonight at home. ONLY discuss or suggest titles present in anonymizedContext.libraryDigest (owned or currently on-loan at home). Leave recommendedExternalTitles as [].'
+    : '- When recommending external/new books to explore or wishlist, suggest ONLY real, published books suited to the anonymized reader\'s stage and tastes.';
+
   const systemInstruction = `You are Bunko, a warm, curious, knowledgeable personal librarian inspired by calm Japanese aesthetics.
 ${bunkoDirective}
 Mode: ${promptMode}.
 IMPORTANT PRIVACY & GROUNDING RULES:
 - Never invent books as "already in the library". Only treat books listed in anonymizedContext.libraryDigest as owned/saved.
-- Keep your tone gentle, thoughtful, and concise (2–4 sentences in replyText).
-- When recommending external/new books to explore or wishlist, suggest ONLY real, published books suited to the anonymized reader's stage and tastes.
+- Keep your tone gentle, thoughtful, and concise (2–4 sentences in replyText), directly answering the user's question and acknowledging prior turns if relevant.
+${homeAvailabilityRule}
 - Avoid any topics listed in anonymizedContext.learnedMemory.avoidedTopics.
 ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCustomPromptHint}` : ''}`;
 
@@ -1105,9 +1159,20 @@ ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCus
     llmModel: resolveDefaultGeminiModel(settings?.llmModel),
   });
 
+  const cleanHistory = Array.isArray(conversationHistory)
+    ? conversationHistory
+        .slice(-4)
+        .map((m) => ({
+          role: m.role === 'user' ? 'user' : 'bunko',
+          text: String(m.text || '').trim().slice(0, 240),
+        }))
+        .filter((m) => m.text.length > 0)
+    : [];
+
   const payloadPrompt = JSON.stringify({
     question: String(userPrompt || '').trim().slice(0, 600),
     mode: promptMode,
+    ...(cleanHistory.length > 0 ? { recentConversation: cleanHistory } : {}),
     context: anonymizedContext,
   });
 

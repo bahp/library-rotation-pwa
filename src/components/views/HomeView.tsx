@@ -28,12 +28,14 @@ import {
   planHomeDiscoveryShelves,
 } from '../../features/tagging/recommendations.js';
 import {
+  getImmediateCanonShelfFallback,
   isBookDiscardedForProfile,
   matchCandidateInLibrary,
   rankStoredSuggestionsForShelf,
 } from '../../features/tagging/discovery-engine.js';
 import { getAllRotationPresets } from '../../features/rotations/rotation-presets.js';
 import { computeRotationSchedule } from '../../features/rotations/rotation-schedule.js';
+import { formatLastReadPillLabel } from '../../features/rotations/usage-insights.js';
 import { resolveBookCardDisplayConfig } from '../../config/index.js';
 import {
   formatCollectionStatus,
@@ -64,20 +66,6 @@ function useIsDesktop(): boolean {
   }, []);
 
   return isDesktop;
-}
-
-function formatFinishedDateLabel(iso?: string): string {
-  if (!iso) return 'Last read';
-  const time = new Date(iso).getTime();
-  if (Number.isNaN(time)) return 'Last read';
-  const d = new Date(time);
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startOfTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diffDays = Math.round((startOfToday - startOfTarget) / (1000 * 60 * 60 * 24));
-  if (diffDays === 0) return 'Last read · Today';
-  if (diffDays === 1) return 'Last read · Yesterday';
-  return `Last read · ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }
 
 type ExternalDiscoveryItem = {
@@ -458,6 +446,41 @@ export const HomeView: React.FC = () => {
       });
 
       if (sessionDecision.withinCooldown || storedRanked.totalAvailable >= 6) {
+        const canonFallback =
+          storedRanked.items.length < 6
+            ? getImmediateCanonShelfFallback({
+                settings: state.settings,
+                books: state.books,
+                profile: activeProfile,
+                intent: shelf.intent,
+                topic: shelf.topic || '',
+                seedBook: shelf.anchorBookId ? bookMap.get(shelf.anchorBookId) || null : null,
+                seriesName: shelf.seriesName || '',
+                author: shelf.author || '',
+                language: shelf.language || '',
+                limit: 8,
+              })
+            : [];
+        const seenLocalKeys = new Set(
+          storedRanked.items.flatMap((it) =>
+            [
+              it.candidate.isbn13 ? `isbn:${it.candidate.isbn13}` : '',
+              `ta:${it.candidate.title.toLowerCase()}`,
+            ].filter(Boolean)
+          )
+        );
+        const mergedLocalItems = [
+          ...canonFallback.filter((it) => {
+            const k1 = it.candidate.isbn13 ? `isbn:${it.candidate.isbn13}` : '';
+            const k2 = `ta:${it.candidate.title.toLowerCase()}`;
+            if ((k1 && seenLocalKeys.has(k1)) || seenLocalKeys.has(k2)) return false;
+            if (k1) seenLocalKeys.add(k1);
+            seenLocalKeys.add(k2);
+            return true;
+          }),
+          ...storedRanked.items,
+        ].slice(0, 12);
+
         setExternalFeeds((prev) => {
           if (prev[shelf.key]?.loading || prev[shelf.key]?.loaded) return prev;
           return {
@@ -468,8 +491,8 @@ export const HomeView: React.FC = () => {
               loaded: true,
               page: 0,
               hasMore: true,
-              engineUsed: 'local-stored',
-              items: storedRanked.items,
+              engineUsed: canonFallback.length > 0 ? 'curated-canon' : 'local-stored',
+              items: mergedLocalItems,
             },
           };
         });
@@ -797,6 +820,8 @@ export const HomeView: React.FC = () => {
         condition: opts?.condition || 'good',
         owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
         loved: opts?.loved || false,
+        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
+        readByProfileId: activeProfile?.id,
         dominantColor: opts?.dominantColor,
         dominantColorSwatches: opts?.dominantColorSwatches,
         dominantColorMode: opts?.dominantColorMode,
@@ -1743,8 +1768,8 @@ export const HomeView: React.FC = () => {
                   by {bottomBarBook.authors[0] || 'Unknown Author'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="h-1 flex-1 max-w-[110px] rounded-full bg-surface-elevated overflow-hidden">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="h-1 flex-1 max-w-[68px] sm:max-w-[88px] rounded-full bg-surface-elevated overflow-hidden shrink">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
                       isBottomBarFinished
@@ -1753,9 +1778,9 @@ export const HomeView: React.FC = () => {
                     }`}
                   />
                 </div>
-                <span className="text-[10px] font-medium text-ink-muted whitespace-nowrap">
+                <span className="text-[10px] font-medium text-ink-muted whitespace-nowrap shrink-0">
                   {isBottomBarFinished
-                    ? formatFinishedDateLabel(bottomBarBook.lastReadAt)
+                    ? formatLastReadPillLabel(bottomBarBook.lastReadAt)
                     : 'Reading'}
                 </span>
               </div>

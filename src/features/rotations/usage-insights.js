@@ -75,6 +75,62 @@ export function formatShortShelfDate(iso, referenceDate = new Date()) {
 }
 
 /**
+ * Formats a book's `lastReadAt` timestamp into a clear, human-readable label for the
+ * floating Home preview bar:
+ * - Same day -> "Last read today"
+ * - 1..13 days ago -> "Last read 3d ago"
+ * - 14+ days ago -> "Last read 13 May 2025"
+ *
+ * @param {string | undefined} iso
+ * @param {Date | string | number} [referenceDate]
+ * @returns {string}
+ */
+export function formatLastReadPillLabel(iso, referenceDate = new Date()) {
+  if (!iso || typeof iso !== 'string') return 'Last read';
+  const trimmed = iso.trim();
+  if (!trimmed) return 'Last read';
+
+  let target;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = trimmed.split('-').map(Number);
+    target = new Date(y, m - 1, d);
+  } else {
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return 'Last read';
+    target = parsed;
+  }
+
+  const refRaw = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  const ref = Number.isNaN(refRaw.getTime()) ? new Date() : refRaw;
+
+  const startOfToday = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate()).getTime();
+  const startOfTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfTarget) / DAY_MS);
+
+  if (diffDays <= 0) return 'Last read today';
+  if (diffDays < 14) return `Last read ${diffDays}d ago`;
+
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const day = target.getDate();
+  const monthShort = months[target.getMonth()] || 'Jan';
+  const year = target.getFullYear();
+  return `Last read ${day} ${monthShort} ${year}`;
+}
+
+/**
  * Records a lightweight Rotation History / Cooldown log entry on every book placed onto a shelf.
  * Preserves any legacy `lastRotatedAt` timestamp as the prior entry so existing books retain history,
  * increments `rotationCount`, and bounds `rotationHistory` to `maxEntries` (newest first).

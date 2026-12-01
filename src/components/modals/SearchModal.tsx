@@ -550,6 +550,8 @@ export const SearchModal: React.FC = () => {
         condition: opts?.condition || 'good',
         owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
         loved: opts?.loved || false,
+        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
+        readByProfileId: activeProfile?.id,
         dominantColor: opts?.dominantColor,
         dominantColorSwatches: opts?.dominantColorSwatches,
         dominantColorMode: opts?.dominantColorMode,
