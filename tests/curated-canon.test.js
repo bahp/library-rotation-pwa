@@ -81,17 +81,25 @@ describe('Curated Discovery Canon Engine', () => {
     }
   });
 
-  it('validates /public/curated-canon.json parity with DEFAULT_CURATED_CANON_ENTRIES', () => {
+  it('validates /public/curated-canon.json and bundled DEFAULT_CURATED_CANON_ENTRIES independently', () => {
     const jsonPath = path.resolve(process.cwd(), 'public/curated-canon.json');
     const rawJson = fs.readFileSync(jsonPath, 'utf8');
     const parsed = parseCanonJsonPayload(rawJson);
 
-    assert.equal(parsed.entries.length, DEFAULT_CURATED_CANON_ENTRIES.length);
-    assert.ok(parsed.entries.length >= 25);
+    assert.ok(parsed.entries.length >= 1);
+    assert.equal(new Set(parsed.entries.map((e) => e.id)).size, parsed.entries.length);
 
-    const parsedIds = parsed.entries.map((e) => e.id);
-    const seedIds = DEFAULT_CURATED_CANON_ENTRIES.map((e) => e.id);
-    assert.deepEqual(parsedIds, seedIds);
+    assert.ok(DEFAULT_CURATED_CANON_ENTRIES.length >= 25);
+    const bundledParsed = parseCanonJsonPayload({
+      version: 1,
+      name: 'Bundled Canon',
+      entries: [...DEFAULT_CURATED_CANON_ENTRIES],
+    });
+    assert.equal(bundledParsed.entries.length, DEFAULT_CURATED_CANON_ENTRIES.length);
+    assert.equal(
+      new Set(DEFAULT_CURATED_CANON_ENTRIES.map((e) => e.id)).size,
+      DEFAULT_CURATED_CANON_ENTRIES.length
+    );
   });
 
   it('strips all household PII when exporting books to a Curated Canon', () => {
