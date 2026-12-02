@@ -86,8 +86,16 @@ export function normalizeGitHubCanonUrl(rawInput) {
     };
   }
 
-  // Allow safe same-origin static canon paths directly
-  if (trimmed === './curated-canon.json' || trimmed === '/curated-canon.json') {
+  // Allow safe same-origin static canon paths directly (root or GitHub Pages subpath like `/repo/curated-canon.json`)
+  const isCleanSameOriginCanonPath =
+    trimmed === './curated-canon.json' ||
+    trimmed === '/curated-canon.json' ||
+    (!trimmed.includes('..') &&
+      !trimmed.includes('//') &&
+      !trimmed.includes('?') &&
+      !trimmed.includes('#') &&
+      /^\/[a-zA-Z0-9._~/-]+\/curated-canon\.json$/.test(trimmed));
+  if (isCleanSameOriginCanonPath) {
     return {
       ok: true,
       normalizedUrl: trimmed,
@@ -685,6 +693,7 @@ export async function fetchRemoteCanon(rawUrl, options = {}) {
     const res = await fetchFn(urlCheck.normalizedUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
+      cache: 'no-cache',
       signal: controller ? controller.signal : options.signal,
     });
     if (!res.ok) {

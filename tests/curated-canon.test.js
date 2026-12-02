@@ -62,6 +62,10 @@ describe('Curated Discovery Canon Engine', () => {
     assert.equal(staticPath.ok, true);
     assert.equal(staticPath.normalizedUrl, './curated-canon.json');
 
+    const ghPagesPath = normalizeGitHubCanonUrl('/library-rotation/curated-canon.json');
+    assert.equal(ghPagesPath.ok, true);
+    assert.equal(ghPagesPath.normalizedUrl, '/library-rotation/curated-canon.json');
+
     for (const badUrl of [
       'http://raw.githubusercontent.com/a/b/main/canon.json',
       'javascript:alert(1)',
@@ -419,8 +423,12 @@ describe('Curated Discovery Canon Engine', () => {
     const store = createAppStore(storage);
     await store.init();
 
-    // Pre-add entry #2 as OWNED so seeding must NOT overwrite collectionStatus to 'interested'
-    const existingSeed = DEFAULT_CURATED_CANON_ENTRIES[1];
+    // Pre-add an unseeded visible canon entry as OWNED so seeding must NOT overwrite collectionStatus to 'interested'
+    const initialTitles = new Set(store.getState().books.map((b) => b.title));
+    const availableSeeds = DEFAULT_CURATED_CANON_ENTRIES.filter(
+      (e) => !e.hidden && !initialTitles.has(e.title)
+    );
+    const existingSeed = availableSeeds[0];
     assert.ok(existingSeed);
     await store.addBookFromCandidate(
       {
@@ -438,7 +446,8 @@ describe('Curated Discovery Canon Engine', () => {
       { collectionStatus: 'owned' }
     );
 
-    const hiddenTarget = DEFAULT_CURATED_CANON_ENTRIES[0];
+    const hiddenTarget = availableSeeds[1];
+    assert.ok(hiddenTarget);
     await store.updateDiscoveryCanonEntry(hiddenTarget.id, { hidden: true });
     const effectiveAfterHide = getEffectiveCanonEntries(store.getState().settings);
     const visibleAfterHide = getVisibleCanonEntries(store.getState().settings);
@@ -468,5 +477,80 @@ describe('Curated Discovery Canon Engine', () => {
     assert.ok(resolveBookTagSource(seededSample, 'curated') === 'curated');
     assert.ok(Boolean(seededSample.coverUrl));
     assert.ok(Boolean(seededSample.summaryPitch));
+  });
+
+  it('downloads hosted curated-canon.json on startup and updates Discovery automatically', async () => {
+    const storage = createStorageAdapter({ forceMemory: true });
+    const store = createAppStore(storage);
+    await store.init();
+
+    const origFetch = globalThis.fetch;
+    let payloadMode = 'initial';
+    globalThis.fetch = async (url) => {
+      assert.equal(String(url), './curated-canon.json');
+      const entries =
+        payloadMode === 'initial'
+          ? [
+              {
+                id: 'canon_startup_visible',
+                title: 'Startup Canon Pick',
+                authors: ['Startup Author'],
+                isbn13: '9780316515825',
+                readingStage: 'picture-book',
+                ageMin: 3,
+                ageMax: 7,
+                tags: ['adventure'],
+                whyRecommended: 'Loaded on startup into Discovery.',
+              },
+              {
+                id: 'canon_startup_hidden',
+                title: 'Startup Hidden Adult Title',
+                authors: ['Adult Author'],
+                isbn13: '9780552149518',
+                readingStage: 'adult',
+                ageMin: 18,
+                ageMax: 99,
+                tags: [],
+                hidden: true,
+              },
+            ]
+          : [
+              {
+                id: 'canon_startup_visible',
+                title: 'Startup Canon Pick',
+                authors: ['Startup Author'],
+                isbn13: '9780316515825',
+                readingStage: 'picture-book',
+                ageMin: 3,
+                ageMax: 7,
+                tags: ['adventure'],
+                hidden: true,
+              },
+            ];
+      return new Response(
+        JSON.stringify({ version: 1, name: 'Hosted Canon', entries }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    try {
+      const res1 = await store.syncDiscoveryCanonOnStartup();
+      assert.equal(res1.skipped, false);
+      assert.equal(res1.fetchedCount, 2);
+      assert.equal(res1.seededCount, 1);
+
+      const books1 = store.getState().books;
+      assert.equal(books1.some((b) => b.title === 'Startup Canon Pick' && b.collectionStatus === 'interested'), true);
+      assert.equal(books1.some((b) => b.title === 'Startup Hidden Adult Title'), false);
+      assert.equal(getEffectiveCanonEntries(store.getState().settings).length, 2);
+
+      // Subsequent startup where the entry was hidden prunes the untouched Discovery seed
+      payloadMode = 'hidden_update';
+      await store.syncDiscoveryCanonOnStartup();
+      const books2 = store.getState().books;
+      assert.equal(books2.some((b) => b.title === 'Startup Canon Pick'), false);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
