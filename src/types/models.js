@@ -140,7 +140,7 @@
  */
 
 /**
- * @typedef {'rule' | 'openlibrary' | 'wikipedia' | 'wikidata' | 'gemini' | 'manual'} BookTagSource
+ * @typedef {'rule' | 'openlibrary' | 'wikipedia' | 'wikidata' | 'gemini' | 'curated' | 'manual'} BookTagSource
  */
 
 /**
@@ -158,7 +158,7 @@
  */
 
 /**
- * @typedef {'manual' | 'openlibrary' | 'wikipedia' | 'wikidata' | 'google-books' | 'gemini' | 'rule' | 'seed'} BookMetadataSource
+ * @typedef {'manual' | 'curated' | 'openlibrary' | 'wikipedia' | 'wikidata' | 'google-books' | 'gemini' | 'rule' | 'seed'} BookMetadataSource
  */
 
 /**
@@ -271,6 +271,7 @@
  * @property {boolean} [loved] - Whether this book is marked as a family/child favorite
  * @property {string[]} [owners] - Assigned owners (ChildProfile IDs, 'shared', or custom labels)
  * @property {string} [coverUrl] - Optional verified cover image URL or data URL
+ * @property {string} [summaryPitch] - Short 1-sentence editorial pitch shown to readers
  * @property {string} [synopsis] - Prioritized book synopsis / description prose
  * @property {string[]} [descriptionHighlights] - Short takeaway bullet highlights summarizing the book
  * @property {BookSeries} [series] - Structured series membership (name, optional number, source)
@@ -500,6 +501,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} [coverUrl] - Verified HTTPS cover URL
  * @property {string} [whyRecommended] - 1-sentence editorial pitch for parents
  * @property {string} [synopsis] - Concise summary
+ * @property {boolean} [hidden] - When true, kept in canon file but omitted from Discovery & recommendations
  * @property {string} [addedAt] - ISO-8601 timestamp when added to canon
  */
 
@@ -517,6 +519,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} [discoveryCanonUrl] - Optional GitHub raw/blob URL or HTTPS JSON link to sync a shared discovery canon
  * @property {string} [canonSourceLabel] - Human-readable label for the active canon source
  * @property {string} [canonLastSyncedAt] - ISO-8601 timestamp of last remote canon sync
+ * @property {boolean} [canonCurationMode] - Maintainer mode adding 1-tap + Canon actions across Library & Search
  * @property {CanonBookEntry[]} [canonEntries] - Custom/synced discovery canon draft overriding bundled seed when present
  */
 
@@ -742,11 +745,35 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
+ * @typedef {Object} LibrarianFocusedBook
+ * @property {string} key
+ * @property {string} [bookId]
+ * @property {string} title
+ * @property {string[]} authors
+ * @property {string} [coverUrl]
+ * @property {string} [isbn13]
+ * @property {number} [ageMin]
+ * @property {number} [ageMax]
+ * @property {string} [readingStage]
+ * @property {string} [format]
+ * @property {string[]} [tags]
+ * @property {string} [seriesName]
+ * @property {string} [summaryPitch]
+ * @property {string} [synopsis]
+ * @property {number} [publishedYear]
+ * @property {number} [pageCount]
+ * @property {number} [averageRating]
+ * @property {number} [ratingsCount]
+ * @property {'owned' | 'wishlist' | 'interested' | 'library' | 'external'} [matchSource]
+ */
+
+/**
  * @typedef {Object} LibrarianConversation
  * @property {string} id
  * @property {string} profileId
  * @property {string} title
  * @property {string} [category]
+ * @property {LibrarianFocusedBook | null} [focusedBook]
  * @property {LibrarianMessage[]} messages
  * @property {string} createdAt
  * @property {string} updatedAt
@@ -1536,12 +1563,14 @@ export const VALID_BOOK_TAG_SOURCES = new Set([
   'wikipedia',
   'wikidata',
   'gemini',
+  'curated',
   'manual',
 ]);
 
 /** @type {Record<BookTagSource, number>} */
 export const BOOK_TAG_SOURCE_PRIORITY = {
-  manual: 6,
+  manual: 7,
+  curated: 6,
   gemini: 5,
   wikidata: 4,
   wikipedia: 3,
@@ -1616,6 +1645,7 @@ export function normalizeBookTagSource(rawSource) {
   if (val === 'wikipedia') return 'wikipedia';
   if (val === 'wikidata') return 'wikidata';
   if (val === 'gemini' || val === 'ai' || val.startsWith('ai:')) return 'gemini';
+  if (val === 'curated' || val === 'canon' || val === 'curated-canon') return 'curated';
   if (val === 'manual') return 'manual';
   return 'rule';
 }
@@ -1903,6 +1933,41 @@ export function getBookSynopsis(book) {
 }
 
 /**
+ * Derives a crisp 1-sentence editorial pitch (max 180 chars) from prose synopsis text.
+ * @param {string | null | undefined} rawText
+ * @param {number} [maxLen=180]
+ * @returns {string}
+ */
+export function deriveSummaryPitch(rawText, maxLen = 180) {
+  const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  // Split at sentence-ending punctuation not preceded by common titles/abbreviations
+  const match = clean.match(/^(.{12,}?(?<!\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs))[.!?])(?:\s|$)/i);
+  const sentence = (match ? match[1] : clean).trim();
+  if (sentence.length <= maxLen) return sentence;
+  const sliced = sentence.slice(0, Math.max(24, maxLen - 1)).replace(/\s+\S*$/, '');
+  return `${sliced}…`;
+}
+
+/**
+ * Returns the explicit 1-sentence editorial pitch for a Book or candidate, falling back to a derived first sentence.
+ * @param {Pick<Book, 'summaryPitch' | 'synopsis'> | { summaryPitch?: string, whyRecommended?: string, synopsis?: string, description?: string } | null | undefined} book
+ * @returns {string}
+ */
+export function getBookSummaryPitch(book) {
+  if (!book) return '';
+  const anyBook = /** @type {any} */ (book);
+  const explicit =
+    typeof anyBook.summaryPitch === 'string' && anyBook.summaryPitch.trim()
+      ? anyBook.summaryPitch.trim()
+      : typeof anyBook.whyRecommended === 'string' && anyBook.whyRecommended.trim()
+        ? anyBook.whyRecommended.trim()
+        : '';
+  if (explicit) return explicit;
+  return deriveSummaryPitch(getBookSynopsis(book));
+}
+
+/**
  * Normalizes and deduplicates an array of catalog subject strings.
  * @param {unknown} rawSubjects
  * @param {number} [maxSubjects=16]
@@ -2009,6 +2074,7 @@ export function resolveBookTagSource(book, slug) {
   const providers = new Set(
     sources.map((s) => String(s?.provider || '').trim().toLowerCase()).filter(Boolean)
   );
+  if (providers.has('curated-canon') || providers.has('curated')) return 'curated';
   if (providers.has('open-library')) return 'openlibrary';
   if (providers.has('wikidata')) return 'wikidata';
   if (providers.has('wikipedia')) return 'wikipedia';

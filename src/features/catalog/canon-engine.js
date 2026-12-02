@@ -7,6 +7,7 @@
 
 import { DEFAULT_CURATED_CANON_ENTRIES, DEFAULT_CURATED_CANON_META } from '../../data/curated-canon.js';
 import {
+  deriveSummaryPitch,
   getBookSeriesName,
   getBookSynopsis,
   getBookTagSlugs,
@@ -209,6 +210,25 @@ export function sanitizeCanonCoverUrl(rawUrl) {
 }
 
 /**
+ * Resolves a verified HTTPS cover URL for a canon entry, falling back to an Open Library
+ * ISBN cover URL when an ISBN is present so canon picks and Discovery seeds include art.
+ * @param {unknown} rawUrl
+ * @param {string} [isbn13]
+ * @param {string} [isbn10]
+ * @returns {string | undefined}
+ */
+export function resolveCanonCoverUrl(rawUrl, isbn13, isbn10) {
+  const sanitized = sanitizeCanonCoverUrl(rawUrl);
+  if (sanitized) return sanitized;
+  const cleanIsbn = normalizeIsbn(isbn13 || isbn10 || '');
+  const code = cleanIsbn.isbn13 || cleanIsbn.isbn10;
+  if (code) {
+    return `https://covers.openlibrary.org/b/isbn/${code}-L.jpg?default=false`;
+  }
+  return undefined;
+}
+
+/**
  * Generates a deterministic safe canon slug ID from ISBN or title + primary author.
  * @param {{ isbn13?: string, title?: string, authors?: string[] }} input
  * @param {number} [fallbackIdx=0]
@@ -307,7 +327,7 @@ export function normalizeCanonEntry(raw, fallbackIdx = 0) {
     )
   ).slice(0, 14);
 
-  const coverUrl = sanitizeCanonCoverUrl(obj.coverUrl);
+  const coverUrl = resolveCanonCoverUrl(obj.coverUrl, isbn13, isbn10);
   const whyRecommended =
     typeof obj.whyRecommended === 'string' && obj.whyRecommended.trim()
       ? obj.whyRecommended.replace(/\s+/g, ' ').trim().slice(0, 320)
@@ -316,6 +336,7 @@ export function normalizeCanonEntry(raw, fallbackIdx = 0) {
     typeof obj.synopsis === 'string' && obj.synopsis.trim()
       ? obj.synopsis.replace(/\s+/g, ' ').trim().slice(0, 700)
       : undefined;
+  const hidden = obj.hidden === true;
   const addedAt = typeof obj.addedAt === 'string' && obj.addedAt ? obj.addedAt.slice(0, 40) : undefined;
 
   const rawId = typeof obj.id === 'string' ? obj.id.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) : '';
@@ -338,6 +359,7 @@ export function normalizeCanonEntry(raw, fallbackIdx = 0) {
     ...(coverUrl ? { coverUrl } : {}),
     ...(whyRecommended ? { whyRecommended } : {}),
     ...(synopsis ? { synopsis } : {}),
+    ...(hidden ? { hidden: true } : {}),
     ...(addedAt ? { addedAt } : {}),
   };
 }
@@ -381,19 +403,30 @@ export function bookToCanonEntry(book, overrides = {}) {
   const anyBook = /** @type {Record<string, any>} */ (book);
   const seriesName = overrides.seriesName ?? (getBookSeriesName(anyBook) || undefined);
   const synopsis = overrides.synopsis ?? (getBookSynopsis(anyBook) || undefined);
-  const tags = overrides.tags ?? getBookTagSlugs(anyBook);
-  const coverUrl = overrides.coverUrl ?? sanitizeCanonCoverUrl(anyBook.coverUrl);
+  const tags = (overrides.tags ?? getBookTagSlugs(anyBook)).filter((t) => t !== 'curated');
+  const isbn13 = overrides.isbn13 ?? anyBook.isbn13;
+  const isbn10 = overrides.isbn10 ?? anyBook.isbn10;
+  const coverUrl = resolveCanonCoverUrl(overrides.coverUrl ?? anyBook.coverUrl, isbn13, isbn10);
+  const rawPitch =
+    overrides.whyRecommended ??
+    (typeof anyBook.whyRecommended === 'string' && anyBook.whyRecommended.trim()
+      ? anyBook.whyRecommended.trim()
+      : undefined) ??
+    (typeof anyBook.summaryPitch === 'string' && anyBook.summaryPitch.trim()
+      ? anyBook.summaryPitch.trim()
+      : undefined) ??
+    (synopsis ? deriveSummaryPitch(synopsis) : undefined);
 
   return normalizeCanonEntry({
     id: overrides.id || createCanonEntryId({
-      isbn13: overrides.isbn13 ?? anyBook.isbn13,
+      isbn13,
       title: overrides.title ?? anyBook.title,
       authors: overrides.authors ?? anyBook.authors,
     }),
     title: overrides.title ?? anyBook.title,
     authors: overrides.authors ?? anyBook.authors,
-    isbn13: overrides.isbn13 ?? anyBook.isbn13,
-    isbn10: overrides.isbn10 ?? anyBook.isbn10,
+    isbn13,
+    isbn10,
     publishedYear: overrides.publishedYear ?? anyBook.publishedYear,
     format: overrides.format ?? anyBook.format,
     readingStage: overrides.readingStage ?? anyBook.readingStage,
@@ -403,8 +436,9 @@ export function bookToCanonEntry(book, overrides = {}) {
     seriesName,
     tags,
     coverUrl,
-    whyRecommended: overrides.whyRecommended,
+    whyRecommended: rawPitch,
     synopsis,
+    hidden: overrides.hidden ?? Boolean(anyBook.hidden),
     addedAt: overrides.addedAt || new Date().toISOString(),
   });
 }
@@ -429,25 +463,31 @@ function pickCanonSpineColor(title) {
  * Bunko pick cards, and FoundBookSheet inspection/addition.
  *
  * @param {import('../../types/models.js').CanonBookEntry} entry
+ * @param {{ includeCuratedTag?: boolean }} [options]
  * @returns {import('./normalizer.js').BookCandidate}
  */
-export function canonEntryToCandidate(entry) {
+export function canonEntryToCandidate(entry, options = {}) {
   const nowIso = new Date().toISOString();
-  const ageInfo = syncTargetAgeRange(undefined, entry.ageMin, entry.ageMax, 'seed');
+  const ageInfo = syncTargetAgeRange(undefined, entry.ageMin, entry.ageMax, 'curated');
+  const tagSlugs = Array.from(
+    new Set([
+      ...(entry.tags || []),
+      ...(options.includeCuratedTag ? ['curated'] : []),
+    ])
+  );
   const structuredTags = normalizeBookTags(
-    (entry.tags || []).map((slug) => ({
+    tagSlugs.map((slug) => ({
       slug,
       label: humanizeTagSlug(slug),
-      source: 'manual',
+      source: 'curated',
       detail: 'curated-canon',
       confidence: 'high',
-    }))
+    })),
+    { defaultSource: 'curated', maxTags: 16 }
   );
-  const synopsis = entry.whyRecommended
-    ? entry.synopsis
-      ? `${entry.whyRecommended}\n\n${entry.synopsis}`
-      : entry.whyRecommended
-    : entry.synopsis || '';
+  const coverUrl = resolveCanonCoverUrl(entry.coverUrl, entry.isbn13, entry.isbn10);
+  const summaryPitch = entry.whyRecommended || deriveSummaryPitch(entry.synopsis) || undefined;
+  const synopsis = entry.synopsis || entry.whyRecommended || '';
 
   return {
     candidateKey: entry.isbn13 ? `canon:${entry.isbn13}` : `canon:${entry.id}`,
@@ -459,14 +499,15 @@ export function canonEntryToCandidate(entry) {
     format: entry.format || 'hardcover',
     ...ageInfo,
     readingStage: entry.readingStage || 'picture-book',
-    ...(entry.seriesName ? { series: { name: entry.seriesName, source: 'manual' } } : {}),
-    subjects: (entry.tags || []).map((slug) => humanizeTagSlug(slug)),
+    ...(entry.seriesName ? { series: { name: entry.seriesName, source: 'curated' } } : {}),
+    subjects: tagSlugs.map((slug) => humanizeTagSlug(slug)),
     tags: structuredTags,
     collectionStatus: 'interested',
     condition: 'good',
     loved: false,
     owners: ['shared'],
-    ...(entry.coverUrl ? { coverUrl: entry.coverUrl } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
+    ...(summaryPitch ? { summaryPitch } : {}),
     ...(synopsis ? { synopsis } : {}),
     language: entry.language || 'english',
     spineColor: pickCanonSpineColor(entry.title),
@@ -477,6 +518,54 @@ export function canonEntryToCandidate(entry) {
         fetchedAt: entry.addedAt || nowIso,
       },
     ],
+  };
+}
+
+/**
+ * Builds a complete `Book` view-model for a `CanonBookEntry` so shared components
+ * (`BookCoverGrid`, `BookCoverList`, `BookInspectorModal`, Discovery seeding) work uniformly.
+ *
+ * @param {import('../../types/models.js').CanonBookEntry} entry
+ * @param {{
+ *   collectionStatus?: import('../../types/models.js').CollectionStatus,
+ *   includeCuratedTag?: boolean,
+ *   discoveredAt?: string,
+ *   discoveryShelfKey?: string
+ * }} [options]
+ * @returns {import('../../types/models.js').Book}
+ */
+export function canonEntryToBook(entry, options = {}) {
+  const cand = canonEntryToCandidate(entry, {
+    includeCuratedTag: options.includeCuratedTag !== false,
+  });
+  return {
+    id: entry.id,
+    isbn13: cand.isbn13,
+    ...(cand.isbn10 ? { isbn10: cand.isbn10 } : {}),
+    title: cand.title,
+    authors: cand.authors,
+    ...(cand.publishedYear ? { publishedYear: cand.publishedYear } : {}),
+    format: cand.format,
+    ...(cand.ageMin !== undefined ? { ageMin: cand.ageMin } : {}),
+    ...(cand.ageMax !== undefined ? { ageMax: cand.ageMax } : {}),
+    ...(cand.targetAgeRange ? { targetAgeRange: cand.targetAgeRange } : {}),
+    readingStage: cand.readingStage,
+    subjects: cand.subjects,
+    tags: cand.tags,
+    collectionStatus: options.collectionStatus || 'interested',
+    condition: 'good',
+    loved: false,
+    owners: ['shared'],
+    ...(cand.coverUrl ? { coverUrl: cand.coverUrl } : {}),
+    ...(cand.summaryPitch ? { summaryPitch: cand.summaryPitch } : {}),
+    ...(cand.synopsis ? { synopsis: cand.synopsis } : {}),
+    ...(cand.series ? { series: cand.series } : {}),
+    ...(cand.language ? { language: cand.language } : {}),
+    ...(options.discoveredAt ? { discoveredAt: options.discoveredAt } : {}),
+    ...(options.discoveryShelfKey ? { discoveryShelfKey: options.discoveryShelfKey } : {}),
+    spineColor: cand.spineColor,
+    addedAt: entry.addedAt || new Date().toISOString(),
+    sources: cand.sources,
   };
 }
 
@@ -630,6 +719,16 @@ export function getEffectiveCanonEntries(settings) {
 }
 
 /**
+ * Returns non-hidden curated canon entries eligible for Discovery seeding and recommendations.
+ *
+ * @param {import('../../types/models.js').AppSettings | null | undefined} settings
+ * @returns {import('../../types/models.js').CanonBookEntry[]}
+ */
+export function getVisibleCanonEntries(settings) {
+  return getEffectiveCanonEntries(settings).filter((entry) => !entry.hidden);
+}
+
+/**
  * Checks if a canon entry matches a book already owned, wishlisted, on loan, or discarded by the reader.
  * @param {import('../../types/models.js').CanonBookEntry} entry
  * @param {import('../../types/models.js').Book[]} existingBooks
@@ -736,6 +835,7 @@ export function rankCanonCandidatesForProfile({
   const scored = [];
 
   for (const entry of canonEntries) {
+    if (entry.hidden) continue;
     if (isCanonEntryInHousehold(entry, books, profile?.id)) continue;
 
     let score = 20; // Trusted curated canon baseline boost

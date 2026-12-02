@@ -18,6 +18,7 @@ import {
   formatBookBinding,
   formatReadingStage,
   getBookSeriesName,
+  getBookSummaryPitch,
   getBookSynopsis,
   getBookTagSlugs,
   getBookUserRating,
@@ -1367,6 +1368,7 @@ async function fetchExternalSuggestions({
  *   intentOverride?: string,
  *   categoryHint?: string,
  *   seedBookId?: string,
+ *   focusedBook?: import('../../types/models.js').LibrarianFocusedBook | null,
  *   compareBookIds?: [string, string],
  *   topicHint?: string,
  *   books: import('../../types/models.js').Book[],
@@ -1389,6 +1391,7 @@ export async function runLibrarianTurn({
   intentOverride = '',
   categoryHint = '',
   seedBookId = '',
+  focusedBook = null,
   compareBookIds,
   topicHint = '',
   books = [],
@@ -1473,6 +1476,272 @@ export async function runLibrarianTurn({
     text: '',
     ...fields,
   });
+
+  // 0. Focused Book Q&A ("Chat about this book")
+  const globalShelfIntentSet = new Set([
+    'explore-unread',
+    'explore-forgotten',
+    'explore-composition',
+    'compare-books',
+    'rotation-create',
+    'rotation-seasonal',
+    'rotation-comeback',
+    'rotation-refresh',
+    'unexpected-pairing',
+  ]);
+  const wantsSimilarToFocused =
+    Boolean(focusedBook) &&
+    (intentOverride === 'discover-similar' ||
+      /\bsimilar\b|\blike this\b|\brecommend books like\b/i.test(cleanQuery));
+
+  if (focusedBook && focusedBook.title && !globalShelfIntentSet.has(intentOverride) && !wantsSimilarToFocused) {
+    const localBook = focusedBook.bookId
+      ? books.find((b) => b.id === focusedBook.bookId) || null
+      : null;
+
+    const mergedAuthors =
+      localBook?.authors?.length
+        ? localBook.authors
+        : Array.isArray(focusedBook.authors) && focusedBook.authors.length > 0
+          ? focusedBook.authors
+          : ['Unknown Author'];
+    const mergedTags = localBook ? getBookTagSlugs(localBook) : focusedBook.tags || [];
+    const mergedStage = /** @type {import('../../types/models.js').ReadingStage} */ (
+      localBook?.readingStage || focusedBook.readingStage || 'picture-book'
+    );
+    const mergedFormat = /** @type {import('../../types/models.js').BookFormat} */ (
+      localBook?.format || focusedBook.format || 'hardcover'
+    );
+    const mergedAgeMin = typeof localBook?.ageMin === 'number' ? localBook.ageMin : focusedBook.ageMin;
+    const mergedAgeMax = typeof localBook?.ageMax === 'number' ? localBook.ageMax : focusedBook.ageMax;
+    const mergedYear =
+      typeof localBook?.publishedYear === 'number' ? localBook.publishedYear : focusedBook.publishedYear;
+    const mergedPages =
+      typeof localBook?.pageCount === 'number' ? localBook.pageCount : focusedBook.pageCount;
+    const mergedPitch =
+      (localBook ? getBookSummaryPitch(localBook) : '') ||
+      focusedBook.summaryPitch ||
+      '';
+    const mergedSynopsis =
+      (localBook ? getBookSynopsis(localBook) : '') ||
+      focusedBook.synopsis ||
+      '';
+    const mergedRating =
+      typeof localBook?.averageRating === 'number'
+        ? localBook.averageRating
+        : focusedBook.averageRating;
+    const mergedRatingsCount =
+      typeof localBook?.ratingsCount === 'number'
+        ? localBook.ratingsCount
+        : focusedBook.ratingsCount;
+    const mergedSeries =
+      (localBook ? getBookSeriesName(localBook) : '') || focusedBook.seriesName || '';
+
+    const focusedPayload = {
+      title: focusedBook.title,
+      authors: mergedAuthors,
+      ...(localBook?.isbn13 || focusedBook.isbn13 ? { isbn13: localBook?.isbn13 || focusedBook.isbn13 } : {}),
+      readingStage: mergedStage,
+      format: mergedFormat,
+      ...(typeof mergedAgeMin === 'number' ? { ageMin: mergedAgeMin } : {}),
+      ...(typeof mergedAgeMax === 'number' ? { ageMax: mergedAgeMax } : {}),
+      ...(typeof mergedYear === 'number' ? { publishedYear: mergedYear } : {}),
+      ...(typeof mergedPages === 'number' ? { pageCount: mergedPages } : {}),
+      tags: mergedTags,
+      ...(mergedSeries ? { seriesName: mergedSeries } : {}),
+      ...(mergedPitch ? { summaryPitch: mergedPitch } : {}),
+      ...(mergedSynopsis ? { synopsis: mergedSynopsis } : {}),
+      ...(typeof mergedRating === 'number' ? { averageRating: mergedRating } : {}),
+      ...(typeof mergedRatingsCount === 'number' ? { ratingsCount: mergedRatingsCount } : {}),
+      matchSource: focusedBook.matchSource || (localBook ? normalizeCollectionStatus(localBook.collectionStatus) : 'external'),
+    };
+
+    const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+    let llmRes = null;
+    let offlineNotice = '';
+
+    if (effectiveAgentCheck.canCall) {
+      const agentLabel = llmAgentStatus?.providerLabel || 'Gemini Agent';
+      emitStep({
+        phase: 'agent',
+        label: `Asking ${agentLabel} about "${focusedBook.title}"…`,
+        sourceKind: 'gemini',
+        detail: mergedAuthors.join(', '),
+      });
+      try {
+        llmRes = await queryLibrarianCompanionWithLlm({
+          userPrompt: cleanQuery || `Tell me about "${focusedBook.title}" and who it fits best.`,
+          anonymizedContext: sanitized,
+          promptMode: 'book-qa',
+          focusedBook: focusedPayload,
+          conversationHistory,
+          homeOnlyRule: false,
+          settings,
+        });
+      } catch (_) {
+        offlineNotice =
+          'Bunko could not reach the AI assistant right now—sharing what is saved on this book card instead.';
+      }
+    } else {
+      offlineNotice = !isOnline
+        ? 'You are offline right now—Bunko is answering from the metadata saved on this book card (full book contents are never accessed).'
+        : 'No external AI agent is connected yet, so open questions and community reviews come from saved metadata only. Connect Gemini in Settings > AI Companion for richer book Q&A.';
+    }
+
+    const qLower = cleanQuery.toLowerCase();
+    const ageLabel =
+      typeof mergedAgeMin === 'number' || typeof mergedAgeMax === 'number'
+        ? formatBookAgeLabel(mergedAgeMin, mergedAgeMax)
+        : '';
+    const readerAge = profile ? getEffectiveProfileAge(profile) : null;
+    const readerAgeCheck =
+      readerAge !== null && typeof mergedAgeMin === 'number' && typeof mergedAgeMax === 'number'
+        ? readerAge >= mergedAgeMin && readerAge <= mergedAgeMax
+          ? `right inside the recommended ${ageLabel} range for ${profile?.name || 'your reader'}`
+          : readerAge < mergedAgeMin
+            ? `typically pitched a little older (${ageLabel}), so it works best as a cozy parent read-aloud with picture-pointing`
+            : `geared slightly younger (${ageLabel}), making it an easy confidence-building or breezy read`
+        : ageLabel
+          ? `marked for ${ageLabel} (${formatReadingStage(mergedStage)})`
+          : `classified as ${formatReadingStage(mergedStage)}`;
+
+    let localSummaryParts = [];
+    if (/\breview|rating|reception|parent|think|worth\b/.test(qLower)) {
+      if (typeof mergedRating === 'number') {
+        localSummaryParts.push(
+          `"${focusedBook.title}" carries a saved rating of ${mergedRating.toFixed(1)}/5${mergedRatingsCount ? ` across ${mergedRatingsCount.toLocaleString()} reader ratings` : ''}.`
+        );
+      } else {
+        localSummaryParts.push(
+          `I don't have saved parent reviews for "${focusedBook.title}" locally (and I don't read inside full copyrighted book text)—connect Gemini in Settings to ask about broader reader reception.`
+        );
+      }
+      if (mergedPitch) {
+        localSummaryParts.push(`Saved highlight: ${mergedPitch}`);
+      }
+    } else if (/\bage|year|old|toddler|fit|ready|like it\b/.test(qLower)) {
+      localSummaryParts.push(
+        `"${focusedBook.title}" by ${mergedAuthors.join(', ')} is ${readerAgeCheck} (${formatBookBinding(mergedFormat)}${mergedPages ? `, ~${mergedPages} pages` : ''}).`
+      );
+      if (mergedTags.length > 0) {
+        localSummaryParts.push(
+          `Its key themes—${mergedTags.slice(0, 4).map(humanizeTag).join(', ')}—${mergedPitch ? `shape the read: ${mergedPitch}` : 'give you a good sense of its tone.'}`
+        );
+      } else if (mergedPitch) {
+        localSummaryParts.push(mergedPitch);
+      }
+    } else {
+      const blurb = mergedSynopsis || mergedPitch;
+      localSummaryParts.push(
+        blurb
+          ? `"${focusedBook.title}" (${mergedAuthors.join(', ')}): ${blurb}`
+          : `"${focusedBook.title}" by ${mergedAuthors.join(', ')} is cataloged as a ${formatReadingStage(mergedStage)} ${formatBookBinding(mergedFormat)}${mergedTags.length > 0 ? ` featuring ${mergedTags.slice(0, 4).map(humanizeTag).join(', ')}` : ''}.`
+      );
+      localSummaryParts.push(`Suggested fit: ${readerAgeCheck}.`);
+    }
+
+    const ageChipLabel = profile ? `Will ${profile.name} like it?` : 'Good for 2–4 years?';
+    return makeReply({
+      styleTag: 'book-qa',
+      category: 'Book Q&A',
+      intent: 'book-qa',
+      responseSource: llmRes?.replyText ? 'gemini' : 'local',
+      ...(llmRes?.modelUsed ? { agentModelUsed: llmRes.modelUsed } : {}),
+      text: llmRes?.replyText || localSummaryParts.join(' '),
+      offlineNotice: offlineNotice || undefined,
+      followUpSuggestions:
+        llmRes?.followUpSuggestions?.length
+          ? llmRes.followUpSuggestions
+          : ['What is it about?', 'Provide me some reviews?', ageChipLabel, 'Find books like this'],
+    });
+  }
+
+  // Handle "Find books like this" while a focused book card is open
+  if (wantsSimilarToFocused && focusedBook) {
+    const resolvedSeed =
+      (focusedBook.bookId ? books.find((b) => b.id === focusedBook.bookId) : null) ||
+      /** @type {import('../../types/models.js').Book} */ ({
+        id: focusedBook.bookId || focusedBook.key,
+        isbn13: focusedBook.isbn13 || '',
+        title: focusedBook.title,
+        authors: focusedBook.authors || ['Unknown Author'],
+        readingStage: /** @type {import('../../types/models.js').ReadingStage} */ (
+          focusedBook.readingStage || 'picture-book'
+        ),
+        format: /** @type {import('../../types/models.js').BookFormat} */ (
+          focusedBook.format || 'hardcover'
+        ),
+        ageMin: focusedBook.ageMin,
+        ageMax: focusedBook.ageMax,
+        tags: (focusedBook.tags || []).map((slug) => ({
+          slug,
+          label: humanizeTag(slug),
+          source: 'curated',
+        })),
+        subjects: [],
+        collectionStatus: 'interested',
+        addedAt: nowIso,
+        spineColor: 'teal',
+        sources: [],
+      });
+
+    const others = books.filter((b) => b.id !== resolvedSeed.id);
+    const seedVec = embedTextsLocal([buildBookEmbeddingText(resolvedSeed)])[0];
+    const otherVecs = embedTextsLocal(others.map((b) => buildBookEmbeddingText(b)));
+    const seedTagSet = new Set(getBookTagSlugs(resolvedSeed));
+    const localSimilar = others
+      .map((b, idx) => {
+        const sim = cosineSimilarity(seedVec, otherVecs[idx]);
+        const overlap = getBookTagSlugs(b).filter((t) => seedTagSet.has(t));
+        const sameAuthor =
+          resolvedSeed.authors?.[0] &&
+          b.authors?.[0]?.toLowerCase() === resolvedSeed.authors[0].toLowerCase();
+        const score = sim * 20 + overlap.length * 6 + (sameAuthor ? 8 : 0);
+        const why =
+          overlap.length > 0
+            ? `Shares ${humanizeTag(overlap[0]).toLowerCase()} appeal with "${resolvedSeed.title}".`
+            : sameAuthor
+              ? `Same author (${b.authors[0]}) as "${resolvedSeed.title}".`
+              : `Carries a kindred narrative tone to "${resolvedSeed.title}".`;
+        return { book: b, score, why };
+      })
+      .filter((entry) => entry.score >= 2.5)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+
+    const sanitized = buildSanitizedLibrarianContext({ books, rotations, profile, memory });
+    const ext = await fetchExternalSuggestions({
+      searchQuery: `${(focusedBook.tags || [])[0] || focusedBook.title} children book`,
+      llmPrompt: `Suggest 4 real published children's books similar in tone, themes, or appeal to "${focusedBook.title}" by ${(focusedBook.authors || []).join(', ')}.`,
+      promptMode: 'discover',
+      anonymizedContext: sanitized,
+      settings,
+      profile,
+      seedBook: resolvedSeed,
+      catalogService,
+      isOnline,
+      llmAgentStatus,
+      conversationHistory,
+      onStep: emitStep,
+      existingBooks: books,
+      limit: 4,
+    });
+    const combinedCards = [
+      ...localSimilar.map((s) => bookToLibrarianPick(s.book, s.why, memory)),
+      ...ext.externalPicks,
+    ].slice(0, 5);
+    return makeReply({
+      styleTag: 'similar-books',
+      responseSource: ext.llmRes ? 'hybrid' : ext.externalPicks.length > 0 ? 'catalog' : 'local',
+      ...(ext.llmRes?.modelUsed ? { agentModelUsed: ext.llmRes.modelUsed } : {}),
+      text:
+        ext.llmRes?.replyText ||
+        `Inspired by "${focusedBook.title}", here are stories with a kindred rhythm and appeal:`,
+      bookCards: combinedCards.length > 0 ? combinedCards : undefined,
+      offlineNotice: ext.offlineNotice || undefined,
+      followUpSuggestions: ['What is it about?', 'Find wishlist ideas'],
+    });
+  }
 
   // 1. Empty Library Guard
   if (books.length === 0 && !intent.startsWith('wishlist-')) {

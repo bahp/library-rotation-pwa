@@ -1112,7 +1112,25 @@ Avoid academic textbooks, workbooks, literary criticism, adult non-fiction, and 
  * @param {{
  *   userPrompt: string,
  *   anonymizedContext: Record<string, any>,
- *   promptMode?: 'chat' | 'discover' | 'taste' | 'wishlist' | 'series' | 'rotation',
+ *   promptMode?: 'chat' | 'discover' | 'taste' | 'wishlist' | 'series' | 'rotation' | 'book-qa',
+ *   focusedBook?: {
+ *     title: string,
+ *     authors?: string[],
+ *     isbn13?: string,
+ *     readingStage?: string,
+ *     format?: string,
+ *     ageMin?: number,
+ *     ageMax?: number,
+ *     publishedYear?: number,
+ *     pageCount?: number,
+ *     tags?: string[],
+ *     seriesName?: string,
+ *     summaryPitch?: string,
+ *     synopsis?: string,
+ *     averageRating?: number,
+ *     ratingsCount?: number,
+ *     matchSource?: string
+ *   } | null,
  *   conversationHistory?: Array<{ role: string, text: string }>,
  *   homeOnlyRule?: boolean,
  *   settings?: import('../../types/models.js').AppSettings
@@ -1129,6 +1147,7 @@ export async function queryLibrarianCompanionWithLlm({
   userPrompt,
   anonymizedContext,
   promptMode = 'chat',
+  focusedBook = null,
   conversationHistory = [],
   homeOnlyRule = false,
   settings,
@@ -1141,13 +1160,18 @@ export async function queryLibrarianCompanionWithLlm({
     ? '- CRITICAL HOME-ONLY RULE: The user is asking what to read right now / tonight at home. ONLY discuss or suggest titles present in anonymizedContext.libraryDigest (owned or currently on-loan at home). Leave recommendedExternalTitles as [].'
     : '- When recommending external/new books to explore or wishlist, suggest ONLY real, published books suited to the anonymized reader\'s stage and tastes.';
 
+  const bookQaRule = focusedBook?.title
+    ? `- FOCUSED BOOK Q&A: The parent is asking specifically about "${focusedBook.title}"${focusedBook.authors?.length ? ` by ${focusedBook.authors.join(', ')}` : ''}. Answer their question directly (plot/themes overview, general reader/parent reception or review takeaways, illustrations/read-aloud pacing, and age suitability for anonymizedContext.reader). Remember you do NOT have the full copyrighted text inside the book—never fabricate verbatim quotes or claim to have read hidden pages. Leave recommendedExternalTitles as [] unless the user explicitly asks for similar books.`
+    : '';
+
   const systemInstruction = `You are Bunko, a warm, curious, knowledgeable personal librarian inspired by calm Japanese aesthetics.
 ${bunkoDirective}
 Mode: ${promptMode}.
 IMPORTANT PRIVACY & GROUNDING RULES:
 - Never invent books as "already in the library". Only treat books listed in anonymizedContext.libraryDigest as owned/saved.
-- Keep your tone gentle, thoughtful, and concise (2–4 sentences in replyText), directly answering the user's question and acknowledging prior turns if relevant.
+- Keep your tone gentle, thoughtful, and concise (${focusedBook?.title ? '3–5' : '2–4'} sentences in replyText), directly answering the user's question and acknowledging prior turns if relevant.
 ${homeAvailabilityRule}
+${bookQaRule}
 - Avoid any topics listed in anonymizedContext.learnedMemory.avoidedTopics.
 ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCustomPromptHint}` : ''}`;
 
@@ -1169,9 +1193,36 @@ ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCus
         .filter((m) => m.text.length > 0)
     : [];
 
+  const sanitizedFocusedBook = focusedBook?.title
+    ? {
+        title: String(focusedBook.title).trim().slice(0, 140),
+        authors: Array.isArray(focusedBook.authors)
+          ? focusedBook.authors.map((a) => String(a || '').trim().slice(0, 80)).filter(Boolean).slice(0, 4)
+          : [],
+        ...(focusedBook.isbn13 ? { isbn13: String(focusedBook.isbn13).slice(0, 20) } : {}),
+        ...(focusedBook.readingStage ? { readingStage: focusedBook.readingStage } : {}),
+        ...(focusedBook.format ? { format: focusedBook.format } : {}),
+        ...(typeof focusedBook.ageMin === 'number' ? { ageMin: focusedBook.ageMin } : {}),
+        ...(typeof focusedBook.ageMax === 'number' ? { ageMax: focusedBook.ageMax } : {}),
+        ...(typeof focusedBook.publishedYear === 'number' ? { publishedYear: focusedBook.publishedYear } : {}),
+        ...(typeof focusedBook.pageCount === 'number' ? { pageCount: focusedBook.pageCount } : {}),
+        ...(Array.isArray(focusedBook.tags) && focusedBook.tags.length > 0
+          ? { tags: focusedBook.tags.slice(0, 8) }
+          : {}),
+        ...(focusedBook.seriesName ? { seriesName: String(focusedBook.seriesName).slice(0, 80) } : {}),
+        ...(focusedBook.summaryPitch ? { summaryPitch: String(focusedBook.summaryPitch).slice(0, 280) } : {}),
+        ...(focusedBook.synopsis ? { synopsis: String(focusedBook.synopsis).slice(0, 600) } : {}),
+        ...(typeof focusedBook.averageRating === 'number'
+          ? { averageRating: focusedBook.averageRating, ratingsCount: focusedBook.ratingsCount || undefined }
+          : {}),
+        ...(focusedBook.matchSource ? { householdStatus: focusedBook.matchSource } : {}),
+      }
+    : undefined;
+
   const payloadPrompt = JSON.stringify({
     question: String(userPrompt || '').trim().slice(0, 600),
     mode: promptMode,
+    ...(sanitizedFocusedBook ? { focusedBook: sanitizedFocusedBook } : {}),
     ...(cleanHistory.length > 0 ? { recentConversation: cleanHistory } : {}),
     context: anonymizedContext,
   });
@@ -1188,7 +1239,7 @@ ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCus
             properties: {
               replyText: {
                 type: 'STRING',
-                description: 'Warm, concise librarian reply (2-4 sentences).',
+                description: 'Warm, concise librarian reply (2-5 sentences).',
               },
               whyHighlight: {
                 type: 'STRING',
@@ -1212,7 +1263,7 @@ ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCus
               followUpSuggestions: {
                 type: 'ARRAY',
                 items: { type: 'STRING' },
-                description: '2 to 3 short follow-up prompt suggestions (under 6 words each).',
+                description: '2 to 3 short follow-up prompt suggestions (under 7 words each).',
               },
             },
             required: ['replyText'],
@@ -1251,7 +1302,7 @@ ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCus
   return {
     replyText:
       typeof data.replyText === 'string' && data.replyText.trim()
-        ? data.replyText.trim().slice(0, 900)
+        ? data.replyText.trim().slice(0, 1100)
         : '',
     whyHighlight:
       typeof data.whyHighlight === 'string' ? data.whyHighlight.trim().slice(0, 220) : '',

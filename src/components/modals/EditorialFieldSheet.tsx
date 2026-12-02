@@ -6,6 +6,7 @@ import {
   formatBookLanguage,
   formatCollectionStatus,
   formatReadingStage,
+  getBookSummaryPitch,
   getBookSynopsis,
   getBookTagSlugs,
   normalizeBookLanguage,
@@ -35,6 +36,8 @@ export type EditorialFieldKey =
   | 'language'
   | 'condition'
   | 'dimensions'
+  | 'series'
+  | 'summaryPitch'
   | 'description';
 
 export interface PublisherOption {
@@ -227,6 +230,12 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
       case 'dimensions':
         setTextValue(formatBookDimensionsLabel(book.dimensions));
         break;
+      case 'series':
+        setTextValue(book.series?.name || '');
+        break;
+      case 'summaryPitch':
+        setTextValue(getBookSummaryPitch(book) || '');
+        break;
       case 'description':
         setTextValue(getBookSynopsis(book) || '');
         break;
@@ -339,6 +348,14 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
         return;
       case 'dimensions':
         await commitAndClose({ dimensions: textValue.trim() });
+        return;
+      case 'series':
+        await commitAndClose({ seriesName: textValue.trim() || null });
+        return;
+      case 'summaryPitch':
+        await commitAndClose({
+          summaryPitch: textValue.replace(/\s+/g, ' ').trim().slice(0, 240) || null,
+        });
         return;
       case 'description':
         await commitAndClose({ synopsis: textValue.trim() || null });
@@ -456,6 +473,16 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
       eyebrow: 'Dimensions',
       question: 'What are its dimensions?',
       hint: 'Height × width × thickness (e.g. 22 × 22 cm).',
+    },
+    series: {
+      eyebrow: 'Series',
+      question: 'Which book series does this belong to?',
+      hint: 'Leave blank to remove series grouping.',
+    },
+    summaryPitch: {
+      eyebrow: '1-Sentence Pitch',
+      question: 'What is the one-line reader pitch?',
+      hint: 'Shown concisely on recommendation cards, taste calibration, and Discovery shelves.',
     },
     description: {
       eyebrow: 'Description',
@@ -975,6 +1002,22 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
               </div>
             )}
 
+            {field === 'summaryPitch' && (
+              <div className="py-3 space-y-1.5">
+                <textarea
+                  rows={3}
+                  maxLength={240}
+                  value={textValue}
+                  onChange={(e) => setTextValue(e.target.value)}
+                  placeholder="One warm, concrete sentence describing why families or kids love this book…"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-subtle border-2 border-primary/70 text-sm text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:italic leading-relaxed focus:outline-none focus:border-primary resize-none"
+                />
+                <p className="text-[11px] font-mono-tabular text-ink-muted text-right">
+                  {textValue.length}/240
+                </p>
+              </div>
+            )}
+
             {field === 'description' && (
               <div className="py-3">
                 <textarea
@@ -1078,7 +1121,8 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             {(field === 'authors' ||
               field === 'edition' ||
               field === 'pageCount' ||
-              field === 'dimensions') && (
+              field === 'dimensions' ||
+              field === 'series') && (
               <div className="py-4">
                 <div className="border-b-2 border-primary/80 pb-1.5">
                   <input
@@ -1095,7 +1139,9 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                           ? 'e.g. First edition'
                           : field === 'pageCount'
                             ? 'e.g. 48'
-                            : 'e.g. 22 × 22 × 1 cm'
+                            : field === 'series'
+                              ? 'e.g. Owl Diaries'
+                              : 'e.g. 22 × 22 × 1 cm'
                     }
                     className="w-full bg-transparent text-xl font-display text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:italic focus:outline-none"
                   />

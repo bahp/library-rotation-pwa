@@ -50,6 +50,8 @@ export interface AppContextType {
   // Global modals and drawers
   inspectedBookId: string | null;
   setInspectedBookId: (id: string | null) => void;
+  inspectedCanonId: string | null;
+  setInspectedCanonId: (id: string | null) => void;
   isProfileSwitcherOpen: boolean;
   setIsProfileSwitcherOpen: (open: boolean) => void;
   isProfileFormOpen: boolean;
@@ -115,6 +117,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Modal states
   const [inspectedBookId, setInspectedBookId] = useState<string | null>(null);
+  const [inspectedCanonId, setInspectedCanonId] = useState<string | null>(null);
   const [isProfileSwitcherOpen, setIsProfileSwitcherOpen] = useState(false);
   const [isProfileFormOpen, setIsProfileFormOpen] = useState(false);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
@@ -271,6 +274,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeProfileTasteCount,
   ]);
 
+  // Auto-download latest Curated Discovery Canon and seed Discovery starting picks when ready/online
+  useEffect(() => {
+    if (!isReady) return;
+    if (appState.settings?.discoverySettings?.useCuratedCanon === false) return;
+    void store.syncDiscoveryCanonOnStartup();
+  }, [isReady, pwaStatus.isOnline]);
+
   const navigate = useCallback((route: RouteId, query?: Record<string, string>) => {
     router.navigate(route, query);
   }, []);
@@ -347,6 +357,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     submitGlobalSearch,
     inspectedBookId,
     setInspectedBookId,
+    inspectedCanonId,
+    setInspectedCanonId,
     isProfileSwitcherOpen,
     setIsProfileSwitcherOpen,
     isProfileFormOpen,

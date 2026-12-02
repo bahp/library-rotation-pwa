@@ -621,4 +621,83 @@ describe('Bunko Personal Librarian Suite', () => {
     const updatedProfile = store.getState().profiles.find((p) => p.id === p1.id);
     assert.ok(updatedProfile?.readHistoryBookIds.includes(saved.id));
   });
+
+  it('runLibrarianTurn handles focusedBook ("Chat about this book") Q&A turns with grounded metadata and honest agent notices', async () => {
+    const books = makeFixtureBooks().map((b, idx) =>
+      idx === 0
+        ? {
+            ...b,
+            summaryPitch: 'A luminous woodland walk where two quiet foxes spot constellations.',
+            averageRating: 4.8,
+            ratingsCount: 215,
+          }
+        : b
+    );
+    const profile = makeFixtureProfile();
+    /** @type {import('../src/types/models.js').LibrarianFocusedBook} */
+    const focused = {
+      key: 'book:b1',
+      bookId: 'b1',
+      title: 'Moonlight Foxes',
+      authors: ['Sora Takahashi'],
+      ageMin: 3,
+      ageMax: 6,
+      readingStage: 'picture-book',
+      format: 'picture-book',
+      tags: ['bedtime', 'nature', 'foxes'],
+      summaryPitch: 'A luminous woodland walk where two quiet foxes spot constellations.',
+      matchSource: 'owned',
+    };
+
+    const aboutTurn = await runLibrarianTurn({
+      query: 'What is it about?',
+      focusedBook: focused,
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(aboutTurn.intent, 'book-qa');
+    assert.equal(aboutTurn.styleTag, 'book-qa');
+    assert.ok(aboutTurn.text.includes('woodland walk'));
+    assert.ok(aboutTurn.offlineNotice?.includes('full book contents are never accessed'));
+
+    const reviewTurn = await runLibrarianTurn({
+      query: 'Provide me some reviews?',
+      focusedBook: focused,
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: true,
+      llmAgentStatus: { connected: false, providerLabel: 'No AI agent' },
+    });
+    assert.ok(reviewTurn.text.includes('4.8/5'));
+    assert.ok(reviewTurn.offlineNotice?.includes('Connect Gemini'));
+
+    const ageTurn = await runLibrarianTurn({
+      query: 'Will my 4yo like it?',
+      focusedBook: focused,
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.ok(ageTurn.text.includes('Moonlight Foxes'));
+    assert.ok(ageTurn.text.includes('3–6') || ageTurn.text.includes('3-6'));
+
+    const similarTurn = await runLibrarianTurn({
+      query: 'Find books like this',
+      focusedBook: focused,
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(similarTurn.styleTag, 'similar-books');
+    assert.ok((similarTurn.bookCards || []).length > 0);
+  });
 });

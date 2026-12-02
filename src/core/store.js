@@ -106,8 +106,10 @@ import {
 } from '../features/tagging/discovery-engine.js';
 import {
   bookToCanonEntry,
+  canonEntryToBook,
   fetchRemoteCanon,
   getEffectiveCanonEntries,
+  getVisibleCanonEntries,
   normalizeCanonEntryList,
   parseCanonJsonPayload,
 } from '../features/catalog/canon-engine.js';
@@ -1117,6 +1119,7 @@ export function createAppStore(storage, deps = {}) {
    *   descriptionHighlights?: string[],
    *   series?: import('../types/models.js').BookSeries | string | null,
    *   seriesName?: string | null,
+   *   summaryPitch?: string | null,
    *   averageRatingProvider?: 'google-books' | 'open-library' | null
    * }} patch
    */
@@ -1268,6 +1271,11 @@ export function createAppStore(storage, deps = {}) {
             { defaultSource: 'manual', maxTags: 16 }
           )
         : normalizeBookTags(existing.tags, { defaultSource: 'rule', maxTags: 16 });
+
+    const nextSummaryPitch =
+      patch.summaryPitch !== undefined
+        ? String(patch.summaryPitch || '').replace(/\s+/g, ' ').trim().slice(0, 240) || undefined
+        : existing.summaryPitch;
 
     const nextSynopsis =
       patch.synopsis !== undefined
@@ -1472,6 +1480,7 @@ export function createAppStore(storage, deps = {}) {
       ...(nextLoved !== undefined ? { loved: nextLoved } : {}),
       ...(nextOwners && nextOwners.length > 0 ? { owners: nextOwners } : {}),
       ...(nextCoverUrl ? { coverUrl: nextCoverUrl } : {}),
+      ...(nextSummaryPitch ? { summaryPitch: nextSummaryPitch } : {}),
       ...(nextSynopsis ? { synopsis: nextSynopsis } : {}),
       ...(nextDescriptionHighlights && nextDescriptionHighlights.length > 0
         ? { descriptionHighlights: nextDescriptionHighlights }
@@ -6429,6 +6438,129 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
+   * Copies active (non-hidden) Curated Discovery Canon entries into Discovery
+   * (`collectionStatus: 'interested'`, tagged `'curated'` with `'curated'` provenance) as a starting point,
+   * never overwriting or duplicating owned, wishlisted, loaned, or discarded books.
+   *
+   * @param {import('../types/models.js').CanonBookEntry[]} [rawEntries]
+   * @param {{ force?: boolean, refreshCuratedSeeds?: boolean }} [options]
+   */
+  async function seedDiscoveryFromCanon(rawEntries, options = {}) {
+    if (state.settings?.discoverySettings?.useCuratedCanon === false && !options.force) {
+      return { seededCount: 0, updatedCount: 0 };
+    }
+
+    const entries = (Array.isArray(rawEntries) ? rawEntries : getEffectiveCanonEntries(state.settings)).filter(
+      (entry) => entry && !entry.hidden
+    );
+    if (entries.length === 0) {
+      return { seededCount: 0, updatedCount: 0 };
+    }
+
+    const normalizeKeyTitle = (/** @type {string} */ t) =>
+      String(t || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+    const normalizeKeyAuthor = (/** @type {string[]} */ authors) =>
+      String(authors?.[0] || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
+    /** @type {Map<string, import('../types/models.js').Book>} */
+    const byIsbn = new Map();
+    /** @type {Map<string, import('../types/models.js').Book>} */
+    const byCanonId = new Map();
+    /** @type {Map<string, import('../types/models.js').Book>} */
+    const byTitleAuthor = new Map();
+
+    for (const book of state.books) {
+      if (book.isbn13) byIsbn.set(book.isbn13, book);
+      if (book.isbn10) byIsbn.set(book.isbn10, book);
+      for (const src of book.sources || []) {
+        if (src?.provider === 'curated-canon' && src?.externalId) {
+          byCanonId.set(src.externalId, book);
+        }
+      }
+      const tk = normalizeKeyTitle(book.title);
+      const ak = normalizeKeyAuthor(book.authors);
+      if (tk && !byTitleAuthor.has(`${tk}|${ak}`)) byTitleAuthor.set(`${tk}|${ak}`, book);
+      if (tk && !byTitleAuthor.has(`${tk}|`)) byTitleAuthor.set(`${tk}|`, book);
+    }
+
+    const nowIso = new Date().toISOString();
+    /** @type {import('../types/models.js').Book[]} */
+    const newSeedBooks = [];
+    /** @type {Map<string, import('../types/models.js').Book>} */
+    const refreshedSeeds = new Map();
+
+    for (const entry of entries) {
+      const entryTk = normalizeKeyTitle(entry.title);
+      const entryAk = normalizeKeyAuthor(entry.authors);
+      const existingMatch =
+        byCanonId.get(entry.id) ||
+        (entry.isbn13 ? byIsbn.get(entry.isbn13) : undefined) ||
+        (entry.isbn10 ? byIsbn.get(entry.isbn10) : undefined) ||
+        (entryTk ? byTitleAuthor.get(`${entryTk}|${entryAk}`) || byTitleAuthor.get(`${entryTk}|`) : undefined);
+
+      if (existingMatch) {
+        const st = normalizeCollectionStatus(existingMatch.collectionStatus);
+        const isFromCanon = (existingMatch.sources || []).some((s) => s?.provider === 'curated-canon');
+        const isUntouchedSeed =
+          st === 'interested' &&
+          !existingMatch.discardedAt &&
+          (!existingMatch.discardedByProfileIds || existingMatch.discardedByProfileIds.length === 0);
+
+        if (isUntouchedSeed && (isFromCanon || options.refreshCuratedSeeds)) {
+          const rebuilt = canonEntryToBook(entry, {
+            collectionStatus: 'interested',
+            includeCuratedTag: true,
+            discoveredAt: existingMatch.discoveredAt || nowIso,
+            discoveryShelfKey: 'curated-canon',
+          });
+          refreshedSeeds.set(existingMatch.id, {
+            ...existingMatch,
+            ...(rebuilt.coverUrl ? { coverUrl: rebuilt.coverUrl } : {}),
+            ...(rebuilt.summaryPitch ? { summaryPitch: rebuilt.summaryPitch } : {}),
+            ...(rebuilt.synopsis ? { synopsis: rebuilt.synopsis } : {}),
+            tags: mergeStructuredBookTags(rebuilt.tags, existingMatch.tags, { maxTags: 16 }),
+          });
+        }
+        continue;
+      }
+
+      const seededBook = canonEntryToBook(entry, {
+        collectionStatus: 'interested',
+        includeCuratedTag: true,
+        discoveredAt: nowIso,
+        discoveryShelfKey: 'curated-canon',
+      });
+      newSeedBooks.push(seededBook);
+      if (seededBook.isbn13) byIsbn.set(seededBook.isbn13, seededBook);
+      if (seededBook.isbn10) byIsbn.set(seededBook.isbn10, seededBook);
+      byCanonId.set(entry.id, seededBook);
+      if (entryTk) byTitleAuthor.set(`${entryTk}|${entryAk}`, seededBook);
+    }
+
+    if (newSeedBooks.length === 0 && refreshedSeeds.size === 0) {
+      return { seededCount: 0, updatedCount: 0 };
+    }
+
+    const updatedBooks =
+      refreshedSeeds.size > 0
+        ? state.books.map((b) => refreshedSeeds.get(b.id) || b)
+        : state.books;
+
+    await commit({
+      ...state,
+      books: [...updatedBooks, ...newSeedBooks],
+    });
+    if (newSeedBooks.length > 0) {
+      scheduleVectorIndexing(newSeedBooks.slice(0, 30));
+    }
+    return { seededCount: newSeedBooks.length, updatedCount: refreshedSeeds.size };
+  }
+
+  /**
    * Adds household books into the active Curated Discovery Canon draft (stripping all private PII).
    * @param {string[]} bookIds
    * @param {Record<string, Partial<import('../types/models.js').CanonBookEntry>>} [overridesById]
@@ -6458,6 +6590,8 @@ export function createAppStore(storage, deps = {}) {
       },
     });
 
+    await seedDiscoveryFromCanon(merged);
+
     notify(
       addedCount > 0
         ? `Added ${addedCount} ${addedCount === 1 ? 'book' : 'books'} to Discovery Canon.`
@@ -6486,6 +6620,30 @@ export function createAppStore(storage, deps = {}) {
         canonSourceLabel: state.settings.discoverySettings?.canonSourceLabel || 'Local Studio Draft',
       },
     });
+  }
+
+  /**
+   * Toggles the `hidden` visibility flag on a single entry inside the Discovery Canon draft
+   * so entries remain tracked in `curated-canon.json` without appearing in Discovery or Librarian picks.
+   * @param {string} entryId
+   */
+  async function toggleDiscoveryCanonEntryHidden(entryId) {
+    if (!entryId) return null;
+    const currentEntries = getEffectiveCanonEntries(state.settings);
+    const target = currentEntries.find((entry) => entry.id === entryId);
+    if (!target) return null;
+    const nextHidden = !target.hidden;
+    await updateDiscoveryCanonEntry(entryId, { hidden: nextHidden });
+    if (!nextHidden) {
+      await seedDiscoveryFromCanon([{ ...target, hidden: false }]);
+    }
+    notify(
+      nextHidden
+        ? `Hid "${target.title}" from active recommendations (kept in canon file).`
+        : `Unhid "${target.title}" in active recommendations.`,
+      'info'
+    );
+    return { hidden: nextHidden };
   }
 
   /**
@@ -6527,16 +6685,19 @@ export function createAppStore(storage, deps = {}) {
         canonLastSyncedAt: new Date().toISOString(),
       },
     });
-    notify(`Loaded ${nextEntries.length} curated books (${sourceLabel}).`, 'success');
-    return { entries: nextEntries, name: parsed.name };
+    const seedRes = await seedDiscoveryFromCanon(nextEntries, { refreshCuratedSeeds: true });
+    const seedNote = seedRes.seededCount > 0 ? ` (${seedRes.seededCount} added to Discovery)` : '';
+    notify(`Loaded ${nextEntries.length} curated books (${sourceLabel})${seedNote}.`, 'success');
+    return { entries: nextEntries, name: parsed.name, seededCount: seedRes.seededCount };
   }
 
   /**
-   * Syncs curated canon recommendations directly from a GitHub Raw / repo blob / HTTPS JSON URL.
+   * Syncs curated canon recommendations directly from a GitHub Raw / repo blob / HTTPS JSON URL
+   * and seeds active entries into Discovery.
    * @param {string} rawUrl
-   * @param {{ merge?: boolean }} [options]
+   * @param {{ merge?: boolean, silent?: boolean }} [options]
    */
-  async function syncDiscoveryCanonFromUrl(rawUrl, { merge = false } = {}) {
+  async function syncDiscoveryCanonFromUrl(rawUrl, { merge = false, silent = false } = {}) {
     const fetched = await fetchRemoteCanon(rawUrl);
     const currentEntries = merge ? getEffectiveCanonEntries(state.settings) : [];
     const nextEntries = merge
@@ -6553,12 +6714,104 @@ export function createAppStore(storage, deps = {}) {
         canonEntries: nextEntries,
       },
     });
-    notify(`Synced ${nextEntries.length} curated books from ${fetched.displayLabel}.`, 'success');
+    const seedRes = await seedDiscoveryFromCanon(nextEntries, { refreshCuratedSeeds: true });
+    if (!silent) {
+      const seedNote = seedRes.seededCount > 0 ? ` · ${seedRes.seededCount} seeded into Discovery` : '';
+      notify(`Synced ${nextEntries.length} curated books from ${fetched.displayLabel}${seedNote}.`, 'success');
+    }
     return {
       ...fetched,
       entries: nextEntries,
       syncedAt: nowIso,
+      seededCount: seedRes.seededCount,
     };
+  }
+
+  /**
+   * Automatically checks for updates from the configured remote canon URL (or `/curated-canon.json`)
+   * on app startup and seeds active canon picks into Discovery without duplicating owned/discarded books.
+   */
+  async function syncDiscoveryCanonOnStartup() {
+    const ds = state.settings?.discoverySettings;
+    if (ds?.useCuratedCanon === false) return { skipped: true };
+
+    const targetUrl = (ds?.discoveryCanonUrl || '').trim() || './curated-canon.json';
+    try {
+      const fetched = await fetchRemoteCanon(targetUrl);
+      const existingJson = JSON.stringify(getEffectiveCanonEntries(state.settings));
+      const fetchedJson = JSON.stringify(fetched.entries);
+      const hasRemoteUrl = Boolean((ds?.discoveryCanonUrl || '').trim());
+
+      if (hasRemoteUrl && fetchedJson !== existingJson) {
+        await updateSettings({
+          discoverySettings: {
+            ...createDefaultDiscoverySettings(),
+            ...(ds || {}),
+            discoveryCanonUrl: fetched.normalizedUrl,
+            canonSourceLabel: fetched.displayLabel,
+            canonLastSyncedAt: new Date().toISOString(),
+            canonEntries: fetched.entries,
+          },
+        });
+      }
+      const entriesToSeed = hasRemoteUrl ? fetched.entries : getVisibleCanonEntries(state.settings);
+      const seedRes = await seedDiscoveryFromCanon(entriesToSeed);
+      return { skipped: false, fetchedCount: fetched.entries.length, seededCount: seedRes.seededCount };
+    } catch (_) {
+      // Offline or unavailable: fall back quietly to bundled / local draft entries for Discovery seeding
+      const seedRes = await seedDiscoveryFromCanon(getVisibleCanonEntries(state.settings));
+      return { skipped: false, offlineFallback: true, seededCount: seedRes.seededCount };
+    }
+  }
+
+  /**
+   * Publishes the current Curated Discovery Canon draft to the single `/public/curated-canon.json`
+   * file on the server and, when GitHub env credentials are configured on the server, commits to GitHub.
+   *
+   * @param {{ commitMessage?: string }} [options]
+   */
+  async function publishDiscoveryCanonToGitHub(options = {}) {
+    const entries = getEffectiveCanonEntries(state.settings);
+    if (entries.length === 0) {
+      throw new Error('Add at least one book before publishing to GitHub.');
+    }
+
+    const res = await fetch('/api/canon/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entries,
+        ...(options.commitMessage ? { commitMessage: options.commitMessage } : {}),
+      }),
+    });
+    const data = /** @type {Record<string, any>} */ (await res.json());
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.message || 'Unable to sync Discovery Canon.');
+    }
+
+    const nowIso = String(data.updatedAt || new Date().toISOString());
+    const ds = state.settings?.discoverySettings;
+    const nextUrl = ds?.discoveryCanonUrl || (typeof data.rawUrl === 'string' ? data.rawUrl : '');
+    const nextLabel = data.githubUpdated && data.repoSlug
+      ? `GitHub · ${data.repoSlug}`
+      : ds?.canonSourceLabel || 'Local public/curated-canon.json';
+
+    await updateSettings({
+      discoverySettings: {
+        ...createDefaultDiscoverySettings(),
+        ...(ds || {}),
+        canonEntries: entries,
+        canonSourceLabel: nextLabel,
+        canonLastSyncedAt: nowIso,
+        ...(nextUrl ? { discoveryCanonUrl: nextUrl } : {}),
+      },
+    });
+    await seedDiscoveryFromCanon(entries, { refreshCuratedSeeds: true });
+    notify(
+      String(data.message || `Synced ${entries.length} canon books.`),
+      'success'
+    );
+    return data;
   }
 
   /**
@@ -6575,6 +6828,7 @@ export function createAppStore(storage, deps = {}) {
         canonEntries: undefined,
       },
     });
+    await seedDiscoveryFromCanon([...DEFAULT_CURATED_CANON_ENTRIES], { refreshCuratedSeeds: true });
     notify(`Reset to bundled starter canon (${DEFAULT_CURATED_CANON_ENTRIES.length} books).`, 'info');
   }
 
@@ -6697,9 +6951,13 @@ export function createAppStore(storage, deps = {}) {
     markLibrarianProposalApplied,
     addBooksToDiscoveryCanon,
     updateDiscoveryCanonEntry,
+    toggleDiscoveryCanonEntryHidden,
     removeDiscoveryCanonEntry,
     importDiscoveryCanonJson,
     syncDiscoveryCanonFromUrl,
+    syncDiscoveryCanonOnStartup,
+    seedDiscoveryFromCanon,
+    publishDiscoveryCanonToGitHub,
     resetDiscoveryCanonToDefault,
     importBackupJson,
     resetToSeedData,

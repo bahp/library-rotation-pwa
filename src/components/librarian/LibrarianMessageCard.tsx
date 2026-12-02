@@ -38,6 +38,7 @@ interface LibrarianMessageCardProps {
     targetAction: string;
   }) => void;
   onSendFollowUp: (prompt: string, intentOverride?: string) => void;
+  onChatAboutBook?: (pick: LibrarianBookPick) => void;
 }
 
 function toPseudoBook(pick: LibrarianBookPick, existing?: Book): Book {
@@ -77,6 +78,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   onNavigateRoute,
   onSelectDisambiguationOption,
   onSendFollowUp,
+  onChatAboutBook,
 }) => {
   const [expandedWhyKeys, setExpandedWhyKeys] = useState<Record<string, boolean>>({});
   const [addedWishlistKeys, setAddedWishlistKeys] = useState<Record<string, boolean>>({});
@@ -216,6 +218,17 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
           )}
 
           <div className="flex items-center gap-0.5">
+            {onChatAboutBook && (
+              <button
+                type="button"
+                title="Chat about this book"
+                aria-label={`Chat about ${pick.title}`}
+                onClick={() => onChatAboutBook(pick)}
+                className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+              >
+                <Icon name="messageCircle" className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               aria-label={`Like ${pick.title}`}
@@ -489,33 +502,57 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                 const existing = step.book.bookId ? booksById.get(step.book.bookId) : undefined;
                 const pseudo = toPseudoBook(step.book, existing);
                 return (
-                  <button
+                  <div
                     key={step.stepNumber}
-                    type="button"
-                    onClick={() =>
-                      existing ? onInspectBook(existing.id) : onInspectCandidate(step.book)
-                    }
-                    className="w-full py-2.5 first:pt-0 last:pb-0 flex items-center gap-3 text-left hover:bg-surface-subtle/60 rounded-lg px-1 transition-colors cursor-pointer"
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-center gap-2 hover:bg-surface-subtle/40 rounded-lg px-1 transition-colors"
                   >
-                    <span className="text-xs font-mono-tabular font-semibold text-primary w-6 shrink-0">
-                      0{step.stepNumber}
-                    </span>
-                    <BookCover
-                      book={pseudo}
-                      size="xs"
-                      aspectRatio={coverAspectRatio}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                        {step.label}
-                      </p>
-                      <p className="font-display text-sm font-semibold text-ink truncate">
-                        {step.book.title}
-                      </p>
-                      <p className="text-xs text-ink-secondary line-clamp-1">{step.why}</p>
-                    </div>
-                    <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        existing ? onInspectBook(existing.id) : onInspectCandidate(step.book)
+                      }
+                      className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
+                    >
+                      <span className="text-xs font-mono-tabular font-semibold text-primary w-6 shrink-0">
+                        0{step.stepNumber}
+                      </span>
+                      <BookCover
+                        book={pseudo}
+                        size="xs"
+                        aspectRatio={coverAspectRatio}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                          {step.label}
+                        </p>
+                        <p className="font-display text-sm font-semibold text-ink truncate">
+                          {step.book.title}
+                        </p>
+                        <p className="text-xs text-ink-secondary line-clamp-1">{step.why}</p>
+                      </div>
+                    </button>
+                    {onChatAboutBook && (
+                      <button
+                        type="button"
+                        title="Chat about this book"
+                        aria-label={`Chat about ${step.book.title}`}
+                        onClick={() => onChatAboutBook(step.book)}
+                        className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Icon name="messageCircle" className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Open details for ${step.book.title}`}
+                      onClick={() =>
+                        existing ? onInspectBook(existing.id) : onInspectCandidate(step.book)
+                      }
+                      className="min-h-[34px] min-w-[28px] flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer shrink-0"
+                    >
+                      <Icon name="chevronRight" className="w-4 h-4" />
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -530,24 +567,36 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                 const existing = pick.bookId ? booksById.get(pick.bookId) : undefined;
                 const pseudo = toPseudoBook(pick, existing);
                 return (
-                  <button
-                    key={pick.key}
-                    type="button"
-                    onClick={() =>
-                      existing ? onInspectBook(existing.id) : onInspectCandidate(pick)
-                    }
-                    className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer group"
-                  >
-                    <BookCover book={pseudo} size="xs" aspectRatio={coverAspectRatio} />
-                    <div className="min-w-0">
-                      <p className="font-display text-xs font-semibold text-ink line-clamp-2 group-hover:text-primary">
-                        {pick.title}
-                      </p>
-                      <p className="text-[10px] text-ink-secondary truncate">
-                        {pick.authors[0]}
-                      </p>
-                    </div>
-                  </button>
+                  <div key={pick.key} className="flex items-start justify-between gap-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        existing ? onInspectBook(existing.id) : onInspectCandidate(pick)
+                      }
+                      className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer group"
+                    >
+                      <BookCover book={pseudo} size="xs" aspectRatio={coverAspectRatio} />
+                      <div className="min-w-0">
+                        <p className="font-display text-xs font-semibold text-ink line-clamp-2 group-hover:text-primary">
+                          {pick.title}
+                        </p>
+                        <p className="text-[10px] text-ink-secondary truncate">
+                          {pick.authors[0]}
+                        </p>
+                      </div>
+                    </button>
+                    {onChatAboutBook && (
+                      <button
+                        type="button"
+                        title="Chat about this book"
+                        aria-label={`Chat about ${pick.title}`}
+                        onClick={() => onChatAboutBook(pick)}
+                        className="min-h-[28px] min-w-[28px] rounded-lg flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Icon name="messageCircle" className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

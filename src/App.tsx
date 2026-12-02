@@ -30,6 +30,8 @@ const AppContent: React.FC = () => {
     needsOnboarding,
     inspectedBookId,
     setInspectedBookId,
+    inspectedCanonId,
+    setInspectedCanonId,
     isProfileFormOpen,
     setIsProfileFormOpen,
     editingProfileId,
@@ -78,7 +80,11 @@ const AppContent: React.FC = () => {
         <Toast />
         <BookInspectorModal
           bookId={inspectedBookId}
-          onClose={() => setInspectedBookId(null)}
+          canonEntryId={inspectedCanonId}
+          onClose={() => {
+            setInspectedBookId(null);
+            setInspectedCanonId(null);
+          }}
           onOpenCoverStudio={() => setIsCoverStudioOpen(true)}
         />
         <CoverStudioModal
@@ -102,7 +108,11 @@ const AppContent: React.FC = () => {
       {/* Global Book Inspector Modal */}
       <BookInspectorModal
         bookId={inspectedBookId}
-        onClose={() => setInspectedBookId(null)}
+        canonEntryId={inspectedCanonId}
+        onClose={() => {
+          setInspectedBookId(null);
+          setInspectedCanonId(null);
+        }}
         onOpenCoverStudio={() => setIsCoverStudioOpen(true)}
       />
 

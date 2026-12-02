@@ -7,11 +7,16 @@ import { AVATAR_TONES } from '../../config/index.js';
 import { extractCoverPaletteFromUrl } from '../../features/catalog/cover-color-extractor.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
 import {
+  bookToCanonEntry,
+  getEffectiveCanonEntries,
+} from '../../features/catalog/canon-engine.js';
+import {
   computeOwnerInitials,
   formatBookAgeLabel,
   formatBookBinding,
   formatBookCondition,
   formatCollectionStatus,
+  getBookSummaryPitch,
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
@@ -210,6 +215,46 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
 
   const primaryAuthor = candidate.authors[0] || 'Unknown Author';
   const candidateAgeLabel = formatBookAgeLabel(candidate.ageMin, candidate.ageMax);
+  const summaryPitch =
+    getBookSummaryPitch(candidate) ||
+    (existingBook ? getBookSummaryPitch(existingBook) : '');
+
+  const showCanonQuickAction = Boolean(
+    state.settings.devModeUnlocked || (import.meta as any).env?.DEV
+  );
+  const matchedCanonEntry = showCanonQuickAction
+    ? getEffectiveCanonEntries(state.settings).find(
+        (e) =>
+          (candidate.isbn13 && e.isbn13 === candidate.isbn13) ||
+          e.title.trim().toLowerCase() === candidate.title.trim().toLowerCase()
+      ) || null
+    : null;
+
+  const handleToggleCanon = async () => {
+    if (matchedCanonEntry) {
+      await store.removeDiscoveryCanonEntry(matchedCanonEntry.id);
+      return;
+    }
+    const sourceEntry = bookToCanonEntry(existingBook || candidate);
+    if (!sourceEntry) return;
+    const currentEntries = getEffectiveCanonEntries(state.settings);
+    const nextEntries = [sourceEntry, ...currentEntries];
+    await store.updateSettings({
+      discoverySettings: {
+        candidatePoolSize: state.settings.discoverySettings?.candidatePoolSize ?? 60,
+        embeddingEngine: state.settings.discoverySettings?.embeddingEngine ?? 'gemini-with-fallback',
+        useFlashQueryExpansion: state.settings.discoverySettings?.useFlashQueryExpansion ?? true,
+        autoSaveQueriedAsSuggestions: state.settings.discoverySettings?.autoSaveQueriedAsSuggestions ?? true,
+        recencyPreference: state.settings.discoverySettings?.recencyPreference ?? 'balanced',
+        pinnedShelfKeys: state.settings.discoverySettings?.pinnedShelfKeys ?? [],
+        disabledShelfKeys: state.settings.discoverySettings?.disabledShelfKeys ?? [],
+        ...(state.settings.discoverySettings || {}),
+        canonEntries: nextEntries,
+      },
+    });
+    await store.seedDiscoveryFromCanon(nextEntries);
+    store.notify(`Added "${candidate.title}" to Discovery Canon.`, 'success');
+  };
 
   return (
     <div
@@ -309,6 +354,12 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                 </p>
               )}
 
+              {summaryPitch && (
+                <p className="text-xs text-ink-secondary line-clamp-2 mt-1.5 leading-snug">
+                  {summaryPitch}
+                </p>
+              )}
+
               {candidate.sources && candidate.sources.length > 0 && (
                 <div className="mt-2">
                   <ProviderAttribution sources={candidate.sources} />
@@ -326,6 +377,24 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
               <span className="text-[9px] font-semibold uppercase tracking-wider">Details</span>
             </span>
           </button>
+
+          {showCanonQuickAction && (
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                data-action="found-book-toggle-canon"
+                onClick={() => void handleToggleCanon()}
+                className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  matchedCanonEntry
+                    ? 'bg-primary/12 border-primary/40 text-primary'
+                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
+                }`}
+              >
+                <Icon name={matchedCanonEntry ? 'check' : 'plus'} className="w-3.5 h-3.5" />
+                <span>{matchedCanonEntry ? 'In Discovery Canon' : 'Add to Discovery Canon'}</span>
+              </button>
+            </div>
+          )}
 
           {existingBook ? (
             <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-3">

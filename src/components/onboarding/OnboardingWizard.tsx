@@ -1856,8 +1856,8 @@ export const OnboardingWizard: React.FC = () => {
                                               : 'bg-surface border-edge'
                                         }`}
                                       >
-                                        <div className="w-10 h-12 rounded-md overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
-                                          <BookCover book={book} size="xs" aspectRatio="portrait" />
+                                        <div className="w-11 aspect-[3/4] rounded-md overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
+                                          <BookCover book={book} size="grid" aspectRatio="portrait" noShadow className="w-full h-full" />
                                         </div>
                                         <div className="min-w-0 flex-1">
                                           <p className="text-xs font-semibold text-ink leading-tight line-clamp-1">

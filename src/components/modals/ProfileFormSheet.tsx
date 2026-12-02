@@ -433,8 +433,8 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
                         : 'bg-surface-subtle/40 border-edge'
                   }`}
                 >
-                  <div className="w-9 h-11 rounded overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
-                    <BookCover book={book} size="xs" aspectRatio="portrait" />
+                  <div className="w-10 aspect-[3/4] rounded overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
+                    <BookCover book={book} size="grid" aspectRatio="portrait" noShadow className="w-full h-full" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-ink leading-tight line-clamp-1">

@@ -8,6 +8,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import {
   formatBookSeriesLabel,
   getBookSeriesName,
+  getBookSummaryPitch,
   getBookSynopsis,
   normalizeCollectionStatus,
 } from '../../types/models.js';
@@ -224,11 +225,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
 
               {/* Book Card */}
               <div className="rounded-2xl bg-surface-subtle/80 border border-edge/80 p-4 flex flex-col items-center text-center space-y-3">
-                <div className="w-28 sm:w-32 aspect-2/3 shadow-cover rounded-lg overflow-hidden shrink-0">
+                <div className="w-36 sm:w-44 aspect-[3/4] shadow-cover rounded-xl overflow-hidden shrink-0 bg-surface">
                   <BookCover
                     book={currentBook}
-                    size="md"
+                    size="grid"
                     aspectRatio="portrait"
+                    noShadow
+                    className="w-full h-full"
                   />
                 </div>
 
@@ -271,9 +274,9 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                     </div>
                   )}
 
-                  {getBookSynopsis(currentBook) && (
+                  {(getBookSummaryPitch(currentBook) || getBookSynopsis(currentBook)) && (
                     <p className="pt-1.5 text-[11px] text-ink-secondary leading-relaxed line-clamp-3">
-                      {getBookSynopsis(currentBook)}
+                      {getBookSummaryPitch(currentBook) || getBookSynopsis(currentBook)}
                     </p>
                   )}
                 </div>

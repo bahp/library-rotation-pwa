@@ -45,6 +45,12 @@ const TAG_SOURCE_META: Record<
     badgeTitle: 'On-demand Gemini AI enrichment (cached)',
     badgeClass: 'bg-accent/15 border-accent/30 text-accent',
   },
+  curated: {
+    icon: 'bookmark',
+    label: 'Curated',
+    badgeTitle: 'Curated in Discovery Canon',
+    badgeClass: 'bg-primary/12 border-primary/35 text-primary',
+  },
   manual: {
     icon: 'edit',
     label: 'Manual',
@@ -59,6 +65,7 @@ const SOURCE_LEGEND_ORDER: BookTagSource[] = [
   'wikipedia',
   'wikidata',
   'gemini',
+  'curated',
   'manual',
 ];
 

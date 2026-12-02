@@ -26,6 +26,10 @@ import {
   executeLlmQuery,
   generateImageWithGemini,
 } from './src/server/llm-service.js';
+import {
+  getCanonPublisherStatus,
+  publishCuratedCanon,
+} from './src/server/canon-publisher.js';
 
 // Dev server must run strictly on port 3000 in the AI Studio environment.
 const PORT = 3000;
@@ -167,6 +171,29 @@ async function startServer() {
     res.setHeader('Content-Type', result.contentType);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.status(200).send(Buffer.from(result.buffer));
+  });
+
+  // Curated Discovery Canon GitHub publisher status (NEVER returns token)
+  app.get('/api/canon/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(getCanonPublisherStatus());
+  });
+
+  // Publish Curated Discovery Canon locally and optionally push to GitHub Contents API
+  app.post('/api/canon/publish', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      const result = await publishCuratedCanon(payload);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(result.status === 400 ? 400 : 200).json(result);
+    } catch (err: unknown) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({
+        ok: false,
+        error: 'INTERNAL_ERROR',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
   });
 
   const isProd = process.env.NODE_ENV === 'production';

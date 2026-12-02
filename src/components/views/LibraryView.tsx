@@ -37,8 +37,10 @@ import {
 } from '../../types/models.js';
 import {
   AVATAR_TONES,
+  createDefaultDiscoverySettings,
   resolveBookCardDisplayConfig,
 } from '../../config/index.js';
+import { getEffectiveCanonEntries } from '../../features/catalog/canon-engine.js';
 import { computeBookUsageSummary } from '../../features/rotations/usage-insights.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
 import {
@@ -69,6 +71,7 @@ export const LibraryView: React.FC = () => {
     setInspectedBookId,
     setIsSearchOpen,
     openManualAddModal,
+    navigate,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState(
@@ -109,6 +112,32 @@ export const LibraryView: React.FC = () => {
   const handleSearchChange = (next: string) => {
     setSearchQuery(next);
     setGlobalSearchQuery(next);
+  };
+
+  const showCanonModeToggle = Boolean(
+    state.settings.devModeUnlocked || (import.meta as any).env?.DEV
+  );
+  const isCanonMode = Boolean(
+    showCanonModeToggle && state.settings?.discoverySettings?.canonCurationMode
+  );
+
+  const canonMatchLookup = useMemo(() => {
+    const byIsbn = new Map<string, string>();
+    const byTitle = new Map<string, string>();
+    if (!showCanonModeToggle) return { byIsbn, byTitle };
+    for (const entry of getEffectiveCanonEntries(state.settings)) {
+      if (entry.isbn13) byIsbn.set(entry.isbn13, entry.id);
+      const t = entry.title.trim().toLowerCase();
+      if (t) byTitle.set(t, entry.id);
+    }
+    return { byIsbn, byTitle };
+  }, [showCanonModeToggle, state.settings]);
+
+  const findMatchedCanonId = (book: { isbn13?: string; title: string }) => {
+    if (book.isbn13 && canonMatchLookup.byIsbn.has(book.isbn13)) {
+      return canonMatchLookup.byIsbn.get(book.isbn13) || null;
+    }
+    return canonMatchLookup.byTitle.get(book.title.trim().toLowerCase()) || null;
   };
 
   const libraryCardConfig = resolveBookCardDisplayConfig(state.settings, 'library');
@@ -1013,6 +1042,31 @@ export const LibraryView: React.FC = () => {
                 <span>Quick Mark</span>
               </button>
 
+              {showCanonModeToggle && (
+                <button
+                  type="button"
+                  data-action="toggle-canon-curation-mode"
+                  aria-pressed={isCanonMode ? 'true' : 'false'}
+                  onClick={() =>
+                    void store.updateSettings({
+                      discoverySettings: {
+                        ...createDefaultDiscoverySettings(),
+                        ...(state.settings.discoverySettings || {}),
+                        canonCurationMode: !isCanonMode,
+                      },
+                    })
+                  }
+                  className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isCanonMode
+                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
+                  }`}
+                >
+                  <Icon name="bookmark" className="w-3.5 h-3.5" />
+                  <span>Canon Mode</span>
+                </button>
+              )}
+
               {/* Unified Multi-Select Book Type & Interactive Slide-Up Trigger Pill */}
               <button
                 type="button"
@@ -1346,6 +1400,41 @@ export const LibraryView: React.FC = () => {
               </div>
             )}
 
+            {isCanonMode && (
+              <div
+                data-canon-mode-banner="true"
+                className="mb-3 rounded-xl bg-primary/8 border border-primary/25 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <span className="text-ink">
+                  <strong>Canon Mode active</strong> — tap <strong>+ Canon</strong> on any book to add or remove it from your Discovery Canon.
+                </span>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigate('settings', { section: 'discovery' })}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Open Canon Studio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void store.updateSettings({
+                        discoverySettings: {
+                          ...createDefaultDiscoverySettings(),
+                          ...(state.settings.discoverySettings || {}),
+                          canonCurationMode: false,
+                        },
+                      })
+                    }
+                    className="text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+
             {catalogFilter === 'interested' && (
               <div className="mb-3 rounded-xl bg-surface-subtle border border-edge px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-ink-secondary">
@@ -1380,6 +1469,7 @@ export const LibraryView: React.FC = () => {
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
+                    const matchedCanonId = isCanonMode ? findMatchedCanonId(book) : null;
                     return (
                       <BookCoverCard
                         key={book.id}
@@ -1400,7 +1490,29 @@ export const LibraryView: React.FC = () => {
                         hideBookCoverInternalBadges
                         onInspect={(b) => setInspectedBookId(b.id)}
                         listTrailingAction={
-                          isDiscarded ? (
+                          isCanonMode ? (
+                            <button
+                              type="button"
+                              data-action="canon-card-toggle"
+                              aria-pressed={Boolean(matchedCanonId)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (matchedCanonId) {
+                                  void store.removeDiscoveryCanonEntry(matchedCanonId);
+                                } else {
+                                  void store.addBooksToDiscoveryCanon([book.id]);
+                                }
+                              }}
+                              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
+                                matchedCanonId
+                                  ? 'bg-primary text-primary-fg border-primary'
+                                  : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
+                              }`}
+                            >
+                              <Icon name={matchedCanonId ? 'check' : 'plus'} className="w-3.5 h-3.5" />
+                              <span>{matchedCanonId ? 'In Canon' : 'Canon'}</span>
+                            </button>
+                          ) : isDiscarded ? (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1570,8 +1682,45 @@ export const LibraryView: React.FC = () => {
                         </span>
                       </button>
                     ) : undefined;
-                    const bottomRightAction =
-                      isSuggestion && !isDiscarded ? (
+                    const matchedCanonId = isCanonMode ? findMatchedCanonId(book) : null;
+                    const bottomRightAction = isCanonMode ? (
+                      <button
+                        type="button"
+                        data-action="canon-card-toggle"
+                        aria-pressed={Boolean(matchedCanonId)}
+                        aria-label={
+                          matchedCanonId
+                            ? `Remove ${book.title} from Discovery Canon`
+                            : `Add ${book.title} to Discovery Canon`
+                        }
+                        title={matchedCanonId ? 'In Discovery Canon (tap to remove)' : 'Add to Discovery Canon'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (matchedCanonId) {
+                            void store.removeDiscoveryCanonEntry(matchedCanonId);
+                          } else {
+                            void store.addBooksToDiscoveryCanon([book.id]);
+                          }
+                        }}
+                        className="absolute bottom-1 right-1 z-30 min-h-[32px] px-2 py-0.5 rounded-full border shadow-sm text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        style={
+                          matchedCanonId
+                            ? {
+                                backgroundColor: 'var(--primary)',
+                                color: 'var(--primary-foreground)',
+                                borderColor: 'var(--primary)',
+                              }
+                            : {
+                                backgroundColor: 'var(--surface)',
+                                color: 'var(--foreground)',
+                                borderColor: 'var(--border)',
+                              }
+                        }
+                      >
+                        <Icon name={matchedCanonId ? 'check' : 'plus'} className="w-3 h-3" />
+                        <span>{matchedCanonId ? 'Canon' : 'Canon'}</span>
+                      </button>
+                    ) : isSuggestion && !isDiscarded ? (
                         <button
                           type="button"
                           onClick={(e) => {

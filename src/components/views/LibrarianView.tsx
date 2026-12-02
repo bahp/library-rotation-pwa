@@ -23,7 +23,11 @@ import {
 } from '../../features/llm/llm-client.js';
 import {
   createId,
+  getBookSeriesName,
+  getBookSummaryPitch,
+  getBookSynopsis,
   getBookTagSlugs,
+  getEffectiveProfileAge,
   normalizeBookTags,
   normalizeCollectionStatus,
 } from '../../types/models.js';
@@ -31,6 +35,7 @@ import type {
   Book,
   LibrarianBookPick,
   LibrarianConversation,
+  LibrarianFocusedBook,
   LibrarianMessage,
   LibrarianProgressStep,
 } from '../../types/models.js';
@@ -349,6 +354,59 @@ function pickToCandidate(pick: LibrarianBookPick): BookCandidate {
   };
 }
 
+function pickToFocusedBook(
+  pick: LibrarianBookPick,
+  existing?: Book
+): LibrarianFocusedBook {
+  const source = existing || pick;
+  const pitch = existing
+    ? getBookSummaryPitch(existing)
+    : pick.candidate
+      ? getBookSummaryPitch(pick.candidate)
+      : '';
+  const synopsis = existing
+    ? getBookSynopsis(existing)
+    : pick.candidate
+      ? getBookSynopsis(pick.candidate)
+      : '';
+  return {
+    key: pick.key,
+    ...(existing?.id || pick.bookId ? { bookId: existing?.id || pick.bookId } : {}),
+    title: source.title || pick.title,
+    authors:
+      Array.isArray(source.authors) && source.authors.length > 0
+        ? source.authors
+        : ['Unknown Author'],
+    ...(source.coverUrl ? { coverUrl: source.coverUrl } : {}),
+    ...(existing?.isbn13 || pick.candidate?.isbn13
+      ? { isbn13: existing?.isbn13 || pick.candidate?.isbn13 }
+      : {}),
+    ...(typeof source.ageMin === 'number' ? { ageMin: source.ageMin } : {}),
+    ...(typeof source.ageMax === 'number' ? { ageMax: source.ageMax } : {}),
+    ...(source.readingStage ? { readingStage: source.readingStage } : {}),
+    ...(source.format ? { format: source.format } : {}),
+    tags: existing ? getBookTagSlugs(existing) : pick.tags || [],
+    ...(getBookSeriesName(existing || pick)
+      ? { seriesName: getBookSeriesName(existing || pick) }
+      : {}),
+    ...(pitch ? { summaryPitch: pitch } : {}),
+    ...(synopsis ? { synopsis } : {}),
+    ...(typeof source.publishedYear === 'number' ? { publishedYear: source.publishedYear } : {}),
+    ...(typeof source.pageCount === 'number' ? { pageCount: source.pageCount } : {}),
+    ...(typeof existing?.averageRating === 'number'
+      ? { averageRating: existing.averageRating }
+      : typeof pick.candidate?.averageRating === 'number'
+        ? { averageRating: pick.candidate.averageRating }
+        : {}),
+    ...(typeof existing?.ratingsCount === 'number'
+      ? { ratingsCount: existing.ratingsCount }
+      : typeof pick.candidate?.ratingsCount === 'number'
+        ? { ratingsCount: pick.candidate.ratingsCount }
+        : {}),
+    matchSource: pick.matchSource,
+  };
+}
+
 export const LibrarianView: React.FC = () => {
   const {
     state,
@@ -384,6 +442,7 @@ export const LibrarianView: React.FC = () => {
   const [activeSubmenu, setActiveSubmenu] = useState<PrimarySectionKey>('discover');
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [draftMessages, setDraftMessages] = useState<LibrarianMessage[]>([]);
+  const [focusedBook, setFocusedBook] = useState<LibrarianFocusedBook | null>(null);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [thinkingSteps, setThinkingSteps] = useState<LibrarianProgressStep[]>([]);
@@ -434,6 +493,9 @@ export const LibrarianView: React.FC = () => {
   useEffect(() => {
     if (activeConversation && draftMessages.length === 0) {
       setDraftMessages(activeConversation.messages);
+      if (activeConversation.focusedBook) {
+        setFocusedBook(activeConversation.focusedBook);
+      }
     }
   }, [activeConversation, draftMessages.length]);
 
@@ -443,6 +505,7 @@ export const LibrarianView: React.FC = () => {
   useEffect(() => {
     setActiveConversationId(null);
     setDraftMessages([]);
+    setFocusedBook(null);
     setMode('landing');
     setPickerMode('none');
     setCompareSelection([]);
@@ -498,6 +561,18 @@ export const LibrarianView: React.FC = () => {
 
   // Contextual follow-up suggestion chips above bottom composer
   const contextualSuggestions = useMemo(() => {
+    if (focusedBook) {
+      const readerAgeNum = activeProfile ? getEffectiveProfileAge(activeProfile) : null;
+      const ageFitPrompt = activeProfile
+        ? `Will my ${readerAgeNum}yo (${activeProfile.name}) like "${focusedBook.title}"?`
+        : `Will a 2–4 year old like "${focusedBook.title}"?`;
+      return [
+        'What is it about?',
+        'Provide me some reviews?',
+        ageFitPrompt,
+        'Find books like this',
+      ];
+    }
     if (mode === 'chat' && messages.length > 0) {
       const lastBunko = [...messages].reverse().find((m) => m.role === 'bunko');
       if (lastBunko?.followUpSuggestions && lastBunko.followUpSuggestions.length > 0) {
@@ -514,19 +589,27 @@ export const LibrarianView: React.FC = () => {
       'Unexpected pairing',
       'Find missing series books',
     ];
-  }, [mode, messages, activeSubmenu]);
+  }, [focusedBook, activeProfile, mode, messages, activeSubmenu]);
 
   const executeTurn = async (params: {
     userText: string;
     intentOverride?: string;
     categoryHint?: string;
     seedBookId?: string;
+    focusedBookOverride?: LibrarianFocusedBook | null;
     compareBookIds?: [string, string];
     topicHint?: string;
     startFreshThread?: boolean;
   }) => {
     const cleanPrompt = params.userText.trim();
     if (!cleanPrompt && !params.intentOverride) return;
+
+    const effectiveFocusedBook =
+      params.focusedBookOverride !== undefined
+        ? params.focusedBookOverride
+        : params.startFreshThread
+          ? null
+          : focusedBook;
 
     const nowIso = new Date().toISOString();
     const convId =
@@ -546,6 +629,9 @@ export const LibrarianView: React.FC = () => {
     const baseMessages = params.startFreshThread ? [] : messages;
     const optimisticMessages = [...baseMessages, userMsg];
 
+    if (params.startFreshThread && params.focusedBookOverride === undefined) {
+      setFocusedBook(null);
+    }
     setMode('chat');
     setPickerMode('none');
     setCompareSelection([]);
@@ -555,7 +641,9 @@ export const LibrarianView: React.FC = () => {
     setThinkingSteps([
       {
         phase: 'shelf',
-        label: 'Scanning household shelves…',
+        label: effectiveFocusedBook
+          ? `Checking details for "${effectiveFocusedBook.title}"…`
+          : 'Scanning household shelves…',
         sourceKind: 'local',
       },
     ]);
@@ -567,6 +655,7 @@ export const LibrarianView: React.FC = () => {
         intentOverride: params.intentOverride,
         categoryHint: params.categoryHint,
         seedBookId: params.seedBookId,
+        focusedBook: effectiveFocusedBook,
         compareBookIds: params.compareBookIds,
         topicHint: params.topicHint,
         books: state.books,
@@ -594,13 +683,16 @@ export const LibrarianView: React.FC = () => {
       const existingTitle =
         !params.startFreshThread && activeConversation?.title
           ? activeConversation.title
-          : cleanPrompt.slice(0, 46);
+          : effectiveFocusedBook
+            ? `About "${effectiveFocusedBook.title}"`.slice(0, 46)
+            : cleanPrompt.slice(0, 46);
 
       const conversationPayload: LibrarianConversation = {
         id: convId,
         profileId,
         title: existingTitle,
         category: params.categoryHint || reply.category,
+        focusedBook: effectiveFocusedBook || null,
         messages: finalMessages,
         createdAt: activeConversation?.createdAt || nowIso,
         updatedAt: new Date().toISOString(),
@@ -773,9 +865,19 @@ export const LibrarianView: React.FC = () => {
   const handleStartNewChat = () => {
     setActiveConversationId(null);
     setDraftMessages([]);
+    setFocusedBook(null);
     setPickerMode('none');
     setCompareSelection([]);
     setMode('landing');
+  };
+
+  const handleChatAboutBook = (pick: LibrarianBookPick) => {
+    const existing = pick.bookId ? booksById.get(pick.bookId) : undefined;
+    const nextFocused = pickToFocusedBook(pick, existing);
+    setFocusedBook(nextFocused);
+    setMode('chat');
+    setIsAttachmentMenuOpen(false);
+    setTimeout(() => inputRef.current?.focus(), 60);
   };
 
   const handleSelectDisambiguation = (option: {
@@ -1261,6 +1363,7 @@ export const LibrarianView: React.FC = () => {
                     onSendFollowUp={(prompt, intentOverride) =>
                       void executeTurn({ userText: prompt, intentOverride })
                     }
+                    onChatAboutBook={handleChatAboutBook}
                   />
                 ))}
 
@@ -1334,6 +1437,33 @@ export const LibrarianView: React.FC = () => {
 
           {/* Sticky Bottom Composer + Side-to-Side Contextual Suggestions */}
           <div className="shrink-0 pt-2 border-t border-edge-subtle/70 bg-transparent space-y-2">
+            {/* Focused Book Q&A Context Pill Bar */}
+            {focusedBook && (
+              <div
+                data-librarian-focused-book={focusedBook.title}
+                className="flex items-center justify-between gap-2 rounded-xl bg-primary/8 border border-primary/25 px-3 py-1.5"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Icon name="messageCircle" className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <p className="text-xs text-ink truncate">
+                    Asking about <span className="font-semibold">{focusedBook.title}</span>
+                    {focusedBook.authors?.[0] ? (
+                      <span className="text-ink-secondary"> · {focusedBook.authors[0]}</span>
+                    ) : null}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFocusedBook(null)}
+                  aria-label="Clear focused book"
+                  title="Return to general library chat"
+                  className="min-h-[26px] min-w-[26px] rounded-lg text-ink-muted hover:text-ink hover:bg-surface/60 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Icon name="close" className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Single-line contextual suggestion buttons reaching side to side */}
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 px-0.5">
               {contextualSuggestions.map((label) => (
@@ -1422,7 +1552,11 @@ export const LibrarianView: React.FC = () => {
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   placeholder={
-                    mode === 'chat' ? 'Ask another question...' : 'Ask Bunko anything...'
+                    focusedBook
+                      ? `Ask about "${focusedBook.title}"…`
+                      : mode === 'chat'
+                        ? 'Ask another question...'
+                        : 'Ask Bunko anything...'
                   }
                   aria-label="Ask Bunko anything"
                   className="flex-1 min-w-0 min-h-[40px] bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
@@ -1618,6 +1752,7 @@ export const LibrarianView: React.FC = () => {
         onSelectConversation={(conv) => {
           setActiveConversationId(conv.id);
           setDraftMessages(conv.messages);
+          setFocusedBook(conv.focusedBook || null);
           setMode('chat');
         }}
         onDeleteConversation={(id) => {

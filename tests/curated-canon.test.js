@@ -18,14 +18,22 @@ import {
   canonEntryToCandidate,
   fetchRemoteCanon,
   getEffectiveCanonEntries,
+  getVisibleCanonEntries,
   isCanonEntryInHousehold,
   normalizeGitHubCanonUrl,
   parseCanonJsonPayload,
   rankCanonCandidatesForProfile,
+  resolveCanonCoverUrl,
   serializeCanonJson,
 } from '../src/features/catalog/canon-engine.js';
 import { DEFAULT_CURATED_CANON_ENTRIES } from '../src/data/curated-canon.js';
 import { runLibrarianTurn } from '../src/features/librarian/librarian-engine.js';
+import {
+  deriveSummaryPitch,
+  getBookSummaryPitch,
+  normalizeBookTags,
+  resolveBookTagSource,
+} from '../src/types/models.js';
 import { createStorageAdapter, migrateState } from '../src/core/storage.js';
 import { createAppStore } from '../src/core/store.js';
 
@@ -358,5 +366,107 @@ describe('Curated Discovery Canon Engine', () => {
     assert.ok(proposedBooks.every((card) => card.matchSource === 'external'));
     assert.ok(reply.progressTrace?.some((s) => s.label.includes('Curated Discovery Canon')));
     assert.ok(reply.text.toLowerCase().includes('discovery canon'));
+  });
+
+  it('supports curated provenance priority, hidden canon entries, Open Library cover fallback, summaryPitch, and Discovery seeding', async () => {
+    // 1. Curated tag provenance priority
+    const tags = normalizeBookTags(
+      [
+        { slug: 'bedtime', label: 'Bedtime', source: 'rule' },
+        { slug: 'bedtime', label: 'Bedtime', source: 'curated' },
+        { slug: 'curated', label: 'Curated', source: 'curated' },
+      ],
+      { defaultSource: 'curated' }
+    );
+    const curatedBook = /** @type {any} */ ({
+      tags,
+      sources: [{ provider: 'curated-canon', fetchedAt: new Date().toISOString() }],
+    });
+    assert.equal(resolveBookTagSource(curatedBook, 'bedtime'), 'curated');
+    assert.equal(resolveBookTagSource(curatedBook, 'curated'), 'curated');
+
+    const cand = canonEntryToCandidate({
+      id: 'c_cover_test',
+      title: 'Coverless ISBN Test Book',
+      authors: ['Test Author'],
+      isbn13: '9780140501827',
+      tags: ['animals'],
+      whyRecommended: 'A gentle test pitch.',
+    });
+    assert.equal(cand.tags[0].source, 'curated');
+    assert.equal(
+      resolveCanonCoverUrl(undefined, '9780140501827'),
+      'https://covers.openlibrary.org/b/isbn/9780140501827-L.jpg?default=false'
+    );
+    assert.equal(cand.coverUrl, 'https://covers.openlibrary.org/b/isbn/9780140501827-L.jpg?default=false');
+
+    // 2. Summary pitch helpers for all books
+    assert.equal(
+      deriveSummaryPitch('First luminous sentence about foxes! Second sentence with extra plot details.'),
+      'First luminous sentence about foxes!'
+    );
+    assert.equal(
+      getBookSummaryPitch({ summaryPitch: 'Editorial pitch.', synopsis: 'Longer synopsis.' }),
+      'Editorial pitch.'
+    );
+    assert.equal(
+      getBookSummaryPitch({ synopsis: 'Derived opener sentence. More context follows.' }),
+      'Derived opener sentence.'
+    );
+
+    // 3. Hidden canon entries excluded from visible entries, ranking, and discovery seeding
+    const storage = createStorageAdapter({ forceMemory: true });
+    const store = createAppStore(storage);
+    await store.init();
+
+    // Pre-add entry #2 as OWNED so seeding must NOT overwrite collectionStatus to 'interested'
+    const existingSeed = DEFAULT_CURATED_CANON_ENTRIES[1];
+    assert.ok(existingSeed);
+    await store.addBookFromCandidate(
+      {
+        candidateKey: 'existing_seed_book',
+        isbn13: existingSeed.isbn13 || '9780399214578',
+        title: existingSeed.title,
+        authors: existingSeed.authors,
+        format: 'hardcover',
+        readingStage: 'picture-book',
+        spineColor: 'navy',
+        tags: [],
+        subjects: [],
+        sources: [{ provider: 'manual', fetchedAt: new Date().toISOString() }],
+      },
+      { collectionStatus: 'owned' }
+    );
+
+    const hiddenTarget = DEFAULT_CURATED_CANON_ENTRIES[0];
+    await store.updateDiscoveryCanonEntry(hiddenTarget.id, { hidden: true });
+    const effectiveAfterHide = getEffectiveCanonEntries(store.getState().settings);
+    const visibleAfterHide = getVisibleCanonEntries(store.getState().settings);
+    assert.equal(effectiveAfterHide.some((e) => e.id === hiddenTarget.id && e.hidden === true), true);
+    assert.equal(visibleAfterHide.some((e) => e.id === hiddenTarget.id), false);
+
+    const rankedVisible = rankCanonCandidatesForProfile({
+      canonEntries: effectiveAfterHide,
+      books: [],
+      profile: store.getState().profiles[0],
+      limit: 50,
+    });
+    assert.equal(rankedVisible.some((r) => r.entry.id === hiddenTarget.id), false);
+
+    const seedRes = await store.seedDiscoveryFromCanon();
+    assert.ok(seedRes.seededCount >= 1);
+
+    const allBooks = store.getState().books;
+    // Hidden book was NOT seeded
+    assert.equal(allBooks.some((b) => b.title === hiddenTarget.title), false);
+    // Owned seed book remained 'owned' (never overwritten to 'interested')
+    const keptOwnedBook = allBooks.find((b) => b.title === existingSeed.title);
+    assert.equal(keptOwnedBook?.collectionStatus, 'owned');
+    // Seeded Discovery book got 'curated' tag & provenance + coverUrl + summaryPitch
+    const seededSample = allBooks.find((b) => b.collectionStatus === 'interested');
+    assert.ok(seededSample);
+    assert.ok(resolveBookTagSource(seededSample, 'curated') === 'curated');
+    assert.ok(Boolean(seededSample.coverUrl));
+    assert.ok(Boolean(seededSample.summaryPitch));
   });
 });

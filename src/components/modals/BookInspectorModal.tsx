@@ -35,7 +35,10 @@ import {
   filterNonRedundantHighlights,
   splitDescriptionParagraphs,
 } from '../../features/catalog/normalizer.js';
-import { getEffectiveCanonEntries } from '../../features/catalog/canon-engine.js';
+import {
+  canonEntryToBook,
+  getEffectiveCanonEntries,
+} from '../../features/catalog/canon-engine.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import {
   computeBookUsageSummary,
@@ -45,6 +48,7 @@ import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engi
 import { getSeriesAndSimilarBooksForBook } from '../../features/tagging/recommendations.js';
 import {
   computeOwnerInitials,
+  deriveSummaryPitch,
   formatBookAgeLabel,
   formatBookBinding,
   formatBookCondition,
@@ -54,6 +58,7 @@ import {
   formatReadingStage,
   getBookSeriesName,
   getBookSubjects,
+  getBookSummaryPitch,
   getBookSynopsis,
   getBookTagSlugs,
   getBookUserRating,
@@ -62,6 +67,7 @@ import {
   normalizeBookCondition,
   normalizeCollectionStatus,
   normalizeOwnersList,
+  normalizeTagSlugValue,
   resolveBookTagSource,
 } from '../../types/models.js';
 import { AVATAR_TONES, DARK_THEME_PRESET_IDS } from '../../config/index.js';
@@ -116,16 +122,24 @@ const TAG_SOURCE_META: Record<
     badgeTitle: 'Added manually',
     badgeClass: 'text-ink-secondary border-edge bg-surface-elevated',
   },
+  curated: {
+    icon: 'bookmark',
+    label: 'Curated',
+    badgeTitle: 'Curated in Discovery Canon',
+    badgeClass: 'text-primary border-primary/35 bg-primary/10',
+  },
 };
 
 interface BookInspectorModalProps {
   bookId: string | null;
+  canonEntryId?: string | null;
   onClose: () => void;
   onOpenCoverStudio?: () => void;
 }
 
 export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   bookId,
+  canonEntryId = null,
   onClose,
 }) => {
   const {
@@ -139,7 +153,42 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     navigate,
   } = useApp();
 
-  const book = state.books.find((b) => b.id === bookId);
+  const libraryBook = useMemo(
+    () => (bookId ? state.books.find((b) => b.id === bookId) : undefined),
+    [state.books, bookId]
+  );
+  const canonEntry = useMemo(() => {
+    if (!canonEntryId) return null;
+    return getEffectiveCanonEntries(state.settings).find((e) => e.id === canonEntryId) || null;
+  }, [canonEntryId, state.settings]);
+  const isCanonInspection = Boolean(!libraryBook && canonEntry);
+  const book = useMemo(() => {
+    if (libraryBook) return libraryBook;
+    if (canonEntry) {
+      return canonEntryToBook(canonEntry, {
+        collectionStatus: 'interested',
+        includeCuratedTag: false,
+      });
+    }
+    return undefined;
+  }, [libraryBook, canonEntry]);
+
+  const showCanonQuickAction = Boolean(
+    !isCanonInspection && (state.settings.devModeUnlocked || (import.meta as any).env?.DEV)
+  );
+  const matchedCanonEntry = useMemo(() => {
+    if (!showCanonQuickAction || !book) return null;
+    const entries = getEffectiveCanonEntries(state.settings);
+    const titleLower = book.title.trim().toLowerCase();
+    return (
+      entries.find(
+        (e) =>
+          (book.isbn13 && e.isbn13 === book.isbn13) ||
+          e.title.trim().toLowerCase() === titleLower
+      ) || null
+    );
+  }, [showCanonQuickAction, state.settings, book]);
+
   const detailStyle = state.settings?.bookDetailStyle || 'editorial';
 
   const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
@@ -208,12 +257,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setIsGiftSheetOpen(false);
     setIsGenresSheetOpen(false);
     setIsRotationsSheetOpen(false);
-  }, [bookId]);
+  }, [bookId, canonEntryId]);
 
   // Load raw archived payloads from `book_payloads` store on open / updates
   useEffect(() => {
     let cancelled = false;
-    if (!bookId) {
+    if (!bookId || !libraryBook) {
       setPayloadArchive(null);
       return;
     }
@@ -228,7 +277,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [bookId, book?.sources?.length, book?.tags?.length, book?.wikidataQid, store]);
+  }, [bookId, libraryBook, book?.sources?.length, book?.tags?.length, book?.wikidataQid, store]);
 
   // Lazy-load IndexedDB audio blobs for playback & revoke stale object URLs
   useEffect(() => {
@@ -433,6 +482,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     const trimmed = tagValue.trim();
     if (!trimmed) return;
     try {
+      if (isCanonInspection && canonEntry) {
+        const slug = normalizeTagSlugValue(trimmed);
+        if (!slug) return;
+        const nextTags = Array.from(new Set([...(canonEntry.tags || []), slug]));
+        await store.updateDiscoveryCanonEntry(canonEntry.id, { tags: nextTags });
+        return;
+      }
       await store.addBookTag(book.id, trimmed);
     } catch (err) {
       store.notify(err instanceof Error ? err.message : String(err), 'error');
@@ -440,6 +496,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleRemoveTag = async (tag: string) => {
+    if (isCanonInspection && canonEntry) {
+      const targetSlug = normalizeTagSlugValue(tag);
+      const nextTags = (canonEntry.tags || []).filter((t) => normalizeTagSlugValue(t) !== targetSlug);
+      await store.updateDiscoveryCanonEntry(canonEntry.id, { tags: nextTags });
+      return;
+    }
     await store.removeBookTag(book.id, tag);
   };
 
@@ -520,6 +582,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleSelectCover = async (coverUrl: string) => {
+    if (isCanonInspection && canonEntry) {
+      await store.updateDiscoveryCanonEntry(canonEntry.id, { coverUrl });
+      setIsCoverPickerOpen(false);
+      return;
+    }
     let extractedPrimary: string | null = null;
     let extractedSwatches: string[] = [];
     try {
@@ -546,6 +613,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleClearCover = async () => {
+    if (isCanonInspection && canonEntry) {
+      await store.updateDiscoveryCanonEntry(canonEntry.id, { coverUrl: '' });
+      setIsCoverPickerOpen(false);
+      return;
+    }
     await store.updateBook(book.id, {
       coverUrl: '',
       dominantColor: null,
@@ -610,8 +682,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleConfirmDelete = async () => {
+    if (isCanonInspection && canonEntry) {
+      await store.removeDiscoveryCanonEntry(canonEntry.id);
+      onClose();
+      return;
+    }
     await store.deleteBook(book.id);
     onClose();
+  };
+
+  const handleToggleCanonVisibility = async () => {
+    if (!canonEntry) return;
+    await store.toggleDiscoveryCanonEntryHidden(canonEntry.id);
   };
 
   const currentStatus = normalizeCollectionStatus(book.collectionStatus);
@@ -629,22 +711,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const handleRestoreDiscardedBook = async () => {
     await store.restoreDiscardedBook(book.id, discardProfileId);
   };
-
-  const showCanonQuickAction = Boolean(
-    state.settings.devModeUnlocked || (import.meta as any).env?.DEV
-  );
-  const matchedCanonEntry = useMemo(() => {
-    if (!showCanonQuickAction) return null;
-    const entries = getEffectiveCanonEntries(state.settings);
-    const titleLower = book.title.trim().toLowerCase();
-    return (
-      entries.find(
-        (e) =>
-          (book.isbn13 && e.isbn13 === book.isbn13) ||
-          e.title.trim().toLowerCase() === titleLower
-      ) || null
-    );
-  }, [showCanonQuickAction, state.settings, book.isbn13, book.title]);
 
   const handleToggleDiscoveryCanon = async () => {
     if (matchedCanonEntry) {
@@ -1129,12 +1195,47 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     </section>
   );
 
-  // Book Description / Synopsis section
+  const summaryPitchText = String(book.summaryPitch || '').trim() || getBookSummaryPitch(book);
+
+  // Book Description / Synopsis section (+ 1-Sentence Pitch for all books)
   const descriptionSection = (
     <section
       aria-label="Book description"
-      className="pt-4 border-t border-edge-subtle space-y-2 text-xs"
+      className="pt-4 border-t border-edge-subtle space-y-3 text-xs"
     >
+      {/* 1-Sentence Pitch (all books & canon entries) */}
+      <div className="rounded-xl bg-surface-subtle/85 border border-edge/85 px-3.5 py-2.5 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+            <Icon name="bookmark" className="w-3 h-3" />
+            <span>1-Sentence Pitch</span>
+          </span>
+          <button
+            type="button"
+            data-editorial-field="summaryPitch"
+            onClick={() => setActiveEditorialField('summaryPitch')}
+            className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Icon name="edit" className="w-3 h-3" />
+            <span>{book.summaryPitch ? 'Edit' : summaryPitchText ? 'Customize' : 'Add'}</span>
+          </button>
+        </div>
+        {summaryPitchText ? (
+          <p className="text-xs sm:text-[13px] font-medium text-ink leading-snug">
+            {summaryPitchText}
+          </p>
+        ) : (
+          <button
+            type="button"
+            data-editorial-field="summaryPitch"
+            onClick={() => setActiveEditorialField('summaryPitch')}
+            className="text-left text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
+          >
+            Add a 1-sentence pitch shown on discovery cards…
+          </button>
+        )}
+      </div>
+
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
           <Icon name="bookOpen" className="w-3.5 h-3.5 text-primary" />
@@ -1361,28 +1462,32 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           Genres &amp; Topics ({structuredTags.length})
         </strong>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            data-action="recompute-book-rules-offline"
-            disabled={isRecomputingRules}
-            onClick={() => void handleRecomputeRulesOffline()}
-            title="Recompute deterministic & rule tags offline from archived payloads without calling external APIs"
-            className="min-h-[30px] px-2 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-55"
-          >
-            <Icon name="refresh" className={`w-3 h-3 ${isRecomputingRules ? 'animate-spin' : ''}`} />
-            <span>{isRecomputingRules ? 'Recomputing…' : 'Recompute Rules'}</span>
-          </button>
-          <button
-            type="button"
-            data-action="enrich-wikimedia"
-            disabled={isEnrichingWikimedia}
-            onClick={() => void handleEnrichWikimedia()}
-            title="Fetch structured series, genres, QID, and extract from Wikidata & Wikipedia"
-            className="min-h-[30px] px-2 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-55"
-          >
-            <Icon name="globe" className="w-3 h-3" />
-            <span>{isEnrichingWikimedia ? 'Fetching…' : 'Wikimedia'}</span>
-          </button>
+          {!isCanonInspection && (
+            <>
+              <button
+                type="button"
+                data-action="recompute-book-rules-offline"
+                disabled={isRecomputingRules}
+                onClick={() => void handleRecomputeRulesOffline()}
+                title="Recompute deterministic & rule tags offline from archived payloads without calling external APIs"
+                className="min-h-[30px] px-2 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-55"
+              >
+                <Icon name="refresh" className={`w-3 h-3 ${isRecomputingRules ? 'animate-spin' : ''}`} />
+                <span>{isRecomputingRules ? 'Recomputing…' : 'Recompute Rules'}</span>
+              </button>
+              <button
+                type="button"
+                data-action="enrich-wikimedia"
+                disabled={isEnrichingWikimedia}
+                onClick={() => void handleEnrichWikimedia()}
+                title="Fetch structured series, genres, QID, and extract from Wikidata & Wikipedia"
+                className="min-h-[30px] px-2 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-55"
+              >
+                <Icon name="globe" className="w-3 h-3" />
+                <span>{isEnrichingWikimedia ? 'Fetching…' : 'Wikimedia'}</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             data-action="open-genres-sheet"
@@ -1660,13 +1765,46 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         existingPublishers={existingPublishers}
         onClose={() => setActiveEditorialField(null)}
         onPatchBook={async (patch) => {
+          if (isCanonInspection && canonEntry) {
+            const canonPatch: Record<string, unknown> = {};
+            if (patch.title !== undefined) canonPatch.title = patch.title;
+            if (patch.authors !== undefined) canonPatch.authors = patch.authors;
+            if (patch.isbn13 !== undefined) canonPatch.isbn13 = patch.isbn13;
+            if (patch.publishedYear !== undefined) canonPatch.publishedYear = patch.publishedYear;
+            if (patch.format !== undefined) canonPatch.format = patch.format;
+            if (patch.readingStage !== undefined) canonPatch.readingStage = patch.readingStage;
+            if (patch.ageMin !== undefined) canonPatch.ageMin = patch.ageMin;
+            if (patch.ageMax !== undefined) canonPatch.ageMax = patch.ageMax;
+            if (patch.language !== undefined) canonPatch.language = patch.language;
+            if (patch.series !== undefined) {
+              canonPatch.seriesName =
+                (patch.series as { name?: string } | null | undefined)?.name || '';
+            }
+            if (patch.seriesName !== undefined) {
+              canonPatch.seriesName = String(patch.seriesName || '');
+            }
+            if (patch.summaryPitch !== undefined) {
+              canonPatch.summaryPitch = patch.summaryPitch;
+              canonPatch.whyRecommended = patch.summaryPitch;
+            }
+            if (patch.synopsis !== undefined) {
+              const cleanSyn = typeof patch.synopsis === 'string' ? patch.synopsis : '';
+              canonPatch.synopsis = cleanSyn;
+              if (!canonEntry.whyRecommended && !canonPatch.whyRecommended) {
+                const derived = deriveSummaryPitch(cleanSyn);
+                if (derived) canonPatch.whyRecommended = derived;
+              }
+            }
+            await store.updateDiscoveryCanonEntry(canonEntry.id, canonPatch);
+            return;
+          }
           await store.updateBook(book.id, patch);
         }}
         onAddTag={async (tag) => {
-          await store.addBookTag(book.id, tag);
+          await handleAddTagValue(tag);
         }}
         onRemoveTag={async (tag) => {
-          await store.removeBookTag(book.id, tag);
+          await handleRemoveTag(tag);
         }}
       />
 
@@ -1833,38 +1971,52 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   aria-hidden="true"
                 />
 
-                <button
-                  type="button"
-                  data-action="toggle-book-loved"
-                  onClick={handleToggleLoved}
-                  aria-pressed={book.loved ? 'true' : 'false'}
-                  aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-                  className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                    book.loved
-                      ? 'bg-loved border-loved text-loved-fg'
-                      : 'bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
-                  }`}
-                >
-                  <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
-                </button>
+                {!isCanonInspection ? (
+                  <button
+                    type="button"
+                    data-action="toggle-book-loved"
+                    onClick={handleToggleLoved}
+                    aria-pressed={book.loved ? 'true' : 'false'}
+                    aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+                    className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                      book.loved
+                        ? 'bg-loved border-loved text-loved-fg'
+                        : 'bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <span className="w-10" aria-hidden="true" />
+                )}
               </div>
 
               {/* Hero Header (flush top alignment so tint covers 100% of top area without gap) */}
               <div className="relative z-10 -mt-[60px] px-5 pt-[60px] pb-6">
-              {/* Centered Tracked Uppercase Collection Status Divider (taps open slide-up sheet) */}
+              {/* Centered Tracked Uppercase Collection Status Divider */}
               <div className="mt-1 flex flex-col items-center">
-                <button
-                  type="button"
-                  data-editorial-field="collectionStatus"
-                  onClick={() => setActiveEditorialField('collectionStatus')}
-                  aria-label={`Collection status: ${formatCollectionStatus(currentStatus)}. Tap to change`}
-                  className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-[0.2em] text-primary hover:bg-surface-subtle/60 transition-colors cursor-pointer"
-                >
-                  <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
-                  <span>{formatCollectionStatus(currentStatus)}</span>
-                  <Icon name="chevronDown" className="w-3 h-3" />
-                  <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
-                </button>
+                {isCanonInspection ? (
+                  <span className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">
+                    <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
+                    <span>
+                      {canonEntry?.hidden ? 'Curated Canon · Hidden' : 'Curated Canon'}
+                    </span>
+                    <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    data-editorial-field="collectionStatus"
+                    onClick={() => setActiveEditorialField('collectionStatus')}
+                    aria-label={`Collection status: ${formatCollectionStatus(currentStatus)}. Tap to change`}
+                    className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-[0.2em] text-primary hover:bg-surface-subtle/60 transition-colors cursor-pointer"
+                  >
+                    <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
+                    <span>{formatCollectionStatus(currentStatus)}</span>
+                    <Icon name="chevronDown" className="w-3 h-3" />
+                    <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
+                  </button>
+                )}
               </div>
 
               {/* Centered Floating Cover with Subtle Physical Depth & Pencil Cue */}
@@ -1916,165 +2068,193 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 >
                   <span>by {book.authors.join(', ')}</span>
                 </button>
-                <div
-                  data-editorial-active-rating="true"
-                  className="mt-2.5 inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-surface-subtle/75 border border-edge/70"
-                >
-                  {effectiveReader && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                      <span
-                        className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center shrink-0 ${
-                          AVATAR_TONES[effectiveReader.avatarTone || 'teal'] || AVATAR_TONES.teal
-                        }`}
-                      >
-                        {computeOwnerInitials(effectiveReader.name)}
-                      </span>
-                      <span>{effectiveReader.name}</span>
-                    </span>
-                  )}
-                  <StarRating
-                    rating={readerRating}
-                    onChange={(r) => handleRatingChange(r, effectiveReader?.id)}
-                    size="sm"
-                    compact
-                    dataInspectorCoverStars
-                  />
-                </div>
-              </div>
-
-              {/* Clean 3-State Reading Status Control + Shelf Quick Actions */}
-              <div className="mt-4 flex flex-col items-center gap-2.5">
-                <div
-                  role="group"
-                  aria-label="Reading status"
-                  className="inline-flex items-center p-1 rounded-full bg-surface-subtle/90 border border-edge/85 shadow-2xs"
-                >
-                  {(
-                    [
-                      { id: 'to-read', label: 'To Read', icon: 'bookmark' },
-                      { id: 'reading', label: 'Reading', icon: 'bookOpen' },
-                      { id: 'read', label: 'Read', icon: 'check' },
-                    ] as Array<{ id: BookReadingStatus; label: string; icon: string }>
-                  ).map((opt) => {
-                    const active = readingStatus === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        data-reading-status-option={opt.id}
-                        onClick={() =>
-                          store.setProfileBookReadingStatus(effectiveReader?.id, book.id, opt.id)
-                        }
-                        className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                          active
-                            ? 'bg-primary text-primary-fg shadow-xs'
-                            : 'text-ink-secondary hover:text-ink'
-                        }`}
-                      >
-                        <Icon name={opt.icon} className="w-3.5 h-3.5 shrink-0" />
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {activeRot && (inActiveShelf || rotatable) && (
-                    inActiveShelf ? (
-                      <>
-                        <span className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/80 border border-edge/80 text-[11px] font-medium text-ink-secondary inline-flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />
-                          <span>On Active Shelf</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => store.toggleRotationBookPicked(activeRot.id, book.id)}
-                          className={`min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                            isPickedInActive
-                              ? 'bg-primary/15 border border-primary/50 text-primary'
-                              : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
+                {!isCanonInspection && (
+                  <div
+                    data-editorial-active-rating="true"
+                    className="mt-2.5 inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-surface-subtle/75 border border-edge/70"
+                  >
+                    {effectiveReader && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
+                        <span
+                          className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center shrink-0 ${
+                            AVATAR_TONES[effectiveReader.avatarTone || 'teal'] || AVATAR_TONES.teal
                           }`}
                         >
-                          <Icon name={isPickedInActive ? 'bookmarkFilled' : 'bookmark'} className="w-3 h-3" />
-                          <span>{isPickedInActive ? 'Picked' : 'Mark Picked'}</span>
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await store.addBooksToRotationManual(activeRot.id, [book.id]);
-                          store.notify(`Added "${book.title}" to active shelf!`, 'success');
-                        }}
-                        className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-[11px] font-semibold text-primary inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <Icon name="plus" className="w-3 h-3" />
-                        <span>Add to Active Shelf</span>
-                      </button>
-                    )
-                  )}
+                          {computeOwnerInitials(effectiveReader.name)}
+                        </span>
+                        <span>{effectiveReader.name}</span>
+                      </span>
+                    )}
+                    <StarRating
+                      rating={readerRating}
+                      onChange={(r) => handleRatingChange(r, effectiveReader?.id)}
+                      size="sm"
+                      compact
+                      dataInspectorCoverStars
+                    />
+                  </div>
+                )}
+              </div>
 
-                  <button
-                    type="button"
-                    data-action="open-gift-sheet"
-                    onClick={() => setIsGiftSheetOpen(true)}
-                    className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/90 hover:bg-surface-elevated border border-edge text-[11px] font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
-                    <span>Gift / Buy</span>
-                  </button>
-
-                  {showCanonQuickAction && (
+              {/* Clean Actions Control (Canon vs Household) */}
+              <div className="mt-4 flex flex-col items-center gap-2.5">
+                {isCanonInspection && canonEntry ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
-                      data-action="toggle-discovery-canon"
-                      onClick={handleToggleDiscoveryCanon}
-                      className={`min-h-[32px] px-3 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        matchedCanonEntry
-                          ? 'bg-primary/15 border-primary/45 text-primary'
-                          : 'bg-surface-subtle/90 hover:bg-surface-elevated border-edge text-ink'
+                      data-action="toggle-canon-hidden"
+                      onClick={() => void handleToggleCanonVisibility()}
+                      aria-pressed={Boolean(canonEntry.hidden)}
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        canonEntry.hidden
+                          ? 'bg-accent/15 border-accent/40 text-accent'
+                          : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
                       }`}
                     >
-                      <Icon
-                        name={matchedCanonEntry ? 'check' : 'plus'}
-                        className="w-3.5 h-3.5"
-                      />
-                      <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
+                      <Icon name={canonEntry.hidden ? 'eye' : 'eyeOff'} className="w-3.5 h-3.5" />
+                      <span>{canonEntry.hidden ? 'Show in Discovery' : 'Hide from Discovery'}</span>
                     </button>
-                  )}
-
-                  {isDiscardedForProfile ? (
-                    <button
-                      type="button"
-                      data-action="restore-discarded-book"
-                      onClick={handleRestoreDiscardedBook}
-                      className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/90 hover:bg-surface-elevated border border-primary/40 text-[11px] font-semibold text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      role="group"
+                      aria-label="Reading status"
+                      className="inline-flex items-center p-1 rounded-full bg-surface-subtle/90 border border-edge/85 shadow-2xs"
                     >
-                      <Icon name="check" className="w-3.5 h-3.5" />
-                      <span>Restore to Discovery</span>
-                    </button>
-                  ) : (
-                    (currentStatus === 'interested' || currentStatus === 'wishlist') && (
+                      {(
+                        [
+                          { id: 'to-read', label: 'To Read', icon: 'bookmark' },
+                          { id: 'reading', label: 'Reading', icon: 'bookOpen' },
+                          { id: 'read', label: 'Read', icon: 'check' },
+                        ] as Array<{ id: BookReadingStatus; label: string; icon: string }>
+                      ).map((opt) => {
+                        const active = readingStatus === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={active}
+                            data-reading-status-option={opt.id}
+                            onClick={() =>
+                              store.setProfileBookReadingStatus(effectiveReader?.id, book.id, opt.id)
+                            }
+                            className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                              active
+                                ? 'bg-primary text-primary-fg shadow-xs'
+                                : 'text-ink-secondary hover:text-ink'
+                            }`}
+                          >
+                            <Icon name={opt.icon} className="w-3.5 h-3.5 shrink-0" />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {activeRot && (inActiveShelf || rotatable) && (
+                        inActiveShelf ? (
+                          <>
+                            <span className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/80 border border-edge/80 text-[11px] font-medium text-ink-secondary inline-flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />
+                              <span>On Active Shelf</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => store.toggleRotationBookPicked(activeRot.id, book.id)}
+                              className={`min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                isPickedInActive
+                                  ? 'bg-primary/15 border border-primary/50 text-primary'
+                                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
+                              }`}
+                            >
+                              <Icon name={isPickedInActive ? 'bookmarkFilled' : 'bookmark'} className="w-3 h-3" />
+                              <span>{isPickedInActive ? 'Picked' : 'Mark Picked'}</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await store.addBooksToRotationManual(activeRot.id, [book.id]);
+                              store.notify(`Added "${book.title}" to active shelf!`, 'success');
+                            }}
+                            className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-[11px] font-semibold text-primary inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <Icon name="plus" className="w-3 h-3" />
+                            <span>Add to Active Shelf</span>
+                          </button>
+                        )
+                      )}
+
                       <button
                         type="button"
-                        data-action="discard-suggested-book"
-                        onClick={handleDiscardBook}
-                        className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/90 hover:bg-danger/10 border border-edge text-[11px] font-semibold text-ink-secondary hover:text-danger inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        data-action="open-gift-sheet"
+                        onClick={() => setIsGiftSheetOpen(true)}
+                        className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/90 hover:bg-surface-elevated border border-edge text-[11px] font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        <Icon name="eyeOff" className="w-3.5 h-3.5" />
-                        <span>Not interested</span>
+                        <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
+                        <span>Gift / Buy</span>
                       </button>
-                    )
-                  )}
-                </div>
+
+                      {showCanonQuickAction && (
+                        <button
+                          type="button"
+                          data-action="toggle-discovery-canon"
+                          onClick={handleToggleDiscoveryCanon}
+                          className={`min-h-[32px] px-3 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            matchedCanonEntry
+                              ? 'bg-primary/15 border-primary/45 text-primary'
+                              : 'bg-surface-subtle/90 hover:bg-surface-elevated border-edge text-ink'
+                          }`}
+                        >
+                          <Icon
+                            name={matchedCanonEntry ? 'check' : 'plus'}
+                            className="w-3.5 h-3.5"
+                          />
+                          <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
+                        </button>
+                      )}
+
+                      {isDiscardedForProfile ? (
+                        <button
+                          type="button"
+                          data-action="restore-discarded-book"
+                          onClick={handleRestoreDiscardedBook}
+                          className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/90 hover:bg-surface-elevated border border-primary/40 text-[11px] font-semibold text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Icon name="check" className="w-3.5 h-3.5" />
+                          <span>Restore to Discovery</span>
+                        </button>
+                      ) : (
+                        (currentStatus === 'interested' || currentStatus === 'wishlist') && (
+                          <button
+                            type="button"
+                            data-action="discard-suggested-book"
+                            onClick={handleDiscardBook}
+                            className="min-h-[32px] px-3 py-1 rounded-full bg-surface-subtle/90 hover:bg-danger/10 border border-edge text-[11px] font-semibold text-ink-secondary hover:text-danger inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Icon name="eyeOff" className="w-3.5 h-3.5" />
+                            <span>Not interested</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </>
+                )}
 
                 {(hintParts.length > 0 || displaySeriesName) && (
                   <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-ink-muted font-medium">
                     {displaySeriesName && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-surface-subtle/90 border border-edge text-ink-secondary">
+                      <button
+                        type="button"
+                        data-editorial-field="series"
+                        onClick={() => setActiveEditorialField('series')}
+                        className="px-2.5 py-0.5 rounded-full bg-surface-subtle/90 hover:bg-surface-elevated border border-edge text-ink-secondary cursor-pointer"
+                      >
                         Series: <strong className="text-ink">{displaySeriesName}</strong>
-                      </span>
+                      </button>
                     )}
                     {hintParts.length > 0 && <span>{hintParts.join(' · ')}</span>}
                   </div>
@@ -2400,64 +2580,66 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </section>
 
               {/* Assigned Rotations + Rotation Eligibility Card */}
-              <div className="lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 divide-y divide-edge-subtle overflow-hidden">
-                <button
-                  type="button"
-                  data-action="open-book-rotations-sheet"
-                  onClick={() => setIsRotationsSheetOpen(true)}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-elevated/45 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <span className="w-8 h-8 rounded-xl bg-surface border border-edge/80 flex items-center justify-center text-primary shrink-0 mt-0.5">
-                      <Icon name="rotations" className="w-4 h-4" />
+              {!isCanonInspection && (
+                <div className="lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 divide-y divide-edge-subtle overflow-hidden">
+                  <button
+                    type="button"
+                    data-action="open-book-rotations-sheet"
+                    onClick={() => setIsRotationsSheetOpen(true)}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-elevated/45 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-surface border border-edge/80 flex items-center justify-center text-primary shrink-0 mt-0.5">
+                        <Icon name="rotations" className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink leading-snug">
+                          Assigned Rotations
+                        </p>
+                        <p className="text-xs text-ink-secondary mt-0.5 leading-snug truncate">
+                          {assignedRotations.length > 0
+                            ? assignedRotations
+                                .map((r) => `${r.title}${r.status === 'active' ? ' (Active)' : ''}`)
+                                .join(' · ')
+                            : 'Not placed on any rotation yet'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary shrink-0">
+                      <span>{assignedRotations.length > 0 ? 'Manage' : 'Assign'}</span>
+                      <Icon name="chevronRight" className="w-4 h-4 text-ink-muted" />
                     </span>
+                  </button>
+
+                  <div className="px-4 py-3 flex items-center justify-between gap-4">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink leading-snug">
-                        Assigned Rotations
+                      <p id="editorial-rotation-label" className="text-sm font-semibold text-ink leading-snug">
+                        Eligible for shelf rotations
                       </p>
-                      <p className="text-xs text-ink-secondary mt-0.5 leading-snug truncate">
-                        {assignedRotations.length > 0
-                          ? assignedRotations
-                              .map((r) => `${r.title}${r.status === 'active' ? ' (Active)' : ''}`)
-                              .join(' · ')
-                          : 'Not placed on any rotation yet'}
+                      <p className="text-xs text-ink-secondary mt-0.5 leading-snug">
+                        {isExcluded
+                          ? 'Kept in catalog only · skipped in rotations'
+                          : rotatable && showRotationHistory && usageSegments.length > 0
+                            ? usageSegments.slice(0, 2).join(' · ')
+                            : 'Included in automatic family shelf rotations'}
                       </p>
                     </div>
+                    <ToggleSwitch
+                      checked={!isExcluded}
+                      onChange={handleToggleEligibility}
+                      ariaLabelledBy="editorial-rotation-label"
+                      onLabel="Included"
+                      offLabel="Excluded"
+                    />
                   </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary shrink-0">
-                    <span>{assignedRotations.length > 0 ? 'Manage' : 'Assign'}</span>
-                    <Icon name="chevronRight" className="w-4 h-4 text-ink-muted" />
-                  </span>
-                </button>
-
-                <div className="px-4 py-3 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p id="editorial-rotation-label" className="text-sm font-semibold text-ink leading-snug">
-                      Eligible for shelf rotations
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5 leading-snug">
-                      {isExcluded
-                        ? 'Kept in catalog only · skipped in rotations'
-                        : rotatable && showRotationHistory && usageSegments.length > 0
-                          ? usageSegments.slice(0, 2).join(' · ')
-                          : 'Included in automatic family shelf rotations'}
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={!isExcluded}
-                    onChange={handleToggleEligibility}
-                    ariaLabelledBy="editorial-rotation-label"
-                    onLabel="Included"
-                    offLabel="Excluded"
-                  />
                 </div>
-              </div>
+              )}
 
               {/* Community Rating & External Catalog Links */}
               {catalogLinksSection}
 
               {/* Aligned Other Readers' Ratings + Owners Row with Chevron */}
-              {(() => {
+              {!isCanonInspection && (() => {
                 const otherProfiles = effectiveReader
                   ? state.profiles.filter((p) => p.id !== effectiveReader.id)
                   : state.profiles;
@@ -2542,13 +2724,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {descriptionSection}
 
-              {quotesAndNotesSection}
+              {!isCanonInspection && quotesAndNotesSection}
 
               {genresAndTopicsSection}
 
-              {relatedBooksSection}
+              {!isCanonInspection && relatedBooksSection}
 
-              {cardTintSwatchesBar}
+              {!isCanonInspection && cardTintSwatchesBar}
 
               {/* Source Provenance, External IDs & Date Added */}
               <div className="pt-2 space-y-2 text-xs">
@@ -2579,12 +2761,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </p>
                 )}
 
-                {rawPayloadsSection}
+                {!isCanonInspection && rawPayloadsSection}
               </div>
 
               {/* Bottom Remove Hairline Footer */}
               <div className="pt-3 border-t border-edge-subtle flex flex-wrap items-center justify-center gap-2">
-                {isDiscardedForProfile ? (
+                {!isCanonInspection && (isDiscardedForProfile ? (
                   <button
                     type="button"
                     data-action="restore-discarded-book"
@@ -2606,7 +2788,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       <span>Not interested</span>
                     </button>
                   )
-                )}
+                ))}
                 {!confirmDelete ? (
                   <button
                     type="button"
@@ -2615,12 +2797,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     className="min-h-[40px] px-4 py-1.5 rounded-lg text-xs font-semibold text-danger hover:bg-danger/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Icon name="trash" className="w-3.5 h-3.5" />
-                    <span>Remove book</span>
+                    <span>{isCanonInspection ? 'Remove from Canon' : 'Remove book'}</span>
                   </button>
                 ) : (
                   <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl bg-danger/10 border border-danger/35 px-3 py-2.5 text-xs">
                     <span className="font-semibold text-danger">
-                      Remove from library?
+                      {isCanonInspection ? 'Remove from Discovery Canon?' : 'Remove from library?'}
                     </span>
                     <button
                       type="button"
@@ -2704,35 +2886,43 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             {/* Top Utility Header: Calm Status Context (left) + Love / Close (right) */}
             <div className="relative z-10 px-5 pt-3 pb-2.5 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 truncate flex items-center gap-1.5 text-xs text-ink-secondary">
-            <button
-              type="button"
-              data-editorial-field="collectionStatus"
-              onClick={() => setActiveEditorialField('collectionStatus')}
-              className="font-semibold text-ink hover:text-primary inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>{formatCollectionStatus(currentStatus)}</span>
-              <Icon name="chevronDown" className="w-3 h-3 text-ink-muted" />
-            </button>
+            {isCanonInspection ? (
+              <span className="font-semibold text-primary">
+                {canonEntry?.hidden ? 'Curated Canon · Hidden' : 'Curated Canon'}
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-editorial-field="collectionStatus"
+                onClick={() => setActiveEditorialField('collectionStatus')}
+                className="font-semibold text-ink hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>{formatCollectionStatus(currentStatus)}</span>
+                <Icon name="chevronDown" className="w-3 h-3 text-ink-muted" />
+              </button>
+            )}
             <span aria-hidden="true" className="opacity-50">·</span>
             <span className="truncate">{formatBookBinding(book.format)}</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-action="toggle-book-loved"
-              onClick={handleToggleLoved}
-              aria-pressed={book.loved ? 'true' : 'false'}
-              aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                book.loved
-                  ? 'bg-loved text-loved-fg'
-                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge-subtle text-ink'
-              }`}
-            >
-              <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
-              <span>{book.loved ? 'Loved' : 'Love'}</span>
-            </button>
+            {!isCanonInspection && (
+              <button
+                type="button"
+                data-action="toggle-book-loved"
+                onClick={handleToggleLoved}
+                aria-pressed={book.loved ? 'true' : 'false'}
+                aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  book.loved
+                    ? 'bg-loved text-loved-fg'
+                    : 'bg-surface-subtle hover:bg-surface-elevated border border-edge-subtle text-ink'
+                }`}
+              >
+                <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+                <span>{book.loved ? 'Loved' : 'Love'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -2777,20 +2967,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </button>
 
               {/* Per-Reader 5 Stars Underneath the Cover Image */}
-              <div className="mt-2 flex flex-col items-center justify-center" data-inspector-cover-stars="true">
-                <StarRating
-                  rating={readerRating}
-                  onChange={handleRatingChange}
-                  size="sm"
-                  compact
-                  dataInspectorCoverStars
-                />
-                {effectiveReader && (
-                  <span className="mt-0.5 text-[10px] text-ink-muted leading-tight">
-                    {effectiveReader.name}’s rating
-                  </span>
-                )}
-              </div>
+              {!isCanonInspection && (
+                <div className="mt-2 flex flex-col items-center justify-center" data-inspector-cover-stars="true">
+                  <StarRating
+                    rating={readerRating}
+                    onChange={handleRatingChange}
+                    size="sm"
+                    compact
+                    dataInspectorCoverStars
+                  />
+                  {effectiveReader && (
+                    <span className="mt-0.5 text-[10px] text-ink-muted leading-tight">
+                      {effectiveReader.name}’s rating
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Mobile/Compact Title & Meta beside Cover */}
@@ -3016,314 +3208,340 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               )}
             </div>
 
-          {/* Quick Shelf & Read Bar */}
-          <div className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {isCanonInspection && canonEntry ? (
+            <div className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-secondary">
-                {inActiveShelf
-                  ? 'On current rotation shelf'
-                  : rotatable
-                    ? activeRot
-                      ? 'Available for active shelf'
-                      : 'Ready in family library'
-                    : isExcluded
-                      ? 'Excluded from auto-rotations'
-                      : `${formatCollectionStatus(currentStatus)} (${formatBookCondition(
-                          currentCondition
-                        )}) — off auto-rotations`}
+                {canonEntry.hidden
+                  ? 'Hidden from Discovery seeding and recommendations'
+                  : 'Active in Curated Discovery Canon'}
               </span>
+              <button
+                type="button"
+                data-action="toggle-canon-hidden"
+                onClick={() => void handleToggleCanonVisibility()}
+                aria-pressed={Boolean(canonEntry.hidden)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  canonEntry.hidden
+                    ? 'bg-accent/15 border-accent/40 text-accent'
+                    : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                }`}
+              >
+                <Icon name={canonEntry.hidden ? 'eye' : 'eyeOff'} className="w-3.5 h-3.5" />
+                <span>{canonEntry.hidden ? 'Show in Discovery' : 'Hide from Discovery'}</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Quick Shelf & Read Bar */}
+              <div className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-ink-secondary">
+                    {inActiveShelf
+                      ? 'On current rotation shelf'
+                      : rotatable
+                        ? activeRot
+                          ? 'Available for active shelf'
+                          : 'Ready in family library'
+                        : isExcluded
+                          ? 'Excluded from auto-rotations'
+                          : `${formatCollectionStatus(currentStatus)} (${formatBookCondition(
+                              currentCondition
+                            )}) — off auto-rotations`}
+                  </span>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {inActiveShelf && activeRot ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => store.toggleRotationBookPicked(activeRot.id, book.id)}
-                      aria-pressed={isPickedInActive}
-                      title={
-                        isPickedInActive
-                          ? 'Picked during this rotation (tap to unmark picked)'
-                          : 'Mark picked during this rotation (automatically marks read)'
-                      }
-                      className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-                        isPickedInActive
-                          ? 'bg-primary text-primary-fg'
-                          : 'bg-surface hover:bg-surface-elevated text-ink border border-edge'
-                      }`}
-                    >
-                      <Icon
-                        name={isPickedInActive ? 'bookmarkFilled' : 'bookmark'}
-                        className="w-3.5 h-3.5"
-                      />
-                      <span>{isPickedInActive ? 'Picked' : 'Mark Picked'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => store.toggleRotationBookRead(activeRot.id, book.id)}
-                      aria-pressed={isReadInActive}
-                      className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-                        isReadInActive
-                          ? 'bg-primary text-primary-fg'
-                          : 'bg-surface hover:bg-surface-elevated text-ink border border-edge'
-                      }`}
-                    >
-                      <Icon name="check" className="w-3.5 h-3.5" />
-                      <span>{isReadInActive ? 'Read · Undo' : 'Mark Read'}</span>
-                    </button>
-
-                    {!isReadInActive && usageSummary.isReadByActiveProfile && effectiveReader && (
-                      <button
-                        type="button"
-                        onClick={() => store.toggleProfileBookRead(effectiveReader.id, book.id)}
-                        title="Clear previous Read status for this reader"
-                        className="min-h-[40px] px-3 py-1.5 rounded-lg bg-surface hover:bg-danger/10 border border-edge text-xs font-semibold text-ink-secondary hover:text-danger transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Icon name="close" className="w-3.5 h-3.5" />
-                        <span>Clear Read</span>
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  rotatable && (
-                    <>
-                      {effectiveReader && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {inActiveShelf && activeRot ? (
+                      <>
                         <button
                           type="button"
-                          onClick={() => store.toggleProfileBookRead(effectiveReader.id, book.id)}
-                          aria-pressed={usageSummary.isReadByActiveProfile}
+                          onClick={() => store.toggleRotationBookPicked(activeRot.id, book.id)}
+                          aria-pressed={isPickedInActive}
+                          title={
+                            isPickedInActive
+                              ? 'Picked during this rotation (tap to unmark picked)'
+                              : 'Mark picked during this rotation (automatically marks read)'
+                          }
                           className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-                            usageSummary.isReadByActiveProfile
+                            isPickedInActive
+                              ? 'bg-primary text-primary-fg'
+                              : 'bg-surface hover:bg-surface-elevated text-ink border border-edge'
+                          }`}
+                        >
+                          <Icon
+                            name={isPickedInActive ? 'bookmarkFilled' : 'bookmark'}
+                            className="w-3.5 h-3.5"
+                          />
+                          <span>{isPickedInActive ? 'Picked' : 'Mark Picked'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => store.toggleRotationBookRead(activeRot.id, book.id)}
+                          aria-pressed={isReadInActive}
+                          className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                            isReadInActive
                               ? 'bg-primary text-primary-fg'
                               : 'bg-surface hover:bg-surface-elevated text-ink border border-edge'
                           }`}
                         >
                           <Icon name="check" className="w-3.5 h-3.5" />
-                          <span>
-                            {usageSummary.isReadByActiveProfile ? 'Read · Undo' : 'Mark Read'}
-                          </span>
+                          <span>{isReadInActive ? 'Read · Undo' : 'Mark Read'}</span>
                         </button>
-                      )}
-                      {activeRot && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await store.addBooksToRotationManual(activeRot.id, [book.id]);
-                            store.notify(`Added "${book.title}" to active shelf!`, 'success');
-                          }}
-                          className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <Icon name="plus" className="w-3.5 h-3.5" />
-                          <span>Add to Active Shelf</span>
-                        </button>
-                      )}
-                    </>
-                  )
-                )}
 
-                <button
-                  type="button"
-                  data-action="open-gift-sheet"
-                  onClick={() => setIsGiftSheetOpen(true)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
-                  <span>Gift / Buy</span>
-                </button>
+                        {!isReadInActive && usageSummary.isReadByActiveProfile && effectiveReader && (
+                          <button
+                            type="button"
+                            onClick={() => store.toggleProfileBookRead(effectiveReader.id, book.id)}
+                            title="Clear previous Read status for this reader"
+                            className="min-h-[40px] px-3 py-1.5 rounded-lg bg-surface hover:bg-danger/10 border border-edge text-xs font-semibold text-ink-secondary hover:text-danger transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Icon name="close" className="w-3.5 h-3.5" />
+                            <span>Clear Read</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      rotatable && (
+                        <>
+                          {effectiveReader && (
+                            <button
+                              type="button"
+                              onClick={() => store.toggleProfileBookRead(effectiveReader.id, book.id)}
+                              aria-pressed={usageSummary.isReadByActiveProfile}
+                              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                                usageSummary.isReadByActiveProfile
+                                  ? 'bg-primary text-primary-fg'
+                                  : 'bg-surface hover:bg-surface-elevated text-ink border border-edge'
+                              }`}
+                            >
+                              <Icon name="check" className="w-3.5 h-3.5" />
+                              <span>
+                                {usageSummary.isReadByActiveProfile ? 'Read · Undo' : 'Mark Read'}
+                              </span>
+                            </button>
+                          )}
+                          {activeRot && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await store.addBooksToRotationManual(activeRot.id, [book.id]);
+                                store.notify(`Added "${book.title}" to active shelf!`, 'success');
+                              }}
+                              className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <Icon name="plus" className="w-3.5 h-3.5" />
+                              <span>Add to Active Shelf</span>
+                            </button>
+                          )}
+                        </>
+                      )
+                    )}
 
-                {showCanonQuickAction && (
-                  <button
-                    type="button"
-                    data-action="toggle-discovery-canon"
-                    onClick={handleToggleDiscoveryCanon}
-                    className={`min-h-[40px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      matchedCanonEntry
-                        ? 'bg-primary/15 border-primary/45 text-primary'
-                        : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                    <button
+                      type="button"
+                      data-action="open-gift-sheet"
+                      onClick={() => setIsGiftSheetOpen(true)}
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
+                      <span>Gift / Buy</span>
+                    </button>
+
+                    {showCanonQuickAction && (
+                      <button
+                        type="button"
+                        data-action="toggle-discovery-canon"
+                        onClick={handleToggleDiscoveryCanon}
+                        className={`min-h-[40px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                          matchedCanonEntry
+                            ? 'bg-primary/15 border-primary/45 text-primary'
+                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                        }`}
+                      >
+                        <Icon name={matchedCanonEntry ? 'check' : 'plus'} className="w-3.5 h-3.5" />
+                        <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {showRotationHistory && rotatable && (
+                  <p
+                    data-book-usage-summary="true"
+                    className={`text-[11px] font-mono-tabular ${
+                      usageSummary.isStaleUnreadOnShelf
+                        ? 'font-semibold text-accent'
+                        : 'text-ink-secondary'
                     }`}
                   >
-                    <Icon name={matchedCanonEntry ? 'check' : 'plus'} className="w-3.5 h-3.5" />
-                    <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
-                  </button>
+                    {usageSegments.join(' · ')}
+                  </p>
                 )}
               </div>
-            </div>
 
-            {showRotationHistory && rotatable && (
-              <p
-                data-book-usage-summary="true"
-                className={`text-[11px] font-mono-tabular ${
-                  usageSummary.isStaleUnreadOnShelf
-                    ? 'font-semibold text-accent'
-                    : 'text-ink-secondary'
-                }`}
+              {/* Unified Customize Table: Reader, Shelf, Condition, Rotations */}
+              <section
+                aria-label="Customize reader, shelf status, and condition"
+                className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 text-xs"
               >
-                {usageSegments.join(' · ')}
-              </p>
-            )}
-          </div>
+                <div className="divide-y divide-edge-subtle">
+                  {/* Row 1: Assigned Owners */}
+                  <button
+                    type="button"
+                    data-customize-row="owner"
+                    data-action="open-owners-sheet"
+                    onClick={() => setIsOwnersSheetOpen(true)}
+                    aria-label="Edit book owners"
+                    className="w-full py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-ink-secondary shrink-0">
+                      Owners
+                    </span>
+                    <span className="inline-flex items-center justify-end gap-1.5 min-w-0">
+                      <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-ink">
+                        {displayedOwnerChips.map((chip) => {
+                          const tone = AVATAR_TONES[chip.tone] || AVATAR_TONES.teal;
+                          return (
+                            <span
+                              key={chip.key}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
+                            >
+                              <span
+                                className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${tone}`}
+                              >
+                                {chip.initial}
+                              </span>
+                              <span>{chip.label}</span>
+                            </span>
+                          );
+                        })}
+                      </span>
+                      <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                    </span>
+                  </button>
 
-          {/* Unified Customize Table: Reader, Shelf, Condition, Rotations */}
-          <section
-            aria-label="Customize reader, shelf status, and condition"
-            className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 text-xs"
-          >
-            <div className="divide-y divide-edge-subtle">
-              {/* Row 1: Assigned Owners (current only, tap with > chevron to open slide-up BookOwnersSheet) */}
-              <button
-                type="button"
-                data-customize-row="owner"
-                data-action="open-owners-sheet"
-                onClick={() => setIsOwnersSheetOpen(true)}
-                aria-label="Edit book owners"
-                className="w-full py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity cursor-pointer"
-              >
-                <span className="text-xs font-semibold text-ink-secondary shrink-0">
-                  Owners
-                </span>
-                <span className="inline-flex items-center justify-end gap-1.5 min-w-0">
-                  <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-ink">
-                    {displayedOwnerChips.map((chip) => {
-                      const tone = AVATAR_TONES[chip.tone] || AVATAR_TONES.teal;
-                      return (
-                        <span
-                          key={chip.key}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
-                        >
-                          <span
-                            className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${tone}`}
+                  {/* Row 2: Shelf Status (Owned vs Wishlist vs Suggestions) */}
+                  <div
+                    data-customize-row="status"
+                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                  >
+                    <span className="text-xs font-semibold text-ink-secondary shrink-0">
+                      Shelf
+                    </span>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {(['owned', 'wishlist', 'interested'] as CollectionStatus[]).map((st) => {
+                        const active = currentStatus === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => handleStatusChange(st)}
+                            aria-pressed={active}
+                            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                              active
+                                ? 'bg-primary text-primary-fg'
+                                : 'bg-surface border border-edge text-ink-secondary hover:text-ink'
+                            }`}
                           >
-                            {chip.initial}
-                          </span>
-                          <span>{chip.label}</span>
-                        </span>
-                      );
-                    })}
-                  </span>
-                  <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                </span>
-              </button>
+                            {formatCollectionStatus(st)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              {/* Row 2: Shelf Status (Owned vs Wishlist vs Suggestions) */}
-              <div
-                data-customize-row="status"
-                className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-              >
-                <span className="text-xs font-semibold text-ink-secondary shrink-0">
-                  Shelf
-                </span>
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  {(['owned', 'wishlist', 'interested'] as CollectionStatus[]).map((st) => {
-                    const active = currentStatus === st;
-                    return (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => handleStatusChange(st)}
-                        aria-pressed={active}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                          active
-                            ? 'bg-primary text-primary-fg'
-                            : 'bg-surface border border-edge text-ink-secondary hover:text-ink'
-                        }`}
-                      >
-                        {formatCollectionStatus(st)}
-                      </button>
-                    );
-                  })}
+                  {/* Row 3: Physical Condition */}
+                  <div
+                    data-customize-row="condition"
+                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                  >
+                    <span className="text-xs font-semibold text-ink-secondary shrink-0">
+                      Condition
+                    </span>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {(['good', 'torn', 'broken', 'retired'] as BookCondition[]).map((cond) => {
+                        const active = currentCondition === cond;
+                        const activeClass =
+                          cond === 'broken' || cond === 'retired'
+                            ? 'bg-danger-solid text-danger-solid-fg'
+                            : cond === 'torn'
+                              ? 'bg-accent text-accent-fg'
+                              : 'bg-primary text-primary-fg';
+                        return (
+                          <button
+                            key={cond}
+                            type="button"
+                            onClick={() => handleConditionChange(cond)}
+                            aria-pressed={active}
+                            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                              active
+                                ? activeClass
+                                : 'bg-surface border border-edge text-ink-secondary hover:text-ink'
+                            }`}
+                          >
+                            {formatBookCondition(cond)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Row 4: Assigned Shelf Rotations */}
+                  <button
+                    type="button"
+                    data-customize-row="assigned-rotations"
+                    data-action="open-book-rotations-sheet"
+                    onClick={() => setIsRotationsSheetOpen(true)}
+                    className="w-full py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-ink-secondary shrink-0">
+                      Assigned
+                    </span>
+                    <span className="inline-flex items-center justify-end gap-1.5 min-w-0">
+                      <span className="text-xs font-medium text-ink truncate">
+                        {assignedRotations.length > 0
+                          ? assignedRotations.map((r) => r.title).join(', ')
+                          : 'Not assigned'}
+                      </span>
+                      <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                    </span>
+                  </button>
+
+                  {/* Row 5: Rotations Eligibility */}
+                  <div
+                    data-customize-row="rotations"
+                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <span className="text-xs font-semibold text-ink-secondary block">
+                        Rotations
+                      </span>
+                      <p className="text-[11px] text-ink-muted">
+                        {isExcluded ? 'Excluded from shelf rotations' : 'Eligible for shelf rotations'}
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={!isExcluded}
+                      onChange={handleToggleEligibility}
+                      ariaLabel="Eligible for shelf rotations"
+                      onLabel="Included"
+                      offLabel="Excluded"
+                    />
+                  </div>
                 </div>
-              </div>
-
-              {/* Row 3: Physical Condition */}
-              <div
-                data-customize-row="condition"
-                className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-              >
-                <span className="text-xs font-semibold text-ink-secondary shrink-0">
-                  Condition
-                </span>
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  {(['good', 'torn', 'broken', 'retired'] as BookCondition[]).map((cond) => {
-                    const active = currentCondition === cond;
-                    const activeClass =
-                      cond === 'broken' || cond === 'retired'
-                        ? 'bg-danger-solid text-danger-solid-fg'
-                        : cond === 'torn'
-                          ? 'bg-accent text-accent-fg'
-                          : 'bg-primary text-primary-fg';
-                    return (
-                      <button
-                        key={cond}
-                        type="button"
-                        onClick={() => handleConditionChange(cond)}
-                        aria-pressed={active}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                          active
-                            ? activeClass
-                            : 'bg-surface border border-edge text-ink-secondary hover:text-ink'
-                        }`}
-                      >
-                        {formatBookCondition(cond)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Row 4: Assigned Shelf Rotations */}
-              <button
-                type="button"
-                data-customize-row="assigned-rotations"
-                data-action="open-book-rotations-sheet"
-                onClick={() => setIsRotationsSheetOpen(true)}
-                className="w-full py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity cursor-pointer"
-              >
-                <span className="text-xs font-semibold text-ink-secondary shrink-0">
-                  Assigned
-                </span>
-                <span className="inline-flex items-center justify-end gap-1.5 min-w-0">
-                  <span className="text-xs font-medium text-ink truncate">
-                    {assignedRotations.length > 0
-                      ? assignedRotations.map((r) => r.title).join(', ')
-                      : 'Not assigned'}
-                  </span>
-                  <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                </span>
-              </button>
-
-              {/* Row 5: Rotations Eligibility */}
-              <div
-                data-customize-row="rotations"
-                className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-              >
-                <div>
-                  <span className="text-xs font-semibold text-ink-secondary block">
-                    Rotations
-                  </span>
-                  <p className="text-[11px] text-ink-muted">
-                    {isExcluded ? 'Excluded from shelf rotations' : 'Eligible for shelf rotations'}
-                  </p>
-                </div>
-                <ToggleSwitch
-                  checked={!isExcluded}
-                  onChange={handleToggleEligibility}
-                  ariaLabel="Eligible for shelf rotations"
-                  onLabel="Included"
-                  offLabel="Excluded"
-                />
-              </div>
-            </div>
-          </section>
+              </section>
+            </>
+          )}
 
           {descriptionSection}
 
-          {quotesAndNotesSection}
+          {!isCanonInspection && quotesAndNotesSection}
 
           {genresAndTopicsSection}
 
-          {relatedBooksSection}
+          {!isCanonInspection && relatedBooksSection}
 
-          {cardTintSwatchesBar}
+          {!isCanonInspection && cardTintSwatchesBar}
 
           {/* External Catalog & Review Links in Mobile */}
           {catalogLinksSection}
@@ -3351,7 +3569,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isDiscardedForProfile ? (
+                {!isCanonInspection && (isDiscardedForProfile ? (
                   <button
                     type="button"
                     data-action="restore-discarded-book"
@@ -3373,23 +3591,23 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       <span>Not interested</span>
                     </button>
                   )
-                )}
+                ))}
 
                 {!confirmDelete ? (
                   <button
                     type="button"
                     data-action="delete-book"
                     onClick={() => setConfirmDelete(true)}
-                    aria-label={`Remove ${book.title} from catalog`}
+                    aria-label={isCanonInspection ? `Remove ${book.title} from canon` : `Remove ${book.title} from catalog`}
                     className="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold text-danger hover:bg-danger/10 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Icon name="trash" className="w-3.5 h-3.5" />
-                    <span>Remove Book</span>
+                    <span>{isCanonInspection ? 'Remove from Canon' : 'Remove Book'}</span>
                   </button>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2 rounded-lg bg-danger/10 border border-danger/35 px-3 py-2">
                     <span className="text-xs font-semibold text-danger">
-                      Remove from library?
+                      {isCanonInspection ? 'Remove from Canon?' : 'Remove from library?'}
                     </span>
                     <button
                       type="button"
@@ -3417,7 +3635,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </p>
             )}
 
-            {rawPayloadsSection}
+            {!isCanonInspection && rawPayloadsSection}
           </div>
           </div>
           </div>

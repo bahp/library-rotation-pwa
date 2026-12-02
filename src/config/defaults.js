@@ -792,6 +792,7 @@ export const DEFAULT_DISCOVERY_SETTINGS = Object.freeze({
   discoveryCanonUrl: '',
   canonSourceLabel: '',
   canonLastSyncedAt: '',
+  canonCurationMode: false,
 });
 
 /**
@@ -897,6 +898,7 @@ export function normalizeDiscoverySettings(raw) {
     discoveryCanonUrl,
     canonSourceLabel,
     canonLastSyncedAt,
+    canonCurationMode: src.canonCurationMode === true,
     ...(canonEntries !== undefined ? { canonEntries } : {}),
   };
 }

@@ -1394,6 +1394,9 @@ export function candidateToBook(candidate, options = {}) {
     tags,
     ...(resolvedStatus ? { collectionStatus: resolvedStatus } : {}),
     ...(candidate.coverUrl ? { coverUrl: candidate.coverUrl } : {}),
+    ...(typeof candidate.summaryPitch === 'string' && candidate.summaryPitch.trim()
+      ? { summaryPitch: candidate.summaryPitch.trim().slice(0, 240) }
+      : {}),
     ...(synopsis ? { synopsis } : {}),
     ...(Array.isArray(candidate.descriptionHighlights) && candidate.descriptionHighlights.length > 0
       ? { descriptionHighlights: candidate.descriptionHighlights }
