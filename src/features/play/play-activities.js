@@ -568,12 +568,14 @@ export function buildBookHuntClue(book) {
     hookPhrase = `about ${tags[0]}`;
   } else if (!hookPhrase && primaryAuthor) {
     hookPhrase = `by ${primaryAuthor}`;
-  } else if (!hookPhrase) {
+  } else if (!hookPhrase && bindingLabel) {
     hookPhrase = `that is a ${bindingLabel.toLowerCase()}`;
+  } else if (!hookPhrase) {
+    hookPhrase = 'to read together';
   }
 
   const prompt = `Find the book ${hookPhrase}!`;
-  const clueParts = [bindingLabel];
+  const clueParts = bindingLabel ? [bindingLabel] : [];
   if (tags.length > 0) {
     clueParts.push(`Themes: ${tags.slice(0, 3).join(', ')}`);
   }

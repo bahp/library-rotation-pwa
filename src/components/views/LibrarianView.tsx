@@ -482,7 +482,8 @@ export const LibrarianView: React.FC = () => {
   const [inspectedPickCandidate, setInspectedPickCandidate] = useState<BookCandidate | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const attachmentMenuContainerRef = useRef<HTMLDivElement>(null);
 
   // Active conversation messages synced from store or draft
   const activeConversation = useMemo(
@@ -509,7 +510,41 @@ export const LibrarianView: React.FC = () => {
     setMode('landing');
     setPickerMode('none');
     setCompareSelection([]);
+    setIsAttachmentMenuOpen(false);
   }, [profileId]);
+
+  // Close + attachment menu when clicking/tapping outside or pressing Escape
+  useEffect(() => {
+    if (!isAttachmentMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const container = attachmentMenuContainerRef.current;
+      if (container && !container.contains(event.target as Node)) {
+        setIsAttachmentMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsAttachmentMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isAttachmentMenuOpen]);
+
+  // Auto-grow composer textarea as lines wrap up to a comfortable max height
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const maxHeight = 144;
+    const nextHeight = Math.min(el.scrollHeight, maxHeight);
+    el.style.height = `${Math.max(40, nextHeight)}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  }, [inputText]);
 
   useEffect(() => {
     if (mode === 'chat') {
@@ -638,15 +673,15 @@ export const LibrarianView: React.FC = () => {
     setInputText('');
     setDraftMessages(optimisticMessages);
     setActiveConversationId(convId);
-    setThinkingSteps([
-      {
-        phase: 'shelf',
-        label: effectiveFocusedBook
-          ? `Checking details for "${effectiveFocusedBook.title}"…`
-          : 'Scanning household shelves…',
-        sourceKind: 'local',
-      },
-    ]);
+    const initialStep: LibrarianProgressStep = {
+      phase: 'shelf',
+      label: effectiveFocusedBook
+        ? `Checking details for "${effectiveFocusedBook.title}"…`
+        : 'Scanning household shelves…',
+      sourceKind: 'local',
+    };
+    const recordedSteps: LibrarianProgressStep[] = [initialStep];
+    setThinkingSteps([initialStep]);
     setIsThinking(true);
 
     try {
@@ -669,6 +704,9 @@ export const LibrarianView: React.FC = () => {
         llmAgentStatus,
         discoveriesSalt: discoveriesSalt > 0 ? `refresh:${discoveriesSalt}` : '',
         onProgress: (step: LibrarianProgressStep) => {
+          if (!recordedSteps.some((p) => p.phase === step.phase && p.label === step.label)) {
+            recordedSteps.push(step);
+          }
           setThinkingSteps((prev) => {
             if (prev.some((p) => p.phase === step.phase && p.label === step.label)) {
               return prev;
@@ -679,7 +717,16 @@ export const LibrarianView: React.FC = () => {
         conversationMessages: optimisticMessages,
       });
 
-      const finalMessages = [...optimisticMessages, reply];
+      const resolvedProgressTrace =
+        Array.isArray(reply.progressTrace) && reply.progressTrace.length > 0
+          ? reply.progressTrace
+          : recordedSteps;
+      const replyWithTrace: LibrarianMessage =
+        reply.progressTrace === resolvedProgressTrace
+          ? reply
+          : { ...reply, progressTrace: resolvedProgressTrace };
+
+      const finalMessages = [...optimisticMessages, replyWithTrace];
       const existingTitle =
         !params.startFreshThread && activeConversation?.title
           ? activeConversation.title
@@ -691,7 +738,7 @@ export const LibrarianView: React.FC = () => {
         id: convId,
         profileId,
         title: existingTitle,
-        category: params.categoryHint || reply.category,
+        category: params.categoryHint || replyWithTrace.category,
         focusedBook: effectiveFocusedBook || null,
         messages: finalMessages,
         createdAt: activeConversation?.createdAt || nowIso,
@@ -719,7 +766,18 @@ export const LibrarianView: React.FC = () => {
   const handleComposerSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim() || isThinking) return;
+    setIsAttachmentMenuOpen(false);
     void executeTurn({ userText: inputText.trim() });
+  };
+
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      if (inputText.trim() && !isThinking) {
+        setIsAttachmentMenuOpen(false);
+        void executeTurn({ userText: inputText.trim() });
+      }
+    }
   };
 
   const handleOpenSubmenu = (section: PrimarySectionKey) => {
@@ -868,6 +926,7 @@ export const LibrarianView: React.FC = () => {
     setFocusedBook(null);
     setPickerMode('none');
     setCompareSelection([]);
+    setIsAttachmentMenuOpen(false);
     setMode('landing');
   };
 
@@ -1372,60 +1431,56 @@ export const LibrarianView: React.FC = () => {
                     role="status"
                     aria-live="polite"
                     data-librarian-thinking="true"
-                    className="flex items-start gap-3"
+                    className="flex items-start gap-2.5 sm:gap-3"
                   >
-                    <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0 mt-0.5" />
-                    <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 shadow-2xs space-y-2 max-w-md">
-                      {/* Animated Page/Agent Journey Icons */}
-                      <div className="flex items-center gap-2">
-                        {[
-                          { kind: 'local', icon: 'book', title: 'Household Shelves' },
-                          { kind: 'gemini', icon: 'sparkles', title: 'Gemini Agent' },
-                          { kind: 'catalog', icon: 'globe', title: 'Google Books & Open Library' },
-                        ].map((node, idx) => {
-                          const latestStep = thinkingSteps[thinkingSteps.length - 1];
-                          const isCurrent = latestStep?.sourceKind === node.kind;
-                          const wasVisited = thinkingSteps.some((s) => s.sourceKind === node.kind);
-                          return (
-                            <React.Fragment key={node.kind}>
-                              {idx > 0 && (
-                                <span
-                                  aria-hidden="true"
-                                  className={`h-0.5 w-4 rounded-full transition-colors ${
-                                    wasVisited ? 'bg-primary/60' : 'bg-edge'
-                                  }`}
-                                />
-                              )}
-                              <span
-                                title={node.title}
-                                className={`w-7 h-7 rounded-full border flex items-center justify-center transition-all ${
-                                  isCurrent
-                                    ? 'bg-primary text-primary-fg border-primary animate-pulse shadow-2xs scale-105'
-                                    : wasVisited
-                                      ? 'bg-primary/12 text-primary border-primary/30'
-                                      : 'bg-surface-subtle text-ink-muted border-edge-subtle opacity-60'
-                                }`}
-                              >
-                                <Icon name={node.icon} className="w-3.5 h-3.5" />
-                              </span>
-                            </React.Fragment>
-                          );
-                        })}
-                        <span className="text-xs font-medium text-ink ml-1">
-                          {thinkingSteps[thinkingSteps.length - 1]?.label || 'Bunko is checking…'}
-                        </span>
-                      </div>
-
-                      {thinkingSteps.length > 1 && (
-                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-ink-muted">
-                          {thinkingSteps.slice(0, -1).map((step, idx) => (
-                            <span key={`${step.phase}-${idx}`} className="inline-flex items-center gap-1">
-                              <Icon name="check" className="w-2.5 h-2.5 text-success" />
-                              <span>{step.label}</span>
-                            </span>
-                          ))}
+                    <div className="shrink-0 mt-0.5">
+                      <BunkoIllustration variant="avatar" className="w-8 h-8 sm:w-9 sm:h-9" />
+                    </div>
+                    <div className="flex-1 min-w-0 max-w-lg">
+                      <div className="rounded-xl bg-surface border border-edge px-3.5 py-2.5 shadow-2xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary">
+                            Bunko’s steps
+                          </span>
+                          <span className="text-[11px] font-mono-tabular text-ink-muted">
+                            {thinkingSteps.length} {thinkingSteps.length === 1 ? 'step' : 'steps'}
+                          </span>
                         </div>
-                      )}
+
+                        <ul className="space-y-1.5">
+                          {thinkingSteps.map((step, idx) => {
+                            const isCurrent = idx === thinkingSteps.length - 1;
+                            const displayLabel = isCurrent
+                              ? step.label
+                              : step.label.replace(/(?:\.\.\.|…)+$/, '').trim();
+                            return (
+                              <li
+                                key={`${step.phase}-${idx}`}
+                                className="flex items-start gap-2 text-xs leading-snug"
+                              >
+                                {isCurrent ? (
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-4 h-4 mt-0.5 rounded-full border-2 border-primary/25 border-t-primary animate-spin shrink-0"
+                                  />
+                                ) : (
+                                  <span className="w-4 h-4 mt-0.5 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
+                                    <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
+                                  </span>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className={isCurrent ? 'font-medium text-ink' : 'text-ink-secondary'}>
+                                    {displayLabel}
+                                  </p>
+                                  {step.detail && (
+                                    <p className="text-[11px] text-ink-muted truncate">{step.detail}</p>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1480,54 +1535,62 @@ export const LibrarianView: React.FC = () => {
             </div>
 
             {/* Persistent Free-Text Input with + attachment button */}
-            <div className="relative">
+            <div ref={attachmentMenuContainerRef} className="relative">
               {isAttachmentMenuOpen && (
-                <div className="absolute bottom-full mb-2 left-0 w-64 rounded-2xl bg-surface border border-edge p-2 shadow-xl z-20 space-y-1">
+                <div
+                  role="menu"
+                  aria-label="Ask Bunko quick topics"
+                  className="absolute bottom-full mb-2 left-0 w-max min-w-[290px] sm:min-w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface border border-edge p-2 shadow-xl z-20 space-y-1"
+                >
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-secondary px-2 py-1">
                     Ask about...
                   </p>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setIsAttachmentMenuOpen(false);
                       setPickerMode('seed-similar');
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    <Icon name="book" className="w-4 h-4 text-primary" />
+                    <Icon name="book" className="w-4 h-4 text-primary shrink-0" />
                     <span>A specific book from my library</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setIsAttachmentMenuOpen(false);
                       void executeTurn({ userText: 'Show unread books in my library', intentOverride: 'explore-unread' });
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    <Icon name="clock" className="w-4 h-4 text-ink-secondary" />
+                    <Icon name="clock" className="w-4 h-4 text-ink-secondary shrink-0" />
                     <span>Unread books &amp; neglected shelves</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setIsAttachmentMenuOpen(false);
                       void executeTurn({ userText: 'Suggest a seasonal book rotation', intentOverride: 'rotation-seasonal' });
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    <Icon name="rotations" className="w-4 h-4 text-accent" />
+                    <Icon name="rotations" className="w-4 h-4 text-accent shrink-0" />
                     <span>Create or refresh a book rotation</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setIsAttachmentMenuOpen(false);
                       void executeTurn({ userText: 'Find books to add to my wishlist', intentOverride: 'wishlist-ideas' });
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 transition-colors cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    <Icon name="wishlist" className="w-4 h-4 text-primary" />
+                    <Icon name="wishlist" className="w-4 h-4 text-primary shrink-0" />
                     <span>Wishlist &amp; missing series books</span>
                   </button>
                 </div>
@@ -1535,22 +1598,26 @@ export const LibrarianView: React.FC = () => {
 
               <form
                 onSubmit={handleComposerSubmit}
-                className="flex items-center gap-2 rounded-2xl bg-surface border border-edge px-2.5 py-1.5 shadow-xs focus-within:border-primary transition-colors"
+                className="flex items-end gap-2 rounded-2xl bg-surface border border-edge px-2.5 py-2 shadow-xs focus-within:border-primary transition-colors"
               >
                 <button
                   type="button"
-                  onClick={() => setIsAttachmentMenuOpen(!isAttachmentMenuOpen)}
+                  onClick={() => setIsAttachmentMenuOpen((prev) => !prev)}
                   aria-label="Add book or topic"
+                  aria-expanded={isAttachmentMenuOpen}
+                  aria-haspopup="menu"
                   title="Add book or topic"
                   className="min-h-[40px] min-w-[40px] rounded-xl text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 >
                   <Icon name="plus" className="w-4 h-4" />
                 </button>
-                <input
+                <textarea
                   ref={inputRef}
-                  type="text"
+                  rows={1}
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                  onFocus={() => setIsAttachmentMenuOpen(false)}
                   placeholder={
                     focusedBook
                       ? `Ask about "${focusedBook.title}"…`
@@ -1559,7 +1626,7 @@ export const LibrarianView: React.FC = () => {
                         : 'Ask Bunko anything...'
                   }
                   aria-label="Ask Bunko anything"
-                  className="flex-1 min-w-0 min-h-[40px] bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
+                  className="flex-1 min-w-0 min-h-[40px] max-h-[144px] py-2.5 px-1 bg-transparent text-sm leading-5 text-ink placeholder:text-ink-muted resize-none overflow-x-hidden break-words focus:outline-none"
                 />
                 <button
                   type="submit"

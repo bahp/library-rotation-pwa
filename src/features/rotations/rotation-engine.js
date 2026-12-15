@@ -275,14 +275,18 @@ export function scoreEligibleBooks({
 
     // 3. Free-text objective alignment (formats, stages, title/tag keywords)
     if (parsedObjective.formats.length > 0) {
-      if (parsedObjective.formats.includes(book.format)) {
+      if (book.format && parsedObjective.formats.includes(book.format)) {
         score += w.objectiveFormatMatch;
         reasons.push(`Objective binding (${book.format})`);
       } else {
         score += w.objectiveFormatMismatch;
       }
     }
-    if (parsedObjective.stages.length > 0 && parsedObjective.stages.includes(book.readingStage)) {
+    if (
+      parsedObjective.stages.length > 0 &&
+      book.readingStage &&
+      parsedObjective.stages.includes(book.readingStage)
+    ) {
       score += w.objectiveStageMatch;
     }
     if (parsedObjective.keywords.length > 0) {
@@ -716,7 +720,7 @@ export function findMatchingNewBooksForRotation({
       ruleTagSet.size > 0 && bookTagsLower.some((t) => ruleTagSet.has(t));
     const matchesStage =
       parsedObjective.stages.length > 0 &&
-      parsedObjective.stages.includes(entry.book.readingStage);
+      Boolean(entry.book.readingStage && parsedObjective.stages.includes(entry.book.readingStage));
     const haystack = `${entry.book.title} ${bookTagsLower.join(' ')} ${entry.book.authors.join(' ')}`.toLowerCase();
     const matchesKeyword =
       parsedObjective.keywords.length > 0 &&

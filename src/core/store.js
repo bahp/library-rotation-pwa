@@ -30,7 +30,6 @@ import {
   normalizeWikidataQid,
   syncTargetAgeRange,
 } from '../types/models.js';
-import { createSeedState } from '../data/seed.js';
 import {
   clearAuxiliaryLocalStorageKeys,
   clearQaUserSnapshot,
@@ -105,15 +104,22 @@ import {
   runTwoStageDiscoveryPipeline,
 } from '../features/tagging/discovery-engine.js';
 import {
-  bookToCanonEntry,
-  canonEntryToBook,
-  fetchRemoteCanon,
-  getEffectiveCanonEntries,
-  getVisibleCanonEntries,
-  normalizeCanonEntryList,
-  parseCanonJsonPayload,
-} from '../features/catalog/canon-engine.js';
-import { DEFAULT_CURATED_CANON_ENTRIES } from '../data/curated-canon.js';
+  catalogBookRecordToBook,
+  catalogBookRecordToCandidate,
+  loadCanonicalCatalog,
+  searchCatalogRecords,
+} from '../features/catalog/catalog-loader.js';
+import {
+  createEmptyClientConfig,
+  loadClientConfig,
+  readCachedClientConfig,
+} from '../features/catalog/client-config-loader.js';
+import {
+  diffBookFieldOverrides,
+  mergeCatalogWithOverrides,
+  resolveCanonicalBookKey,
+} from './db/schema.js';
+import { createSyncService } from './sync-service.js';
 
 const SPINE_COLORS = ['teal', 'indigo', 'amber', 'rose', 'emerald'];
 
@@ -197,37 +203,6 @@ function buildBookUsagePayload(book, currentState) {
 }
 
 /**
- * Extracts normalized archive payload slices from legacy inline source blobs when provided.
- * @param {import('../types/models.js').ProviderSource[]} sources
- * @param {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>> | undefined} explicitPayloads
- * @returns {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>> | null}
- */
-function extractArchivePatchFromSources(sources, explicitPayloads) {
-  /** @type {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>>} */
-  const out = explicitPayloads ? { ...explicitPayloads } : {};
-  for (const src of sources || []) {
-    if (!src || !src.rawPayload || typeof src.rawPayload !== 'object') continue;
-    const fetchedAt = src.fetchedAt || new Date().toISOString();
-    const key = String(src.provider || '').toLowerCase();
-    if (key === 'google-books' && !out.googleBooks) {
-      out.googleBooks = {
-        fetchedAt,
-        ...(src.externalId ? { externalId: src.externalId } : {}),
-        volume: src.rawPayload,
-      };
-    } else if (key === 'open-library' && !out.openLibrary) {
-      out.openLibrary = {
-        fetchedAt,
-        ...(src.externalId ? { editionKey: src.externalId } : {}),
-        ...(src.workKey ? { workKey: src.workKey } : {}),
-        edition: src.rawPayload,
-      };
-    }
-  }
-  return Object.keys(out).length > 0 ? out : null;
-}
-
-/**
  * Normalizes a cover tint mode string to one of the valid modes.
  * @param {unknown} rawMode
  * @returns {import('../types/models.js').DynamicCoverTintMode}
@@ -259,14 +234,25 @@ function normalizeSwatchList(rawSwatches) {
 /**
  * Creates the central Library Rotation store.
  * @param {ReturnType<typeof import('./storage.js').createStorageAdapter>} storage
- * @param {{ taggingService?: ReturnType<typeof createTaggingService> }} [deps]
+ * @param {{
+ *   taggingService?: ReturnType<typeof createTaggingService>,
+ *   fetcher?: typeof fetch,
+ *   syncDebounceMs?: number,
+ * }} [deps]
  */
 export function createAppStore(storage, deps = {}) {
   const tagging = deps.taggingService || createTaggingService();
   /** @type {import('../types/models.js').AppState} */
-  let state = createSeedState();
+  let state = createEmptyOnboardingState();
   /** @type {{ id: string, message: string, tone: 'success' | 'error' | 'info', actionLabel?: string, onAction?: () => void } | null} */
   let toast = null;
+
+  const syncService = createSyncService({
+    repositories: storage.repositories,
+    getSettings: () => state.settings,
+    fetcher: deps.fetcher,
+    debounceMs: deps.syncDebounceMs,
+  });
 
   /**
    * Triggers lightweight background vector indexing for newly saved or updated books in browser contexts.
@@ -346,6 +332,45 @@ export function createAppStore(storage, deps = {}) {
     for (const listener of listeners) {
       listener();
     }
+  }
+
+  /** @type {import('../types/models.js').CatalogBookRecord[]} */
+  let catalogRawRecords = [];
+  /** @type {import('../types/models.js').CatalogBookRecord[]} */
+  let catalogCacheRecords = [];
+  /** @type {Set<() => void>} */
+  const catalogListeners = new Set();
+
+  function emitCatalog() {
+    for (const listener of catalogListeners) {
+      listener();
+    }
+  }
+
+  /** @type {import('../types/models.js').ClientConfig} */
+  let clientConfigCache = readCachedClientConfig() || createEmptyClientConfig();
+  /** @type {Set<() => void>} */
+  const clientConfigListeners = new Set();
+
+  function emitClientConfig() {
+    for (const listener of clientConfigListeners) {
+      listener();
+    }
+  }
+
+  /**
+   * Refreshes the in-memory reactive `catalogCacheRecords` slice from `catalog_books` + `overrides`.
+   * @returns {Promise<import('../types/models.js').CatalogBookRecord[]>}
+   */
+  async function refreshCatalogCache() {
+    const [records, allOverrides] = await Promise.all([
+      storage.repositories.catalogBooks.getAll(),
+      storage.repositories.overrides.list(),
+    ]);
+    catalogRawRecords = records;
+    catalogCacheRecords = mergeCatalogWithOverrides(records, allOverrides);
+    emitCatalog();
+    return catalogCacheRecords;
   }
 
   /**
@@ -453,6 +478,7 @@ export function createAppStore(storage, deps = {}) {
       state.settings.themePreset,
       state.settings.bookCardShadow
     );
+    await refreshCatalogCache().catch(() => {});
 
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -710,6 +736,9 @@ export function createAppStore(storage, deps = {}) {
    *   language?: string,
    *   notes?: string,
    *   needsScanReview?: boolean,
+   *   book_key?: string,
+   *   contributors?: Array<{ name: string, role?: string }>,
+   *   neighbors?: import('../types/models.js').SimilarBookNeighbor[],
    *   sources?: import('../types/models.js').ProviderSource[],
    *   rawPayloads?: Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId' | 'updatedAt'>>
    * }} input
@@ -744,15 +773,11 @@ export function createAppStore(storage, deps = {}) {
     const pages =
       input.pageCount && input.pageCount > 0 ? Math.trunc(input.pageCount) : undefined;
 
-    const rawSources =
+    const incomingSources =
       Array.isArray(input.sources) && input.sources.length > 0
         ? input.sources
         : [{ provider: 'manual', fetchedAt: now }];
-    const archivePatch = extractArchivePatchFromSources(rawSources, input.rawPayloads);
-    const incomingSources = rawSources.map((src) => {
-      const { rawPayload: _omitted, ...cleanSrc } = src;
-      return cleanSrc;
-    });
+    const archivePatch = input.rawPayloads || null;
 
     const cleanSynopsis = cleanBookDescription(input.synopsis ?? input.description ?? '');
     const rawAgeMin = input.targetAgeRange?.min ?? input.ageMin;
@@ -770,7 +795,7 @@ export function createAppStore(storage, deps = {}) {
       explicitAgeMin !== undefined && typeof rawAgeMax === 'number' && Number.isFinite(rawAgeMax)
         ? Math.max(explicitAgeMin, Math.round(rawAgeMax))
         : undefined;
-    const explicitStage = input.readingStage || 'picture-book';
+    const explicitStage = input.readingStage;
     const baseTags = (input.tags || [])
       .map((t) =>
         typeof t === 'string'
@@ -791,19 +816,19 @@ export function createAppStore(storage, deps = {}) {
         ...(subtitle ? { subtitle } : {}),
         authors: input.authors.length ? input.authors : ['Unknown Author'],
         isbn13: isbnCheck.isbn13,
-        format: input.format || 'hardcover',
+        ...(input.format ? { format: input.format } : {}),
         pageCount: pages,
         publishedYear: pubYear,
         ...(explicitAgeMin !== undefined ? { ageMin: explicitAgeMin } : {}),
         ...(explicitAgeMax !== undefined ? { ageMax: explicitAgeMax } : {}),
-        readingStage: explicitStage,
+        ...(explicitStage ? { readingStage: explicitStage } : {}),
         tags: /** @type {import('../types/models.js').BookTag[]} */ (baseTags),
         ...(cleanSynopsis ? { synopsis: cleanSynopsis, summary: cleanSynopsis } : {}),
         ...(subjects.length > 0 ? { subjects } : {}),
         ...(resolvedSeries ? { series: resolvedSeries } : {}),
       },
       state.settings,
-      { preserveExplicitAgeAndStage: hasExplicitAges }
+      { preserveExplicitAgeAndStage: Boolean(hasExplicitAges || explicitStage) }
     );
 
     const finalSources = enriched.aiProvenance
@@ -823,18 +848,60 @@ export function createAppStore(storage, deps = {}) {
         : undefined;
     const cleanNotes =
       typeof input.notes === 'string' && input.notes.trim() ? input.notes.trim().slice(0, 1000) : '';
+    const initialBookNotes = cleanNotes
+      ? [
+          {
+            id: createId('note'),
+            text: cleanNotes,
+            ...(state.activeProfileId ? { authorProfileId: state.activeProfileId } : {}),
+            createdAt: now,
+          },
+        ]
+      : undefined;
 
     const normalizedLanguage = normalizeBookLanguage(input.language);
+    const publisher =
+      typeof /** @type {any} */ (input).publisher === 'string' &&
+      /** @type {any} */ (input).publisher.trim()
+        ? String(/** @type {any} */ (input).publisher).trim().slice(0, 120)
+        : undefined;
+    const edition =
+      typeof /** @type {any} */ (input).edition === 'string' &&
+      /** @type {any} */ (input).edition.trim()
+        ? String(/** @type {any} */ (input).edition).trim().slice(0, 120)
+        : undefined;
+    const rawDimensions = /** @type {any} */ (input).dimensions;
+    const dimensions =
+      typeof rawDimensions === 'string'
+        ? rawDimensions.trim().slice(0, 120) || undefined
+        : rawDimensions && typeof rawDimensions === 'object'
+          ? rawDimensions
+          : undefined;
     const syncedAge = syncTargetAgeRange(
       input.targetAgeRange,
       enriched.ageMin,
       enriched.ageMax,
-      input.targetAgeRange?.source || (hasExplicitAges ? 'manual' : 'rule')
+      input.targetAgeRange?.source || (hasExplicitAges ? 'manual' : undefined)
     );
+
+    const cleanContributors = Array.isArray(input.contributors)
+      ? input.contributors
+          .filter(
+            (/** @type {any} */ c) =>
+              c && typeof c === 'object' && typeof c.name === 'string' && c.name.trim()
+          )
+          .map((/** @type {any} */ c) => ({
+            name: String(c.name).trim(),
+            ...(typeof c.role === 'string' && c.role.trim() ? { role: String(c.role).trim() } : {}),
+          }))
+      : undefined;
 
     /** @type {import('../types/models.js').Book} */
     const book = {
       id: createId('book'),
+      ...(typeof input.book_key === 'string' && input.book_key.trim()
+        ? { book_key: input.book_key.trim() }
+        : {}),
       isbn13: isbnCheck.isbn13,
       ...(isbnCheck.isbn10 ? { isbn10: isbnCheck.isbn10 } : {}),
       ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
@@ -842,9 +909,16 @@ export function createAppStore(storage, deps = {}) {
       title,
       ...(subtitle ? { subtitle } : {}),
       authors: input.authors.length ? input.authors : ['Unknown Author'],
+      ...(cleanContributors && cleanContributors.length > 0 ? { contributors: cleanContributors } : {}),
       ...(pubYear ? { publishedYear: pubYear } : {}),
       ...(pages ? { pageCount: pages } : {}),
+      ...(publisher ? { publisher } : {}),
+      ...(edition ? { edition } : {}),
+      ...(dimensions ? { dimensions } : {}),
       ...(cleanCover ? { coverUrl: cleanCover } : {}),
+      ...(Array.isArray(input.neighbors) && input.neighbors.length > 0
+        ? { neighbors: input.neighbors }
+        : {}),
       ...(cleanSynopsis ? { synopsis: cleanSynopsis } : {}),
       ...(Array.isArray(input.descriptionHighlights) && input.descriptionHighlights.length > 0
         ? {
@@ -856,11 +930,11 @@ export function createAppStore(storage, deps = {}) {
         : {}),
       ...(resolvedSeries ? { series: resolvedSeries } : {}),
       ...(normalizedLanguage ? { language: normalizedLanguage } : {}),
-      format: input.format || 'hardcover',
+      ...(input.format ? { format: input.format } : {}),
       ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
       ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
       ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
-      readingStage: enriched.readingStage,
+      ...(enriched.readingStage ? { readingStage: enriched.readingStage } : {}),
       ...(enriched.readingLevelHint ? { readingLevelHint: enriched.readingLevelHint } : {}),
       subjects,
       tags: enriched.tags,
@@ -871,7 +945,7 @@ export function createAppStore(storage, deps = {}) {
       ...(dominantColor ? { dominantColor: dominantColor, dominantColorSource: 'auto' } : {}),
       ...(dominantColorSwatches ? { dominantColorSwatches } : {}),
       ...(dominantColorMode ? { dominantColorMode } : {}),
-      ...(cleanNotes ? { notes: cleanNotes } : {}),
+      ...(initialBookNotes ? { bookNotes: initialBookNotes } : {}),
       ...(input.needsScanReview ? { needsScanReview: true } : {}),
       spineColor: SPINE_COLORS[colorIndex],
       addedAt: now,
@@ -901,6 +975,13 @@ export function createAppStore(storage, deps = {}) {
       resolveAndPersistBookCoverTint(savedManualBook.id, savedManualBook.coverUrl);
     }
     scheduleVectorIndexing([savedManualBook]);
+    if (collectionStatus !== 'interested') {
+      void syncService.enqueueBookAdded(savedManualBook, {
+        profileId: state.activeProfileId,
+        collectionStatus,
+        source: 'staged',
+      });
+    }
     const destLabel =
       collectionStatus === 'owned' ? 'your library' : formatCollectionStatus(collectionStatus);
     notify(`Added "${savedManualBook.title}" to ${destLabel}.`, 'success');
@@ -920,7 +1001,6 @@ export function createAppStore(storage, deps = {}) {
    *   dominantColor?: string,
    *   dominantColorSwatches?: string[],
    *   dominantColorMode?: import('../types/models.js').DynamicCoverTintMode,
-   *   notes?: string,
    *   needsScanReview?: boolean,
    *   alreadyRead?: boolean,
    *   readByProfileId?: string
@@ -954,19 +1034,26 @@ export function createAppStore(storage, deps = {}) {
         ...(baseBook.subtitle ? { subtitle: baseBook.subtitle } : {}),
         authors: baseBook.authors,
         isbn13: baseBook.isbn13,
-        format: baseBook.format,
+        ...(baseBook.format ? { format: baseBook.format } : {}),
         pageCount: baseBook.pageCount,
         publishedYear: baseBook.publishedYear,
         ageMin: baseBook.ageMin,
         ageMax: baseBook.ageMax,
-        readingStage: baseBook.readingStage,
+        ...(baseBook.readingStage ? { readingStage: baseBook.readingStage } : {}),
         tags: baseBook.tags,
         synopsis: getBookSynopsis(candidate) || baseBook.synopsis,
         summary: getBookSynopsis(candidate) || baseBook.synopsis,
         subjects: baseBook.subjects,
         ...(baseBook.series ? { series: baseBook.series } : {}),
       },
-      state.settings
+      state.settings,
+      {
+        preserveExplicitAgeAndStage: Boolean(
+          typeof baseBook.ageMin === 'number' &&
+            typeof baseBook.ageMax === 'number' &&
+            baseBook.readingStage
+        ),
+      }
     );
 
     const sources =
@@ -986,10 +1073,6 @@ export function createAppStore(storage, deps = {}) {
       dominantColor || dominantColorSwatches
         ? normalizeTintMode(intakeOptions.dominantColorMode || state.settings?.dynamicCoverTintMode)
         : undefined;
-    const cleanNotes =
-      typeof intakeOptions.notes === 'string' && intakeOptions.notes.trim()
-        ? intakeOptions.notes.trim().slice(0, 1000)
-        : '';
 
     const syncedAge = syncTargetAgeRange(
       baseBook.targetAgeRange,
@@ -1003,7 +1086,7 @@ export function createAppStore(storage, deps = {}) {
       ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
       ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
       ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
-      readingStage: enriched.readingStage,
+      ...(enriched.readingStage ? { readingStage: enriched.readingStage } : {}),
       ...(enriched.readingLevelHint
         ? { readingLevelHint: enriched.readingLevelHint }
         : {}),
@@ -1016,7 +1099,6 @@ export function createAppStore(storage, deps = {}) {
       ...(dominantColor ? { dominantColor, dominantColorSource: 'auto' } : {}),
       ...(dominantColorSwatches ? { dominantColorSwatches } : {}),
       ...(dominantColorMode ? { dominantColorMode } : {}),
-      ...(cleanNotes ? { notes: cleanNotes } : {}),
       ...(intakeOptions.needsScanReview ? { needsScanReview: true } : {}),
       sources,
     };
@@ -1067,6 +1149,13 @@ export function createAppStore(storage, deps = {}) {
       resolveAndPersistBookCoverTint(bookWithReadAt.id, bookWithReadAt.coverUrl);
     }
     scheduleVectorIndexing([bookWithReadAt]);
+    if (collectionStatus !== 'interested') {
+      void syncService.enqueueBookAdded(bookWithReadAt, {
+        profileId: state.activeProfileId,
+        collectionStatus,
+        source: 'external',
+      });
+    }
     const destLabel =
       collectionStatus === 'owned' ? 'your library' : formatCollectionStatus(collectionStatus);
     notify(`Added "${bookWithReadAt.title}" to ${destLabel}.`, 'success');
@@ -1080,6 +1169,7 @@ export function createAppStore(storage, deps = {}) {
    *   title?: string,
    *   subtitle?: string | null,
    *   authors?: string[],
+   *   contributors?: Array<{ name: string, role?: string }>,
    *   isbn?: string,
    *   openLibraryWorkKey?: string | null,
    *   wikidataQid?: string | null,
@@ -1105,7 +1195,6 @@ export function createAppStore(storage, deps = {}) {
    *   dominantColorSwatches?: string[] | null,
    *   dominantColorMode?: import('../types/models.js').DynamicCoverTintMode | null,
    *   excludeFromRotations?: boolean,
-   *   notes?: string | null,
    *   needsScanReview?: boolean,
    *   verifiedAt?: string | null,
    *   language?: string | null,
@@ -1118,7 +1207,6 @@ export function createAppStore(storage, deps = {}) {
    *   dimensions?: string | Record<string, unknown> | null,
    *   descriptionHighlights?: string[],
    *   series?: import('../types/models.js').BookSeries | string | null,
-   *   seriesName?: string | null,
    *   summaryPitch?: string | null,
    *   averageRatingProvider?: 'google-books' | 'open-library' | null
    * }} patch
@@ -1200,8 +1288,14 @@ export function createAppStore(storage, deps = {}) {
         patch.pageCount && patch.pageCount > 0 ? Math.trunc(patch.pageCount) : undefined;
     }
 
-    const nextFormat = patch.format || existing.format;
-    const nextStage = patch.readingStage || existing.readingStage;
+    const nextFormat =
+      patch.format === null ? undefined : patch.format !== undefined ? patch.format || undefined : existing.format;
+    const nextStage =
+      patch.readingStage === null
+        ? undefined
+        : patch.readingStage !== undefined
+          ? patch.readingStage || undefined
+          : existing.readingStage;
     let nextAgeMin = existing.ageMin;
     let nextAgeMax = existing.ageMax;
     let nextTargetAgeRange = existing.targetAgeRange;
@@ -1285,21 +1379,19 @@ export function createAppStore(storage, deps = {}) {
           : existing.synopsis;
 
     const nextSeries =
-      patch.series !== undefined
-        ? normalizeBookSeries(patch.series, 'manual')
-        : patch.seriesName !== undefined
-          ? normalizeBookSeries(patch.seriesName, 'manual')
-          : existing.series;
+      patch.series !== undefined ? normalizeBookSeries(patch.series, 'manual') : existing.series;
 
-    const nextReadingLevelHint = inferReadingLevelHint({
-      readingStage: nextStage,
-      format: nextFormat,
-      pageCount: nextPages,
-      tags: getBookTagSlugs({ tags: nextTags }),
-      textCorpus: [nextTitle, nextSynopsis, getBookSeriesName({ series: nextSeries })]
-        .filter(Boolean)
-        .join(' '),
-    });
+    const nextReadingLevelHint = nextStage
+      ? inferReadingLevelHint({
+          readingStage: nextStage,
+          format: nextFormat,
+          pageCount: nextPages,
+          tags: getBookTagSlugs({ tags: nextTags }),
+          textCorpus: [nextTitle, nextSynopsis, getBookSeriesName({ series: nextSeries })]
+            .filter(Boolean)
+            .join(' '),
+        })
+      : undefined;
 
     const nextCollectionStatus =
       patch.collectionStatus !== undefined
@@ -1368,10 +1460,6 @@ export function createAppStore(storage, deps = {}) {
       patch.excludeFromRotations !== undefined
         ? Boolean(patch.excludeFromRotations)
         : existing.excludeFromRotations;
-    const nextNotes =
-      patch.notes !== undefined
-        ? String(patch.notes || '').trim().slice(0, 1000) || undefined
-        : existing.notes;
     const nextNeedsScanReview =
       patch.needsScanReview !== undefined
         ? Boolean(patch.needsScanReview)
@@ -1431,33 +1519,20 @@ export function createAppStore(storage, deps = {}) {
       }
     }
 
-    // Keep multi-entry bookNotes synchronized when legacy patch.notes is set directly
-    let nextBookNotes = Array.isArray(existing.bookNotes) ? [...existing.bookNotes] : undefined;
-    if (patch.notes !== undefined) {
-      if (!nextNotes) {
-        if (nextBookNotes && nextBookNotes.length <= 1) {
-          nextBookNotes = undefined;
-        }
-      } else if (nextBookNotes && nextBookNotes.length > 0) {
-        nextBookNotes = [
-          { ...nextBookNotes[0], text: nextNotes, updatedAt: new Date().toISOString() },
-          ...nextBookNotes.slice(1),
-        ];
-      } else {
-        nextBookNotes = [
-          {
-            id: createId('note'),
-            text: nextNotes,
-            ...(state.activeProfileId ? { authorProfileId: state.activeProfileId } : {}),
-            createdAt: new Date().toISOString(),
-          },
-        ];
-      }
-    }
+    const nextContributors =
+      patch.contributors !== undefined
+        ? patch.contributors
+            .filter((c) => c && typeof c === 'object' && typeof c.name === 'string' && c.name.trim())
+            .map((c) => ({
+              name: String(c.name).trim(),
+              ...(typeof c.role === 'string' && c.role.trim() ? { role: String(c.role).trim() } : {}),
+            }))
+        : existing.contributors;
 
     /** @type {import('../types/models.js').Book} */
     const updatedBook = {
       id: existing.id,
+      ...(existing.book_key ? { book_key: existing.book_key } : {}),
       isbn13: nextIsbn13,
       ...(nextIsbn10 ? { isbn10: nextIsbn10 } : {}),
       ...(nextWorkKey ? { openLibraryWorkKey: nextWorkKey } : {}),
@@ -1465,13 +1540,16 @@ export function createAppStore(storage, deps = {}) {
       title: nextTitle,
       ...(nextSubtitle ? { subtitle: nextSubtitle } : {}),
       authors: nextAuthors,
+      ...(Array.isArray(nextContributors) && nextContributors.length > 0
+        ? { contributors: nextContributors }
+        : {}),
       ...(nextPubYear ? { publishedYear: nextPubYear } : {}),
       ...(nextPages ? { pageCount: nextPages } : {}),
-      format: nextFormat,
+      ...(nextFormat ? { format: nextFormat } : {}),
       ...(nextTargetAgeRange ? { targetAgeRange: nextTargetAgeRange } : {}),
       ...(typeof nextAgeMin === 'number' ? { ageMin: nextAgeMin } : {}),
       ...(typeof nextAgeMax === 'number' ? { ageMax: nextAgeMax } : {}),
-      readingStage: nextStage,
+      ...(nextStage ? { readingStage: nextStage } : {}),
       ...(nextReadingLevelHint ? { readingLevelHint: nextReadingLevelHint } : {}),
       subjects: nextSubjects,
       tags: nextTags,
@@ -1493,14 +1571,14 @@ export function createAppStore(storage, deps = {}) {
       ...(nextDominantColorSwatches ? { dominantColorSwatches: nextDominantColorSwatches } : {}),
       ...(nextDominantColorMode ? { dominantColorMode: nextDominantColorMode } : {}),
       ...(nextExcludeFromRotations ? { excludeFromRotations: true } : {}),
-      ...(nextNotes ? { notes: nextNotes } : {}),
-      ...(nextBookNotes && nextBookNotes.length > 0 ? { bookNotes: nextBookNotes } : {}),
+      ...(Array.isArray(existing.bookNotes) && existing.bookNotes.length > 0
+        ? { bookNotes: existing.bookNotes }
+        : {}),
       ...(Array.isArray(existing.recordings) && existing.recordings.length > 0
         ? { recordings: existing.recordings }
         : {}),
       ...(nextNeedsScanReview !== undefined ? { needsScanReview: nextNeedsScanReview } : {}),
       ...(nextVerifiedAt ? { verifiedAt: nextVerifiedAt } : {}),
-      ...(typeof existing.userRating === 'number' ? { userRating: existing.userRating } : {}),
       ...(existing.userRatings && typeof existing.userRatings === 'object'
         ? { userRatings: { ...existing.userRatings } }
         : {}),
@@ -1516,6 +1594,9 @@ export function createAppStore(storage, deps = {}) {
       ...(existing.previewLink ? { previewLink: existing.previewLink } : {}),
       ...(nextLanguage ? { language: nextLanguage } : {}),
       ...(nextDimensions ? { dimensions: nextDimensions } : {}),
+      ...(Array.isArray(existing.neighbors) && existing.neighbors.length > 0
+        ? { neighbors: existing.neighbors }
+        : {}),
       spineColor: existing.spineColor,
       addedAt: existing.addedAt,
       ...(existing.lastRotatedAt ? { lastRotatedAt: existing.lastRotatedAt } : {}),
@@ -1541,6 +1622,25 @@ export function createAppStore(storage, deps = {}) {
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
     });
+    const fieldDiffs = diffBookFieldOverrides(existing, updatedBook, {
+      profileId: state.activeProfileId,
+    });
+    if (fieldDiffs.length > 0) {
+      await syncService.enqueueBookOverrides(fieldDiffs);
+      void refreshCatalogCache();
+    }
+    if (
+      normalizeCollectionStatus(existing.collectionStatus) !== 'wishlist' &&
+      normalizeCollectionStatus(updatedBook.collectionStatus) === 'wishlist'
+    ) {
+      void syncService.recordInteractionEvent({
+        event_type: 'wishlist',
+        signal_kind: 'explicit',
+        book: updatedBook,
+        profileId: state.activeProfileId,
+        payload: { title: updatedBook.title },
+      });
+    }
     if (coverChanged && nextCoverUrl && !nextDominantColor) {
       resolveAndPersistBookCoverTint(updatedBook.id, nextCoverUrl);
     }
@@ -1560,6 +1660,13 @@ export function createAppStore(storage, deps = {}) {
     await commit({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
+    });
+    void syncService.recordInteractionEvent({
+      event_type: 'heart',
+      signal_kind: 'explicit',
+      book: updatedBook,
+      profileId: state.activeProfileId,
+      payload: { loved: nextLoved },
     });
     notify(
       nextLoved
@@ -1598,11 +1705,17 @@ export function createAppStore(storage, deps = {}) {
 
     /** @type {import('../types/models.js').Book} */
     const updatedBook = { ...target, userRatings: nextRatings };
-    delete updatedBook.userRating;
 
     await commit({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
+    });
+    void syncService.recordInteractionEvent({
+      event_type: 'rating',
+      signal_kind: 'explicit',
+      book: updatedBook,
+      profileId: effectiveProfileId,
+      payload: { rating: cleanRating },
     });
 
     const readerPrefix = readerProfile?.name ? `${readerProfile.name} rated` : 'Rated';
@@ -1632,17 +1745,7 @@ export function createAppStore(storage, deps = {}) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) throw new Error('Book not found.');
 
-    const existingList = Array.isArray(target.bookNotes)
-      ? [...target.bookNotes]
-      : target.notes
-        ? [
-            {
-              id: `note_legacy_${target.id}`,
-              text: target.notes,
-              createdAt: target.addedAt || new Date().toISOString(),
-            },
-          ]
-        : [];
+    const existingList = Array.isArray(target.bookNotes) ? [...target.bookNotes] : [];
 
     /** @type {import('../types/models.js').BookNote} */
     const newNote = {
@@ -1655,15 +1758,20 @@ export function createAppStore(storage, deps = {}) {
     };
 
     const nextList = [newNote, ...existingList];
-    const summaryText = nextList.find((n) => n.text)?.text?.slice(0, 1000);
     const updatedBook = {
       ...target,
       bookNotes: nextList,
-      ...(summaryText ? { notes: summaryText } : {}),
     };
     await commit({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
+    });
+    void syncService.recordInteractionEvent({
+      event_type: 'note_added',
+      signal_kind: 'explicit',
+      book: updatedBook,
+      profileId: input.authorProfileId || state.activeProfileId,
+      payload: { hasImage: Boolean(cleanImage), textLength: cleanText.length },
     });
     notify(`Saved note for "${target.title}".`, 'success');
     return newNote;
@@ -1678,22 +1786,8 @@ export function createAppStore(storage, deps = {}) {
   async function updateBookNote(bookId, noteId, patch) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) throw new Error('Book not found.');
-    const existingList = Array.isArray(target.bookNotes)
-      ? [...target.bookNotes]
-      : target.notes
-        ? [
-            {
-              id: `note_legacy_${target.id}`,
-              text: target.notes,
-              createdAt: target.addedAt || new Date().toISOString(),
-            },
-          ]
-        : [];
-    const legacyAliasId = `legacy_${target.id}`;
-    const canonicalLegacyId = `note_legacy_${target.id}`;
-    const noteIndex = existingList.findIndex(
-      (n) => n.id === noteId || (noteId === legacyAliasId && n.id === canonicalLegacyId)
-    );
+    const existingList = Array.isArray(target.bookNotes) ? [...target.bookNotes] : [];
+    const noteIndex = existingList.findIndex((n) => n.id === noteId);
     if (noteIndex === -1) throw new Error('Note not found.');
 
     const current = existingList[noteIndex];
@@ -1733,11 +1827,9 @@ export function createAppStore(storage, deps = {}) {
     if (patch.forProfileId === '') delete nextNote.forProfileId;
 
     const nextList = existingList.map((n, idx) => (idx === noteIndex ? nextNote : n));
-    const summaryText = nextList.find((n) => n.text)?.text?.slice(0, 1000) || undefined;
     const updatedBook = {
       ...target,
       bookNotes: nextList,
-      notes: summaryText,
     };
     await commit({
       ...state,
@@ -1755,31 +1847,15 @@ export function createAppStore(storage, deps = {}) {
   async function deleteBookNote(bookId, noteId) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) return false;
-    const existingList = Array.isArray(target.bookNotes)
-      ? [...target.bookNotes]
-      : target.notes
-        ? [
-            {
-              id: `note_legacy_${target.id}`,
-              text: target.notes,
-              createdAt: target.addedAt || new Date().toISOString(),
-            },
-          ]
-        : [];
-    const legacyAliasId = `legacy_${target.id}`;
-    const canonicalLegacyId = `note_legacy_${target.id}`;
-    const nextList = existingList.filter(
-      (n) => n.id !== noteId && !(noteId === legacyAliasId && n.id === canonicalLegacyId)
-    );
+    const existingList = Array.isArray(target.bookNotes) ? [...target.bookNotes] : [];
+    const nextList = existingList.filter((n) => n.id !== noteId);
     if (nextList.length === existingList.length) return false;
 
     const updatedBook = { ...target };
     if (nextList.length > 0) {
       updatedBook.bookNotes = nextList;
-      updatedBook.notes = nextList[0].text.slice(0, 1000);
     } else {
       delete updatedBook.bookNotes;
-      delete updatedBook.notes;
     }
     await commit({
       ...state,
@@ -1830,6 +1906,13 @@ export function createAppStore(storage, deps = {}) {
     await commit({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
+    });
+    void syncService.recordInteractionEvent({
+      event_type: 'audio_save',
+      signal_kind: 'explicit',
+      book: updatedBook,
+      profileId: input.authorProfileId || state.activeProfileId,
+      payload: { recordingId: recording.id, durationSec: recording.durationSec },
     });
     notify(`Saved audio recording for "${target.title}".`, 'success');
     return recording;
@@ -2085,7 +2168,6 @@ export function createAppStore(storage, deps = {}) {
         readingStage: target.readingStage,
         language: target.language,
         edition: target.edition,
-        notes: target.notes,
         bookNotes: target.bookNotes,
         synopsis: getBookSynopsis(target),
         summary: getBookSynopsis(target),
@@ -2157,7 +2239,6 @@ export function createAppStore(storage, deps = {}) {
           readingStage: book.readingStage,
           language: book.language,
           edition: book.edition,
-          notes: book.notes,
           bookNotes: book.bookNotes,
           synopsis: getBookSynopsis(book),
           summary: getBookSynopsis(book),
@@ -3011,6 +3092,7 @@ export function createAppStore(storage, deps = {}) {
       seedBook,
       profile,
       existingBooks: state.books,
+      catalogRecords: catalogCacheRecords,
       catalogService,
       settings: state.settings,
       candidatePoolSize,
@@ -3288,6 +3370,11 @@ export function createAppStore(storage, deps = {}) {
     await commit({
       ...state,
       books: [newBook, ...state.books],
+    });
+    void syncService.enqueueBookAdded(newBook, {
+      profileId: effectiveProfileId,
+      collectionStatus: 'wishlist',
+      source: 'staged',
     });
 
     notify(`Added "${cleanTitle}" to your Wishlist!`, 'success');
@@ -4188,6 +4275,16 @@ export function createAppStore(storage, deps = {}) {
       profiles: nextProfiles,
       rotations: nextRotations,
     });
+    const targetBook = nextBooks.find((b) => b.id === bookId);
+    if (targetBook) {
+      void syncService.recordInteractionEvent({
+        event_type: 'reading_status',
+        signal_kind: 'explicit',
+        book: targetBook,
+        profileId: profile.id,
+        payload: { status: cleanStatus },
+      });
+    }
   }
 
   /**
@@ -4779,20 +4876,12 @@ export function createAppStore(storage, deps = {}) {
       }
     }
 
-    const targetBookSet = new Set(target.bookIds);
     const reconciledBooks = state.books.map((book) => {
       const prevHistory = Array.isArray(book.rotationHistory) ? book.rotationHistory : [];
       const filteredHistory = prevHistory.filter((entry) => entry?.rotationId !== rotationId);
       const removedHistoryCount = prevHistory.length - filteredHistory.length;
 
-      // Also handle legacy seed/imported books that had `lastRotatedAt === target.createdAt` without `rotationHistory`
-      const hadLegacyStampOnly =
-        prevHistory.length === 0 &&
-        targetBookSet.has(book.id) &&
-        book.lastRotatedAt &&
-        (book.lastRotatedAt === target.activatedAt || book.lastRotatedAt === target.createdAt);
-
-      if (removedHistoryCount === 0 && !hadLegacyStampOnly) {
+      if (removedHistoryCount === 0) {
         return book;
       }
 
@@ -5636,6 +5725,7 @@ export function createAppStore(storage, deps = {}) {
       theme: state.settings.theme,
       themePreset: state.settings.themePreset,
       bookDetailStyle: state.settings.bookDetailStyle,
+      bookDetailCoverMode: state.settings.bookDetailCoverMode,
       bookViewMode: state.settings.bookViewMode,
       bookCardSize: state.settings.bookCardSize,
       bookCardCustomWidth: state.settings.bookCardCustomWidth,
@@ -5755,111 +5845,6 @@ export function createAppStore(storage, deps = {}) {
         },
       },
     });
-  }
-
-  /**
-   * Additively imports the predefined starter sample books into the current family catalog
-   * without overwriting the user's household name, created child profiles, or existing books.
-   * @param {{ assignToProfileId?: string, silent?: boolean }} [options]
-   */
-  async function importSampleCollectionAdditive(options = {}) {
-    const seedBooks = createSeedState().books;
-    const existingIds = new Set(state.books.map((b) => b.id));
-    const existingIsbns = new Set(
-      state.books.map((b) => b.isbn13).filter((isbn) => typeof isbn === 'string' && isbn.length > 0)
-    );
-    const assignProfileId =
-      options.assignToProfileId || state.activeProfileId || state.profiles[0]?.id || '';
-    const owners = assignProfileId ? [assignProfileId, 'shared'] : ['shared'];
-    const now = new Date().toISOString();
-
-    /** @type {import('../types/models.js').Book[]} */
-    const addedBooks = [];
-    let skippedDuplicatesCount = 0;
-
-    for (const sample of seedBooks) {
-      if (existingIds.has(sample.id) || (sample.isbn13 && existingIsbns.has(sample.isbn13))) {
-        skippedDuplicatesCount += 1;
-        continue;
-      }
-      const { lastRotatedAt: _ignoredLastRotated, ...restSample } = sample;
-      addedBooks.push({
-        ...restSample,
-        owners,
-        addedAt: now,
-      });
-    }
-
-    if (addedBooks.length > 0) {
-      await commit({
-        ...state,
-        books: [...addedBooks, ...state.books],
-      });
-      void backfillMissingCoverTints();
-    }
-
-    if (!options.silent) {
-      notify(
-        addedBooks.length > 0
-          ? `Added ${addedBooks.length} sample books to your family library.`
-          : 'All sample starter books are already in your library.',
-        addedBooks.length > 0 ? 'success' : 'info'
-      );
-    }
-
-    return { addedBooks, skippedDuplicatesCount };
-  }
-
-  /**
-   * Replaces the workspace with the full predefined sample family (Maya, Leo, curated sample books, 2 shelves).
-   * Preserves language, theme, and devModeUnlocked.
-   * @param {{ preserveOnboarding?: boolean }} [options]
-   */
-  async function loadFullSampleHousehold(options = {}) {
-    const seeded = createSeedState();
-    const now = new Date().toISOString();
-    await commit({
-      ...seeded,
-      settings: {
-        ...state.settings,
-        ...seeded.settings,
-        language: state.settings.language,
-        theme: state.settings.theme,
-        themePreset: state.settings.themePreset,
-        bookDetailStyle: state.settings.bookDetailStyle,
-        bookViewMode: state.settings.bookViewMode,
-        bookCardSize: state.settings.bookCardSize,
-        bookCardCustomWidth: state.settings.bookCardCustomWidth,
-        bookCardInfoPlacement: state.settings.bookCardInfoPlacement,
-        bookCardFrame: state.settings.bookCardFrame,
-        showBookCoverOverlays: state.settings.showBookCoverOverlays,
-        bookCardFields: state.settings.bookCardFields,
-        bookCardSectionOverrides: state.settings.bookCardSectionOverrides,
-        sidebarArtworkMode: state.settings.sidebarArtworkMode,
-        sidebarArtworkId: state.settings.sidebarArtworkId,
-        sidebarArtworkStyle: state.settings.sidebarArtworkStyle,
-        sidebarDividerStyle: state.settings.sidebarDividerStyle,
-        dynamicCoverTint: state.settings.dynamicCoverTint,
-        dynamicCoverTintStyle: state.settings.dynamicCoverTintStyle,
-        dynamicCoverTintBehavior: state.settings.dynamicCoverTintBehavior,
-        dynamicCoverTintMode: state.settings.dynamicCoverTintMode,
-        dynamicCoverTintCircularFade: state.settings.dynamicCoverTintCircularFade,
-        dynamicCoverTintLinearFade: state.settings.dynamicCoverTintLinearFade,
-        onboardingLandingMode: state.settings.onboardingLandingMode,
-        devModeUnlocked: state.settings.devModeUnlocked,
-        showMiniWizards: state.settings.showMiniWizards,
-        onboarding: options.preserveOnboarding
-          ? state.settings.onboarding
-          : {
-              status: 'completed',
-              currentStep: 6,
-              completedSteps: [0, 1, 2, 3, 4, 5, 6],
-              skippedSteps: [],
-              completedAt: now,
-            },
-      },
-    });
-    notify(`Loaded full sample family (Maya, Leo & ${seeded.books.length} curated books).`, 'success');
   }
 
   /**
@@ -6026,9 +6011,14 @@ export function createAppStore(storage, deps = {}) {
    * Wipes all local catalog, profile, rotation, payload archive, and QA snapshot data back to a clean slate.
    */
   async function clearAllTestData() {
+    syncService.cancelScheduledPush();
     clearQaUserSnapshot();
     clearAuxiliaryLocalStorageKeys();
     await storage.clearBookPayloads();
+    await storage.repositories.clearAll();
+    catalogRawRecords = [];
+    catalogCacheRecords = [];
+    emitCatalog();
     const clean = createEmptyOnboardingState({
       language: state.settings.language,
       theme: state.settings.theme,
@@ -6061,29 +6051,6 @@ export function createAppStore(storage, deps = {}) {
       `Restored ${parsed.books.length} books and ${parsed.profiles.length} profiles.`,
       'success'
     );
-  }
-
-  /**
-   * Resets local database back to starter sample seed data.
-   */
-  async function resetToSeedData() {
-    await storage.clearBookPayloads();
-    const seeded = createSeedState();
-    const now = new Date().toISOString();
-    await commit({
-      ...seeded,
-      settings: {
-        ...state.settings,
-        onboarding: {
-          status: 'completed',
-          currentStep: 6,
-          completedSteps: state.settings.onboarding?.completedSteps || [],
-          skippedSteps: state.settings.onboarding?.skippedSteps || [],
-          completedAt: now,
-        },
-      },
-    });
-    notify('Library reset to sample family seed data.', 'info');
   }
 
   /**
@@ -6438,479 +6405,326 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Copies active (non-hidden) Curated Discovery Canon entries into Discovery
-   * (`collectionStatus: 'interested'`, tagged `'curated'` with `'curated'` provenance) as a starting point,
-   * never overwriting or duplicating owned, wishlisted, loaned, or discarded books.
+   * Loads and caches the primary canonical catalog (`public/data/catalog.json`) into the
+   * structured `catalog_books` table with read-time local override merging.
    *
-   * @param {import('../types/models.js').CanonBookEntry[]} [rawEntries]
-   * @param {{ force?: boolean, refreshCuratedSeeds?: boolean }} [options]
+   * @param {{ forceRefresh?: boolean, fetcher?: typeof fetch, url?: string, catalogData?: string | Record<string, any> }} [options]
    */
-  async function seedDiscoveryFromCanon(rawEntries, options = {}) {
-    if (state.settings?.discoverySettings?.useCuratedCanon === false && !options.force) {
-      return { seededCount: 0, updatedCount: 0 };
-    }
-
-    const sourceEntries = Array.isArray(rawEntries)
-      ? rawEntries
-      : getEffectiveCanonEntries(state.settings);
-    const entries = sourceEntries.filter((entry) => entry && !entry.hidden);
-    const hasHiddenToPrune =
-      Boolean(options.refreshCuratedSeeds) &&
-      sourceEntries.some((entry) => entry && entry.hidden === true);
-    if (entries.length === 0 && !hasHiddenToPrune) {
-      return { seededCount: 0, updatedCount: 0 };
-    }
-
-    const normalizeKeyTitle = (/** @type {string} */ t) =>
-      String(t || '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, '');
-    const normalizeKeyAuthor = (/** @type {string[]} */ authors) =>
-      String(authors?.[0] || '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, '');
-
-    /** @type {Map<string, import('../types/models.js').Book>} */
-    const byIsbn = new Map();
-    /** @type {Map<string, import('../types/models.js').Book>} */
-    const byCanonId = new Map();
-    /** @type {Map<string, import('../types/models.js').Book>} */
-    const byTitleAuthor = new Map();
-
-    for (const book of state.books) {
-      if (book.isbn13) byIsbn.set(book.isbn13, book);
-      if (book.isbn10) byIsbn.set(book.isbn10, book);
-      for (const src of book.sources || []) {
-        if (src?.provider === 'curated-canon' && src?.externalId) {
-          byCanonId.set(src.externalId, book);
-        }
-      }
-      const tk = normalizeKeyTitle(book.title);
-      const ak = normalizeKeyAuthor(book.authors);
-      if (tk && !byTitleAuthor.has(`${tk}|${ak}`)) byTitleAuthor.set(`${tk}|${ak}`, book);
-      if (tk && !byTitleAuthor.has(`${tk}|`)) byTitleAuthor.set(`${tk}|`, book);
-    }
-
-    const nowIso = new Date().toISOString();
-    /** @type {import('../types/models.js').Book[]} */
-    const newSeedBooks = [];
-    /** @type {Map<string, import('../types/models.js').Book>} */
-    const refreshedSeeds = new Map();
-
-    for (const entry of entries) {
-      const entryTk = normalizeKeyTitle(entry.title);
-      const entryAk = normalizeKeyAuthor(entry.authors);
-      const existingMatch =
-        byCanonId.get(entry.id) ||
-        (entry.isbn13 ? byIsbn.get(entry.isbn13) : undefined) ||
-        (entry.isbn10 ? byIsbn.get(entry.isbn10) : undefined) ||
-        (entryTk ? byTitleAuthor.get(`${entryTk}|${entryAk}`) || byTitleAuthor.get(`${entryTk}|`) : undefined);
-
-      if (existingMatch) {
-        const st = normalizeCollectionStatus(existingMatch.collectionStatus);
-        const isFromCanon = (existingMatch.sources || []).some((s) => s?.provider === 'curated-canon');
-        const isUntouchedSeed =
-          st === 'interested' &&
-          !existingMatch.discardedAt &&
-          (!existingMatch.discardedByProfileIds || existingMatch.discardedByProfileIds.length === 0);
-
-        if (isUntouchedSeed && (isFromCanon || options.refreshCuratedSeeds)) {
-          const rebuilt = canonEntryToBook(entry, {
-            collectionStatus: 'interested',
-            includeCuratedTag: true,
-            discoveredAt: existingMatch.discoveredAt || nowIso,
-            discoveryShelfKey: 'curated-canon',
-          });
-          refreshedSeeds.set(existingMatch.id, {
-            ...existingMatch,
-            ...(rebuilt.coverUrl ? { coverUrl: rebuilt.coverUrl } : {}),
-            ...(rebuilt.summaryPitch ? { summaryPitch: rebuilt.summaryPitch } : {}),
-            ...(rebuilt.synopsis ? { synopsis: rebuilt.synopsis } : {}),
-            tags: mergeStructuredBookTags(rebuilt.tags, existingMatch.tags, { maxTags: 16 }),
-          });
-        }
-        continue;
-      }
-
-      const seededBook = canonEntryToBook(entry, {
-        collectionStatus: 'interested',
-        includeCuratedTag: true,
-        discoveredAt: nowIso,
-        discoveryShelfKey: 'curated-canon',
-      });
-      newSeedBooks.push(seededBook);
-      if (seededBook.isbn13) byIsbn.set(seededBook.isbn13, seededBook);
-      if (seededBook.isbn10) byIsbn.set(seededBook.isbn10, seededBook);
-      byCanonId.set(entry.id, seededBook);
-      if (entryTk) byTitleAuthor.set(`${entryTk}|${entryAk}`, seededBook);
-    }
-
-    const hiddenEntries = sourceEntries.filter(
-      (entry) => entry && entry.hidden === true
-    );
-    const hiddenIdSet = new Set(hiddenEntries.map((e) => e.id).filter(Boolean));
-    const hiddenIsbnSet = new Set(
-      hiddenEntries.flatMap((e) => [e.isbn13, e.isbn10].filter(Boolean))
-    );
-    const hiddenTitleAuthorSet = new Set(
-      hiddenEntries.map((e) => `${normalizeKeyTitle(e.title)}|${normalizeKeyAuthor(e.authors)}`).filter(Boolean)
-    );
-
-    /** @type {Set<string>} */
-    const prunedSeedIds = new Set();
-    if (options.refreshCuratedSeeds && hiddenEntries.length > 0) {
-      for (const book of state.books) {
-        const st = normalizeCollectionStatus(book.collectionStatus);
-        const isFromCanon = (book.sources || []).some((s) => s?.provider === 'curated-canon');
-        const hasPersonalEdits =
-          Boolean(book.notes && String(book.notes).trim()) ||
-          Boolean(Array.isArray(book.bookNotes) && book.bookNotes.length > 0) ||
-          Boolean(Array.isArray(book.recordings) && book.recordings.length > 0) ||
-          Boolean(book.userRating) ||
-          Boolean(book.userRatings && Object.keys(book.userRatings).length > 0) ||
-          Boolean(book.loved) ||
-          Boolean(book.discardedAt) ||
-          Boolean(Array.isArray(book.discardedByProfileIds) && book.discardedByProfileIds.length > 0);
-        if (st !== 'interested' || !isFromCanon || hasPersonalEdits) continue;
-
-        const matchesHidden =
-          (book.sources || []).some((s) => s?.externalId && hiddenIdSet.has(s.externalId)) ||
-          (book.isbn13 && hiddenIsbnSet.has(book.isbn13)) ||
-          (book.isbn10 && hiddenIsbnSet.has(book.isbn10)) ||
-          hiddenTitleAuthorSet.has(`${normalizeKeyTitle(book.title)}|${normalizeKeyAuthor(book.authors)}`);
-        if (matchesHidden) {
-          prunedSeedIds.add(book.id);
-        }
-      }
-    }
-
-    if (newSeedBooks.length === 0 && refreshedSeeds.size === 0 && prunedSeedIds.size === 0) {
-      return { seededCount: 0, updatedCount: 0 };
-    }
-
-    const updatedBooks =
-      refreshedSeeds.size > 0 || prunedSeedIds.size > 0
-        ? state.books
-            .filter((b) => !prunedSeedIds.has(b.id))
-            .map((b) => refreshedSeeds.get(b.id) || b)
-        : state.books;
-
-    await commit({
-      ...state,
-      books: [...updatedBooks, ...newSeedBooks],
+  async function warmCanonicalCatalog(options = {}) {
+    const res = await loadCanonicalCatalog({
+      repositories: storage.repositories,
+      forceRefresh: Boolean(options.forceRefresh),
+      fetcher: options.fetcher,
+      url: options.url,
+      catalogData: options.catalogData,
+      includeLocalOverrides: true,
     });
-    if (newSeedBooks.length > 0) {
-      scheduleVectorIndexing(newSeedBooks.slice(0, 30));
-    }
-    return { seededCount: newSeedBooks.length, updatedCount: refreshedSeeds.size };
+    catalogRawRecords = await storage.repositories.catalogBooks.getAll();
+    catalogCacheRecords = res.records;
+    emitCatalog();
+    return res;
   }
 
   /**
-   * Adds household books into the active Curated Discovery Canon draft (stripping all private PII).
-   * @param {string[]} bookIds
-   * @param {Record<string, Partial<import('../types/models.js').CanonBookEntry>>} [overridesById]
-   */
-  async function addBooksToDiscoveryCanon(bookIds = [], overridesById = {}) {
-    const idSet = new Set((bookIds || []).filter(Boolean));
-    if (idSet.size === 0) return { addedCount: 0, entries: getEffectiveCanonEntries(state.settings) };
-
-    const currentEntries = getEffectiveCanonEntries(state.settings);
-    /** @type {import('../types/models.js').CanonBookEntry[]} */
-    const nextAdd = [];
-    for (const book of state.books) {
-      if (!idSet.has(book.id)) continue;
-      const entry = bookToCanonEntry(book, overridesById[book.id] || {});
-      if (entry) nextAdd.push(entry);
-    }
-
-    const merged = normalizeCanonEntryList([...nextAdd, ...currentEntries]);
-    const addedCount = Math.max(0, merged.length - currentEntries.length);
-
-    await updateSettings({
-      discoverySettings: {
-        ...createDefaultDiscoverySettings(),
-        ...(state.settings.discoverySettings || {}),
-        canonEntries: merged,
-        canonSourceLabel: state.settings.discoverySettings?.canonSourceLabel || 'Local Studio Draft',
-      },
-    });
-
-    await seedDiscoveryFromCanon(merged);
-
-    notify(
-      addedCount > 0
-        ? `Added ${addedCount} ${addedCount === 1 ? 'book' : 'books'} to Discovery Canon.`
-        : 'Selected books are already in Discovery Canon.',
-      addedCount > 0 ? 'success' : 'info'
-    );
-    return { addedCount, entries: merged };
-  }
-
-  /**
-   * Updates editorial fields for a single entry inside the active Discovery Canon draft.
-   * @param {string} entryId
-   * @param {Partial<import('../types/models.js').CanonBookEntry>} patch
-   */
-  async function updateDiscoveryCanonEntry(entryId, patch) {
-    if (!entryId || !patch) return;
-    const currentEntries = getEffectiveCanonEntries(state.settings);
-    const updated = normalizeCanonEntryList(
-      currentEntries.map((entry) => (entry.id === entryId ? { ...entry, ...patch, id: entry.id } : entry))
-    );
-    await updateSettings({
-      discoverySettings: {
-        ...createDefaultDiscoverySettings(),
-        ...(state.settings.discoverySettings || {}),
-        canonEntries: updated,
-        canonSourceLabel: state.settings.discoverySettings?.canonSourceLabel || 'Local Studio Draft',
-      },
-    });
-  }
-
-  /**
-   * Toggles the `hidden` visibility flag on a single entry inside the Discovery Canon draft
-   * so entries remain tracked in `curated-canon.json` without appearing in Discovery or Librarian picks.
-   * @param {string} entryId
-   */
-  async function toggleDiscoveryCanonEntryHidden(entryId) {
-    if (!entryId) return null;
-    const currentEntries = getEffectiveCanonEntries(state.settings);
-    const target = currentEntries.find((entry) => entry.id === entryId);
-    if (!target) return null;
-    const nextHidden = !target.hidden;
-    await updateDiscoveryCanonEntry(entryId, { hidden: nextHidden });
-    await seedDiscoveryFromCanon([{ ...target, hidden: nextHidden }], {
-      refreshCuratedSeeds: nextHidden,
-    });
-    notify(
-      nextHidden
-        ? `Hid "${target.title}" from active recommendations (kept in canon file).`
-        : `Unhid "${target.title}" in active recommendations.`,
-      'info'
-    );
-    return { hidden: nextHidden };
-  }
-
-  /**
-   * Removes an entry by ID from the active Discovery Canon draft.
-   * @param {string} entryId
-   */
-  async function removeDiscoveryCanonEntry(entryId) {
-    if (!entryId) return;
-    const currentEntries = getEffectiveCanonEntries(state.settings);
-    const filtered = currentEntries.filter((entry) => entry.id !== entryId);
-    await updateSettings({
-      discoverySettings: {
-        ...createDefaultDiscoverySettings(),
-        ...(state.settings.discoverySettings || {}),
-        canonEntries: filtered,
-        canonSourceLabel: state.settings.discoverySettings?.canonSourceLabel || 'Local Studio Draft',
-      },
-    });
-    notify('Removed entry from Discovery Canon.', 'info');
-  }
-
-  /**
-   * Imports a validated `curated-canon.json` payload (replacing or merging into the active canon).
-   * @param {string} rawJson
-   * @param {{ merge?: boolean, sourceLabel?: string }} [options]
-   */
-  async function importDiscoveryCanonJson(rawJson, { merge = false, sourceLabel = 'Imported JSON' } = {}) {
-    const parsed = parseCanonJsonPayload(rawJson);
-    const currentEntries = merge ? getEffectiveCanonEntries(state.settings) : [];
-    const nextEntries = merge
-      ? normalizeCanonEntryList([...parsed.entries, ...currentEntries])
-      : parsed.entries;
-    await updateSettings({
-      discoverySettings: {
-        ...createDefaultDiscoverySettings(),
-        ...(state.settings.discoverySettings || {}),
-        canonEntries: nextEntries,
-        canonSourceLabel: sourceLabel || parsed.name,
-        canonLastSyncedAt: new Date().toISOString(),
-      },
-    });
-    const seedRes = await seedDiscoveryFromCanon(nextEntries, { refreshCuratedSeeds: true });
-    const seedNote = seedRes.seededCount > 0 ? ` (${seedRes.seededCount} added to Discovery)` : '';
-    notify(`Loaded ${nextEntries.length} curated books (${sourceLabel})${seedNote}.`, 'success');
-    return { entries: nextEntries, name: parsed.name, seededCount: seedRes.seededCount };
-  }
-
-  /**
-   * Syncs curated canon recommendations directly from a GitHub Raw / repo blob / HTTPS JSON URL
-   * and seeds active entries into Discovery.
-   * @param {string} rawUrl
-   * @param {{ merge?: boolean, silent?: boolean }} [options]
-   */
-  async function syncDiscoveryCanonFromUrl(rawUrl, { merge = false, silent = false } = {}) {
-    const fetched = await fetchRemoteCanon(rawUrl);
-    const currentEntries = merge ? getEffectiveCanonEntries(state.settings) : [];
-    const nextEntries = merge
-      ? normalizeCanonEntryList([...fetched.entries, ...currentEntries])
-      : fetched.entries;
-    const nowIso = new Date().toISOString();
-    await updateSettings({
-      discoverySettings: {
-        ...createDefaultDiscoverySettings(),
-        ...(state.settings.discoverySettings || {}),
-        discoveryCanonUrl: fetched.normalizedUrl,
-        canonSourceLabel: fetched.displayLabel,
-        canonLastSyncedAt: nowIso,
-        canonEntries: nextEntries,
-      },
-    });
-    const seedRes = await seedDiscoveryFromCanon(nextEntries, { refreshCuratedSeeds: true });
-    if (!silent) {
-      const seedNote = seedRes.seededCount > 0 ? ` · ${seedRes.seededCount} seeded into Discovery` : '';
-      notify(`Synced ${nextEntries.length} curated books from ${fetched.displayLabel}${seedNote}.`, 'success');
-    }
-    return {
-      ...fetched,
-      entries: nextEntries,
-      syncedAt: nowIso,
-      seededCount: seedRes.seededCount,
-    };
-  }
-
-  /**
-   * Resolves the hosted `curated-canon.json` path respecting Vite `BASE_URL` (e.g. `/repo/curated-canon.json`
-   * on GitHub Pages vs `./curated-canon.json` in local/Node environments).
-   */
-  function getDefaultHostedCanonPath() {
-    try {
-      const envBase =
-        typeof import.meta !== 'undefined' &&
-        /** @type {any} */ (import.meta).env &&
-        typeof (/** @type {any} */ (import.meta).env.BASE_URL) === 'string'
-          ? String(/** @type {any} */ (import.meta).env.BASE_URL)
-          : './';
-      if (!envBase || envBase === './') return './curated-canon.json';
-      const cleanBase = envBase.endsWith('/') ? envBase : `${envBase}/`;
-      return `${cleanBase}curated-canon.json`;
-    } catch (_) {
-      return './curated-canon.json';
-    }
-  }
-
-  /**
-   * Automatically checks for updates from the configured remote canon URL (or hosted `curated-canon.json`)
-   * on app startup and seeds active canon picks into Discovery without duplicating owned/discarded books.
-   */
-  async function syncDiscoveryCanonOnStartup() {
-    const ds = state.settings?.discoverySettings;
-    if (ds?.useCuratedCanon === false) return { skipped: true };
-
-    const hasRemoteUrl = Boolean((ds?.discoveryCanonUrl || '').trim());
-    const targetUrl = hasRemoteUrl ? String(ds?.discoveryCanonUrl || '').trim() : getDefaultHostedCanonPath();
-    try {
-      const fetched = await fetchRemoteCanon(targetUrl);
-      const isCustomLocalDraft =
-        !hasRemoteUrl &&
-        Array.isArray(ds?.canonEntries) &&
-        ds?.canonSourceLabel === 'Local Studio Draft';
-      const existingJson = JSON.stringify(getEffectiveCanonEntries(state.settings));
-      const fetchedJson = JSON.stringify(fetched.entries);
-      const hasCanonChanged = fetchedJson !== existingJson;
-
-      if (!isCustomLocalDraft && hasCanonChanged) {
-        await updateSettings({
-          discoverySettings: {
-            ...createDefaultDiscoverySettings(),
-            ...(ds || {}),
-            ...(hasRemoteUrl
-              ? {
-                  discoveryCanonUrl: fetched.normalizedUrl,
-                  canonSourceLabel: fetched.displayLabel,
-                }
-              : {
-                  canonSourceLabel:
-                    ds?.canonSourceLabel && ds.canonSourceLabel !== 'App Bundled Canon'
-                      ? ds.canonSourceLabel
-                      : fetched.displayLabel,
-                }),
-            canonLastSyncedAt: new Date().toISOString(),
-            canonEntries: fetched.entries,
-          },
-        });
-      }
-      const entriesToSeed = isCustomLocalDraft ? getVisibleCanonEntries(state.settings) : fetched.entries;
-      const seedRes = await seedDiscoveryFromCanon(entriesToSeed, {
-        refreshCuratedSeeds: !isCustomLocalDraft && hasCanonChanged,
-      });
-      return { skipped: false, fetchedCount: fetched.entries.length, seededCount: seedRes.seededCount };
-    } catch (_) {
-      // Offline or unavailable: fall back quietly to bundled / local draft entries for Discovery seeding
-      const seedRes = await seedDiscoveryFromCanon(getVisibleCanonEntries(state.settings));
-      return { skipped: false, offlineFallback: true, seededCount: seedRes.seededCount };
-    }
-  }
-
-  /**
-   * Publishes the current Curated Discovery Canon draft to the single `/public/curated-canon.json`
-   * file on the server and, when GitHub env credentials are configured on the server, commits to GitHub.
+   * Loads and caches editorial configuration (`public/data/client_config.json`)
+   * with resilient offline localStorage fallback.
    *
-   * @param {{ commitMessage?: string }} [options]
+   * @param {{ forceRefresh?: boolean, fetcher?: typeof fetch, url?: string, configData?: unknown }} [options]
    */
-  async function publishDiscoveryCanonToGitHub(options = {}) {
-    const entries = getEffectiveCanonEntries(state.settings);
-    if (entries.length === 0) {
-      throw new Error('Add at least one book before publishing to GitHub.');
-    }
-
-    const res = await fetch('/api/canon/publish', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        entries,
-        ...(options.commitMessage ? { commitMessage: options.commitMessage } : {}),
-      }),
+  async function warmClientConfig(options = {}) {
+    const res = await loadClientConfig({
+      forceRefresh: Boolean(options.forceRefresh),
+      fetcher: options.fetcher ?? deps.fetcher,
+      url: options.url,
+      configData: options.configData,
     });
-    const data = /** @type {Record<string, any>} */ (await res.json());
-    if (!res.ok || !data?.ok) {
-      throw new Error(data?.message || 'Unable to sync Discovery Canon.');
-    }
-
-    const nowIso = String(data.updatedAt || new Date().toISOString());
-    const ds = state.settings?.discoverySettings;
-    const nextUrl = ds?.discoveryCanonUrl || (typeof data.rawUrl === 'string' ? data.rawUrl : '');
-    const nextLabel = data.githubUpdated && data.repoSlug
-      ? `GitHub · ${data.repoSlug}`
-      : ds?.canonSourceLabel || 'Local public/curated-canon.json';
-
-    await updateSettings({
-      discoverySettings: {
-        ...createDefaultDiscoverySettings(),
-        ...(ds || {}),
-        canonEntries: entries,
-        canonSourceLabel: nextLabel,
-        canonLastSyncedAt: nowIso,
-        ...(nextUrl ? { discoveryCanonUrl: nextUrl } : {}),
-      },
-    });
-    await seedDiscoveryFromCanon(entries, { refreshCuratedSeeds: true });
-    notify(
-      String(data.message || `Synced ${entries.length} canon books.`),
-      'success'
-    );
-    return data;
+    clientConfigCache = res.config;
+    emitClientConfig();
+    return res;
   }
 
   /**
-   * Resets custom/remote Discovery Canon back to the app's bundled curated starter canon.
+   * Returns locally cached canonical catalog records with active field overrides merged at read-time.
    */
-  async function resetDiscoveryCanonToDefault() {
-    await updateSettings({
-      discoverySettings: {
-        ...createDefaultDiscoverySettings(),
-        ...(state.settings.discoverySettings || {}),
-        discoveryCanonUrl: '',
-        canonSourceLabel: '',
-        canonLastSyncedAt: '',
-        canonEntries: undefined,
-      },
+  async function getCanonicalCatalogBooks() {
+    if (catalogRawRecords.length > 0) {
+      const allOverrides = await storage.repositories.overrides.list();
+      return mergeCatalogWithOverrides(catalogRawRecords, allOverrides);
+    }
+    return refreshCatalogCache();
+  }
+
+  /**
+   * Queries the locally cached canonical catalog by ISBN-13/10, title, author, or tag.
+   * Returns matching `BookCandidate[]` ready for Scan, Search, or Discovery without hitting external APIs.
+   *
+   * @param {string} query
+   * @param {{ limit?: number, language?: string }} [opts]
+   */
+  async function lookupCanonicalCatalog(query, opts = {}) {
+    const records = await getCanonicalCatalogBooks();
+    const matched = searchCatalogRecords(records, query, opts);
+    return matched.map((r) => catalogBookRecordToCandidate(r));
+  }
+
+  const CATALOG_OVERRIDE_FIELDS = [
+    'title',
+    'subtitle',
+    'authors',
+    'contributors',
+    'published_year',
+    'page_count',
+    'format',
+    'edition',
+    'dimensions',
+    'language',
+    'description',
+    'publisher',
+    'age_min',
+    'age_max',
+    'reading_stage',
+    'series_name',
+    'series_number',
+    'tags',
+    'subjects',
+    'cover_url',
+    'isbn_13',
+    'isbn_10',
+  ];
+
+  /**
+   * Records field-level user edits directly against an unowned canonical catalog record
+   * (`catalog_books`), persists them to `overrides` + `sync_queue`, and refreshes `catalogCacheRecords`
+   * immediately without forcing the book into the user's personal library.
+   *
+   * @param {string | import('../types/models.js').CatalogBookRecord | import('../types/models.js').Book} catalogTarget
+   * @param {Record<string, any>} patch
+   */
+  async function recordCatalogOverride(catalogTarget, patch) {
+    if (!patch || typeof patch !== 'object') return null;
+    const allRecords =
+      catalogCacheRecords.length > 0
+        ? catalogCacheRecords
+        : await storage.repositories.catalogBooks.getAll();
+
+    const targetId =
+      typeof catalogTarget === 'string'
+        ? catalogTarget
+        : String(catalogTarget?.id || catalogTarget?.book_key || '').trim();
+    const targetKey =
+      typeof catalogTarget === 'string'
+        ? targetId.replace(/^cat_/, '')
+        : resolveCanonicalBookKey(catalogTarget) || targetId.replace(/^cat_/, '');
+
+    let baseRecord =
+      allRecords.find(
+        (r) =>
+          r.id === targetId ||
+          (targetKey && (r.book_key === targetKey || r.canonical_id === targetKey))
+      ) || null;
+
+    if (!baseRecord && catalogTarget && typeof catalogTarget === 'object' && 'book_key' in catalogTarget) {
+      baseRecord = /** @type {import('../types/models.js').CatalogBookRecord} */ ({ ...catalogTarget });
+    }
+    if (!baseRecord) {
+      throw new Error('Canonical catalog book not found.');
+    }
+
+    /** @type {Record<string, any>} */
+    const nextRecord = { ...baseRecord };
+
+    if (patch.title !== undefined) {
+      const nextTitle = String(patch.title || '').trim();
+      if (!nextTitle) throw new Error('Book title is required.');
+      nextRecord.title = nextTitle;
+    }
+    if (patch.subtitle !== undefined) {
+      nextRecord.subtitle = String(patch.subtitle || '').trim().slice(0, 180) || undefined;
+    }
+    if (patch.authors !== undefined) {
+      const nextAuthors = Array.isArray(patch.authors)
+        ? patch.authors.map((a) => String(a || '').trim()).filter(Boolean)
+        : [];
+      nextRecord.authors = nextAuthors.length > 0 ? nextAuthors : ['Unknown Author'];
+    }
+    if (patch.contributors !== undefined) {
+      nextRecord.contributors = Array.isArray(patch.contributors)
+        ? patch.contributors
+            .filter((c) => c && typeof c === 'object' && typeof c.name === 'string' && c.name.trim())
+            .map((c) => ({
+              name: String(c.name).trim(),
+              ...(typeof c.role === 'string' && c.role.trim() ? { role: String(c.role).trim() } : {}),
+            }))
+        : undefined;
+    }
+    if (patch.isbn !== undefined) {
+      const isbnCheck = normalizeIsbn(String(patch.isbn || ''));
+      if (!isbnCheck.valid) {
+        throw new Error(isbnCheck.error || 'Invalid ISBN.');
+      }
+      nextRecord.isbn_13 = isbnCheck.isbn13 || undefined;
+      nextRecord.isbn_10 = isbnCheck.isbn10 || undefined;
+    }
+    if (patch.publishedYear !== undefined || patch.published_year !== undefined) {
+      const rawYear = patch.publishedYear !== undefined ? patch.publishedYear : patch.published_year;
+      nextRecord.published_year =
+        rawYear && Number(rawYear) >= 1800 && Number(rawYear) <= 2100
+          ? Math.trunc(Number(rawYear))
+          : undefined;
+    }
+    if (patch.pageCount !== undefined || patch.page_count !== undefined) {
+      const rawPages = patch.pageCount !== undefined ? patch.pageCount : patch.page_count;
+      nextRecord.page_count =
+        rawPages && Number(rawPages) > 0 ? Math.trunc(Number(rawPages)) : undefined;
+    }
+    if (patch.format !== undefined) {
+      nextRecord.format = patch.format || undefined;
+    }
+    if (patch.edition !== undefined) {
+      nextRecord.edition = String(patch.edition || '').trim().slice(0, 120) || undefined;
+    }
+    if (patch.dimensions !== undefined) {
+      if (patch.dimensions === null) {
+        nextRecord.dimensions = undefined;
+      } else if (typeof patch.dimensions === 'string') {
+        nextRecord.dimensions = patch.dimensions.trim().slice(0, 120) || undefined;
+      } else if (typeof patch.dimensions === 'object') {
+        const dimObj = /** @type {Record<string, unknown>} */ (patch.dimensions);
+        if (typeof dimObj.text === 'string' && dimObj.text.trim()) {
+          nextRecord.dimensions = dimObj.text.trim().slice(0, 120);
+        } else {
+          const parts = [dimObj.height, dimObj.width, dimObj.thickness]
+            .filter((p) => p !== undefined && p !== null && String(p).trim() !== '')
+            .map((p) => String(p).trim());
+          nextRecord.dimensions = parts.length > 0 ? parts.join(' × ').slice(0, 120) : undefined;
+        }
+      }
+    }
+    if (patch.language !== undefined) {
+      nextRecord.language = normalizeBookLanguage(patch.language) || undefined;
+    }
+    if (patch.publisher !== undefined) {
+      nextRecord.publisher = String(patch.publisher || '').trim().slice(0, 120) || undefined;
+    }
+    if (patch.synopsis !== undefined || patch.description !== undefined) {
+      const rawDesc = patch.synopsis !== undefined ? patch.synopsis : patch.description;
+      nextRecord.description = cleanBookDescription(rawDesc || '') || undefined;
+    }
+    if (patch.coverUrl !== undefined || patch.cover_url !== undefined) {
+      const rawCover = String(
+        patch.coverUrl !== undefined ? patch.coverUrl || '' : patch.cover_url || ''
+      ).trim();
+      if (!rawCover) {
+        nextRecord.cover_url = undefined;
+      } else {
+        const sanitized = sanitizeCoverUrl(rawCover);
+        if (!sanitized) {
+          throw new Error('Enter a valid HTTPS image URL or choose a photo.');
+        }
+        nextRecord.cover_url = sanitized;
+      }
+    }
+    if (patch.readingStage !== undefined || patch.reading_stage !== undefined) {
+      nextRecord.reading_stage =
+        patch.readingStage !== undefined ? patch.readingStage : patch.reading_stage;
+    }
+    if (
+      patch.targetAgeRange === null ||
+      patch.ageMin === null ||
+      patch.ageMax === null ||
+      patch.age_min === null ||
+      patch.age_max === null
+    ) {
+      nextRecord.age_min = undefined;
+      nextRecord.age_max = undefined;
+    } else if (
+      patch.targetAgeRange !== undefined ||
+      patch.ageMin !== undefined ||
+      patch.ageMax !== undefined ||
+      patch.age_min !== undefined ||
+      patch.age_max !== undefined
+    ) {
+      const minVal =
+        patch.targetAgeRange?.min ?? patch.ageMin ?? patch.age_min ?? baseRecord.age_min;
+      const maxVal =
+        patch.targetAgeRange?.max ?? patch.ageMax ?? patch.age_max ?? baseRecord.age_max;
+      nextRecord.age_min =
+        typeof minVal === 'number' && Number.isFinite(minVal)
+          ? Math.max(0, Math.min(120, Math.trunc(minVal)))
+          : undefined;
+      nextRecord.age_max =
+        typeof maxVal === 'number' && Number.isFinite(maxVal)
+          ? Math.max(nextRecord.age_min ?? 0, Math.min(120, Math.trunc(maxVal)))
+          : undefined;
+    }
+    if (patch.series !== undefined || patch.seriesName !== undefined || patch.series_name !== undefined) {
+      const rawSeries =
+        patch.series !== undefined
+          ? patch.series
+          : patch.seriesName !== undefined
+            ? patch.seriesName
+            : patch.series_name;
+      const normalizedSeries = normalizeBookSeries(rawSeries, 'manual');
+      nextRecord.series_name = normalizedSeries?.name || undefined;
+      nextRecord.series_number = normalizedSeries?.number;
+    }
+    if (patch.subjects !== undefined || patch.categories !== undefined) {
+      const rawSubs = patch.subjects !== undefined ? patch.subjects : patch.categories;
+      nextRecord.subjects = normalizeBookSubjectList(rawSubs, 16);
+    }
+    if (patch.tags !== undefined && Array.isArray(patch.tags)) {
+      nextRecord.tags = Array.from(
+        new Set(
+          patch.tags
+            .map((t) =>
+              typeof t === 'string'
+                ? normalizeTagSlugValue(t)
+                : t && typeof t === 'object' && typeof t.slug === 'string'
+                  ? normalizeTagSlugValue(t.slug)
+                  : ''
+            )
+            .filter(Boolean)
+        )
+      ).slice(0, 24);
+    }
+
+    const diffs = diffBookFieldOverrides(baseRecord, nextRecord, {
+      profileId: state.activeProfileId,
+      fields: CATALOG_OVERRIDE_FIELDS,
     });
-    await seedDiscoveryFromCanon([...DEFAULT_CURATED_CANON_ENTRIES], { refreshCuratedSeeds: true });
-    notify(`Reset to bundled starter canon (${DEFAULT_CURATED_CANON_ENTRIES.length} books).`, 'info');
+    if (diffs.length > 0) {
+      await syncService.enqueueBookOverrides(diffs);
+      await refreshCatalogCache();
+      notify(`Saved catalog edit for "${nextRecord.title}".`, 'success');
+    }
+    return /** @type {import('../types/models.js').CatalogBookRecord} */ (nextRecord);
+  }
+
+  /**
+   * Records an implicit `book_open` interaction event when inspecting a catalog or library book.
+   * Batched passively without triggering immediate push requests.
+   *
+   * @param {string} bookId
+   * @param {string} [profileId]
+   */
+  async function recordBookOpen(bookId, profileId) {
+    let book = state.books.find((b) => b.id === bookId);
+    if (!book && bookId) {
+      const catRec = catalogCacheRecords.find(
+        (r) => r.id === bookId || r.book_key === bookId || `cat_${r.book_key}` === bookId
+      );
+      if (catRec) {
+        book = catalogBookRecordToBook(catRec);
+      }
+    }
+    if (!book) return null;
+    return syncService.recordInteractionEvent({
+      event_type: 'book_open',
+      signal_kind: 'implicit',
+      book,
+      profileId: profileId || state.activeProfileId,
+      triggerAutoPush: false,
+    });
   }
 
   return {
@@ -6919,6 +6733,11 @@ export function createAppStore(storage, deps = {}) {
     isInitialized: () => initialized,
     getToast: () => toast,
     getStorageBackend: () => storage.getBackendName(),
+    getRepositories: () => storage.repositories,
+    getSyncService: () => syncService,
+    flushSyncQueue: (/** @type {{ force?: boolean, nowMs?: number }} [opts] */ opts) =>
+      syncService.flushQueue(opts),
+    recordBookOpen,
     getTaggingService: () => tagging,
     getLibraryUsageContext: (/** @type {Date | string | number | undefined} */ refDate) =>
       buildAiLibraryUsageContext({
@@ -6933,6 +6752,16 @@ export function createAppStore(storage, deps = {}) {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
+    subscribeCatalog: (/** @type {() => void} */ cb) => {
+      catalogListeners.add(cb);
+      return () => catalogListeners.delete(cb);
+    },
+    getCanonicalCatalogCache: () => catalogCacheRecords,
+    subscribeClientConfig: (/** @type {() => void} */ cb) => {
+      clientConfigListeners.add(cb);
+      return () => clientConfigListeners.delete(cb);
+    },
+    getClientConfig: () => clientConfigCache,
     notify,
     dismissToast,
     setActiveProfile,
@@ -6999,8 +6828,6 @@ export function createAppStore(storage, deps = {}) {
     setHouseholdName,
     updateOnboarding,
     completeOnboarding,
-    importSampleCollectionAdditive,
-    loadFullSampleHousehold,
     previewOnboarding,
     exitPreviewOnboarding,
     restartOnboarding,
@@ -7030,17 +6857,11 @@ export function createAppStore(storage, deps = {}) {
     updateLibrarianMemorySettings,
     resetLibrarianMemory,
     markLibrarianProposalApplied,
-    addBooksToDiscoveryCanon,
-    updateDiscoveryCanonEntry,
-    toggleDiscoveryCanonEntryHidden,
-    removeDiscoveryCanonEntry,
-    importDiscoveryCanonJson,
-    syncDiscoveryCanonFromUrl,
-    syncDiscoveryCanonOnStartup,
-    seedDiscoveryFromCanon,
-    publishDiscoveryCanonToGitHub,
-    resetDiscoveryCanonToDefault,
+    warmCanonicalCatalog,
+    warmClientConfig,
+    getCanonicalCatalogBooks,
+    lookupCanonicalCatalog,
+    recordCatalogOverride,
     importBackupJson,
-    resetToSeedData,
   };
 }

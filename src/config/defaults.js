@@ -5,11 +5,6 @@
  * stale-book thresholds, or starter preferences across the entire app.
  */
 
-import {
-  normalizeCanonEntryList,
-  normalizeGitHubCanonUrl,
-} from '../features/catalog/canon-engine.js';
-
 /**
  * Numeric bounds and fallback defaults shared by Store, Rotation Engine, Presets, Play, and UI forms.
  * Note: `rotationBooksMax` is intentionally `null` (unlimited) so families and classrooms can create
@@ -160,21 +155,16 @@ export function createDefaultLlmPrompts() {
 /**
  * Normalizes editable LLM prompt templates while guaranteeing safe defaults.
  * @param {unknown} raw
- * @param {unknown} [legacyPresetTemplate]
  * @returns {Record<string, string>}
  */
-export function normalizeLlmPrompts(raw, legacyPresetTemplate) {
+export function normalizeLlmPrompts(raw) {
   const src = raw && typeof raw === 'object' ? /** @type {Record<string, any>} */ (raw) : {};
   const defaults = createDefaultLlmPrompts();
   /** @type {Record<string, string>} */
   const normalized = {};
   for (const [key, fallback] of Object.entries(defaults)) {
     const val = typeof src[key] === 'string' && src[key].trim() ? src[key].trim().slice(0, 1200) : '';
-    if (key === 'presetIllustration' && !val && typeof legacyPresetTemplate === 'string' && legacyPresetTemplate.trim()) {
-      normalized[key] = legacyPresetTemplate.trim().slice(0, 1200);
-    } else {
-      normalized[key] = val || fallback;
-    }
+    normalized[key] = val || fallback;
   }
   return normalized;
 }
@@ -183,7 +173,8 @@ export function normalizeLlmPrompts(raw, legacyPresetTemplate) {
 export const DEFAULT_BOOK_CARD_FIELDS = Object.freeze([
   'title',
   'author',
-  'ageFormat',
+  'age',
+  'format',
   'usage',
 ]);
 
@@ -193,7 +184,8 @@ export const ALL_BOOK_CARD_FIELDS = Object.freeze([
   'author',
   'year',
   'pages',
-  'ageFormat',
+  'age',
+  'format',
   'usage',
 ]);
 
@@ -207,7 +199,8 @@ export const VALID_BOOK_CARD_SECTIONS = Object.freeze([
 
 const VALID_BOOK_CARD_SIZES = new Set(['compact', 'regular', 'large', 'custom']);
 const VALID_BOOK_CARD_PLACEMENTS = new Set(['below', 'overlay', 'cover-only']);
-const VALID_BOOK_CARD_FRAMES = new Set(['framed', 'borderless']);
+const VALID_BOOK_CARD_FRAMES = new Set(['framed', 'full-bleed', 'borderless']);
+const VALID_COVER_ASPECT_RATIOS = new Set(['square', 'portrait']);
 /** @type {Set<string>} */
 const VALID_BOOK_CARD_FIELDS_SET = new Set(ALL_BOOK_CARD_FIELDS);
 /** @type {Set<string>} */
@@ -276,11 +269,16 @@ export function normalizeBookCardFields(rawFields, fallback = DEFAULT_BOOK_CARD_
   const seen = new Set();
   /** @type {import('../types/models.js').BookCardMetaField[]} */
   const clean = [];
+  const pushField = (/** @type {import('../types/models.js').BookCardMetaField} */ field) => {
+    if (!seen.has(field)) {
+      seen.add(field);
+      clean.push(field);
+    }
+  };
   for (const item of rawFields) {
     const val = String(item || '').trim();
-    if (VALID_BOOK_CARD_FIELDS_SET.has(val) && !seen.has(val)) {
-      seen.add(val);
-      clean.push(/** @type {import('../types/models.js').BookCardMetaField} */ (val));
+    if (VALID_BOOK_CARD_FIELDS_SET.has(val)) {
+      pushField(/** @type {import('../types/models.js').BookCardMetaField} */ (val));
     }
   }
   return clean;
@@ -306,6 +304,11 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
     }
     if (cfg.customWidth !== undefined && cfg.customWidth !== null && Number.isFinite(Number(cfg.customWidth))) {
       nextCfg.customWidth = normalizeBookCardCustomWidth(cfg.customWidth);
+    }
+    if (typeof cfg.aspectRatio === 'string' && VALID_COVER_ASPECT_RATIOS.has(cfg.aspectRatio)) {
+      nextCfg.aspectRatio = /** @type {import('../types/models.js').CoverAspectRatio} */ (
+        cfg.aspectRatio
+      );
     }
     if (typeof cfg.infoPlacement === 'string' && VALID_BOOK_CARD_PLACEMENTS.has(cfg.infoPlacement)) {
       nextCfg.infoPlacement = /** @type {import('../types/models.js').BookCardInfoPlacement} */ (
@@ -355,7 +358,7 @@ export function resolveBookCardDisplayConfig(settings, section) {
   const globalFields = Array.isArray(settings?.bookCardFields)
     ? normalizeBookCardFields(settings.bookCardFields)
     : [...DEFAULT_BOOK_CARD_FIELDS];
-  const aspectRatio = settings?.coverAspectRatio === 'portrait' ? 'portrait' : 'square';
+  const globalAspectRatio = settings?.coverAspectRatio === 'portrait' ? 'portrait' : 'square';
 
   const sectionOverride =
     section && settings?.bookCardSectionOverrides?.[section]
@@ -377,7 +380,7 @@ export function resolveBookCardDisplayConfig(settings, section) {
     fields: Array.isArray(sectionOverride?.fields)
       ? normalizeBookCardFields(sectionOverride.fields)
       : globalFields,
-    aspectRatio,
+    aspectRatio: sectionOverride?.aspectRatio || globalAspectRatio,
     hasCustomOverride: Boolean(sectionOverride && Object.keys(sectionOverride).length > 0),
   };
 }
@@ -397,6 +400,7 @@ export function createDefaultAppSettings() {
     theme: 'light',
     themePreset: 'bunko',
     bookDetailStyle: 'editorial',
+    bookDetailCoverMode: 'large',
     showBookDescription: true,
     bookViewMode: 'grid',
     bookCardSize: 'compact',
@@ -459,6 +463,9 @@ export function createDefaultAppSettings() {
     matchingWeights: createDefaultMatchingWeights(),
     taggingRules: createDefaultTaggingRulesConfig(),
     discoverySettings: createDefaultDiscoverySettings(),
+    syncEndpointUrl: '',
+    syncAutoPush: true,
+    sync24hCatchUp: true,
   };
 }
 
@@ -472,13 +479,12 @@ const VALID_SIDEBAR_DIVIDER_STYLES = new Set([
 ]);
 
 /**
- * Normalizes persisted or user-selected sidebar divider styles, seamlessly migrating legacy `'illustration'` to `'laurel'`.
+ * Normalizes persisted or user-selected sidebar divider styles.
  * @param {unknown} raw
  * @returns {import('../types/models.js').SidebarDividerStyle}
  */
 export function normalizeSidebarDividerStyle(raw) {
   const val = String(raw || '').trim().toLowerCase();
-  if (val === 'illustration') return 'laurel';
   if (VALID_SIDEBAR_DIVIDER_STYLES.has(val)) {
     return /** @type {import('../types/models.js').SidebarDividerStyle} */ (val);
   }
@@ -786,13 +792,10 @@ export const DEFAULT_DISCOVERY_SETTINGS = Object.freeze({
   autoSaveQueriedAsSuggestions: true,
   recencyPreference: 'modern',
   refreshIntervalHours: 24,
+  filterHomeHubsByAge: false,
+  homeHubClickScope: 'all-books',
   pinnedShelfKeys: /** @type {string[]} */ ([]),
   disabledShelfKeys: /** @type {string[]} */ ([]),
-  useCuratedCanon: true,
-  discoveryCanonUrl: '',
-  canonSourceLabel: '',
-  canonLastSyncedAt: '',
-  canonCurationMode: false,
 });
 
 /**
@@ -854,6 +857,11 @@ export function normalizeDiscoverySettings(raw) {
       : Math.max(0, Math.min(168, Math.round(parsedInterval)))
     : DEFAULT_DISCOVERY_SETTINGS.refreshIntervalHours;
 
+  const rawHubClickScope = String(src.homeHubClickScope || '').trim().toLowerCase();
+  /** @type {import('../types/models.js').HomeHubClickScope} */
+  const homeHubClickScope =
+    rawHubClickScope === 'target-age-only' ? 'target-age-only' : 'all-books';
+
   const sanitizeShelfKeys = (/** @type {unknown} */ val) =>
     Array.isArray(val)
       ? Array.from(
@@ -862,28 +870,8 @@ export function normalizeDiscoverySettings(raw) {
               .map((k) => String(k || '').trim().slice(0, 80))
               .filter(Boolean)
           )
-        ).slice(0, 30)
+        ).slice(0, 50)
       : [];
-
-  const rawCanonUrl =
-    typeof src.discoveryCanonUrl === 'string' ? src.discoveryCanonUrl.trim().slice(0, 500) : '';
-  let discoveryCanonUrl = '';
-  if (rawCanonUrl) {
-    const check = normalizeGitHubCanonUrl(rawCanonUrl);
-    discoveryCanonUrl = check.ok ? check.normalizedUrl : '';
-  }
-
-  const canonSourceLabel =
-    typeof src.canonSourceLabel === 'string'
-      ? src.canonSourceLabel.trim().slice(0, 120)
-      : '';
-  const canonLastSyncedAt =
-    typeof src.canonLastSyncedAt === 'string'
-      ? src.canonLastSyncedAt.trim().slice(0, 40)
-      : '';
-  const canonEntries = Array.isArray(src.canonEntries)
-    ? normalizeCanonEntryList(src.canonEntries)
-    : undefined;
 
   return {
     candidatePoolSize,
@@ -892,14 +880,13 @@ export function normalizeDiscoverySettings(raw) {
     autoSaveQueriedAsSuggestions: src.autoSaveQueriedAsSuggestions !== false,
     recencyPreference,
     refreshIntervalHours,
+    filterHomeHubsByAge:
+      typeof src.filterHomeHubsByAge === 'boolean'
+        ? src.filterHomeHubsByAge
+        : DEFAULT_DISCOVERY_SETTINGS.filterHomeHubsByAge,
+    homeHubClickScope,
     pinnedShelfKeys: sanitizeShelfKeys(src.pinnedShelfKeys),
     disabledShelfKeys: sanitizeShelfKeys(src.disabledShelfKeys),
-    useCuratedCanon: src.useCuratedCanon !== false,
-    discoveryCanonUrl,
-    canonSourceLabel,
-    canonLastSyncedAt,
-    canonCurationMode: src.canonCurationMode === true,
-    ...(canonEntries !== undefined ? { canonEntries } : {}),
   };
 }
 

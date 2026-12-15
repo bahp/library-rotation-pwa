@@ -5,7 +5,7 @@ import type { Book, ChildProfile, CoverAspectRatio } from '../../types/models.js
 
 interface BookCoverProps {
   book: Book;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'grid';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'grid';
   aspectRatio?: CoverAspectRatio;
   showBadges?: boolean;
   activeProfile?: ChildProfile | null;
@@ -18,6 +18,7 @@ interface BookCoverProps {
   isStaleUnread?: boolean;
   staleShelfDays?: number;
   noShadow?: boolean;
+  flush?: boolean;
   className?: string;
   onClick?: () => void;
 }
@@ -37,6 +38,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
   isStaleUnread = false,
   staleShelfDays = 0,
   noShadow = false,
+  flush = false,
   className = '',
   onClick,
 }) => {
@@ -48,30 +50,38 @@ export const BookCover: React.FC<BookCoverProps> = ({
 
   const isGrid = size === 'grid';
   const isSquare = aspectRatio !== 'portrait';
-  const gridShadow = noShadow ? '' : ' shadow-xs';
+  const gridShadow = noShadow || flush ? '' : ' shadow-xs';
+  const radiusClass = flush
+    ? 'rounded-none'
+    : size === 'lg' || size === 'xl'
+      ? 'rounded-xl'
+      : isGrid || size === 'md'
+        ? 'rounded-lg'
+        : 'rounded-md';
 
   const dims = isSquare
     ? isGrid
-      ? `w-full aspect-square rounded-lg${gridShadow}`
+      ? `w-full aspect-square ${radiusClass}${gridShadow}`
       : size === 'xs'
-        ? 'w-11 h-11 aspect-square rounded-md'
+        ? `w-11 h-11 aspect-square ${radiusClass}`
         : size === 'sm'
-          ? 'w-14 h-14 aspect-square rounded-md'
+          ? `w-14 h-14 aspect-square ${radiusClass}`
           : size === 'lg'
-            ? 'w-32 h-32 aspect-square rounded-xl'
-            : 'w-20 h-20 aspect-square rounded-lg'
+            ? `w-32 h-32 aspect-square ${radiusClass}`
+            : size === 'xl'
+              ? `w-40 h-40 sm:w-44 sm:h-44 aspect-square ${radiusClass}`
+              : `w-20 h-20 aspect-square ${radiusClass}`
     : isGrid
-      ? `w-full aspect-[3/4] rounded-lg${gridShadow}`
+      ? `w-full aspect-[3/4] ${radiusClass}${gridShadow}`
       : size === 'xs'
-        ? 'w-11 h-[58px] rounded-md'
+        ? `w-11 h-[58px] ${radiusClass}`
         : size === 'sm'
-          ? 'w-14 h-[74px] rounded-md'
+          ? `w-14 h-[74px] ${radiusClass}`
           : size === 'lg'
-            ? 'w-32 h-[170px] rounded-xl'
-            : 'w-20 h-[106px] rounded-lg';
-
-  const radiusClass =
-    size === 'lg' ? 'rounded-xl' : isGrid || size === 'md' ? 'rounded-lg' : 'rounded-md';
+            ? `w-32 h-[170px] ${radiusClass}`
+            : size === 'xl'
+              ? `w-40 h-[213px] sm:w-44 sm:h-[234px] ${radiusClass}`
+              : `w-20 h-[106px] ${radiusClass}`;
   const titleSnippet =
     book.title.length > 34 ? `${book.title.slice(0, 32).trim()}…` : book.title;
   const authorLast = (book.authors[0] || '').split(' ').pop() || '';
@@ -162,16 +172,16 @@ export const BookCover: React.FC<BookCoverProps> = ({
       <div
         className={`lr-cover-fallback absolute inset-0 flex overflow-hidden ${radiusClass} ${palette.bg} ${palette.text} border border-hairline`}
       >
-        <div className={`${isGrid ? 'w-3' : 'w-2'} h-full shrink-0 ${palette.spine}`} />
-        <div className={`flex-1 ${isGrid ? 'p-2.5 sm:p-3' : 'p-2'} flex flex-col justify-between min-w-0 text-left`}>
+        <div className={`${isGrid || size === 'xl' ? 'w-3' : 'w-2'} h-full shrink-0 ${palette.spine}`} />
+        <div className={`flex-1 ${isGrid || size === 'xl' ? 'p-2.5 sm:p-3' : 'p-2'} flex flex-col justify-between min-w-0 text-left`}>
           <span
             className={`font-display ${
-              isGrid ? 'text-[13px] sm:text-sm' : 'text-[11px]'
+              isGrid || size === 'xl' ? 'text-[13px] sm:text-sm' : 'text-[11px]'
             } leading-snug font-semibold line-clamp-3 break-words`}
           >
             {titleSnippet}
           </span>
-          <span className={`${isGrid ? 'text-[10px]' : 'text-[9px]'} opacity-85 truncate`}>
+          <span className={`${isGrid || size === 'xl' ? 'text-[10px]' : 'text-[9px]'} opacity-85 truncate`}>
             {authorLast}
           </span>
         </div>

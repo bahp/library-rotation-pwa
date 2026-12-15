@@ -60,13 +60,8 @@ import {
   runTwoStageDiscoveryPipeline,
 } from '../src/features/tagging/discovery-engine.js';
 import { DEFAULT_ROTATION_PRESETS } from '../src/data/rotation-presets-config.js';
-import { createStorageAdapter } from '../src/core/storage.js';
-import { createAppStore } from '../src/core/store.js';
-import {
-  createDefaultAppSettings,
-  createDefaultDiscoverySettings,
-  createDefaultMatchingWeights,
-} from '../src/config/defaults.js';
+import { createDefaultAppSettings, createDefaultDiscoverySettings, createDefaultMatchingWeights } from '../src/config/defaults.js';
+import { createTestStore } from './helpers/test-fixture.js';
 import {
   formatBookAgeLabel,
   getBookTagSlugs,
@@ -102,16 +97,27 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
     assert.ok(cleaned.some((t) => t.includes('emocion') || t.includes('colores')));
   });
 
-  it('infers age bands and parent-friendly reading level hints', () => {
-    const board = enrichBookWithLocalRules({
+  it('infers age bands only when opted in or explicitly cued and builds reading level hints when stage is present', () => {
+    const boardDefault = enrichBookWithLocalRules({
       title: 'Goodnight Gorilla',
       format: 'board-book',
       pageCount: 24,
     });
-    assert.equal(board.readingStage, 'board-toddler');
-    assert.equal(board.ageMin, 1);
-    assert.equal(board.ageMax, 4);
-    assert.match(board.readingLevelHint, /Sensory & Lap Read-Aloud/);
+    assert.equal(boardDefault.ageMin, undefined);
+    assert.equal(boardDefault.ageMax, undefined);
+
+    const boardOptIn = enrichBookWithLocalRules(
+      {
+        title: 'Goodnight Gorilla',
+        format: 'board-book',
+        pageCount: 24,
+      },
+      { autoInferAgeRange: true }
+    );
+    assert.equal(boardOptIn.readingStage, 'board-toddler');
+    assert.equal(boardOptIn.ageMin, 1);
+    assert.equal(boardOptIn.ageMax, 4);
+    assert.match(boardOptIn.readingLevelHint, /Sensory & Lap Read-Aloud/);
 
     const early = inferAgeAndStageFromSignals({
       hints: ['Step into Reading Level 2 · Ages 6 to 8'],
@@ -185,9 +191,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
   });
 
   it('recommendations engine ranks off-shelf books by profile fit and flags topic gaps', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     const state = store.getState();
     const maya = state.profiles[0];
 
@@ -434,9 +438,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
   });
 
   it('applyLlmTagsToBook preserves existing manual and rules tags', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const book = await store.addManualBook({
       title: 'The Snowy Winter Owl',
@@ -445,7 +447,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
       ageMin: 3,
       ageMax: 7,
       readingStage: 'picture-book',
-      notes: 'A gentle bedtime story with forest animals in snow.',
+      synopsis: 'A gentle bedtime story with forest animals in snow.',
       tags: ['watercolor'],
     });
 
@@ -764,7 +766,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
     });
     assert.equal(noAge.ageMin, undefined);
     assert.equal(noAge.ageMax, undefined);
-    assert.equal(noAge.readingStage, 'picture-book');
+    assert.equal(noAge.readingStage, undefined);
     assert.equal(formatBookAgeLabel(noAge.ageMin, noAge.ageMax), '');
 
     const explicitThreePlus = inferAgeAndStageFromSignals({
@@ -1128,10 +1130,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
   });
 
   it('store.saveQueriedBookSuggestions persists Suggestions without downgrading owned books, and discard/restore exclude discarded titles cleanly', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
-    await store.resetToSeedData();
+    const store = await createTestStore();
 
     const initialState = store.getState();
     const ownedBook = initialState.books.find((b) => (b.collectionStatus || 'owned') === 'owned');
@@ -1349,9 +1348,7 @@ describe('Tagging, Taxonomy & Recommendations Suite', () => {
   });
 
   it('ranks stored Suggestions locally for series/author/taste shelves and tracks per-profile cooldown & calibration votes', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const activeProfileId = store.getState().activeProfileId;
 

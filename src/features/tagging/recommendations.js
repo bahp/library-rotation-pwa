@@ -21,6 +21,7 @@ import { countRotationsSinceLastSeen } from '../rotations/usage-insights.js';
 import { normalizeMatchingWeights } from '../../config/defaults.js';
 import { isBookDiscardedForProfile } from './discovery-engine.js';
 import { extractSeriesNameFromTitle } from '../catalog/normalizer.js';
+import { catalogBookRecordToBook } from '../catalog/catalog-loader.js';
 
 /**
  * @typedef {Object} ScoreFactorBreakdown
@@ -322,8 +323,9 @@ export function getRotationLibrarySuggestions(input) {
 }
 
 /**
- * Scores candidate owned books by similarity to a specific anchor book using custom similarity weights.
- * Used both by `getLovedBookSimilarityShelves` and by the Settings live scoring inspector.
+ * Scores candidate books by similarity to a specific anchor book using custom similarity weights
+ * plus optional precomputed catalog `neighbors` when available (gracefully falling back to
+ * tag/author/series/stage/age similarity for cold-start or unlinked books).
  *
  * @param {{
  *   anchorBook: import('../../types/models.js').Book,
@@ -331,12 +333,13 @@ export function getRotationLibrarySuggestions(input) {
  *   profile: import('../../types/models.js').ChildProfile,
  *   weights?: Partial<import('../../types/models.js').MatchingWeightsConfig>,
  *   usedRecommendedIds?: Set<string>,
+ *   catalogNeighborsByKey?: Map<string, import('../../types/models.js').SimilarBookNeighbor[]>,
  *   nowIso?: string
  * }} input
  * @returns {RecommendedBookItem[]}
  */
 export function scoreSimilarBooksForAnchor(input) {
-  const { anchorBook, candidatePool, profile, usedRecommendedIds } = input;
+  const { anchorBook, candidatePool, profile, usedRecommendedIds, catalogNeighborsByKey } = input;
   const nowIso = input.nowIso || new Date().toISOString();
   const w = normalizeMatchingWeights(input.weights).similarity;
   const readSet = new Set(profile?.readHistoryBookIds || []);
@@ -351,7 +354,27 @@ export function scoreSimilarBooksForAnchor(input) {
     getBookTagSlugs(anchorBook).filter((t) => t && !GENERIC_SIMILARITY_TAGS.has(t))
   );
 
-  if (anchorSpecificTags.size === 0 && anchorAuthors.size === 0 && !anchorSeriesLower && !anchorWorkKey) {
+  // Optional precomputed neighbors (from anchorBook.neighbors or lookup map)
+  const rawNeighbors = [
+    ...(Array.isArray(anchorBook.neighbors) ? anchorBook.neighbors : []),
+    ...((anchorBook.book_key && catalogNeighborsByKey?.get(anchorBook.book_key)) || []),
+    ...((anchorBook.isbn13 && catalogNeighborsByKey?.get(anchorBook.isbn13)) || []),
+  ];
+  /** @type {Map<string, import('../../types/models.js').SimilarBookNeighbor>} */
+  const neighborByKey = new Map();
+  for (const nb of rawNeighbors) {
+    if (!nb || typeof nb !== 'object') continue;
+    if (nb.book_key) neighborByKey.set(nb.book_key, nb);
+    if (nb.id) neighborByKey.set(nb.id, nb);
+  }
+
+  if (
+    anchorSpecificTags.size === 0 &&
+    anchorAuthors.size === 0 &&
+    !anchorSeriesLower &&
+    !anchorWorkKey &&
+    neighborByKey.size === 0
+  ) {
     return [];
   }
 
@@ -374,15 +397,37 @@ export function scoreSimilarBooksForAnchor(input) {
     const sharedTags = getBookTagSlugs(candidate).filter((t) =>
       anchorSpecificTags.has(t)
     );
+    const precomputedNeighbor =
+      (candidate.book_key ? neighborByKey.get(candidate.book_key) : undefined) ||
+      (candidate.isbn13 ? neighborByKey.get(candidate.isbn13) : undefined) ||
+      neighborByKey.get(candidate.id);
 
-    // Require a real series, thematic, or author connection
-    if (!sameSeries && !sameWork && sharedAuthors.length === 0 && sharedTags.length === 0) continue;
+    // Require a real series, precomputed neighbor, thematic, or author connection
+    if (
+      !precomputedNeighbor &&
+      !sameSeries &&
+      !sameWork &&
+      sharedAuthors.length === 0 &&
+      sharedTags.length === 0
+    ) {
+      continue;
+    }
 
     let score = 0;
     /** @type {string[]} */
     const reasons = [];
     /** @type {ScoreFactorBreakdown[]} */
     const breakdown = [];
+
+    if (precomputedNeighbor) {
+      const nbWeight =
+        typeof precomputedNeighbor.score === 'number' && Number.isFinite(precomputedNeighbor.score)
+          ? Math.max(8, Math.round(precomputedNeighbor.score * 40))
+          : 28;
+      score += nbWeight;
+      reasons.push(precomputedNeighbor.reason || 'Catalog similarity match');
+      breakdown.push({ label: 'Catalog neighbor similarity', points: nbWeight });
+    }
 
     if (sameSeries) {
       const seriesPts = Math.max(24, w.sharedAuthor * 1.4);
@@ -468,6 +513,84 @@ export function scoreSimilarBooksForAnchor(input) {
 }
 
 /**
+ * Ranks external/canonical `CatalogBookRecord[]` items similar to `anchorBook` (owned, wishlist, or
+ * cold-start external book), using optional `neighbors` when available and seamlessly falling back
+ * to tag/author/series/stage similarity when absent.
+ *
+ * @param {{
+ *   anchorBook: import('../../types/models.js').Book,
+ *   catalogRecords: import('../../types/models.js').CatalogBookRecord[],
+ *   existingBooks?: import('../../types/models.js').Book[],
+ *   profile?: import('../../types/models.js').ChildProfile | null,
+ *   limit?: number
+ * }} input
+ * @returns {RecommendedBookItem[]}
+ */
+export function rankCatalogSimilarCandidates({
+  anchorBook,
+  catalogRecords,
+  existingBooks = [],
+  profile = null,
+  limit = 10,
+}) {
+  if (!anchorBook || !Array.isArray(catalogRecords) || catalogRecords.length === 0) return [];
+
+  const ownedIsbns = new Set(
+    existingBooks
+      .flatMap((b) => [b.isbn13, b.isbn10, b.book_key])
+      .filter((v) => typeof v === 'string' && v.trim().length > 0)
+  );
+  const ownedTitles = new Set(
+    existingBooks.map((b) => String(b.title || '').trim().toLowerCase()).filter(Boolean)
+  );
+
+  /** @type {Map<string, import('../../types/models.js').SimilarBookNeighbor[]>} */
+  const catalogNeighborsByKey = new Map();
+  const convertedPool = [];
+
+  for (const rec of catalogRecords) {
+    if (!rec) continue;
+    if (Array.isArray(rec.neighbors) && rec.neighbors.length > 0) {
+      catalogNeighborsByKey.set(rec.book_key, rec.neighbors);
+      if (rec.isbn_13) catalogNeighborsByKey.set(rec.isbn_13, rec.neighbors);
+    }
+    const isSameAsAnchor =
+      (anchorBook.isbn13 && rec.isbn_13 === anchorBook.isbn13) ||
+      (anchorBook.book_key && rec.book_key === anchorBook.book_key) ||
+      rec.title.trim().toLowerCase() === String(anchorBook.title || '').trim().toLowerCase();
+    if (isSameAsAnchor) continue;
+
+    const alreadyInLibrary =
+      (rec.isbn_13 && ownedIsbns.has(rec.isbn_13)) ||
+      (rec.book_key && ownedIsbns.has(rec.book_key)) ||
+      ownedTitles.has(rec.title.trim().toLowerCase());
+    if (alreadyInLibrary) continue;
+
+    convertedPool.push(catalogBookRecordToBook(rec));
+  }
+
+  const syntheticProfile = profile || /** @type {import('../../types/models.js').ChildProfile} */ ({
+    id: 'catalog_default',
+    name: 'Reader',
+    age: 5,
+    readingStage: anchorBook.readingStage || 'picture-book',
+    favoriteTopics: [],
+    defaultRotationSize: 5,
+    cooldownDays: 14,
+    avatarTone: 'teal',
+    readHistoryBookIds: [],
+    createdAt: new Date().toISOString(),
+  });
+
+  return scoreSimilarBooksForAnchor({
+    anchorBook,
+    candidatePool: convertedPool,
+    profile: syntheticProfile,
+    catalogNeighborsByKey,
+  }).slice(0, Math.max(1, limit));
+}
+
+/**
  * Finds sibling books in the same series plus related books across the household catalog
  * for the Book Inspector's "In the Same Series / Similar Books" panel.
  *
@@ -500,14 +623,26 @@ export function getSeriesAndSimilarBooksForBook(anchorBook, books, profile, limi
         })
     : [];
 
+  const isCatalogEntry = (/** @type {import('../../types/models.js').Book} */ b) =>
+    String(b?.id || '').startsWith('cat_') ||
+    Boolean(b?.sources?.some((s) => s?.provider === 'canonical-catalog'));
+
   const seriesIds = new Set(seriesBooks.map((b) => b.id));
   const candidatePool = safeBooks.filter(
     (b) =>
       b.id !== anchorBook.id &&
       !seriesIds.has(b.id) &&
-      normalizeCollectionStatus(b.collectionStatus) !== 'interested' &&
+      (normalizeCollectionStatus(b.collectionStatus) !== 'interested' || isCatalogEntry(b)) &&
       !isBookDiscardedForProfile(b, profile?.id)
   );
+
+  /** @type {Map<string, import('../../types/models.js').SimilarBookNeighbor[]>} */
+  const catalogNeighborsByKey = new Map();
+  for (const b of safeBooks) {
+    if (!Array.isArray(b.neighbors) || b.neighbors.length === 0) continue;
+    if (b.book_key) catalogNeighborsByKey.set(b.book_key, b.neighbors);
+    if (b.isbn13) catalogNeighborsByKey.set(b.isbn13, b.neighbors);
+  }
 
   const syntheticProfile = profile || /** @type {import('../../types/models.js').ChildProfile} */ ({
     id: 'default',
@@ -526,6 +661,7 @@ export function getSeriesAndSimilarBooksForBook(anchorBook, books, profile, limi
     anchorBook,
     candidatePool,
     profile: syntheticProfile,
+    catalogNeighborsByKey,
   }).slice(0, limit);
 
   return {
@@ -1395,6 +1531,13 @@ export function getWishlistSpotlightShelf({ books, limit = 10, profileId }) {
  *   languageShelf?: { language: string, label: string, items: RecommendedBookItem[] } | null,
  *   seasonalShelf?: { preset: import('../../types/models.js').RotationPreset, items: RecommendedBookItem[] } | null,
  *   wishlistSpotlight?: import('../../types/models.js').Book[],
+ *   hubs?: {
+ *     characters?: import('../../types/models.js').HomeEntityHubItem[],
+ *     authors?: import('../../types/models.js').HomeEntityHubItem[],
+ *     illustrators?: import('../../types/models.js').HomeEntityHubItem[],
+ *     series?: import('../../types/models.js').HomeEntityHubItem[],
+ *   } | null,
+ *   configShelves?: Array<Record<string, any>>,
  *   discoverySettings?: Partial<import('../../types/models.js').DiscoverySettings> | null,
  *   nowDate?: Date
  * }} input
@@ -1415,6 +1558,8 @@ export function planHomeDiscoveryShelves(input) {
     languageShelf = null,
     seasonalShelf = null,
     wishlistSpotlight = [],
+    hubs = null,
+    configShelves = [],
     discoverySettings = null,
   } = input;
 
@@ -1806,6 +1951,89 @@ export function planHomeDiscoveryShelves(input) {
     },
     46
   );
+
+  // 3. Circular Discovery Hubs (Characters, Authors, Illustrators, Series)
+  const registerEntityHubCandidate = (
+    /** @type {string} */ key,
+    /** @type {import('../../types/models.js').HomeEntityHubKind} */ hubKind,
+    /** @type {string} */ title,
+    /** @type {string} */ subtitle,
+    /** @type {import('../../types/models.js').HomeEntityHubItem[] | undefined} */ items,
+    /** @type {number} */ basePriority
+  ) => {
+    if (!Array.isArray(items) || items.length === 0 || disabledSet.has(key)) return;
+    const isPinned = pinnedSet.has(key);
+    candidates.push({
+      key,
+      kind: 'entity-hub',
+      hubKind,
+      title,
+      subtitle,
+      items,
+      isPinned,
+      priorityScore: (isPinned ? 1000 : 0) + basePriority,
+    });
+  };
+
+  if (hubs) {
+    const ageFilterSuffix =
+      discoverySettings?.filterHomeHubsByAge && profile
+        ? ` · Ages fit for ${profile.name} (${profile.age}y)`
+        : '';
+    registerEntityHubCandidate(
+      'hub-characters',
+      'character',
+      'Favourite Characters',
+      `Iconic story friends with 2+ books${ageFilterSuffix}`,
+      hubs.characters,
+      86
+    );
+    registerEntityHubCandidate(
+      'hub-authors',
+      'author',
+      'Explore by Author',
+      `Authors with 2+ books in catalog & library${ageFilterSuffix}`,
+      hubs.authors,
+      74
+    );
+    registerEntityHubCandidate(
+      'hub-illustrators',
+      'illustrator',
+      'Explore by Illustrator',
+      `Illustrators with 2+ illustrated titles${ageFilterSuffix}`,
+      hubs.illustrators,
+      71
+    );
+    registerEntityHubCandidate(
+      'hub-series',
+      'series',
+      'Book Series',
+      `Connected stories & beloved series${ageFilterSuffix}`,
+      hubs.series,
+      67
+    );
+  }
+
+  // 4. Declarative shelves from client_config.json (skipping built-in dynamic equivalents)
+  const OVERLAPPING_BUILT_IN_SHELF_IDS = new Set([
+    'wind-down-bedtime-owned',
+    'discover-calm-bedtime',
+    'ready-for-reread',
+    'dusty-gems-owned',
+    'from-your-wishlist',
+  ]);
+  for (const cfgShelf of configShelves || []) {
+    if (!cfgShelf?.key || disabledSet.has(cfgShelf.key)) continue;
+    if (OVERLAPPING_BUILT_IN_SHELF_IDS.has(cfgShelf.key)) continue;
+    // Skip acclaimed-modern-storybooks if dynamic ext-discover-award-modern is already active
+    if (
+      cfgShelf.key === 'acclaimed-modern-storybooks' &&
+      candidates.some((c) => c.key === 'ext-discover-award-modern')
+    ) {
+      continue;
+    }
+    candidates.push(cfgShelf);
+  }
 
   // Deterministic priority sort (pinned shelves always float first, preserving tie order)
   candidates.sort((a, b) => b.priorityScore - a.priorityScore);

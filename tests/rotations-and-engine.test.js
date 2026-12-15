@@ -27,9 +27,8 @@ import {
 } from '../src/features/rotations/rotation-engine.js';
 import { computeRotationSchedule } from '../src/features/rotations/rotation-schedule.js';
 import { computeBookUsageSummary } from '../src/features/rotations/usage-insights.js';
-import { createStorageAdapter, migrateState } from '../src/core/storage.js';
-import { createAppStore } from '../src/core/store.js';
-import { createSeedState } from '../src/data/seed.js';
+import { migrateState } from '../src/core/storage.js';
+import { createTestState, createTestStore } from './helpers/test-fixture.js';
 import { isBookPickedInRotation, isBookReadInRotation } from '../src/types/models.js';
 import {
   findMatchingStartDatePresets,
@@ -55,7 +54,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
       [rngB(), rngB(), rngB(), rngB()]
     );
 
-    const seededState = createSeedState();
+    const seededState = createTestState();
     const maya = seededState.profiles[0];
     const nowIso = '2026-11-25T12:00:00.000Z';
 
@@ -101,7 +100,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('cooldown window prioritizes fresh books and relaxes when needed to fill shelf', () => {
-    const seeded = createSeedState();
+    const seeded = createTestState();
     const maya = seeded.profiles[0];
     const twoDaysLater = '2026-11-01T12:00:00.000Z';
 
@@ -164,7 +163,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('replacement and addition helpers preserve shelf order and prevent duplicates', () => {
-    const seeded = createSeedState();
+    const seeded = createTestState();
     const baseRot = seeded.rotations[0];
 
     // Replace completed slot 'book_goodnight_moon' with 'book_very_hungry'
@@ -188,9 +187,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('allows books to be excluded from rotations via excludeFromRotations flag', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     const book = store.getState().books[0];
 
     assert.equal(book.excludeFromRotations, undefined);
@@ -214,9 +211,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('store executes full rotation lifecycle: generation, random swap, and read tracking', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     const maya = store.getState().profiles[0];
 
     const shelf = await store.generateRotation({
@@ -245,9 +240,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('tracks per-rotation picked/read status independently of prior reading history', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     // Seed state: Maya read book_snowy_day previously, but only book_goodnight_moon was picked in rot_maya_woodland
     const seedMaya = store.getState().profiles[0];
@@ -308,7 +301,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
     assert.equal(isBookPickedInRotation(pickedOnlyRot, targetBookId), true);
     assert.equal(isBookReadInRotation(pickedOnlyRot, targetBookId), false);
 
-    // Migration preserves explicit empty pickedBookIds while defaulting legacy rotations cleanly
+    // migrateState preserves explicit pickedBookIds cleanly
     const migratedExplicit = migrateState({
       ...store.getState(),
       rotations: [
@@ -316,22 +309,10 @@ describe('Rotation Engine & Shelf Management Suite', () => {
       ],
     });
     assert.deepEqual(migratedExplicit.rotations[0].pickedBookIds, []);
-
-    const legacyRot = { ...seedRot };
-    delete legacyRot.pickedBookIds;
-    delete legacyRot.placedBookIds;
-    const migratedLegacy = migrateState({
-      ...store.getState(),
-      rotations: [legacyRot],
-    });
-    assert.deepEqual(migratedLegacy.rotations[0].pickedBookIds, legacyRot.completedBookIds);
-    assert.deepEqual(migratedLegacy.rotations[0].placedBookIds, []);
   });
 
   it('shelf placement checklist helper tracks placedBookIds without mutating read/picked state', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const rot = store.getState().rotations[0];
     const [firstId, secondId] = rot.bookIds;
@@ -360,9 +341,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('supports creating/editing rotations as saved vs active, pausing presets, and notification lifecycle', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const initialActive = store
       .getState()
@@ -532,9 +511,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
       'assets/illustrations/presets/animals-habitats.png'
     );
 
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     // Custom collection reusing an existing illustrationId cleanly
     const created = await store.addRotationPreset({
@@ -609,9 +586,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('tracks lastActiveAt on deactivated rotations and refreshes shelves when new matching books are added', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     // 1. Saved rotation created directly without activation shows "Created ..."
     const draftSaved = await store.generateRotation({
@@ -693,7 +668,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('suppresses Never rotated status and labels for wishlist and excluded books', () => {
-    const seed = createSeedState();
+    const seed = createTestState();
     const profile = seed.profiles[0];
     /** @type {import('../src/types/models.js').Book} */
     const baseOwnedBook = {
@@ -750,9 +725,7 @@ describe('Rotation Engine & Shelf Management Suite', () => {
   });
 
   it('store.toggleBookInRotation assigns and removes books cleanly across active and saved rotations', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     const state = store.getState();
     const profile = state.profiles[0];
 

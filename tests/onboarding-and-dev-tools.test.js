@@ -41,11 +41,11 @@ import {
   inferReadingStageFromAge,
 } from '../src/types/models.js';
 import { createAppStore } from '../src/core/store.js';
-import { createSeedState } from '../src/data/seed.js';
+import { createTestState, createTestStore } from './helpers/test-fixture.js';
 
 describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
-  it('starts fresh in onboarding when seedOnEmpty is false while preserving seeded default for tests', async () => {
-    const cleanStorage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+  it('starts fresh in onboarding on clean boot while test fixtures populate store cleanly', async () => {
+    const cleanStorage = createStorageAdapter({ forceMemory: true });
     const cleanStore = createAppStore(cleanStorage);
     await cleanStore.init();
 
@@ -57,20 +57,18 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(cleanState.settings.onboarding?.status, 'pending');
     assert.equal(cleanState.settings.onboarding?.currentStep, 0);
 
-    // Confirm legacy tests calling createStorageAdapter({ forceMemory: true }) still get seed state
-    const defaultStorage = createStorageAdapter({ forceMemory: true });
-    const seededState = await defaultStorage.load();
-    assert.equal(seededState.profiles.length, 2);
-    assert.ok(seededState.books.length >= 8);
-    assert.equal(seededState.settings.onboarding?.status, 'completed');
+    const fixtureStore = await createTestStore();
+    const fixtureState = fixtureStore.getState();
+    assert.equal(fixtureState.profiles.length, 2);
+    assert.ok(fixtureState.books.length >= 8);
+    assert.equal(fixtureState.settings.onboarding?.status, 'completed');
   });
 
-  it('migrates legacy non-empty user snapshots as onboarding completed without triggering onboarding', () => {
-    const legacy = createSeedState();
-    delete legacy.settings.onboarding;
-    delete legacy.settings.householdName;
+  it('normalizes partial settings and validates zero-profile onboarding state invariants', () => {
+    const partial = createTestState();
+    delete partial.settings.householdName;
 
-    const migrated = migrateState(legacy);
+    const migrated = migrateState(partial);
     assert.equal(migrated.settings.onboarding?.status, 'completed');
     assert.equal(migrated.settings.householdName, '');
 
@@ -90,7 +88,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
   });
 
   it('persists householdName across updates, provider reset, and JSON backup import', async () => {
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
 
@@ -118,8 +116,8 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(store.getState().profiles[0].id, reader.id);
   });
 
-  it('additively imports predefined sample collection without overwriting household profile', async () => {
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+  it('adds starter books with owner attribution, deduplicates ISBNs, and creates first rotation', async () => {
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
 
@@ -133,48 +131,56 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
       avatarTone: 'amber',
     });
 
-    const expectedSeedCount = createSeedState().books.length;
-    assert.ok(expectedSeedCount >= 20);
-    assert.ok(
-      createSeedState().books.every(
-        (b) =>
-          typeof b.coverUrl === 'string' &&
-          b.coverUrl.startsWith('https://') &&
-          typeof b.dominantColor === 'string' &&
-          /^#[0-9A-F]{6}$/i.test(b.dominantColor)
-      )
-    );
-
-    const firstImport = await store.importSampleCollectionAdditive({
-      assignToProfileId: child.id,
+    await store.addManualBook({
+      title: 'Ocean Wonder',
+      authors: ['Marina Blue'],
+      isbn: '9780399214578',
+      format: 'hardcover',
+      readingStage: 'picture-book',
+      tags: ['ocean', 'nature'],
+      owners: [child.id],
     });
-    assert.equal(firstImport.addedBooks.length, expectedSeedCount);
-    assert.equal(firstImport.skippedDuplicatesCount, 0);
+    await store.addManualBook({
+      title: 'Forest Path',
+      authors: ['Lukas Pine'],
+      isbn: '9780670867332',
+      format: 'hardcover',
+      readingStage: 'picture-book',
+      tags: ['nature'],
+      owners: [child.id],
+    });
+
+    assert.equal(store.getState().books.length, 2);
     assert.equal(store.getState().profiles.length, 1);
     assert.equal(store.getState().profiles[0].name, 'Marco');
     assert.equal(store.getState().settings.householdName, 'Casa Rossi');
     assert.ok(store.getState().books.every((b) => b.owners?.includes(child.id)));
 
-    // Second import deduplicates cleanly
-    const secondImport = await store.importSampleCollectionAdditive({
-      assignToProfileId: child.id,
-    });
-    assert.equal(secondImport.addedBooks.length, 0);
-    assert.equal(secondImport.skippedDuplicatesCount, expectedSeedCount);
+    await assert.rejects(
+      () =>
+        store.addManualBook({
+          title: 'Ocean Wonder Duplicate',
+          authors: ['Marina Blue'],
+          isbn: '9780399214578',
+          format: 'hardcover',
+          readingStage: 'picture-book',
+          tags: ['ocean'],
+        }),
+      /already in your family library/i
+    );
 
-    // Generating first rotation works smoothly from imported sample books
     const firstRot = await store.generateRotation({
       title: 'Marco First Shelf',
-      count: 4,
+      count: 2,
       profileId: child.id,
     });
-    assert.equal(firstRot.bookIds.length, 4);
+    assert.equal(firstRot.bookIds.length, 2);
     assert.equal(firstRot.status, 'active');
   });
 
   it('supports previewOnboarding, clean-slate QA switch, snapshot restore, and reset flags', async () => {
     clearQaUserSnapshot();
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
 
@@ -187,7 +193,22 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
       cooldownDays: 14,
       avatarTone: 'rose',
     });
-    await store.importSampleCollectionAdditive();
+    await store.addManualBook({
+      title: 'Little Bunny',
+      authors: ['Sora Moon'],
+      isbn: '9780399214578',
+      format: 'board-book',
+      readingStage: 'board-toddler',
+      tags: ['animals'],
+    });
+    await store.addManualBook({
+      title: 'Cozy Meadow',
+      authors: ['Nora Bright'],
+      isbn: '9780670867332',
+      format: 'hardcover',
+      readingStage: 'picture-book',
+      tags: ['nature'],
+    });
     await store.completeOnboarding();
     assert.equal(store.getState().settings.onboarding?.status, 'completed');
 
@@ -196,12 +217,12 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(store.getState().settings.onboarding?.previewMode, true);
     assert.equal(store.getState().settings.onboarding?.currentStep, 0);
 
-    const expectedSeedCount = createSeedState().books.length;
+    const expectedBookCount = 2;
     await store.exitPreviewOnboarding();
     assert.equal(store.getState().settings.onboarding?.previewMode, undefined);
     assert.equal(store.getState().settings.onboarding?.status, 'completed');
     assert.equal(store.getState().profiles[0].name, 'Hannah');
-    assert.equal(store.getState().books.length, expectedSeedCount);
+    assert.equal(store.getState().books.length, expectedBookCount);
 
     // Switch to New User clean slate -> archives Existing User snapshot
     await store.switchToNewUserCleanSlate();
@@ -215,7 +236,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(store.getState().profiles.length, 1);
     assert.equal(store.getState().profiles[0].name, 'Hannah');
     assert.equal(store.getState().settings.householdName, 'Miller Household');
-    assert.equal(store.getState().books.length, expectedSeedCount);
+    assert.equal(store.getState().books.length, expectedBookCount);
 
     // Reset flag keeps data while reopening onboarding
     await store.resetOnboardingCompletionFlag();
@@ -230,9 +251,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
   });
 
   it('persists showMiniWizards, devModeUnlocked, and supports custom/override presets cleanly', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     // Verify sensible defaults
     assert.equal(store.getState().settings.showMiniWizards, true);
@@ -313,7 +332,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(createDefaultAppSettings().theme, 'light');
     assert.equal(createSafeDefaultSettings().theme, 'light');
     assert.equal(createEmptyOnboardingState().settings.theme, 'light');
-    assert.equal(createSeedState().settings.theme, 'light');
+    assert.equal(createTestState().settings.theme, 'light');
 
     assert.equal(inferReadingStageFromAge(10), 'middle-grade');
     assert.equal(inferReadingStageFromAge(15), 'teen-ya');
@@ -326,9 +345,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     const computedAdultAge = computeAgeFromBirthDate(`${adultBirthYear}-01-15`);
     assert.ok(computedAdultAge !== null && computedAdultAge >= 34 && computedAdultAge <= 35);
 
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const adultProfile = await store.addProfile({
       name: 'Parent Alex',
@@ -357,7 +374,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
   });
 
   it('persists preferredBookTypes and allows deleting the last reader profile during onboarding', async () => {
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
 
@@ -451,6 +468,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     const safeDefaults = createSafeDefaultSettings({
       themePreset: 'midnight-library',
       bookDetailStyle: 'editorial',
+      bookDetailCoverMode: 'standard',
       bookViewMode: 'list',
       bookCardSize: 'large',
       bookCardInfoPlacement: 'overlay',
@@ -469,6 +487,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(safeDefaults.theme, 'light');
     assert.equal(safeDefaults.themePreset, 'midnight-library');
     assert.equal(safeDefaults.bookDetailStyle, 'editorial');
+    assert.equal(safeDefaults.bookDetailCoverMode, 'standard');
     assert.equal(safeDefaults.bookViewMode, 'list');
     assert.equal(safeDefaults.bookCardSize, 'large');
     assert.equal(safeDefaults.bookCardInfoPlacement, 'overlay');
@@ -516,11 +535,12 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     const globalFallback = createSafeDefaultSettings();
     assert.equal(globalFallback.themePreset, 'bunko');
     assert.equal(globalFallback.bookDetailStyle, 'editorial');
+    assert.equal(globalFallback.bookDetailCoverMode, 'large');
     assert.equal(globalFallback.bookViewMode, 'grid');
     assert.equal(globalFallback.bookCardSize, 'compact');
     assert.equal(globalFallback.bookCardInfoPlacement, 'below');
     assert.equal(globalFallback.showBookCoverOverlays, true);
-    assert.deepEqual(globalFallback.bookCardFields, ['title', 'author', 'ageFormat', 'usage']);
+    assert.deepEqual(globalFallback.bookCardFields, ['title', 'author', 'age', 'format', 'usage']);
     assert.equal(globalFallback.coverAspectRatio, 'square');
     assert.equal(globalFallback.presetCornerArtSize, 'sm');
     assert.equal(globalFallback.sidebarArtworkId, 'books-reading-lamp');
@@ -541,17 +561,29 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(normalizeBookCardInfoPlacement('cover-only'), 'cover-only');
     assert.equal(normalizeBookCardInfoPlacement('invalid'), 'below');
     assert.equal(normalizeBookCardFrame('borderless'), 'borderless');
+    assert.equal(normalizeBookCardFrame('full-bleed'), 'full-bleed');
     assert.equal(normalizeBookCardFrame('framed'), 'framed');
     assert.equal(normalizeBookCardFrame('invalid-frame'), 'framed');
     assert.deepEqual(normalizeBookCardFields(['title', 'bogus', 'year', 'title']), ['title', 'year']);
+    assert.deepEqual(normalizeBookCardFields(['title', 'age', 'format', 'age']), ['title', 'age', 'format']);
     assert.deepEqual(
       normalizeBookCardSectionOverrides({
-        library: { infoPlacement: 'cover-only', showCoverOverlays: false, cardFrame: 'borderless' },
+        library: {
+          infoPlacement: 'below',
+          showCoverOverlays: false,
+          cardFrame: 'full-bleed',
+          aspectRatio: 'portrait',
+        },
         homeSuggested: { size: 'custom', customWidth: 192 },
         unknownSection: { size: 'large' },
       }),
       {
-        library: { infoPlacement: 'cover-only', showCoverOverlays: false, cardFrame: 'borderless' },
+        library: {
+          infoPlacement: 'below',
+          showCoverOverlays: false,
+          cardFrame: 'full-bleed',
+          aspectRatio: 'portrait',
+        },
         homeSuggested: { size: 'custom', customWidth: 192 },
       }
     );
@@ -560,31 +592,36 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(libResolved.size, 'compact');
     assert.equal(libResolved.customWidth, 136);
     assert.equal(libResolved.cardFrame, 'framed');
+    assert.equal(libResolved.aspectRatio, 'square');
     assert.equal(libResolved.hasCustomOverride, true);
     const homeResolved = resolveBookCardDisplayConfig(safeDefaults, 'homeShelf');
     assert.equal(homeResolved.infoPlacement, 'overlay');
     assert.equal(homeResolved.size, 'large');
     assert.equal(homeResolved.customWidth, 136);
     assert.equal(homeResolved.cardFrame, 'framed');
+    assert.equal(homeResolved.aspectRatio, 'square');
     assert.equal(homeResolved.hasCustomOverride, false);
     const customSettings = createSafeDefaultSettings({
       bookCardSize: 'custom',
       bookCardCustomWidth: 175,
       bookCardFrame: 'borderless',
+      coverAspectRatio: 'square',
       bookCardSectionOverrides: {
+        library: { cardFrame: 'full-bleed', aspectRatio: 'portrait' },
         homeSuggested: { size: 'custom', customWidth: 112, cardFrame: 'framed' },
       },
     });
+    assert.equal(resolveBookCardDisplayConfig(customSettings, 'library').cardFrame, 'full-bleed');
+    assert.equal(resolveBookCardDisplayConfig(customSettings, 'library').aspectRatio, 'portrait');
     assert.equal(resolveBookCardDisplayConfig(customSettings, 'homeShelf').size, 'custom');
     assert.equal(resolveBookCardDisplayConfig(customSettings, 'homeShelf').customWidth, 175);
     assert.equal(resolveBookCardDisplayConfig(customSettings, 'homeShelf').cardFrame, 'borderless');
+    assert.equal(resolveBookCardDisplayConfig(customSettings, 'homeShelf').aspectRatio, 'square');
     assert.equal(resolveBookCardDisplayConfig(customSettings, 'homeSuggested').customWidth, 112);
     assert.equal(resolveBookCardDisplayConfig(customSettings, 'homeSuggested').cardFrame, 'framed');
 
-    // 3. 0..6 onboarding step bounds & Book notes/verification persistence
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    // 3. 0..6 onboarding step bounds & Book verification persistence
+    const store = await createTestStore();
 
     await store.updateOnboarding({
       status: 'in_progress',
@@ -599,11 +636,11 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     const firstBook = store.getState().books[0];
     const verifiedTs = '2026-11-17T10:00:00.000Z';
     const updated = await store.updateBook(firstBook.id, {
-      notes: 'Favorite bedtime quote on page 12.',
+      edition: 'Bedtime edition',
       needsScanReview: false,
       verifiedAt: verifiedTs,
     });
-    assert.equal(updated?.notes, 'Favorite bedtime quote on page 12.');
+    assert.equal(updated?.edition, 'Bedtime edition');
     assert.equal(updated?.needsScanReview, false);
     assert.equal(updated?.verifiedAt, verifiedTs);
   });
@@ -612,7 +649,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     const pre1990Age = computeAgeFromBirthDate('1984-05-10');
     assert.ok(pre1990Age !== null && pre1990Age >= 40);
 
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
 
@@ -684,9 +721,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
   });
 
   it('persists editorial metadata, multi-entry bookNotes, and audio recordings with deleteBook blob cleanup', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const book = store.getState().books[0];
     const profiles = store.getState().profiles;
@@ -709,7 +744,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
       thickness: '1.2 cm',
     });
 
-    // 2. Multi-entry bookNotes CRUD & legacy notes sync
+    // 2. Multi-entry bookNotes CRUD
     const note1 = await store.addBookNote(book.id, {
       text: 'Loved the watercolor moon illustration.',
       authorProfileId: readerA,
@@ -718,7 +753,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.ok(note1);
     assert.equal(store.getState().books.find((b) => b.id === book.id)?.bookNotes?.length, 1);
     assert.equal(
-      store.getState().books.find((b) => b.id === book.id)?.notes,
+      store.getState().books.find((b) => b.id === book.id)?.bookNotes?.[0]?.text,
       'Loved the watercolor moon illustration.'
     );
 

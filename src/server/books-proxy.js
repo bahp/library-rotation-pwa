@@ -14,28 +14,14 @@
  *   upstream payloads (such as Google's `selfLink` / `accessInfo` URLs) and upstream error messages.
  */
 
-const GOOGLE_BOOKS_UPSTREAM = 'https://www.googleapis.com/books/v1/volumes';
+import {
+  explainGoogleBooksQuotaError,
+  redactApiKeyFromText,
+} from '../features/catalog/providers/http-client.js';
 
-/**
- * Scrubs any `key=...` query parameters and literal secret values from arbitrary text.
- * @param {string} text
- * @param {string} [apiKey]
- * @returns {string}
- */
-export function redactApiKeyFromText(text, apiKey = '') {
-  let out = String(text || '');
-  const trimmedKey = String(apiKey || '').trim();
-  if (trimmedKey) {
-    out = out.split(trimmedKey).join('[REDACTED]');
-    const encodedKey = encodeURIComponent(trimmedKey);
-    if (encodedKey !== trimmedKey) {
-      out = out.split(encodedKey).join('[REDACTED]');
-    }
-  }
-  // Scrub any URL query parameter `key=...` regardless of encoding
-  out = out.replace(/([?&]key=)[^&\s"'<>]+/gi, '$1[REDACTED]');
-  return out;
-}
+export { explainGoogleBooksQuotaError, redactApiKeyFromText };
+
+const GOOGLE_BOOKS_UPSTREAM = 'https://www.googleapis.com/books/v1/volumes';
 
 /**
  * Recursively clones JSON-compatible data while redacting any accidental key appearances in strings
@@ -63,29 +49,6 @@ export function sanitizeUpstreamPayload(value, apiKey = '') {
     return clean;
   }
   return value;
-}
-
-/**
- * Translates raw Google Books HTTP 429 messages (especially `project_number:624717413613`)
- * into a clear, accurate maintainer explanation without exposing any secret values.
- * @param {string} rawMessage
- * @param {{ keyConfigured?: boolean }} [opts]
- * @returns {string}
- */
-export function explainGoogleBooksQuotaError(rawMessage, opts = {}) {
-  const cleanMsg = redactApiKeyFromText(rawMessage);
-  const isSharedAnonymousBucket =
-    cleanMsg.includes('624717413613') || (!opts.keyConfigured && /429|quota exceeded/i.test(cleanMsg));
-
-  if (isSharedAnonymousBucket && !opts.keyConfigured) {
-    return `${cleanMsg} — Why this happens: without a server API key, Google routes keyless requests through its shared anonymous IP pool (project 624717413613), which other cloud/NAT users can exhaust even if you ran almost no queries. Open Library fallback remains active automatically, or set GOOGLE_BOOKS_API_KEY in server environment secrets for a dedicated 1,000 queries/day quota.`;
-  }
-
-  if (opts.keyConfigured && /429|quota exceeded/i.test(cleanMsg)) {
-    return `${cleanMsg} — Your configured GOOGLE_BOOKS_API_KEY project reached its Google Cloud Books API quota limit, or Books API v1 is not enabled yet in Google Cloud Console. Open Library fallback remains active.`;
-  }
-
-  return cleanMsg;
 }
 
 /**

@@ -14,6 +14,7 @@ function formatProviderName(rawProvider: string): string {
   const id = rawProvider.trim().toLowerCase();
   if (id === 'google-books') return 'Google Books';
   if (id === 'open-library') return 'Open Library';
+  if (id === 'canonical-catalog') return 'Bunko Catalog';
   if (id === 'manual') return 'Manual Entry';
   if (id === 'seed') return 'Starter Catalog';
   if (id.startsWith('ai:')) return `AI (${id.slice(3)})`;

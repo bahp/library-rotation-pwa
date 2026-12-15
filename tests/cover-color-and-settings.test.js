@@ -23,6 +23,7 @@ import { createSafeDefaultSettings, createStorageAdapter } from '../src/core/sto
 import { normalizeSidebarDividerStyle } from '../src/config/defaults.js';
 import { createAppStore } from '../src/core/store.js';
 import { getBookTagSlugs, normalizeBookTags } from '../src/types/models.js';
+import { createTestStore } from './helpers/test-fixture.js';
 
 /**
  * Builds an artificial RGBA buffer divided vertically into colored bands.
@@ -140,7 +141,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
     assert.equal(defaults.dynamicCoverTintCircularFade, 310);
     assert.equal(defaults.dynamicCoverTintLinearFade, 92);
 
-    // Legacy 'illustration' value migrates cleanly to 'laurel'
+    // Unknown divider styles fall back cleanly to 'laurel'
     assert.equal(normalizeSidebarDividerStyle('illustration'), 'laurel');
     assert.equal(normalizeSidebarDividerStyle('JAPANESE'), 'japanese');
     assert.equal(normalizeSidebarDividerStyle('folio'), 'folio');
@@ -170,9 +171,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
     assert.equal(clamped.dynamicCoverTintCircularFade, 520);
     assert.equal(clamped.dynamicCoverTintLinearFade, 35);
 
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     await store.updateSettings({
       sidebarArtworkId: 'random',
       sidebarDividerStyle: 'random',
@@ -182,9 +181,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
   });
 
   it('store.setBookDominantColor distinguishes manual vs automatic overrides and clears cleanly', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     const target = store.getState().books[0];
 
     const autoSaved = await store.setBookDominantColor(target.id, '#2B6E68', { manual: false });
@@ -212,9 +209,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
   });
 
   it('store persists precomputed cover tints and descriptions on intake and clears tint on cover removal', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const added = await store.addBookFromCandidate(
       {
@@ -265,12 +260,6 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
     const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
-
-    // Remove seed books so only our controlled test book is inspected
-    const seedIds = store.getState().books.map((b) => b.id);
-    for (const id of seedIds) {
-      await store.deleteBook(id);
-    }
 
     // Add a book that has Google Books, cover, pages, year — ONLY missing description
     const added = await store.addBookFromCandidate({
@@ -397,9 +386,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
       { tag: 'cozy-mornings', keywords: ['cocoa', 'waffles'] },
     ]);
 
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     await store.updateSettings({
       homeActiveRotationStyle: 'seamless',
       matchingWeights: normalized.matchingWeights,
@@ -461,9 +448,7 @@ describe('Cover Color Extraction, Cover Proxy & Settings Suite', () => {
 
     assert.equal(resolveAccessibleAccentTokens('invalid-hex', false), null);
 
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     await store.updateSettings({
       dynamicCoverTintAccent: true,
       autoInferAgeRange: true,

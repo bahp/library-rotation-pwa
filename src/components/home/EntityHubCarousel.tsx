@@ -1,0 +1,424 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Icon } from '../common/Icon.js';
+import { ClearableInput } from '../common/ClearableInput.js';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import type { HomeEntityHubItem, HomeEntityHubKind } from '../../types/models.js';
+
+const INITIAL_ACCENT_STYLES: ReadonlyArray<string> = [
+  'bg-primary/12 text-primary border-primary/20',
+  'bg-accent/14 text-accent border-accent/25',
+  'bg-success/12 text-success border-success/25',
+  'bg-secondary/14 text-ink border-secondary/30',
+];
+
+function computeEntityInitials(name: string): string {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+}
+
+function resolveToneIndex(seed: string): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) % INITIAL_ACCENT_STYLES.length;
+}
+
+function formatHubKindSingular(kind: HomeEntityHubKind): string {
+  switch (kind) {
+    case 'character':
+      return 'Character';
+    case 'author':
+      return 'Author';
+    case 'illustrator':
+      return 'Illustrator';
+    case 'series':
+      return 'Series';
+    default:
+      return 'Topic';
+  }
+}
+
+export interface EntityHubCircleAvatarProps {
+  item: Pick<HomeEntityHubItem, 'name' | 'kind' | 'imageUrl' | 'fallbackCoverUrls'>;
+  sizeClass?: string;
+  className?: string;
+}
+
+/**
+ * Reusable circular avatar for Characters, Authors, Illustrators, and Series.
+ * Gracefully cascades: explicit config `imageUrl` -> matching catalog book cover URLs -> styled monogram.
+ */
+export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
+  item,
+  sizeClass = 'w-20 h-20 sm:w-24 sm:h-24',
+  className = '',
+}) => {
+  const candidateUrls = useMemo(() => {
+    const raw = [item.imageUrl, ...(item.fallbackCoverUrls || [])];
+    const seen = new Set<string>();
+    const valid: string[] = [];
+    for (const url of raw) {
+      const clean = typeof url === 'string' ? url.trim() : '';
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      valid.push(clean);
+    }
+    return valid;
+  }, [item.imageUrl, item.fallbackCoverUrls]);
+
+  const candidateKey = candidateUrls.join('|');
+  const [attemptIdx, setAttemptIdx] = useState(0);
+
+  useEffect(() => {
+    setAttemptIdx(0);
+  }, [candidateKey]);
+
+  const activeUrl = attemptIdx < candidateUrls.length ? candidateUrls[attemptIdx] : null;
+  const toneClass = INITIAL_ACCENT_STYLES[resolveToneIndex(item.name)];
+  const initials = computeEntityInitials(item.name);
+
+  return (
+    <span
+      className={`relative inline-flex items-center justify-center rounded-full overflow-hidden shrink-0 border border-edge bg-surface-subtle ${sizeClass} ${className}`}
+    >
+      {activeUrl ? (
+        <img
+          src={activeUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setAttemptIdx((prev) => prev + 1)}
+          className="w-full h-full object-cover object-center"
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          className={`w-full h-full flex items-center justify-center font-display text-lg sm:text-xl font-semibold tracking-tight ${toneClass}`}
+        >
+          {initials}
+        </span>
+      )}
+    </span>
+  );
+};
+
+interface EntityHubItemCardProps {
+  item: HomeEntityHubItem;
+  filterByAge: boolean;
+  onSelect: (item: HomeEntityHubItem) => void;
+  variant?: 'carousel' | 'grid';
+}
+
+const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
+  item,
+  filterByAge,
+  onSelect,
+  variant = 'carousel',
+}) => {
+  const activeCount = filterByAge ? item.ageMatchedCount : item.totalCount;
+  const countLabel =
+    item.ownedCount > 0 && item.ownedCount < activeCount
+      ? `${item.ownedCount} owned · ${activeCount}`
+      : `${activeCount} ${activeCount === 1 ? 'book' : 'books'}`;
+
+  return (
+    <button
+      type="button"
+      data-entity-hub-item={`${item.kind}:${item.id}`}
+      onClick={() => onSelect(item)}
+      aria-label={`${item.name} (${formatHubKindSingular(item.kind)}, ${countLabel})`}
+      className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-2xl p-1 transition-colors hover:bg-surface-subtle/60 ${
+        variant === 'carousel'
+          ? 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] shrink-0'
+          : 'w-full'
+      }`}
+    >
+      <div className="relative">
+        <EntityHubCircleAvatar
+          item={item}
+          sizeClass="w-20 h-20 sm:w-24 sm:h-24 shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
+        />
+        {item.ownedCount > 0 && (
+          <span
+            aria-hidden="true"
+            title={`${item.ownedCount} in your library`}
+            className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface"
+          />
+        )}
+      </div>
+      <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight line-clamp-2 group-hover:text-primary transition-colors w-full">
+        {item.name}
+      </span>
+      <span className="text-[10px] sm:text-[11px] text-ink-muted font-mono-tabular leading-tight truncate w-full">
+        {countLabel}
+      </span>
+    </button>
+  );
+};
+
+export interface EntityHubCarouselProps {
+  shelfKey: string;
+  hubKind: HomeEntityHubKind;
+  title: string;
+  subtitle?: string;
+  items: HomeEntityHubItem[];
+  filterByAge: boolean;
+  maxInline?: number;
+  onSelectEntity: (item: HomeEntityHubItem) => void;
+  onOpenDirectory: (hubKind: HomeEntityHubKind, title: string, items: HomeEntityHubItem[]) => void;
+}
+
+/**
+ * Circular horizontal carousel for Home discovery hubs (Characters, Authors, Illustrators, Series).
+ */
+export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
+  shelfKey,
+  hubKind,
+  title,
+  subtitle,
+  items,
+  filterByAge,
+  maxInline = 12,
+  onSelectEntity,
+  onOpenDirectory,
+}) => {
+  if (!items || items.length === 0) return null;
+  const inlineItems = items.slice(0, maxInline);
+  const hasMore = items.length > maxInline;
+
+  return (
+    <section
+      data-discovery-shelf={shelfKey}
+      data-entity-hub-kind={hubKind}
+      aria-labelledby={`shelf-heading-${shelfKey}`}
+      className="pt-1.5 sm:pt-4 sm:border-t sm:border-edge-subtle/60 space-y-2"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="min-w-0">
+          <h2
+            id={`shelf-heading-${shelfKey}`}
+            className="font-display text-base sm:text-lg font-semibold text-ink leading-tight truncate"
+          >
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="text-[11px] text-ink-muted truncate mt-0.5">{subtitle}</p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-action="open-entity-directory"
+          data-hub-kind={hubKind}
+          onClick={() => onOpenDirectory(hubKind, title, items)}
+          className="min-h-[36px] pl-2 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <span>See all ({items.length})</span>
+          <Icon name="chevronRight" className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      <div
+        role="region"
+        aria-label={title}
+        className="-mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 flex items-start gap-2.5 sm:gap-3.5 overflow-x-auto pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {inlineItems.map((item) => (
+          <EntityHubCircleButton
+            key={`${item.kind}-${item.id}`}
+            item={item}
+            filterByAge={filterByAge}
+            onSelect={onSelectEntity}
+            variant="carousel"
+          />
+        ))}
+
+        {hasMore && (
+          <button
+            type="button"
+            data-action="open-entity-directory-tile"
+            data-hub-kind={hubKind}
+            onClick={() => onOpenDirectory(hubKind, title, items)}
+            aria-label={`Browse all ${items.length} in ${title}`}
+            className="group min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer"
+          >
+            <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors">
+              <Icon name="chevronRight" className="w-6 h-6" />
+            </span>
+            <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
+              Browse all
+            </span>
+            <span className="text-[10px] sm:text-[11px] text-ink-muted font-mono-tabular leading-tight">
+              {items.length} total
+            </span>
+          </button>
+        )}
+      </div>
+    </section>
+  );
+};
+
+export interface EntityHubDirectoryModalProps {
+  isOpen: boolean;
+  hubKind: HomeEntityHubKind | null;
+  title: string;
+  items: HomeEntityHubItem[];
+  filterByAge: boolean;
+  onSelectEntity: (item: HomeEntityHubItem) => void;
+  onClose: () => void;
+}
+
+/**
+ * Full searchable directory modal/bottom-sheet allowing browsing ALL matching Characters,
+ * Authors, Illustrators, or Series without crowding the Home feed.
+ */
+export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = ({
+  isOpen,
+  hubKind,
+  title,
+  items,
+  filterByAge,
+  onSelectEntity,
+  onClose,
+}) => {
+  const [query, setQuery] = useState('');
+  const [ownedOnly, setOwnedOnly] = useState(false);
+
+  useBodyScrollLock(isOpen);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setQuery('');
+    setOwnedOnly(false);
+  }, [isOpen, hubKind]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  const hasAnyOwned = useMemo(() => items.some((i) => i.ownedCount > 0), [items]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((item) => {
+      if (ownedOnly && item.ownedCount === 0) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (item.aliases || []).some((a) => a.toLowerCase().includes(q)) ||
+        (item.note || '').toLowerCase().includes(q)
+      );
+    });
+  }, [items, ownedOnly, query]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="entity-directory-title"
+      data-entity-directory-modal="true"
+      onClick={onClose}
+      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="animate-sheet-up w-full sm:max-w-3xl max-h-[90dvh] sm:max-h-[85dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+      >
+        <div
+          className="w-10 h-1.5 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+          aria-hidden="true"
+        />
+
+        <div className="px-4 sm:px-5 pt-3 pb-3 border-b border-edge-subtle flex items-center justify-between gap-2.5 shrink-0">
+          <div className="min-w-0">
+            <h2
+              id="entity-directory-title"
+              className="font-display text-lg sm:text-xl font-semibold text-ink truncate"
+            >
+              {title}
+            </h2>
+            <p className="text-xs text-ink-secondary font-mono-tabular mt-0.5">
+              {filtered.length} of {items.length} matching with 2+ books
+              {filterByAge ? ' in target age' : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close directory"
+            className="min-h-[44px] min-w-[44px] -mr-1.5 rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <Icon name="close" className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="px-4 sm:px-5 py-2.5 border-b border-edge-subtle flex flex-wrap items-center gap-2 shrink-0 bg-surface-subtle/50">
+          <ClearableInput
+            id="entity-directory-search"
+            value={query}
+            onValueChange={setQuery}
+            leadingIcon={<Icon name="search" className="w-4 h-4" />}
+            placeholder={`Search ${hubKind ? `${formatHubKindSingular(hubKind).toLowerCase()}s` : 'all'}…`}
+            containerClassName="flex-1 min-w-[180px]"
+            className="h-10 rounded-xl bg-surface border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+
+          {hasAnyOwned && (
+            <button
+              type="button"
+              onClick={() => setOwnedOnly((prev) => !prev)}
+              aria-pressed={ownedOnly}
+              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+                ownedOnly
+                  ? 'bg-primary text-primary-fg border-primary'
+                  : 'bg-surface hover:bg-surface-elevated text-ink-secondary border-edge'
+              }`}
+            >
+              In My Library
+            </button>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-5">
+          {filtered.length > 0 ? (
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4">
+              {filtered.map((item) => (
+                <EntityHubCircleButton
+                  key={`${item.kind}-${item.id}`}
+                  item={item}
+                  filterByAge={filterByAge}
+                  onSelect={(selected) => {
+                    onClose();
+                    onSelectEntity(selected);
+                  }}
+                  variant="grid"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="py-10 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-ink">No matching entries</p>
+              <p className="text-xs text-ink-secondary">
+                Try clearing your search or turning off the In My Library filter.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -29,6 +29,7 @@ import {
 } from '../src/features/tagging/vector-store.js';
 import { createAppStore } from '../src/core/store.js';
 import { createDefaultAppSettings, NUMERIC_BOUNDS } from '../src/config/defaults.js';
+import { createTestStorage, createTestStore } from './helpers/test-fixture.js';
 
 describe('Core Foundation & Storage Suite', () => {
   it('normalizeIsbn validates ISBN-13 and converts valid ISBN-10 to ISBN-13', () => {
@@ -76,8 +77,15 @@ describe('Core Foundation & Storage Suite', () => {
     assert.equal(emptyRoute.route, 'home');
   });
 
-  it('storage adapter initializes with seed data and persists updates in memory fallback', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
+  it('storage adapter initializes empty on clean boot and persists fixture updates in memory fallback', async () => {
+    const cleanStorage = createStorageAdapter({ forceMemory: true });
+    const cleanInitial = await cleanStorage.load();
+    assert.equal(isValidAppState(cleanInitial), true);
+    assert.equal(cleanStorage.getBackendName(), 'memory');
+    assert.equal(cleanInitial.books.length, 0);
+    assert.equal(cleanInitial.profiles.length, 0);
+
+    const storage = await createTestStorage();
     const initial = await storage.load();
     assert.equal(isValidAppState(initial), true);
     assert.equal(storage.getBackendName(), 'memory');
@@ -113,9 +121,7 @@ describe('Core Foundation & Storage Suite', () => {
   });
 
   it('computes child age automatically from birthDate across boundaries', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const nowYear = new Date().getFullYear();
     const dobFiveYearsAgo = `${nowYear - 5}-01-01`;
@@ -146,9 +152,7 @@ describe('Core Foundation & Storage Suite', () => {
   });
 
   it('store handles profile lifecycle, duplicate ISBN guard, rotation check-off, and backup restore', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     // Add new profile and verify active switch
     const clara = await store.addProfile({
@@ -214,8 +218,8 @@ describe('Core Foundation & Storage Suite', () => {
 
     // Backup round-trip
     const exported = JSON.stringify(store.getState());
-    await store.resetToSeedData();
-    assert.equal(store.getState().profiles.length, 2);
+    await store.clearAllTestData();
+    assert.equal(store.getState().profiles.length, 0);
     await store.importBackupJson(exported);
     assert.equal(store.getState().profiles.length, 1);
     assert.equal(store.getState().profiles[0].name, 'Clara');
@@ -230,9 +234,7 @@ describe('Core Foundation & Storage Suite', () => {
   });
 
   it('deduplicates repeated preset-upcoming and swap-due notifications across syncs and migrations', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const state = store.getState();
     const duplicated = migrateState({
@@ -301,9 +303,7 @@ describe('Core Foundation & Storage Suite', () => {
 
   it('getDetailedStorageBreakdown tracks cover photos, note photos, audio blobs, semantic embeddings, and metadata accurately', async () => {
     await clearVectorCache();
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const firstBook = store.getState().books[0];
     await store.updateBook(firstBook.id, {

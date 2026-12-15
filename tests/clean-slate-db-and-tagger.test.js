@@ -169,7 +169,7 @@ describe('Clean-Slate Two-Tier DB, Tightened Rule Tagger & Metadata Providers', 
   });
 
   it('archives raw provider payloads in book_payloads while keeping lean books records & index queries', async () => {
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
     assert.equal(store.getState().schemaVersion, CURRENT_SCHEMA_VERSION);
@@ -241,7 +241,7 @@ describe('Clean-Slate Two-Tier DB, Tightened Rule Tagger & Metadata Providers', 
   });
 
   it('recomputeLibraryRulesFromPayloads runs offline, drops stale false-positive rule tags, and preserves manual + gemini tags', async () => {
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const initial = createEmptyOnboardingState();
     initial.books = [
       normalizeBookRecord({
@@ -457,7 +457,7 @@ describe('Clean-Slate Two-Tier DB, Tightened Rule Tagger & Metadata Providers', 
       },
     });
 
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
     const added = await store.addManualBook({
@@ -541,7 +541,7 @@ describe('Clean-Slate Two-Tier DB, Tightened Rule Tagger & Metadata Providers', 
   });
 
   it('caches on-demand Gemini enrichment by promptVersion in book_payloads unless forceRefresh is set', async () => {
-    const storage = createStorageAdapter({ forceMemory: true, seedOnEmpty: false });
+    const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
     const book = await store.addManualBook({

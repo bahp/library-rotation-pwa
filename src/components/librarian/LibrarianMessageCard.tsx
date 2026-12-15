@@ -83,6 +83,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   const [expandedWhyKeys, setExpandedWhyKeys] = useState<Record<string, boolean>>({});
   const [addedWishlistKeys, setAddedWishlistKeys] = useState<Record<string, boolean>>({});
   const [expandedCards, setExpandedCards] = useState(false);
+  const [isStepsExpanded, setIsStepsExpanded] = useState(false);
 
   const toggleWhy = (key: string) => {
     setExpandedWhyKeys((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -92,7 +93,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
     const initial = activeProfile?.name ? activeProfile.name.charAt(0).toUpperCase() : 'Y';
     return (
       <div className="flex items-end justify-end gap-2.5 pl-10">
-        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-primary/12 border border-primary/25 px-4 py-2.5 text-sm text-ink leading-relaxed">
+        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-primary/12 border border-primary/25 px-4 py-2.5 text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">
           {message.text}
         </div>
         <div
@@ -158,7 +159,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
               {pick.authors.join(', ')}
             </p>
             <p className="text-[10px] text-ink-muted truncate mt-0.5">
-              {statusLabel} · {formatBookBinding(pseudo.format)}
+              {[statusLabel, formatBookBinding(pseudo.format)].filter(Boolean).join(' · ')}
             </p>
             {pick.restingLabel && (
               <p className="text-[10px] font-medium text-primary/90 truncate mt-0.5">
@@ -261,6 +262,9 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
     );
   };
 
+  const progressSteps = Array.isArray(message.progressTrace) ? message.progressTrace : [];
+  const formatStepLabel = (label: string) => label.replace(/(?:\.\.\.|…)+$/, '').trim();
+
   return (
     <div className="flex items-start gap-2.5 sm:gap-3">
       <div className="shrink-0 mt-0.5">
@@ -268,6 +272,59 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
       </div>
 
       <div className="flex-1 min-w-0 space-y-3">
+        {/* Completed Steps Trace (Minimized by default once result arrives; click to expand) */}
+        {progressSteps.length > 0 && (
+          <div className="rounded-xl bg-surface/80 border border-edge-subtle overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setIsStepsExpanded((prev) => !prev)}
+              aria-expanded={isStepsExpanded}
+              className="w-full min-h-[36px] px-3 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-surface-subtle/70 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-4 h-4 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
+                  <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
+                </span>
+                <span className="text-xs font-medium text-ink-secondary truncate">
+                  {progressSteps.length === 1
+                    ? formatStepLabel(progressSteps[0].label)
+                    : `Completed ${progressSteps.length} steps`}
+                </span>
+              </span>
+              <span className="flex items-center gap-1 text-[11px] font-medium text-ink-muted shrink-0">
+                <span>{isStepsExpanded ? 'Hide' : 'Steps'}</span>
+                <Icon
+                  name="chevronDown"
+                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                    isStepsExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+              </span>
+            </button>
+
+            {isStepsExpanded && (
+              <ul className="px-3 pb-2.5 pt-2 border-t border-edge-subtle/80 space-y-1.5 bg-surface/50">
+                {progressSteps.map((step, idx) => (
+                  <li
+                    key={`${step.phase}-${idx}`}
+                    className="flex items-start gap-2 text-xs leading-snug"
+                  >
+                    <span className="w-4 h-4 mt-0.5 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
+                      <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-ink-secondary">{formatStepLabel(step.label)}</p>
+                      {step.detail && (
+                        <p className="text-[11px] text-ink-muted">{step.detail}</p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* Main Spoken Reply */}
         <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 shadow-2xs space-y-2">
           {message.responseSource && (

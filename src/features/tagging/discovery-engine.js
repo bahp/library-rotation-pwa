@@ -29,10 +29,7 @@ import {
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import { cleanBookDescription, extractSeriesNameFromTitle } from '../catalog/normalizer.js';
-import {
-  getEffectiveCanonEntries,
-  rankCanonCandidatesForProfile,
-} from '../catalog/canon-engine.js';
+import { catalogBookRecordToCandidate } from '../catalog/catalog-loader.js';
 import { inferLocalTopicTags } from './rule-tagger.js';
 
 const NON_CHILDREN_NOISE_REGEX =
@@ -374,8 +371,12 @@ export function isDiscoveryCandidateEligible(candidate, options = {}) {
     return false;
   }
 
+  const isCuratedCatalogSource = Boolean(
+    candidate.sources?.some((s) => s?.provider === 'canonical-catalog')
+  );
+
   // Recency & obscure-public-domain guard (directly addresses "old books from price catalogs")
-  if (typeof year === 'number' && year > 0) {
+  if (!isCuratedCatalogSource && typeof year === 'number' && year > 0) {
     if (recencyPreference === 'modern') {
       if (year < 1975 && editionCount < 12) return false;
     } else if (recencyPreference === 'balanced') {
@@ -818,6 +819,7 @@ export async function rerankDiscoveryCandidates({
  *   seedBook?: import('../../types/models.js').Book | null,
  *   profile?: import('../../types/models.js').ChildProfile | null,
  *   existingBooks?: import('../../types/models.js').Book[],
+ *   catalogRecords?: import('../../types/models.js').CatalogBookRecord[],
  *   catalogService: any,
  *   settings?: import('../../types/models.js').AppSettings | null,
  *   candidatePoolSize?: number,
@@ -835,6 +837,7 @@ export async function runTwoStageDiscoveryPipeline({
   seedBook = null,
   profile = null,
   existingBooks = [],
+  catalogRecords = [],
   catalogService,
   settings = null,
   candidatePoolSize,
@@ -878,43 +881,41 @@ export async function runTwoStageDiscoveryPipeline({
     signal,
   });
 
-  let candidatesToRerank = fetched.candidates;
+  let candidatesToRerank = [...fetched.candidates];
   /** @type {Map<string, any>} */
-  const canonReasonsByKey = new Map();
+  const catalogReasonsByKey = new Map();
 
-  if (page === 1 && ds?.useCuratedCanon !== false) {
-    const canonEntries = getEffectiveCanonEntries(settings);
-    const canonRanked = rankCanonCandidatesForProfile({
-      canonEntries,
+  const seenPoolKeys = new Set();
+  for (const fc of candidatesToRerank) {
+    if (fc.isbn13) seenPoolKeys.add(`isbn:${fc.isbn13}`);
+    seenPoolKeys.add(
+      `ta:${String(fc.title || '').toLowerCase()}::${String(fc.authors?.[0] || '').toLowerCase()}`
+    );
+  }
+
+  // Merge local canonical catalog (`catalog.json`) picks before semantic rerank
+  if (page === 1 && Array.isArray(catalogRecords) && catalogRecords.length > 0) {
+    const catalogRanked = rankCatalogRecordsForShelf({
+      catalogRecords,
       books: existingBooks,
       profile,
       intent,
       topic,
-      language,
+      seedBook,
       seriesName,
       author,
-      seedBook,
-      limit: Math.min(12, Math.max(6, limit)),
+      language,
+      recencyPreference,
+      limit: Math.min(24, Math.max(12, limit * 2)),
     });
-    if (canonRanked.length > 0) {
-      const seenPoolKeys = new Set();
-      for (const fc of fetched.candidates) {
-        if (fc.isbn13) seenPoolKeys.add(`isbn:${fc.isbn13}`);
-        seenPoolKeys.add(`ta:${String(fc.title || '').toLowerCase()}::${String(fc.authors?.[0] || '').toLowerCase()}`);
-      }
-      const extraCanonCandidates = [];
-      for (const c of canonRanked) {
-        const isbnKey = c.candidate.isbn13 ? `isbn:${c.candidate.isbn13}` : '';
-        const taKey = `ta:${String(c.candidate.title || '').toLowerCase()}::${String(c.candidate.authors?.[0] || '').toLowerCase()}`;
-        canonReasonsByKey.set(c.candidate.candidateKey, c);
-        if ((isbnKey && seenPoolKeys.has(isbnKey)) || seenPoolKeys.has(taKey)) continue;
-        if (isbnKey) seenPoolKeys.add(isbnKey);
-        seenPoolKeys.add(taKey);
-        extraCanonCandidates.push(c.candidate);
-      }
-      if (extraCanonCandidates.length > 0) {
-        candidatesToRerank = [...fetched.candidates, ...extraCanonCandidates];
-      }
+    for (const item of catalogRanked) {
+      const isbnKey = item.candidate.isbn13 ? `isbn:${item.candidate.isbn13}` : '';
+      const taKey = `ta:${String(item.candidate.title || '').toLowerCase()}::${String(item.candidate.authors?.[0] || '').toLowerCase()}`;
+      catalogReasonsByKey.set(item.candidate.candidateKey, item);
+      if ((isbnKey && seenPoolKeys.has(isbnKey)) || seenPoolKeys.has(taKey)) continue;
+      if (isbnKey) seenPoolKeys.add(isbnKey);
+      seenPoolKeys.add(taKey);
+      candidatesToRerank.push(item.candidate);
     }
   }
 
@@ -934,10 +935,12 @@ export async function runTwoStageDiscoveryPipeline({
 
   const mergedItems = reranked.ranked
     .map((item) => {
-      const canonMeta = canonReasonsByKey.get(item.candidate.candidateKey);
-      if (!canonMeta && item.candidate.sources?.[0]?.provider !== 'curated-canon') return item;
+      const catalogMeta = catalogReasonsByKey.get(item.candidate.candidateKey);
+      const isCurated =
+        Boolean(catalogMeta) || item.candidate.sources?.[0]?.provider === 'canonical-catalog';
+      if (!isCurated) return item;
       const mergedReasons = Array.from(
-        new Set([...(item.matchReasons || []), ...(canonMeta?.matchReasons || ['Curated Canon'])])
+        new Set([...(item.matchReasons || []), ...(catalogMeta?.matchReasons || ['Bunko Catalog'])])
       ).slice(0, 3);
       return {
         ...item,
@@ -960,11 +963,11 @@ export async function runTwoStageDiscoveryPipeline({
 }
 
 /**
- * Returns offline-ready Curated Discovery Canon items formatted for Home discovery shelves
- * when external catalog calls haven't run or are unavailable.
+ * Ranks unowned canonical `CatalogBookRecord[]` items (`public/data/catalog.json`) locally
+ * for Home discovery shelves and offline/instant similarity fallback without hitting external APIs.
  *
  * @param {{
- *   settings?: import('../../types/models.js').AppSettings | null,
+ *   catalogRecords?: import('../../types/models.js').CatalogBookRecord[],
  *   books?: import('../../types/models.js').Book[],
  *   profile?: import('../../types/models.js').ChildProfile | null,
  *   intent?: string,
@@ -973,11 +976,12 @@ export async function runTwoStageDiscoveryPipeline({
  *   seriesName?: string,
  *   author?: string,
  *   seedBook?: import('../../types/models.js').Book | null,
+ *   recencyPreference?: 'modern' | 'balanced' | 'include-classics',
  *   limit?: number
  * }} params
  */
-export function getImmediateCanonShelfFallback({
-  settings = null,
+export function rankCatalogRecordsForShelf({
+  catalogRecords = [],
   books = [],
   profile = null,
   intent = 'profile',
@@ -986,26 +990,261 @@ export function getImmediateCanonShelfFallback({
   seriesName = '',
   author = '',
   seedBook = null,
-  limit = 10,
+  limit = 12,
 }) {
-  if (settings?.discoverySettings?.useCuratedCanon === false) return [];
-  const canonEntries = getEffectiveCanonEntries(settings);
-  return rankCanonCandidatesForProfile({
-    canonEntries,
-    books,
-    profile,
-    intent,
-    topic,
-    language,
-    seriesName,
-    author,
-    seedBook,
-    limit,
-  }).map((item) => ({
-    candidate: item.candidate,
-    score: item.score,
-    semanticScore: item.semanticScore,
-    matchReasons: item.matchReasons,
+  if (!Array.isArray(catalogRecords) || catalogRecords.length === 0) return [];
+
+  /** @type {Set<string>} */
+  const blockedKeys = new Set();
+  /** @type {Set<string>} */
+  const lovedAuthors = new Set();
+  /** @type {Set<string>} */
+  const dislikedAuthors = new Set();
+  /** @type {Set<string>} */
+  const dislikedTags = new Set();
+
+  for (const b of books || []) {
+    if (!b) continue;
+    const st = normalizeCollectionStatus(b.collectionStatus);
+    const isDiscarded = isBookDiscardedForProfile(b, profile?.id);
+    if (st === 'owned' || st === 'library' || st === 'wishlist' || isDiscarded) {
+      if (b.book_key) blockedKeys.add(`bk:${b.book_key}`);
+      if (b.isbn13) blockedKeys.add(`isbn:${b.isbn13}`);
+      if (b.isbn10) blockedKeys.add(`isbn10:${b.isbn10}`);
+      const normT = String(b.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const normA = String(b.authors?.[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (normT) blockedKeys.add(`ta:${normT}|${normA}`);
+    }
+    if (isDiscarded) {
+      for (const a of b.authors || []) {
+        const cleanA = String(a || '').trim().toLowerCase();
+        if (cleanA && cleanA !== 'unknown author') dislikedAuthors.add(cleanA);
+      }
+      for (const t of getBookTagSlugs(b)) {
+        if (t) dislikedTags.add(t);
+      }
+    } else if (b.loved || (getBookUserRating(b, profile?.id) ?? 0) >= 4) {
+      for (const a of b.authors || []) {
+        const cleanA = String(a || '').trim().toLowerCase();
+        if (cleanA && cleanA !== 'unknown author') lovedAuthors.add(cleanA);
+      }
+    }
+  }
+
+  /** @type {Map<string, { score?: number, reason?: string }>} */
+  const seedNeighborMap = new Map();
+  if (Array.isArray(seedBook?.neighbors)) {
+    for (const nb of seedBook.neighbors) {
+      if (nb?.book_key) seedNeighborMap.set(nb.book_key, nb);
+      if (nb?.id) seedNeighborMap.set(nb.id, nb);
+    }
+  }
+
+  const targetAge = typeof profile?.age === 'number' ? profile.age : null;
+  const targetStage = seedBook?.readingStage || profile?.readingStage || 'picture-book';
+  const targetLang = String(language || '').trim().toLowerCase();
+  const targetSeriesLower = String(
+    seriesName || getBookSeriesName(seedBook) || (seedBook ? extractSeriesNameFromTitle(seedBook.title) : '') || ''
+  )
+    .trim()
+    .toLowerCase();
+  const targetAuthorLower = String(author || '').trim().toLowerCase();
+  const targetTopicLower = String(topic || '').trim().toLowerCase().replace(/\s+/g, '-');
+  const topicWords = String(topic || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+
+  const favTopics = new Set((profile?.favoriteTopics || []).map((t) => String(t).toLowerCase().trim()));
+  if (targetTopicLower) favTopics.add(targetTopicLower);
+  const seedTags = new Set(getBookTagSlugs(seedBook));
+  const seedAuthors = new Set(
+    (seedBook?.authors || []).map((a) => String(a || '').trim().toLowerCase()).filter(Boolean)
+  );
+
+  /** @type {Array<{ record: import('../../types/models.js').CatalogBookRecord, score: number, semanticScore: number, matchReasons: string[] }>} */
+  const scored = [];
+
+  for (const rec of catalogRecords) {
+    if (!rec || !rec.title) continue;
+
+    if (
+      (rec.book_key && blockedKeys.has(`bk:${rec.book_key}`)) ||
+      (rec.isbn_13 && blockedKeys.has(`isbn:${rec.isbn_13}`)) ||
+      (rec.isbn_10 && blockedKeys.has(`isbn10:${rec.isbn_10}`))
+    ) {
+      continue;
+    }
+    const normT = String(rec.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normA = String(rec.authors?.[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (normT && blockedKeys.has(`ta:${normT}|${normA}`)) continue;
+
+    if (NON_CHILDREN_NOISE_REGEX.test(`${rec.title} ${(rec.subjects || []).join(' ')} ${rec.description || ''}`)) {
+      continue;
+    }
+
+    const recLangs = normalizeBookLanguageList(rec.language);
+    if (targetLang && targetLang !== 'english' && !recLangs.includes(targetLang)) {
+      continue;
+    }
+
+    const recSeriesLower = String(rec.series_name || extractSeriesNameFromTitle(rec.title) || '')
+      .trim()
+      .toLowerCase();
+    const recTitleLower = rec.title.toLowerCase();
+    const recAuthorsLower = (rec.authors || []).map((a) => String(a || '').trim().toLowerCase());
+
+    if (intent === 'series' && targetSeriesLower) {
+      if (recSeriesLower !== targetSeriesLower && !recTitleLower.includes(targetSeriesLower)) {
+        continue;
+      }
+    }
+    if (intent === 'author' && targetAuthorLower) {
+      if (!recAuthorsLower.some((a) => a === targetAuthorLower)) {
+        continue;
+      }
+    }
+
+    let score = 0;
+    let semanticScore = 0;
+    /** @type {string[]} */
+    const reasons = [];
+
+    const neighborHit =
+      (rec.book_key ? seedNeighborMap.get(rec.book_key) : undefined) ||
+      (rec.isbn_13 ? seedNeighborMap.get(rec.isbn_13) : undefined) ||
+      seedNeighborMap.get(rec.id);
+    if (neighborHit) {
+      const nbBoost =
+        typeof neighborHit.score === 'number' && Number.isFinite(neighborHit.score)
+          ? Math.max(12, Math.round(neighborHit.score * 36))
+          : 28;
+      score += nbBoost;
+      semanticScore += nbBoost;
+      if (neighborHit.reason) reasons.push(neighborHit.reason);
+    }
+
+    if (targetSeriesLower && (recSeriesLower === targetSeriesLower || recTitleLower.includes(targetSeriesLower))) {
+      score += 36;
+      reasons.push(`${rec.series_name || seriesName || 'Same'} series`);
+    }
+
+    if (targetAuthorLower && recAuthorsLower.some((a) => a === targetAuthorLower)) {
+      score += 34;
+      reasons.push(`By ${rec.authors[0]}`);
+    } else if (seedBook && recAuthorsLower.some((a) => seedAuthors.has(a))) {
+      score += 24;
+      reasons.push(`By ${rec.authors[0]}`);
+    } else if (recAuthorsLower.some((a) => lovedAuthors.has(a))) {
+      score += 18;
+      reasons.push(`By ${rec.authors[0]}`);
+    }
+
+    if (recAuthorsLower.some((a) => dislikedAuthors.has(a))) {
+      score -= 30;
+    }
+
+    if (intent === 'bedtime') {
+      const bedtimeMatch =
+        (rec.tags || []).some((t) => t === 'bedtime' || t === 'sleep' || t === 'calm') ||
+        /\b(bedtime|sleep|goodnight|moon|lullaby|nap|night)\b/i.test(
+          `${rec.title} ${rec.description || ''}`
+        );
+      if (!bedtimeMatch) continue;
+      score += 26;
+      reasons.push('Bedtime pick');
+    }
+
+    if (targetAge !== null && typeof rec.age_min === 'number') {
+      const ageMax = typeof rec.age_max === 'number' ? rec.age_max : rec.age_min + 3;
+      if (targetAge >= rec.age_min && targetAge <= ageMax) {
+        score += 16;
+        reasons.push(`Ages ${rec.age_min}–${ageMax}`);
+      } else if (rec.age_min > targetAge + 4) {
+        score -= 18;
+      }
+    }
+
+    if (rec.reading_stage === targetStage) {
+      score += 12;
+    }
+
+    if (targetLang && targetLang !== 'english' && recLangs.includes(targetLang)) {
+      score += 22;
+      reasons.push(`${targetLang.charAt(0).toUpperCase()}${targetLang.slice(1)}`);
+    } else if (!targetLang && recLangs.length > 0 && !recLangs.every((l) => l === 'english')) {
+      score -= 6;
+    }
+
+    const recTags = rec.tags || [];
+    const subjectBlob = `${recTitleLower} ${(rec.subjects || []).join(' ').toLowerCase()} ${recTags.join(' ')}`;
+    let matchedTopics = 0;
+    let seedOverlap = 0;
+    for (const tag of recTags) {
+      if (favTopics.has(tag)) matchedTopics += 1;
+      if (seedTags.has(tag)) seedOverlap += 1;
+      if (dislikedTags.has(tag)) score -= 10;
+    }
+    if (matchedTopics > 0) {
+      score += Math.min(24, matchedTopics * 9);
+      semanticScore += Math.min(20, matchedTopics * 8);
+    }
+    if (seedOverlap > 0) {
+      score += Math.min(20, seedOverlap * 8);
+      semanticScore += Math.min(18, seedOverlap * 7);
+    }
+    if (topicWords.length > 0) {
+      const wordHits = topicWords.filter((w) => subjectBlob.includes(w)).length;
+      if (wordHits > 0) {
+        score += Math.min(18, wordHits * 7);
+        if (reasons.length === 0 && topic) reasons.push(topic);
+      }
+    }
+
+    if (intent === 'topic' || intent === 'seasonal') {
+      if (matchedTopics === 0 && !topicWords.some((w) => subjectBlob.includes(w))) {
+        continue;
+      }
+    }
+
+    if (intent === 'similar' && seedBook) {
+      if (!neighborHit && seedOverlap === 0 && !recAuthorsLower.some((a) => seedAuthors.has(a)) && !(targetSeriesLower && recSeriesLower === targetSeriesLower)) {
+        continue;
+      }
+      if (reasons.length === 0) reasons.push(`Similar to ${seedBook.title}`);
+    }
+
+    if (rec.cover_url) score += 9;
+    if (rec.description && rec.description.length >= 40) score += 5;
+    if (typeof rec.average_rating === 'number' && rec.average_rating >= 4.0) score += 5;
+
+    if (score <= 0) continue;
+
+    if (reasons.length === 0) {
+      if (rec.tags?.[0]) reasons.push(rec.tags[0].replace(/-/g, ' '));
+      else reasons.push('Bunko Catalog');
+    }
+
+    scored.push({
+      record: rec,
+      score: Math.round(score * 10) / 10,
+      semanticScore: Math.round(semanticScore * 10) / 10,
+      matchReasons: reasons.slice(0, 2),
+    });
+  }
+
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (b.record.cover_url ? 1 : 0) - (a.record.cover_url ? 1 : 0) ||
+      a.record.title.localeCompare(b.record.title)
+  );
+
+  return scored.slice(0, Math.max(1, limit)).map((entry) => ({
+    candidate: catalogBookRecordToCandidate(entry.record),
+    score: entry.score,
+    semanticScore: entry.semanticScore,
+    matchReasons: entry.matchReasons,
     savedBook: null,
   }));
 }

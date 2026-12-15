@@ -20,7 +20,6 @@ import {
   normalizeWikidataQid,
   syncTargetAgeRange,
 } from '../types/models.js';
-import { createSeedState } from '../data/seed.js';
 import { normalizeRotationPresetInput } from '../features/rotations/rotation-presets.js';
 import {
   DEFAULT_DARK_THEME_PRESET,
@@ -47,17 +46,38 @@ import {
   normalizeThemePresetId,
 } from '../config/index.js';
 import { getVectorCacheStorageStats } from '../features/tagging/vector-store.js';
+import {
+  APP_STATE_RECORD_KEY,
+  DB_NAME,
+  DB_STORES,
+  DB_VERSION,
+  openDatabase,
+} from './db/schema.js';
+import { createDatabaseRepositories } from './db/repositories.js';
 
-const DB_NAME = 'library_rotation_db';
-const DB_VERSION = 3;
-const STORE_NAME = 'app_state';
-const BOOKS_STORE_NAME = 'books';
-const BOOK_PAYLOADS_STORE_NAME = 'book_payloads';
-const AUDIO_STORE_NAME = 'audio_blobs';
-const RECORD_KEY = 'primary_v1';
+const STORE_NAME = DB_STORES.APP_STATE;
+const BOOKS_STORE_NAME = DB_STORES.BOOKS;
+const BOOK_PAYLOADS_STORE_NAME = DB_STORES.BOOK_PAYLOADS;
+const AUDIO_STORE_NAME = DB_STORES.AUDIO_BLOBS;
+const RECORD_KEY = APP_STATE_RECORD_KEY;
 const LOCAL_STORAGE_KEY = 'library_rotation_state_v1';
 const LOCAL_STORAGE_PAYLOADS_KEY = 'library_rotation_payloads_v1';
 export const QA_SNAPSHOT_STORAGE_KEY = 'lr_qa_existing_user_snapshot_v1';
+
+export { DB_NAME, DB_VERSION, DB_STORES };
+
+/** @type {ReturnType<typeof createDatabaseRepositories> | null} */
+let sharedRepositoriesInstance = null;
+
+/**
+ * Returns the shared singleton v4 structured database repositories (`catalogBooks`, `overrides`, `events`, `syncQueue`, `syncMeta`).
+ */
+export function getSharedRepositories() {
+  if (!sharedRepositoriesInstance) {
+    sharedRepositoriesInstance = createDatabaseRepositories();
+  }
+  return sharedRepositoriesInstance;
+}
 
 /** @type {Map<string, any>} */
 const memoryAudioBlobs = new Map();
@@ -117,35 +137,25 @@ export function isValidAppState(candidate) {
 export const DEFAULT_METADATA_PROVIDERS = ['google-books', 'open-library'];
 
 /**
- * Normalizes onboarding progress metadata, preserving existing users as `'completed'`.
+ * Normalizes onboarding progress metadata cleanly, defaulting missing/invalid states to `'pending'`.
  * @param {unknown} rawOnboarding
- * @param {{ hasExistingData?: boolean }} [opts]
  * @returns {import('../types/models.js').OnboardingProgressState}
  */
-export function normalizeOnboardingState(rawOnboarding, { hasExistingData = false } = {}) {
+export function normalizeOnboardingState(rawOnboarding) {
   const validStatuses = new Set(['pending', 'in_progress', 'completed', 'skipped']);
   if (!rawOnboarding || typeof rawOnboarding !== 'object') {
-    return hasExistingData
-      ? {
-          status: 'completed',
-          currentStep: 6,
-          completedSteps: [],
-          skippedSteps: [],
-        }
-      : {
-          status: 'pending',
-          currentStep: 0,
-          completedSteps: [],
-          skippedSteps: [],
-        };
+    return {
+      status: 'pending',
+      currentStep: 0,
+      completedSteps: [],
+      skippedSteps: [],
+    };
   }
 
   const raw = /** @type {Record<string, unknown>} */ (rawOnboarding);
   const status = validStatuses.has(String(raw.status))
     ? /** @type {import('../types/models.js').OnboardingStatus} */ (String(raw.status))
-    : hasExistingData
-      ? 'completed'
-      : 'pending';
+    : 'pending';
 
   const parsedStep = Number(raw.currentStep);
   const currentStep = Number.isFinite(parsedStep)
@@ -283,6 +293,13 @@ export function estimateAppStorageUsage(state) {
  *   catalogMetadataBytes: number,
  *   bookPayloadsBytes: number,
  *   bookPayloadsCount: number,
+ *   catalogBooksCount: number,
+ *   catalogBooksBytes: number,
+ *   stagedBooksCount: number,
+ *   stagedBooksBytes: number,
+ *   overridesCount: number,
+ *   eventsCount: number,
+ *   syncQueueCount: number,
  *   auxLocalStorageBytes: number,
  *   totalAppBytes: number,
  *   cacheNames: string[],
@@ -436,6 +453,19 @@ export async function getDetailedStorageBreakdown(state) {
     embeddingByEngine = vecStats.byEngine;
   } catch (_) {}
 
+  let repoStats = {
+    catalogBooksCount: 0,
+    catalogBooksBytes: 0,
+    stagedBooksCount: 0,
+    stagedBooksBytes: 0,
+    overridesCount: 0,
+    eventsCount: 0,
+    syncQueueCount: 0,
+  };
+  try {
+    repoStats = await getSharedRepositories().getStats();
+  } catch (_) {}
+
   const coverPhotoBytes = base.coverDataUrlBytes;
   const notePhotoBytes = base.notePhotoDataUrlBytes;
   const photoBytes = coverPhotoBytes + notePhotoBytes;
@@ -445,7 +475,13 @@ export async function getDetailedStorageBreakdown(state) {
     0,
     base.stateBytes - coverPhotoBytes - notePhotoBytes - customPresetArtBytes
   );
-  const totalAppBytes = base.totalBytes + audioBytes + embeddingBytes + bookPayloadsBytes;
+  const totalAppBytes =
+    base.totalBytes +
+    audioBytes +
+    embeddingBytes +
+    bookPayloadsBytes +
+    repoStats.catalogBooksBytes +
+    repoStats.stagedBooksBytes;
 
   /** @type {string[]} */
   let cacheNames = [];
@@ -486,6 +522,13 @@ export async function getDetailedStorageBreakdown(state) {
     catalogMetadataBytes,
     bookPayloadsBytes,
     bookPayloadsCount,
+    catalogBooksCount: repoStats.catalogBooksCount,
+    catalogBooksBytes: repoStats.catalogBooksBytes,
+    stagedBooksCount: repoStats.stagedBooksCount,
+    stagedBooksBytes: repoStats.stagedBooksBytes,
+    overridesCount: repoStats.overridesCount,
+    eventsCount: repoStats.eventsCount,
+    syncQueueCount: repoStats.syncQueueCount,
     auxLocalStorageBytes: base.auxBytes,
     totalAppBytes,
     cacheNames,
@@ -556,9 +599,7 @@ export function createSafeDefaultSettings(overrides = {}) {
         : [],
       ...(overrides.onboarding
         ? {
-            onboarding: normalizeOnboardingState(overrides.onboarding, {
-              hasExistingData: false,
-            }),
+            onboarding: normalizeOnboardingState(overrides.onboarding),
           }
         : {}),
       devModeUnlocked: Boolean(overrides.devModeUnlocked),
@@ -568,6 +609,7 @@ export function createSafeDefaultSettings(overrides = {}) {
         normalizeThemePresetId(overrides.themePreset) ||
         (overrides.theme === 'dark' ? DEFAULT_DARK_THEME_PRESET : DEFAULT_LIGHT_THEME_PRESET),
       bookDetailStyle: overrides.bookDetailStyle === 'compact' ? 'compact' : 'editorial',
+      bookDetailCoverMode: overrides.bookDetailCoverMode === 'standard' ? 'standard' : 'large',
       showBookDescription: overrides.showBookDescription !== false,
       bookViewMode: overrides.bookViewMode === 'list' ? 'list' : 'grid',
       bookCardSize: normalizeBookCardSize(overrides.bookCardSize),
@@ -658,10 +700,7 @@ export function createSafeDefaultSettings(overrides = {}) {
           ? overrides.llmProvider
           : 'server-gemini',
       llmModel:
-        typeof overrides.llmModel === 'string' &&
-        overrides.llmModel.trim() &&
-        overrides.llmModel.trim() !== 'gemini-2.5-flash' &&
-        overrides.llmModel.trim() !== 'gemini-3.8-flash'
+        typeof overrides.llmModel === 'string' && overrides.llmModel.trim()
           ? overrides.llmModel.trim()
           : 'gemini-4-hydrogen',
       llmCloudflareUrl:
@@ -670,10 +709,7 @@ export function createSafeDefaultSettings(overrides = {}) {
       llmApiKey: typeof overrides.llmApiKey === 'string' ? overrides.llmApiKey.trim() : '',
       llmCustomPromptHint:
         typeof overrides.llmCustomPromptHint === 'string' ? overrides.llmCustomPromptHint.trim() : '',
-      llmPrompts: normalizeLlmPrompts(
-        overrides.llmPrompts,
-        cleanPromptTemplate || DEFAULT_LLM_PROMPTS.presetIllustration
-      ),
+      llmPrompts: normalizeLlmPrompts(overrides.llmPrompts),
       enabledGiftStores: Array.isArray(overrides.enabledGiftStores)
         ? Array.from(
             new Set(
@@ -706,6 +742,12 @@ export function createSafeDefaultSettings(overrides = {}) {
       matchingWeights: normalizeMatchingWeights(overrides.matchingWeights),
       taggingRules: normalizeTaggingRulesConfig(overrides.taggingRules),
       discoverySettings: normalizeDiscoverySettings(overrides.discoverySettings),
+      syncEndpointUrl:
+        typeof overrides.syncEndpointUrl === 'string'
+          ? overrides.syncEndpointUrl.trim().slice(0, 500)
+          : '',
+      syncAutoPush: overrides.syncAutoPush !== false,
+      sync24hCatchUp: overrides.sync24hCatchUp !== false,
     };
   }
 
@@ -828,7 +870,7 @@ export function migrateState(state, referenceDate = new Date()) {
                 rot.pickedBookIds.filter((id) => typeof id === 'string' && validSet.has(id))
               )
             )
-          : [...cleanCompletedIds];
+          : [];
         const pickedSet = new Set(cleanPickedIds);
         const cleanPickedAutoReadIds = Array.isArray(rot.pickedAutoReadBookIds)
           ? Array.from(
@@ -909,12 +951,8 @@ export function migrateState(state, referenceDate = new Date()) {
     : [];
 
   const activeExists = normalizedProfiles.some((p) => p.id === state.activeProfileId);
-  const hasExistingData =
-    normalizedProfiles.length > 0 || normalizedBooks.length > 0 || normalizedRotations.length > 0;
   const safeSettings = createSafeDefaultSettings(state.settings || {});
-  safeSettings.onboarding = normalizeOnboardingState(state.settings?.onboarding, {
-    hasExistingData,
-  });
+  safeSettings.onboarding = normalizeOnboardingState(state.settings?.onboarding);
 
   const validNotifKinds = new Set(['preset-upcoming', 'swap-due', 'taste-calibration', 'system']);
   /** @type {import('../types/models.js').AppNotification[]} */
@@ -980,16 +1018,10 @@ export function migrateState(state, referenceDate = new Date()) {
 
   /** @type {Record<string, { lastAutoQueryAt?: string }>} */
   const normalizedQueryState = {};
-  const legacySettingsMap =
-    state.settings && typeof state.settings === 'object'
-      ? /** @type {Record<string, any>} */ (state.settings).discoveryQueryStateByProfile
-      : null;
   const rawQueryStateSource =
     state.discoveryQueryStateByProfile && typeof state.discoveryQueryStateByProfile === 'object'
       ? state.discoveryQueryStateByProfile
-      : legacySettingsMap && typeof legacySettingsMap === 'object'
-        ? legacySettingsMap
-        : null;
+      : null;
   if (rawQueryStateSource) {
     for (const [pid, rawEntry] of Object.entries(rawQueryStateSource)) {
       if (!pid || !rawEntry || typeof rawEntry !== 'object') continue;
@@ -1096,77 +1128,22 @@ export function migrateState(state, referenceDate = new Date()) {
 }
 
 /**
- * Opens the clean-slate v3 IndexedDB database with two-tier stores (`books` + `book_payloads`),
- * `app_state`, and `audio_blobs`.
+ * Opens the versioned IndexedDB database via `core/db/schema.js` (`DB_VERSION = 5`).
  * @returns {Promise<IDBDatabase>}
  */
 function openIndexedDb() {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = (event) => {
-      const db = request.result;
-      const oldVersion = event.oldVersion || 0;
-
-      // Clean-slate schema reset for DB_VERSION 3 (preserving audio_blobs if present)
-      if (oldVersion > 0 && oldVersion < 3) {
-        if (db.objectStoreNames.contains(STORE_NAME)) {
-          db.deleteObjectStore(STORE_NAME);
-        }
-        if (db.objectStoreNames.contains(BOOKS_STORE_NAME)) {
-          db.deleteObjectStore(BOOKS_STORE_NAME);
-        }
-        if (db.objectStoreNames.contains(BOOK_PAYLOADS_STORE_NAME)) {
-          db.deleteObjectStore(BOOK_PAYLOADS_STORE_NAME);
-        }
-      }
-
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-
-      if (!db.objectStoreNames.contains(BOOKS_STORE_NAME)) {
-        const booksStore = db.createObjectStore(BOOKS_STORE_NAME, { keyPath: 'id' });
-        booksStore.createIndex('by_isbn13', 'isbn13', { unique: false });
-        booksStore.createIndex('by_isbn10', 'isbn10', { unique: false });
-        booksStore.createIndex('by_openLibraryWorkKey', 'openLibraryWorkKey', { unique: false });
-        booksStore.createIndex('by_wikidataQid', 'wikidataQid', { unique: false });
-        booksStore.createIndex('by_seriesName', 'series.name', { unique: false });
-        booksStore.createIndex('by_collectionStatus', 'collectionStatus', { unique: false });
-        booksStore.createIndex('by_subjects', 'subjects', { unique: false, multiEntry: true });
-        booksStore.createIndex('by_tagSlugs', 'tagSlugs', { unique: false, multiEntry: true });
-      }
-
-      if (!db.objectStoreNames.contains(BOOK_PAYLOADS_STORE_NAME)) {
-        const payloadStore = db.createObjectStore(BOOK_PAYLOADS_STORE_NAME, {
-          keyPath: 'bookId',
-        });
-        payloadStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains(AUDIO_STORE_NAME)) {
-        db.createObjectStore(AUDIO_STORE_NAME);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Failed to open IndexedDB'));
-  });
+  return openDatabase();
 }
 
 /**
- * Strips bulky inline rawPayload blobs and converts a raw/partial book record into the lean
- * canonical `Book` schema cleanly (`tags: BookTag[]`, `subjects: string[]`, `series`, `synopsis`, `targetAgeRange`).
+ * Normalizes a book record into the lean canonical `Book` schema (`tags: BookTag[]`, `subjects: string[]`,
+ * `series`, `synopsis`, `targetAgeRange`).
  * @param {any} rawBook
  * @returns {import('../types/models.js').Book}
  */
 export function normalizeBookRecord(rawBook) {
   if (!rawBook || typeof rawBook !== 'object') return rawBook;
   const book = { ...rawBook };
-  const legacyOriginMap =
-    rawBook.tagOrigins && typeof rawBook.tagOrigins === 'object' ? rawBook.tagOrigins : null;
   const sourceFallbackOrigin = (() => {
     const srcs = Array.isArray(rawBook.sources) ? rawBook.sources : [];
     const providers = new Set(
@@ -1178,31 +1155,24 @@ export function normalizeBookRecord(rawBook) {
     if (providers.has('wikidata')) return 'wikidata';
     if (providers.has('wikipedia')) return 'wikipedia';
     if (Array.from(providers).some((p) => p === 'gemini' || p.startsWith('ai:'))) return 'gemini';
-    if (providers.has('manual') && !providers.has('seed')) return 'manual';
+    if (providers.has('manual')) return 'manual';
     return 'rule';
   })();
 
   /** @type {Array<import('../types/models.js').BookTag | string>} */
   const rawTagInputs = Array.isArray(rawBook.tags) ? rawBook.tags : [];
   const normalizedTags = normalizeBookTags(
-    rawTagInputs.map((item) => {
-      if (typeof item === 'string') {
-        const origin = legacyOriginMap?.[item];
-        return {
-          slug: item,
-          source: normalizeBookTagSource(origin || sourceFallbackOrigin),
-        };
-      }
-      return item;
-    }),
+    rawTagInputs.map((item) =>
+      typeof item === 'string'
+        ? { slug: item, source: normalizeBookTagSource(sourceFallbackOrigin) }
+        : item
+    ),
     { defaultSource: sourceFallbackOrigin, maxTags: 24 }
   );
 
   const normalizedSubjects = normalizeBookSubjectList(getBookSubjects(rawBook), 16);
   const synopsis = getBookSynopsis(rawBook);
-  const series = normalizeBookSeries(
-    rawBook.series || (rawBook.seriesName ? { name: rawBook.seriesName } : undefined)
-  );
+  const series = normalizeBookSeries(rawBook.series);
   const ageSynced = syncTargetAgeRange(
     rawBook.targetAgeRange,
     rawBook.ageMin,
@@ -1210,13 +1180,7 @@ export function normalizeBookRecord(rawBook) {
     rawBook.targetAgeRange?.source
   );
 
-  const cleanSources = Array.isArray(rawBook.sources)
-    ? rawBook.sources.map((/** @type {any} */ src) => {
-        if (!src || typeof src !== 'object') return src;
-        const { rawPayload: _omitted, ...compact } = src;
-        return compact;
-      })
-    : [];
+  const cleanSources = Array.isArray(rawBook.sources) ? rawBook.sources : [];
 
   const olWorkKeyFromSource = cleanSources
     .map((/** @type {any} */ s) => normalizeOpenLibraryWorkKey(s?.workKey || s?.externalId))
@@ -1238,11 +1202,6 @@ export function normalizeBookRecord(rawBook) {
     sources: cleanSources,
   };
 
-  delete nextBook.tagOrigins;
-  delete nextBook.categories;
-  delete nextBook.seriesName;
-  delete nextBook.description;
-  delete nextBook.summary;
   delete nextBook.tagSlugs;
 
   if (typeof rawBook.subtitle === 'string' && rawBook.subtitle.trim()) {
@@ -1345,14 +1304,6 @@ export function normalizeBookRecord(rawBook) {
     } else {
       delete nextBook.bookNotes;
     }
-  } else if (typeof rawBook.notes === 'string' && rawBook.notes.trim()) {
-    nextBook.bookNotes = [
-      {
-        id: `note_legacy_${rawBook.id}`,
-        text: rawBook.notes.trim().slice(0, 1500),
-        createdAt: rawBook.addedAt || new Date().toISOString(),
-      },
-    ];
   }
 
   if (Array.isArray(rawBook.recordings)) {
@@ -1878,10 +1829,9 @@ export function clearAuxiliaryLocalStorageKeys() {
 /**
  * Creates a two-tier storage adapter (`books` + `book_payloads` + `app_state`) with
  * IndexedDB -> localStorage -> Memory automatic fallback.
- * @param {{ forceMemory?: boolean, seedOnEmpty?: boolean }} [options]
+ * @param {{ forceMemory?: boolean }} [options]
  */
 export function createStorageAdapter(options = {}) {
-  const seedOnEmpty = options.seedOnEmpty !== false;
   /** @type {import('../types/models.js').AppState | null} */
   let memorySnapshot = null;
   /** @type {Map<string, import('../types/models.js').BookPayloadArchive>} */
@@ -1889,8 +1839,7 @@ export function createStorageAdapter(options = {}) {
   /** @type {'indexeddb' | 'localstorage' | 'memory'} */
   let activeBackend = 'memory';
 
-  const createInitialState = () =>
-    migrateState(seedOnEmpty ? createSeedState() : createEmptyOnboardingState());
+  const createInitialState = () => migrateState(createEmptyOnboardingState());
 
   /**
    * Loads persisted state (`app_state` + `books` IndexedDB stores) or initializes on first launch.
@@ -2063,10 +2012,16 @@ export function createStorageAdapter(options = {}) {
     return activeBackend;
   }
 
+  /** @type {ReturnType<typeof createDatabaseRepositories>} */
+  const repositories = options.forceMemory
+    ? createDatabaseRepositories({ forceMemory: true })
+    : getSharedRepositories();
+
   return {
     load,
     save,
     getBackendName,
+    repositories,
     saveBookPayload: (
       /** @type {string} */ bookId,
       /** @type {Partial<Omit<import('../types/models.js').BookPayloadArchive, 'bookId'>>} */ patch

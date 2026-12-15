@@ -9,7 +9,7 @@
  */
 
 import { computeIsbn10FromIsbn13, normalizeIsbn } from '../../../types/models.js';
-import { explainGoogleBooksQuotaError } from '../../../server/books-proxy.js';
+import { explainGoogleBooksQuotaError } from './http-client.js';
 import { mergeBookCandidates, normalizeGoogleBooksItem } from '../normalizer.js';
 
 const GOOGLE_BOOKS_ENDPOINT = 'https://www.googleapis.com/books/v1/volumes';

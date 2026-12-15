@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { Icon } from '../common/Icon.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
-import { createSeedState } from '../../data/seed.js';
+import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import {
   formatBookSeriesLabel,
@@ -25,7 +25,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   onClose,
   targetProfileId,
 }) => {
-  const { state, store } = useApp();
+  const { state, catalogBooks, store } = useApp();
   const effectiveProfileId = targetProfileId || state.activeProfileId;
   const activeProfile =
     state.profiles.find((p) => p.id === effectiveProfileId) || state.profiles[0];
@@ -49,7 +49,10 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  const starterSeedBooks = useMemo(() => createSeedState().books as Book[], []);
+  const starterSeedBooks = useMemo(
+    () => catalogBooks.map((r) => catalogBookRecordToBook(r)) as Book[],
+    [catalogBooks]
+  );
 
   // Generate a cluster-diverse slate of books tailored for this reader
   const candidateBooks = useMemo(() => {

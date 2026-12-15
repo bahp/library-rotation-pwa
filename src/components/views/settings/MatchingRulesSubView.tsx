@@ -254,7 +254,12 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
           authors: selected.authors,
           series: selected.series,
           subjects: getBookSubjects(selected),
-          synopsis: [getBookSynopsis(selected), selected.notes || ''].filter(Boolean).join(' '),
+          synopsis: [
+            getBookSynopsis(selected),
+            ...(Array.isArray(selected.bookNotes) ? selected.bookNotes.map((n) => n.text) : []),
+          ]
+            .filter(Boolean)
+            .join(' '),
           format: selected.format,
           pageCount: selected.pageCount,
           language: selected.language,

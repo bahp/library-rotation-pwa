@@ -97,10 +97,10 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   const showRotationHistory = state.settings?.enableRotationHistoryInsights !== false;
 
   const shelfOptions = [
-    { id: 'all', label: 'All Books' },
-    { id: 'owned', label: 'Owned' },
+    { id: 'all', label: 'My Library' },
+    { id: 'owned', label: 'Owned Only' },
     { id: 'wishlist', label: 'Wishlist' },
-    { id: 'interested', label: 'Discovery' },
+    { id: 'interested', label: 'Discovery Catalog' },
     { id: 'loved', label: 'Loved' },
   ];
 

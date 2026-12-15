@@ -132,7 +132,6 @@ const INTERACTIVE_MATCHERS = {
  * @returns {boolean}
  */
 export function bookHasComments(book) {
-  if (typeof book?.notes === 'string' && book.notes.trim().length > 0) return true;
   if (Array.isArray(book?.bookNotes)) {
     return book.bookNotes.some((n) => typeof n?.text === 'string' && n.text.trim().length > 0);
   }

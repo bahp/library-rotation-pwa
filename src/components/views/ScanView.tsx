@@ -11,7 +11,7 @@ import { triggerScanSuccessFeedback } from '../../utils/scannerFeedback.js';
 import {
   parseUnifiedCatalogQuery,
   resolveScanEntryState,
-} from '../../features/scan/scan-shell-view.js';
+} from '../../features/catalog/query-parser.js';
 import { isPersonalLibraryBook } from '../../features/catalog/library-match.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 import type {
@@ -22,6 +22,7 @@ import type {
   ScanMode,
 } from '../../types/models.js';
 import {
+  formatBookAgeLabel,
   formatBookBinding,
   formatBookLanguage,
   formatCollectionStatus,
@@ -281,6 +282,13 @@ export const ScanView: React.FC = () => {
         setLocalExistingBook(localMatch);
         return;
       }
+
+      const catalogHits = await store.lookupCanonicalCatalog(isbn, { limit: 1 });
+      if (catalogHits.length > 0) {
+        setIsSearching(false);
+        setFoundCandidate(catalogHits[0]);
+        return;
+      }
     }
 
     setIsSearching(true);
@@ -329,6 +337,12 @@ export const ScanView: React.FC = () => {
     setSearchError('');
     setNotFoundIsbn('');
 
+    const localQuery = [parsed.query, parsed.author].filter(Boolean).join(' ').trim();
+    const localCatalogHits = await store.lookupCanonicalCatalog(localQuery, { limit: 8 });
+    if (localCatalogHits.length > 0) {
+      setSearchCandidates(localCatalogHits);
+    }
+
     try {
       const res = await catalogService.searchBooks(
         { query: parsed.query, author: parsed.author || undefined },
@@ -338,17 +352,37 @@ export const ScanView: React.FC = () => {
           limit: 8,
         }
       );
-      setSearchCandidates(res.candidates);
-      if (res.candidates.length > 0) {
-        void store.saveQueriedBookSuggestions(res.candidates, {
+
+      const seenIsbns = new Set(
+        localCatalogHits.flatMap((c) => [c.isbn13, c.isbn10]).filter((v): v is string => Boolean(v))
+      );
+      const seenTitles = new Set(
+        localCatalogHits
+          .map((c) => String(c.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+          .filter(Boolean)
+      );
+      const extraOnline = res.candidates.filter((cand: BookCandidate) => {
+        if ((cand.isbn13 && seenIsbns.has(cand.isbn13)) || (cand.isbn10 && seenIsbns.has(cand.isbn10))) {
+          return false;
+        }
+        const normT = String(cand.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return !normT || !seenTitles.has(normT);
+      });
+      const combined = [...localCatalogHits, ...extraOnline];
+      setSearchCandidates(combined);
+      if (extraOnline.length > 0) {
+        void store.saveQueriedBookSuggestions(extraOnline, {
           query: parsed.query,
           shelfKey: 'scan-search',
         });
-      } else {
+      }
+      if (combined.length === 0) {
         setSearchError('No matching books found. Try shorter keywords or use camera scan.');
       }
     } catch (err) {
-      setSearchError(err instanceof Error ? err.message : String(err));
+      if (localCatalogHits.length === 0) {
+        setSearchError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setIsSearching(false);
     }
@@ -1362,17 +1396,32 @@ export const ScanView: React.FC = () => {
                               <p className="text-xs text-ink-secondary truncate mt-0.5">
                                 {cand.authors.join(', ')}
                               </p>
-                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-secondary mt-1">
-                                <span>Ages {cand.ageMin}–{cand.ageMax}</span>
-                                <span>·</span>
-                                <span>{formatBookBinding(cand.format)}</span>
-                                {cand.publishedYear && (
-                                  <>
-                                    <span>·</span>
-                                    <span className="font-mono-tabular">{cand.publishedYear}</span>
-                                  </>
-                                )}
-                              </div>
+                              {(() => {
+                                const metaParts = [
+                                  formatBookAgeLabel(cand.ageMin, cand.ageMax),
+                                  formatBookBinding(cand.format),
+                                  cand.publishedYear ? String(cand.publishedYear) : '',
+                                ].filter(Boolean);
+                                if (metaParts.length === 0) return null;
+                                return (
+                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-secondary mt-1">
+                                    {metaParts.map((part, idx) => (
+                                      <React.Fragment key={`${part}-${idx}`}>
+                                        {idx > 0 && <span aria-hidden="true">·</span>}
+                                        <span
+                                          className={
+                                            cand.publishedYear && part === String(cand.publishedYear)
+                                              ? 'font-mono-tabular'
+                                              : undefined
+                                          }
+                                        >
+                                          {part}
+                                        </span>
+                                      </React.Fragment>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                               {cand.sources && cand.sources.length > 0 && (
                                 <div className="mt-1">
                                   <ProviderAttribution sources={cand.sources} />

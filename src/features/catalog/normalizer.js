@@ -128,19 +128,15 @@ export function pickDeterministicSpineColor(seedText) {
 }
 
 /**
- * Infers binding format from raw provider format strings (EN/ES/IT), subjects, and page count.
+ * Maps explicit provider format strings (EN/ES/IT) into `BookFormat`.
+ * Returns `undefined` when binding is absent or unknown instead of guessing.
  * @param {string[]} hints
- * @param {number | undefined} pageCount
- * @returns {import('../../types/models.js').BookFormat}
+ * @param {number | undefined} _pageCount
+ * @returns {import('../../types/models.js').BookFormat | undefined}
  */
-export function inferBookFormat(hints, pageCount) {
+export function inferBookFormat(hints, _pageCount) {
   const joined = stripDiacritics(hints.join(' ')).toLowerCase();
-  if (
-    /\b(board\s*book|libro de carton|todo carton|cartonato)\b/.test(joined) ||
-    (pageCount &&
-      pageCount <= 26 &&
-      /\b(toddler|baby|bebe|bebes|primera infancia|primi passi|cartone)\b/.test(joined))
-  ) {
+  if (/\b(board\s*book|libro de carton|todo carton|cartonato)\b/.test(joined)) {
     return 'board-book';
   }
   if (
@@ -150,10 +146,10 @@ export function inferBookFormat(hints, pageCount) {
   ) {
     return 'paperback';
   }
-  if (/\b(hardcover|hardback|tapa dura|cartone|copertina rigida|rilegato)\b/.test(joined)) {
+  if (/\b(hardcover|hardback|tapa dura|copertina rigida|rilegato)\b/.test(joined)) {
     return 'hardcover';
   }
-  return 'hardcover';
+  return undefined;
 }
 
 /**
@@ -202,10 +198,9 @@ export function cleanProviderCategories(rawCategories) {
 }
 
 /**
- * Infers age range and reading stage from subjects/categories, description, format, and page count.
- * Heuristic age bounds default off unless `autoInferAgeRange: true` or explicit provider age text is found.
- * @param {{ hints: string[], pageCount?: number, format: import('../../types/models.js').BookFormat, autoInferAgeRange?: boolean }} input
- * @returns {{ ageMin?: number, ageMax?: number, readingStage: import('../../types/models.js').ReadingStage }}
+ * Extracts explicit age range and reading stage cues without auto-computing defaults.
+ * @param {{ hints: string[], pageCount?: number, format?: import('../../types/models.js').BookFormat, autoInferAgeRange?: boolean }} input
+ * @returns {{ ageMin?: number, ageMax?: number, readingStage?: import('../../types/models.js').ReadingStage }}
  */
 export function inferAgeAndStage({ hints, pageCount, format, autoInferAgeRange = false }) {
   return inferAgeAndStageFromSignals({ hints, pageCount, format, autoInferAgeRange });
@@ -826,13 +821,15 @@ export function normalizeGoogleBooksItem(item, options = {}) {
     synopsis,
   });
 
-  const readingLevelHint = inferReadingLevelHint({
-    readingStage,
-    format,
-    pageCount,
-    tags,
-    textCorpus: `${title} ${subjects.join(' ')} ${synopsis || ''}`,
-  });
+  const readingLevelHint = readingStage
+    ? inferReadingLevelHint({
+        readingStage,
+        format,
+        pageCount,
+        tags,
+        textCorpus: `${title} ${subjects.join(' ')} ${synopsis || ''}`,
+      })
+    : '';
 
   const cleanGoogleId = cleanProviderExternalId(typeof item.id === 'string' ? item.id : undefined);
   const dimensions = info.dimensions;
@@ -879,12 +876,12 @@ export function normalizeGoogleBooksItem(item, options = {}) {
     authors,
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
-    format,
+    ...(format ? { format } : {}),
     ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
     ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
     ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
-    readingStage,
-    readingLevelHint,
+    ...(readingStage ? { readingStage } : {}),
+    ...(readingLevelHint ? { readingLevelHint } : {}),
     subjects,
     tags,
     ...(coverUrl ? { coverUrl } : {}),
@@ -986,13 +983,15 @@ export function normalizeOpenLibraryDataRecord(record, options = {}) {
   const langTag = resolveLanguageTag(record.languages, isbn13);
   const tags = extracted.tags;
 
-  const readingLevelHint = inferReadingLevelHint({
-    readingStage,
-    format,
-    pageCount,
-    tags,
-    textCorpus: `${title} ${subjects.join(' ')} ${extracted.synopsis || ''}`,
-  });
+  const readingLevelHint = readingStage
+    ? inferReadingLevelHint({
+        readingStage,
+        format,
+        pageCount,
+        tags,
+        textCorpus: `${title} ${subjects.join(' ')} ${extracted.synopsis || ''}`,
+      })
+    : '';
 
   const cleanOlDataId = olArchive.editionKey;
   const syncedAge = syncTargetAgeRange(
@@ -1020,12 +1019,12 @@ export function normalizeOpenLibraryDataRecord(record, options = {}) {
     authors,
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
-    format,
+    ...(format ? { format } : {}),
     ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
     ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
     ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
-    readingStage,
-    readingLevelHint,
+    ...(readingStage ? { readingStage } : {}),
+    ...(readingLevelHint ? { readingLevelHint } : {}),
     subjects,
     tags,
     ...(coverUrl ? { coverUrl } : {}),
@@ -1115,13 +1114,15 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
 
   const langTag = resolveLanguageTag(doc.language, isbn13, { isWorkLanguageList: true });
   const tags = extracted.tags;
-  const readingLevelHint = inferReadingLevelHint({
-    readingStage,
-    format,
-    pageCount,
-    tags,
-    textCorpus: `${title} ${subjects.join(' ')}`,
-  });
+  const readingLevelHint = readingStage
+    ? inferReadingLevelHint({
+        readingStage,
+        format,
+        pageCount,
+        tags,
+        textCorpus: `${title} ${subjects.join(' ')}`,
+      })
+    : '';
 
   const editionCount =
     typeof doc.edition_count === 'number' && doc.edition_count > 0
@@ -1165,12 +1166,12 @@ export function normalizeOpenLibrarySearchDoc(doc, options = {}) {
     authors,
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
-    format,
+    ...(format ? { format } : {}),
     ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
     ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
     ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
-    readingStage,
-    readingLevelHint,
+    ...(readingStage ? { readingStage } : {}),
+    ...(readingLevelHint ? { readingLevelHint } : {}),
     subjects,
     tags,
     ...(coverUrl ? { coverUrl } : {}),
@@ -1296,21 +1297,37 @@ export function mergeBookCandidates(primary, secondary) {
       : {}),
   };
 
+  const contributors =
+    Array.isArray(primary.contributors) && primary.contributors.length > 0
+      ? primary.contributors
+      : secondary.contributors;
+  const bookKey = primary.book_key || secondary.book_key;
+  const neighbors =
+    Array.isArray(primary.neighbors) && primary.neighbors.length > 0
+      ? primary.neighbors
+      : secondary.neighbors;
+
+  const mergedFormat = primary.format || secondary.format;
+  const mergedStage = primary.readingStage || secondary.readingStage;
+
   return {
     ...primary,
     candidateKey: buildCandidateKey(isbn13, primary.title, mergedAuthors),
+    ...(bookKey ? { book_key: bookKey } : {}),
     isbn13,
     ...(isbn10 ? { isbn10 } : {}),
     ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
     ...(wikidataQid ? { wikidataQid } : {}),
     ...(subtitle ? { subtitle } : {}),
     authors: mergedAuthors.length ? mergedAuthors : ['Unknown Author'],
+    ...(Array.isArray(contributors) && contributors.length > 0 ? { contributors } : {}),
     ...(publishedYear ? { publishedYear } : {}),
     ...(pageCount ? { pageCount } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     ...(synopsis ? { synopsis } : {}),
     ...(descriptionHighlights?.length ? { descriptionHighlights } : {}),
     ...(series ? { series } : {}),
+    ...(mergedStage ? { readingStage: mergedStage } : {}),
     ...(readingLevelHint ? { readingLevelHint } : {}),
     ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
     ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
@@ -1327,7 +1344,8 @@ export function mergeBookCandidates(primary, secondary) {
     ...(ratingsCount !== undefined ? { ratingsCount } : {}),
     ...(publisher ? { publisher } : {}),
     ...(previewLink ? { previewLink } : {}),
-    format: primary.format !== 'hardcover' ? primary.format : secondary.format,
+    ...(Array.isArray(neighbors) && neighbors.length > 0 ? { neighbors } : {}),
+    ...(mergedFormat ? { format: mergedFormat } : {}),
     tags: mergedTags,
     sources: [...primary.sources, ...secondary.sources],
     ...(Object.keys(rawPayloads).length > 0 ? { rawPayloads } : {}),
@@ -1375,6 +1393,7 @@ export function candidateToBook(candidate, options = {}) {
 
   return {
     id: createId('book'),
+    ...(candidate.book_key ? { book_key: candidate.book_key } : {}),
     isbn13: candidate.isbn13,
     ...(candidate.isbn10 ? { isbn10: candidate.isbn10 } : {}),
     ...(openLibraryWorkKey ? { openLibraryWorkKey } : {}),
@@ -1382,13 +1401,16 @@ export function candidateToBook(candidate, options = {}) {
     title: candidate.title,
     ...(candidate.subtitle ? { subtitle: candidate.subtitle } : {}),
     authors: candidate.authors.length ? candidate.authors : ['Unknown Author'],
+    ...(Array.isArray(candidate.contributors) && candidate.contributors.length > 0
+      ? { contributors: candidate.contributors.map((c) => ({ ...c })) }
+      : {}),
     ...(candidate.publishedYear ? { publishedYear: candidate.publishedYear } : {}),
     ...(candidate.pageCount ? { pageCount: candidate.pageCount } : {}),
-    format: candidate.format,
+    ...(candidate.format ? { format: candidate.format } : {}),
     ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
     ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
     ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
-    readingStage: candidate.readingStage,
+    ...(candidate.readingStage ? { readingStage: candidate.readingStage } : {}),
     ...(candidate.readingLevelHint ? { readingLevelHint: candidate.readingLevelHint } : {}),
     subjects,
     tags,
@@ -1421,6 +1443,9 @@ export function candidateToBook(candidate, options = {}) {
     ...(candidate.ratingsCount !== undefined ? { ratingsCount: candidate.ratingsCount } : {}),
     ...(candidate.publisher ? { publisher: candidate.publisher } : {}),
     ...(candidate.previewLink ? { previewLink: candidate.previewLink } : {}),
+    ...(Array.isArray(candidate.neighbors) && candidate.neighbors.length > 0
+      ? { neighbors: candidate.neighbors }
+      : {}),
     ...(resolvedDiscoveredAt ? { discoveredAt: resolvedDiscoveredAt } : {}),
     ...(resolvedDiscoveryQuery ? { discoveryQuery: resolvedDiscoveryQuery } : {}),
     ...(resolvedDiscoveryShelfKey ? { discoveryShelfKey: resolvedDiscoveryShelfKey } : {}),

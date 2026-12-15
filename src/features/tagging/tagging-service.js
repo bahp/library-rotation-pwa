@@ -27,7 +27,7 @@ import {
  * @property {import('../../types/models.js').BookTag[]} aiAddedTags
  * @property {number} [ageMin]
  * @property {number} [ageMax]
- * @property {import('../../types/models.js').ReadingStage} readingStage
+ * @property {import('../../types/models.js').ReadingStage} [readingStage]
  * @property {string} readingLevelHint
  * @property {boolean} usedAi
  * @property {string} adapterId
@@ -125,7 +125,7 @@ export function createTaggingService(config = {}) {
           addedTagSlugs: /** @type {string[]} */ ([]),
           ...(typeof bookInput.ageMin === 'number' ? { ageMin: bookInput.ageMin } : {}),
           ...(typeof bookInput.ageMax === 'number' ? { ageMax: bookInput.ageMax } : {}),
-          readingStage: bookInput.readingStage || 'picture-book',
+          ...(bookInput.readingStage ? { readingStage: bookInput.readingStage } : {}),
           readingLevelHint: '',
         };
 
@@ -137,7 +137,7 @@ export function createTaggingService(config = {}) {
       aiAddedTags: /** @type {import('../../types/models.js').BookTag[]} */ ([]),
       ...(typeof baseLocal.ageMin === 'number' ? { ageMin: baseLocal.ageMin } : {}),
       ...(typeof baseLocal.ageMax === 'number' ? { ageMax: baseLocal.ageMax } : {}),
-      readingStage: baseLocal.readingStage,
+      ...(baseLocal.readingStage ? { readingStage: baseLocal.readingStage } : {}),
       readingLevelHint: baseLocal.readingLevelHint,
     };
 
@@ -235,7 +235,7 @@ export function createTaggingService(config = {}) {
         aiAddedTags,
         ...(typeof finalAgeMin === 'number' ? { ageMin: finalAgeMin } : {}),
         ...(typeof finalAgeMax === 'number' ? { ageMax: finalAgeMax } : {}),
-        readingStage: finalStage,
+        ...(finalStage ? { readingStage: finalStage } : {}),
         readingLevelHint: finalHint,
         usedAi: true,
         adapterId: adapter.id,

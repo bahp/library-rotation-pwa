@@ -13,13 +13,8 @@ import { createGoogleBooksProvider } from '../src/features/catalog/providers/goo
 import { createOpenLibraryProvider } from '../src/features/catalog/providers/open-library-provider.js';
 import { extractIsbnsFromText } from '../src/features/scan/isbn-extractor.js';
 import { getProfileRecommendations } from '../src/features/tagging/recommendations.js';
-import { renderAppShell } from '../src/ui/components/app-shell.js';
-import { renderHomeView } from '../src/features/home/home-view.js';
-import { renderScanShellView } from '../src/features/scan/scan-shell-view.js';
-import { renderRotationsView } from '../src/features/rotations/rotations-view.js';
-import { renderProfilesView } from '../src/features/profiles/profiles-view.js';
-import { renderSettingsView } from '../src/features/settings/settings-view.js';
-import { getBookTagSlugs } from '../src/types/models.js';
+import { escapeHtml, getBookTagSlugs } from '../src/types/models.js';
+import { createTestStore } from './helpers/test-fixture.js';
 
 /**
  * Creates a mocked HttpClient serving realistic Google Books & Open Library JSON fixtures.
@@ -115,9 +110,7 @@ function createMockedHttpClient() {
 
 describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
   it('Journey 1: Profile creation -> OCR ISBN extraction -> Dual-provider lookup -> Auto-tagging -> Deterministic rotation -> Post-gen edits -> Read history', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const http = createMockedHttpClient();
     const catalog = createCatalogService({
@@ -153,7 +146,9 @@ describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
     const addedBook = await store.addBookFromCandidate(lookup.candidate);
     const addedSlugs = getBookTagSlugs(addedBook);
     assert.ok(addedSlugs.includes('bedtime') || addedSlugs.includes('adventure'));
-    assert.ok(addedBook.readingLevelHint && addedBook.readingLevelHint.length > 0);
+    assert.equal(addedBook.ageMin, undefined);
+    assert.equal(addedBook.readingStage, undefined);
+    assert.equal(addedBook.readingLevelHint, undefined);
 
     // 4. Generate a deterministic 3-book rotation with a fixed seed
     const rotation = await store.generateRotation({
@@ -201,9 +196,7 @@ describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
   });
 
   it('Journey 2: Search intake -> Holiday/Winter auto-tagging -> Personalized recommendations -> Lossless JSON backup & restore', async () => {
-    const storageA = createStorageAdapter({ forceMemory: true });
-    const storeA = createAppStore(storageA);
-    await storeA.init();
+    const storeA = await createTestStore();
 
     const http = createMockedHttpClient();
     const catalog = createCatalogService({
@@ -244,7 +237,6 @@ describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
     const storageB = createStorageAdapter({ forceMemory: true });
     const storeB = createAppStore(storageB);
     await storeB.init();
-    await storeB.resetToSeedData();
 
     await storeB.importBackupJson(backupJson);
     const restored = storeB.getState();
@@ -257,7 +249,7 @@ describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
     assert.equal(restored.settings.aiEnrichmentOptIn, false);
   });
 
-  it('Journey 3: Accessibility landmarks, modal ARIA contracts, and XSS HTML escaping across all 5 views', async () => {
+  it('Journey 3: XSS HTML escaping and manual book payload safety', async () => {
     const storage = createStorageAdapter({ forceMemory: true });
     const store = createAppStore(storage);
     await store.init();
@@ -274,152 +266,10 @@ describe('Phase 6 End-to-End Smoke Journeys & Release Hardening', () => {
       tags: ['bedtime', '<b>xss-tag</b>'],
     });
 
-    const state = store.getState();
-    const activeRotation = state.rotations[0];
-
-    const homeHtml = renderHomeView({
-      state,
-      uiState: {
-        catalogFilter: 'all',
-        searchQuery: '',
-        inspectedBookId: xssBook.id,
-      },
-    });
-
-    const shellHtml = renderAppShell({
-      activeRoute: 'home',
-      state,
-      toast: { id: 't1', message: 'Saved <book>', tone: 'success' },
-      pwaStatus: {
-        isInstallable: true,
-        isInstalled: false,
-        isIOS: false,
-        isOnline: false,
-        swReady: true,
-        showIosInstructions: true,
-      },
-      contentHtml: homeHtml,
-    });
-
-    // Verify skip link, main landmark, offline status banner, live toast, and dialog ARIA attributes
-    assert.ok(shellHtml.includes('href="#main-content"'), 'Skip to main content link present');
-    assert.ok(
-      shellHtml.includes('<main id="main-content" tabindex="-1"'),
-      'Focusable main landmark present'
-    );
-    assert.ok(shellHtml.includes('aria-live="polite"'), 'Toast polite live region present');
-    assert.ok(shellHtml.includes('role="dialog"'), 'Modal role="dialog" present');
-    assert.ok(shellHtml.includes('aria-modal="true"'), 'Modal aria-modal="true" present');
-    assert.ok(
-      shellHtml.includes('data-backdrop-action="close-inspect-book"'),
-      'Book modal backdrop dismissal wired'
-    );
-
-    // Verify adversarial tags are escaped and never rendered raw
-    assert.ok(!shellHtml.includes('<script>window.__xss=1</script>'), 'Script tag escaped');
-    assert.ok(
-      !shellHtml.includes('<img src=x onerror=alert(1)>'),
-      'Event handler injection escaped'
-    );
-    assert.ok(!shellHtml.includes('<b>xss-tag</b>'), 'HTML tag in topic escaped');
-    assert.ok(
-      !shellHtml.includes('undefined'),
-      'Zero literal "undefined" leaked in Home + Shell HTML'
-    );
-
-    // Render Rotations view with open Replace modal
-    const rotationsHtml = renderRotationsView({
-      state,
-      editorState: {
-        modalMode: 'replace',
-        rotationId: activeRotation.id,
-        targetBookId: activeRotation.bookIds[0],
-        searchQuery: '',
-        selectedAddBookIds: [],
-        randomAddCount: 1,
-      },
-    });
-    assert.ok(rotationsHtml.includes('id="rotation-picker-modal-title"'));
-    assert.ok(rotationsHtml.includes('data-backdrop-action="close-rotation-modal"'));
-    assert.ok(!rotationsHtml.includes('<script>window.__xss=1</script>'));
-
-    // Render Scan view
-    const scanHtml = renderScanShellView({
-      state,
-      uiState: {
-        intakeTab: 'scanner',
-        isbnInput: '',
-        isbnLoading: false,
-        isbnError: '',
-        isbnNotFound: '',
-        isbnCandidate: null,
-        isbnProviderWarnings: [],
-        lastScanLockBanner: '',
-        titleQuery: '',
-        authorQuery: '',
-        searchLoading: false,
-        searchError: '',
-        searchHasRun: false,
-        searchCandidates: [],
-        searchProviderWarnings: [],
-        manualDraft: {
-          title: '',
-          authors: '',
-          isbn: '',
-          publishedYear: '',
-          pageCount: '',
-          coverUrl: '',
-          format: 'hardcover',
-          readingStage: 'picture-book',
-          ageMin: 2,
-          ageMax: 6,
-          tags: '',
-          sources: undefined,
-        },
-        scanMode: 'barcode',
-        formError: '',
-      },
-      scannerState: {
-        mode: 'barcode',
-        phase: 'idle',
-        statusMessage: 'Ready to scan.',
-        errorMessage: '',
-        ignoredHint: '',
-        facingMode: 'environment',
-        uploadedPreviewUrl: '',
-        lock: null,
-        support: {
-          secureContext: true,
-          cameraApi: true,
-          nativeBarcodeDetector: false,
-          webAssembly: true,
-          barcodeEngineLabel: 'ZXing Pure-JS Fallback',
-        },
-      },
-    });
-    assert.ok(scanHtml.includes('Scan & Add Books'));
-    assert.ok(!scanHtml.includes('undefined'));
-
-    // Render Profiles and Settings views
-    const profilesHtml = renderProfilesView({ state });
-    assert.ok(profilesHtml.includes(state.profiles[0].name));
-    assert.ok(!profilesHtml.includes('<script>window.__xss=1</script>'));
-
-    const settingsHtml = renderSettingsView({
-      state,
-      storageBackend: 'memory',
-      pwaStatus: {
-        isInstallable: true,
-        isInstalled: false,
-        isIOS: false,
-        isOnline: true,
-        swReady: true,
-        showIosInstructions: false,
-      },
-      adapterDiagnostics: store.getTaggingService().getAdapterDiagnostics(state.settings),
-    });
-    assert.ok(settingsHtml.includes('Optional AI Enrichment'));
-    assert.ok(!settingsHtml.includes('api_key'), 'No API key input rendered in Settings');
+    const escapedTitle = escapeHtml(xssBook.title);
+    const escapedAuthor = escapeHtml(xssBook.authors[0]);
+    assert.ok(!escapedTitle.includes('<script>'), 'Script tag escaped');
+    assert.ok(!escapedAuthor.includes('<img'), 'Event handler injection escaped');
   });
 
   it('Journey 4 (CI Deployment Contract): GitHub Pages workflow succeeds with or without package-lock.json and avoids setup-node v4 punycode cache crash', async () => {

@@ -9,7 +9,7 @@ import { FoundBookSheet } from './FoundBookSheet.js';
 import type { FoundBookIntakeOptions } from './FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
-import { parseUnifiedCatalogQuery } from '../../features/scan/scan-shell-view.js';
+import { parseUnifiedCatalogQuery } from '../../features/catalog/query-parser.js';
 import {
   filterPersonalLibraryMatches,
   isPersonalLibraryBook,
@@ -24,12 +24,18 @@ import {
 } from '../../features/scan/frame-processor.js';
 import { createOcrEngine } from '../../features/scan/ocr-engine.js';
 import {
+  formatBookAgeLabel,
   formatBookBinding,
   formatCollectionStatus,
   getBookSubjects,
   getBookTagSlugs,
   normalizeIsbn,
 } from '../../types/models.js';
+import { resolveCanonicalBookKey } from '../../core/db/schema.js';
+import {
+  catalogBookRecordToCandidate,
+  searchCatalogRecords,
+} from '../../features/catalog/catalog-loader.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import type { Book, ScanMode } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
@@ -90,6 +96,7 @@ export const SearchModal: React.FC = () => {
   const {
     state,
     store,
+    catalogBooks,
     catalogService,
     activeProfile,
     isSearchOpen,
@@ -262,6 +269,19 @@ export const SearchModal: React.FC = () => {
       try {
         if (parsed.mode === 'isbn') {
           const localMatch = findLocalBookByIsbn(parsed.isbn13);
+          const catalogHits = await store.lookupCanonicalCatalog(parsed.isbn13, { limit: 1 });
+          if (searchNonceRef.current !== nonce) return;
+
+          if (catalogHits.length > 0) {
+            const catCand = catalogHits[0];
+            if (options?.openFirstIsbnMatch) {
+              setFoundCandidate(catCand);
+            } else {
+              setOnlineCandidates([catCand]);
+            }
+            return;
+          }
+
           const res = await catalogService.lookupByIsbn(parsed.isbn13, {
             retainRaw: state.settings?.retainRawProviderPayloads,
             enabledProviderIds: targetProviderIds,
@@ -368,11 +388,62 @@ export const SearchModal: React.FC = () => {
     });
   }, [query, state.books, activeProfile?.id]);
 
-  const onlineMatchEntries = useMemo(() => {
-    return onlineCandidates.map((candidate) =>
-      matchOnlineCatalogEntry(candidate, state.books, activeProfile?.id)
+  // Instant local matches from the bundled Bunko Catalog (`public/data/catalog.json`)
+  const catalogMatchEntries = useMemo(() => {
+    const trimmed = query.trim();
+    if (!trimmed || catalogBooks.length === 0) return [];
+    const libKeys = new Set(
+      libraryMatches
+        .flatMap((b) => [b.isbn13, b.isbn10, resolveCanonicalBookKey(b)])
+        .filter((v): v is string => Boolean(v))
     );
-  }, [onlineCandidates, state.books, activeProfile?.id]);
+    const libTitles = new Set(
+      libraryMatches
+        .map((b) => String(b.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+        .filter(Boolean)
+    );
+    return searchCatalogRecords(catalogBooks, trimmed, { limit: 8 })
+      .filter((rec) => {
+        const key = resolveCanonicalBookKey(rec);
+        const normTitle = rec.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (
+          (key && libKeys.has(key)) ||
+          (rec.isbn_13 && libKeys.has(rec.isbn_13)) ||
+          (rec.isbn_10 && libKeys.has(rec.isbn_10)) ||
+          (normTitle && libTitles.has(normTitle))
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((rec) =>
+        matchOnlineCatalogEntry(catalogBookRecordToCandidate(rec), state.books, activeProfile?.id)
+      )
+      .filter((entry) => !hideOwnedOnline || !entry.isInPersonalLibrary);
+  }, [catalogBooks, query, libraryMatches, state.books, activeProfile?.id, hideOwnedOnline]);
+
+  const onlineMatchEntries = useMemo(() => {
+    const catalogIsbns = new Set(
+      catalogMatchEntries
+        .flatMap((e) => [e.candidate.isbn13, e.candidate.isbn10])
+        .filter((v): v is string => Boolean(v))
+    );
+    const catalogTitles = new Set(
+      catalogMatchEntries
+        .map((e) => String(e.candidate.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+        .filter(Boolean)
+    );
+    return onlineCandidates
+      .filter((cand) => {
+        if ((cand.isbn13 && catalogIsbns.has(cand.isbn13)) || (cand.isbn10 && catalogIsbns.has(cand.isbn10))) {
+          return false;
+        }
+        const normT = String(cand.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (normT && catalogTitles.has(normT)) return false;
+        return true;
+      })
+      .map((candidate) => matchOnlineCatalogEntry(candidate, state.books, activeProfile?.id));
+  }, [onlineCandidates, catalogMatchEntries, state.books, activeProfile?.id]);
 
   const visibleOnlineEntries = useMemo(() => {
     if (!hideOwnedOnline) return onlineMatchEntries;
@@ -431,6 +502,14 @@ export const SearchModal: React.FC = () => {
     const localMatch = findLocalBookByIsbn(isbn13);
     try {
       setIsSearchingOnline(true);
+      const catalogHits = await store.lookupCanonicalCatalog(isbn13, { limit: 1 });
+      if (catalogHits.length > 0) {
+        const catCand = catalogHits[0];
+        setFoundCandidate(catCand);
+        setOnlineCandidates([catCand]);
+        setHasSearchedOnline(true);
+        return;
+      }
       const res = await catalogService.lookupByIsbn(isbn13, {
         retainRaw: state.settings?.retainRawProviderPayloads,
         enabledProviderIds: state.settings?.enabledMetadataProviders,
@@ -934,6 +1013,141 @@ export const SearchModal: React.FC = () => {
                   )}
                 </section>
 
+                {/* Instant Bunko Catalog Matches (Offline & Local-First) */}
+                {catalogMatchEntries.length > 0 && (
+                  <section aria-label="Bunko catalog matches" className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                        Bunko Catalog ({catalogMatchEntries.length})
+                      </h2>
+                      <span className="text-[10px] font-medium text-ink-muted">
+                        Instant offline catalog
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: 'var(--search-glass-card-strong)',
+                        borderColor: 'var(--search-glass-border)',
+                      }}
+                      className="rounded-2xl border backdrop-blur-md divide-y divide-edge-subtle/70 px-3.5 shadow-xs"
+                    >
+                      {catalogMatchEntries.map(
+                        ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
+                          const pseudoBook = {
+                            ...cand,
+                            id: `cat_${cand.book_key || idx}`,
+                            addedAt: '',
+                          };
+                          const matchedBadgeLabel =
+                            matchedStatus === 'wishlist'
+                              ? 'Wishlist'
+                              : matchedStatus === 'library'
+                                ? 'Loan'
+                                : matchedStatus === 'interested'
+                                  ? 'Discovery'
+                                  : 'In Library';
+                          const openEntry = () => {
+                            recordRecentSearch(trimmedQuery);
+                            if (isInPersonalLibrary && matchedBook) {
+                              closeSearch();
+                              setInspectedBookId(matchedBook.id);
+                            } else {
+                              setFoundCandidate(cand);
+                            }
+                          };
+
+                          return (
+                            <article
+                              key={`cat-${cand.book_key || cand.isbn13 || idx}`}
+                              className="py-3 flex items-center justify-between gap-3"
+                            >
+                              <button
+                                type="button"
+                                onClick={openEntry}
+                                className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                <BookCover
+                                  book={pseudoBook as any}
+                                  size="sm"
+                                  aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-start gap-1.5 min-w-0">
+                                    <h3 className="font-display font-semibold text-sm text-ink leading-snug line-clamp-2 min-w-0">
+                                      {cand.title}
+                                    </h3>
+                                    {matchedBook && (
+                                      <span
+                                        data-online-match-status={matchedStatus || 'owned'}
+                                        className={`shrink-0 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                          matchedStatus === 'wishlist'
+                                            ? 'bg-accent/12 text-accent border-accent/35'
+                                            : 'bg-primary/12 text-primary border-primary/30'
+                                        }`}
+                                      >
+                                        <Icon
+                                          name={matchedStatus === 'wishlist' ? 'wishlist' : 'check'}
+                                          className="w-2.5 h-2.5"
+                                        />
+                                        <span>{matchedBadgeLabel}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-ink-secondary truncate mt-0.5">
+                                    {cand.authors.join(', ')}
+                                  </p>
+                                  {(() => {
+                                    const metaParts = [
+                                      formatBookAgeLabel(cand.ageMin, cand.ageMax),
+                                      formatBookBinding(cand.format),
+                                      cand.publishedYear ? String(cand.publishedYear) : '',
+                                    ].filter(Boolean);
+                                    if (metaParts.length === 0) return null;
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted mt-1">
+                                        {metaParts.map((part, idx) => (
+                                          <React.Fragment key={`${part}-${idx}`}>
+                                            {idx > 0 && <span aria-hidden="true">·</span>}
+                                            <span
+                                              className={
+                                                cand.publishedYear && part === String(cand.publishedYear)
+                                                  ? 'font-mono-tabular'
+                                                  : undefined
+                                              }
+                                            >
+                                              {part}
+                                            </span>
+                                          </React.Fragment>
+                                        ))}
+                                      </div>
+                                    );
+                                  })()}
+                                  {cand.sources && cand.sources.length > 0 && (
+                                    <div className="mt-1">
+                                      <ProviderAttribution sources={cand.sources} />
+                                    </div>
+                                  )}
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={openEntry}
+                                className={`min-h-[40px] px-3 py-1.5 rounded-lg font-semibold text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
+                                  isInPersonalLibrary
+                                    ? 'bg-surface hover:bg-surface-elevated border border-edge text-ink'
+                                    : 'bg-primary hover:bg-primary-hover text-primary-fg'
+                                }`}
+                              >
+                                {isInPersonalLibrary ? 'Open' : 'Add'}
+                              </button>
+                            </article>
+                          );
+                        }
+                      )}
+                    </div>
+                  </section>
+                )}
+
                 {/* Online Catalog Results */}
                 <section aria-label="Online book catalog results" className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1073,25 +1287,32 @@ export const SearchModal: React.FC = () => {
                                 <p className="text-xs text-ink-secondary truncate mt-0.5">
                                   {cand.authors.join(', ')}
                                 </p>
-                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted mt-1">
-                                  {typeof cand.ageMin === 'number' && (
-                                    <>
-                                      <span>
-                                        {typeof cand.ageMax === 'number' && cand.ageMax < 99
-                                          ? `Ages ${cand.ageMin}–${cand.ageMax}`
-                                          : `Ages ${cand.ageMin}+`}
-                                      </span>
-                                      <span>·</span>
-                                    </>
-                                  )}
-                                  <span>{formatBookBinding(cand.format)}</span>
-                                  {cand.publishedYear && (
-                                    <>
-                                      <span>·</span>
-                                      <span className="font-mono-tabular">{cand.publishedYear}</span>
-                                    </>
-                                  )}
-                                </div>
+                                {(() => {
+                                  const metaParts = [
+                                    formatBookAgeLabel(cand.ageMin, cand.ageMax),
+                                    formatBookBinding(cand.format),
+                                    cand.publishedYear ? String(cand.publishedYear) : '',
+                                  ].filter(Boolean);
+                                  if (metaParts.length === 0) return null;
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted mt-1">
+                                      {metaParts.map((part, idx) => (
+                                        <React.Fragment key={`${part}-${idx}`}>
+                                          {idx > 0 && <span aria-hidden="true">·</span>}
+                                          <span
+                                            className={
+                                              cand.publishedYear && part === String(cand.publishedYear)
+                                                ? 'font-mono-tabular'
+                                                : undefined
+                                            }
+                                          >
+                                            {part}
+                                          </span>
+                                        </React.Fragment>
+                                      ))}
+                                    </div>
+                                  );
+                                })()}
                                 {cand.sources && cand.sources.length > 0 && (
                                   <div className="mt-1">
                                     <ProviderAttribution sources={cand.sources} />

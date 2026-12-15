@@ -34,7 +34,6 @@ import { sanitizeTagList, VALID_READING_STAGES } from './rule-tagger.js';
  * @property {import('../../types/models.js').BookSeries} [series]
  * @property {string} [language]
  * @property {string} [edition]
- * @property {string} [notes]
  * @property {import('../../types/models.js').BookNote[]} [bookNotes]
  * @property {{
  *   loved?: boolean,

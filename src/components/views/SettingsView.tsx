@@ -26,6 +26,7 @@ import {
   clearVectorCache,
   clearVectorCacheByEngine,
 } from '../../features/tagging/vector-store.js';
+import { getConfigurableHomeShelves } from '../../features/catalog/book-entity-index.js';
 import {
   DEFAULT_LLM_PROMPTS,
   DEFAULT_PRESET_ILLUSTRATION_PROMPT,
@@ -72,8 +73,14 @@ import {
   formatStorageBytes,
   deleteBookAudioBlob,
 } from '../../core/storage.js';
-import { FIELD_HELP_COPY } from '../../ui/components/field-help.js';
-import { GOOGLE_CLOUD_CONSOLE_CREDENTIALS_URL } from '../../ui/components/welcome-setup-modal.js';
+import {
+  validateSyncEndpointUrl,
+  type SyncStatusSnapshot,
+} from '../../core/sync-service.js';
+import {
+  FIELD_HELP_COPY,
+  GOOGLE_CLOUD_CONSOLE_CREDENTIALS_URL,
+} from '../../config/help-copy.js';
 import { ReaderProfilesSection } from '../profiles/ReaderProfilesSection.js';
 import {
   SettingsGroup,
@@ -89,7 +96,6 @@ import {
 } from './settings/SettingsInfoSections.js';
 import { QueryUsageSubView } from './settings/QueryUsageSubView.js';
 import { MatchingRulesSubView } from './settings/MatchingRulesSubView.js';
-import { DiscoveryCanonStudio } from './settings/DiscoveryCanonStudio.js';
 import { StorageMediaSheet, type StorageMediaMode } from './settings/StorageMediaSheet.js';
 import { queryLogger } from '../../features/telemetry/query-logger.js';
 import { ArtworkPickerModal } from '../presets/ArtworkPickerModal.js';
@@ -198,6 +204,7 @@ export const SettingsView: React.FC = () => {
   const {
     state,
     store,
+    clientConfig,
     catalogService,
     pwaStatus,
     routeParams,
@@ -295,6 +302,37 @@ export const SettingsView: React.FC = () => {
   const [catalogSyncProgress, setCatalogSyncProgress] = useState('');
   const [catalogSyncReport, setCatalogSyncReport] = useState('');
   const [catalogSyncTone, setCatalogSyncTone] = useState<'idle' | 'success' | 'error'>('idle');
+
+  // Server Sync & Reconciliation outbox state
+  const [syncEndpointDraft, setSyncEndpointDraft] = useState(state.settings.syncEndpointUrl || '');
+  const [syncEndpointError, setSyncEndpointError] = useState('');
+  const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot | null>(null);
+  const [syncReport, setSyncReport] = useState('');
+  const [syncReportTone, setSyncReportTone] = useState<'idle' | 'success' | 'error'>('idle');
+
+  useEffect(() => {
+    setSyncEndpointDraft(state.settings.syncEndpointUrl || '');
+  }, [state.settings.syncEndpointUrl]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncSvc = store.getSyncService?.();
+    if (!syncSvc) return;
+    const refresh = () => {
+      syncSvc
+        .getStatus()
+        .then((snap) => {
+          if (!cancelled) setSyncStatus(snap);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const unsub = syncSvc.subscribe(refresh);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [store, state.settings.syncEndpointUrl, activeSection]);
 
   // Gift & Bookstore Links state
   const [customStoreNameDraft, setCustomStoreNameDraft] = useState(
@@ -432,12 +470,12 @@ export const SettingsView: React.FC = () => {
     await store.updateSettings({ bookDetailStyle });
   };
 
-  const handleBookViewModeChange = async (bookViewMode: BookViewMode) => {
-    await store.updateSettings({ bookViewMode });
+  const handleBookDetailCoverModeChange = async (bookDetailCoverMode: 'standard' | 'large') => {
+    await store.updateSettings({ bookDetailCoverMode });
   };
 
-  const handleBookCardSizeChange = async (bookCardSize: BookCardSize) => {
-    await store.updateSettings({ bookCardSize });
+  const handleBookViewModeChange = async (bookViewMode: BookViewMode) => {
+    await store.updateSettings({ bookViewMode });
   };
 
   const updateScopedBookCardConfig = async (patch: Partial<BookCardDisplayConfig>) => {
@@ -447,6 +485,7 @@ export const SettingsView: React.FC = () => {
       if (patch.customWidth !== undefined) {
         updates.bookCardCustomWidth = normalizeBookCardCustomWidth(patch.customWidth);
       }
+      if (patch.aspectRatio !== undefined) updates.coverAspectRatio = patch.aspectRatio;
       if (patch.infoPlacement !== undefined) updates.bookCardInfoPlacement = patch.infoPlacement;
       if (patch.cardFrame !== undefined) updates.bookCardFrame = patch.cardFrame;
       if (patch.showCoverOverlays !== undefined) {
@@ -478,10 +517,11 @@ export const SettingsView: React.FC = () => {
       await store.updateSettings({
         bookCardSize: 'compact',
         bookCardCustomWidth: NUMERIC_BOUNDS.bookCardCustomWidthDefault,
+        coverAspectRatio: 'square',
         bookCardInfoPlacement: 'below',
         bookCardFrame: 'framed',
         showBookCoverOverlays: true,
-        bookCardFields: ['title', 'author', 'ageFormat', 'usage'],
+        bookCardFields: ['title', 'author', 'age', 'format', 'usage'],
       });
       return;
     }
@@ -504,10 +544,6 @@ export const SettingsView: React.FC = () => {
 
   const handleLanguageChange = async (language: string) => {
     await store.updateSettings({ language: language as any });
-  };
-
-  const handleCoverAspectChange = async (coverAspectRatio: CoverAspectRatio) => {
-    await store.updateSettings({ coverAspectRatio });
   };
 
   const handleToggleShowBookDescription = async () => {
@@ -955,6 +991,10 @@ export const SettingsView: React.FC = () => {
     () => normalizeDiscoverySettings(state.settings?.discoverySettings),
     [state.settings?.discoverySettings]
   );
+  const configurableHomeShelves = useMemo(
+    () => getConfigurableHomeShelves(clientConfig),
+    [clientConfig]
+  );
 
   const updateDiscoverySettings = async (
     patch: Partial<ReturnType<typeof normalizeDiscoverySettings>>
@@ -1061,7 +1101,60 @@ export const SettingsView: React.FC = () => {
 
   const handleConfirmResetSeed = async () => {
     setConfirmResetOpen(false);
-    await store.resetToSeedData();
+    await store.clearAllTestData();
+  };
+
+  const handleSaveSyncEndpoint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validation = validateSyncEndpointUrl(syncEndpointDraft);
+    if (!validation.valid) {
+      setSyncEndpointError(validation.error || 'Invalid endpoint URL.');
+      return;
+    }
+    setSyncEndpointError('');
+    setSyncReport('');
+    await store.updateSettings({ syncEndpointUrl: validation.url });
+    await store.getRepositories?.().syncMeta.update({ targetUrl: validation.url });
+    const snap = await store.getSyncService?.().getStatus();
+    if (snap) setSyncStatus(snap);
+    store.notify(
+      validation.url
+        ? 'Saved push & reconciliation endpoint URL.'
+        : 'Cleared push endpoint URL (local-only mode).',
+      'success'
+    );
+  };
+
+  const handleToggleSyncAutoPush = async () => {
+    await store.updateSettings({ syncAutoPush: state.settings.syncAutoPush === false });
+  };
+
+  const handleToggleSync24hCatchUp = async () => {
+    await store.updateSettings({ sync24hCatchUp: state.settings.sync24hCatchUp === false });
+  };
+
+  const handlePushQueueNow = async () => {
+    setSyncReport('');
+    setSyncReportTone('idle');
+    const res = await store.flushSyncQueue({ force: true });
+    if (res?.ok) {
+      if (res.empty) {
+        const msg = 'No pending books, edits, or events to push.';
+        setSyncReport(msg);
+        setSyncReportTone('success');
+        store.notify(msg, 'info');
+      } else {
+        const msg = `Pushed ${res.pushedCount} queued item${res.pushedCount === 1 ? '' : 's'} for catalog reconciliation.`;
+        setSyncReport(msg);
+        setSyncReportTone('success');
+        store.notify(msg, 'success');
+      }
+    } else {
+      const msg = String(res?.error || res?.reason || 'Unable to push queued items.');
+      setSyncReport(msg);
+      setSyncReportTone('error');
+      store.notify(msg, 'error');
+    }
   };
 
   const handleClearCoverCache = async () => {
@@ -1185,7 +1278,8 @@ export const SettingsView: React.FC = () => {
             author: 'Author',
             year: 'Year',
             pages: 'Pages',
-            ageFormat: 'Ages & Binding',
+            age: 'Ages',
+            format: 'Binding',
             usage: 'Rotation Status',
           };
           const placementOptions: Array<{
@@ -1200,7 +1294,14 @@ export const SettingsView: React.FC = () => {
               placement: 'below',
               frame: 'framed',
               label: 'Below Cover',
-              hint: 'Card frame with details below',
+              hint: 'Card frame with margin & details below',
+            },
+            {
+              id: 'below-full-bleed',
+              placement: 'below',
+              frame: 'full-bleed',
+              label: 'Full-Bleed Top',
+              hint: 'Cover fills top edge-to-edge',
             },
             {
               id: 'below-borderless',
@@ -1378,71 +1479,37 @@ export const SettingsView: React.FC = () => {
               {/* SUBSECTION 2: BOOK CARDS & COVER DISPLAY */}
               {appearanceTab === 'cards' && (
                 <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5">
-                  {/* Global View Mode & Cover Aspect Ratio */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">
-                        {t('settings.bookViewModeLabel')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        Show book cards in a visual cover grid or scannable list rows.
-                      </p>
-                      <div className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge">
-                        {[
-                          { id: 'grid' as const, label: t('settings.bookViewGrid'), icon: 'grid' },
-                          { id: 'list' as const, label: t('settings.bookViewList'), icon: 'list' },
-                        ].map((item) => {
-                          const active = (state.settings.bookViewMode || 'grid') === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => handleBookViewModeChange(item.id)}
-                              aria-pressed={active}
-                              className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                                active
-                                  ? 'bg-primary text-primary-fg shadow-xs'
-                                  : 'text-ink-secondary hover:text-ink'
-                              }`}
-                            >
-                              <Icon name={item.icon} className="w-3.5 h-3.5" />
-                              <span>{item.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <p className="text-sm font-semibold text-ink">
-                        {t('settings.coverAspectLabel')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {t('settings.coverAspectHint')}
-                      </p>
-                      <div className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge">
-                        {[
-                          { id: 'square' as const, label: t('settings.coverAspectSquare') },
-                          { id: 'portrait' as const, label: t('settings.coverAspectPortrait') },
-                        ].map((item) => {
-                          const active = (state.settings.coverAspectRatio || 'square') === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => handleCoverAspectChange(item.id)}
-                              aria-pressed={active}
-                              className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                                active
-                                  ? 'bg-primary text-primary-fg shadow-xs'
-                                  : 'text-ink-secondary hover:text-ink'
-                              }`}
-                            >
-                              {item.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                  {/* Global Shelf & Catalog View Mode */}
+                  <div className="max-w-md">
+                    <p className="text-sm font-semibold text-ink">
+                      {t('settings.bookViewModeLabel')}
+                    </p>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Show book cards in a visual cover grid or scannable list rows.
+                    </p>
+                    <div className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge">
+                      {[
+                        { id: 'grid' as const, label: t('settings.bookViewGrid'), icon: 'grid' },
+                        { id: 'list' as const, label: t('settings.bookViewList'), icon: 'list' },
+                      ].map((item) => {
+                        const active = (state.settings.bookViewMode || 'grid') === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleBookViewModeChange(item.id)}
+                            aria-pressed={active}
+                            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                              active
+                                ? 'bg-primary text-primary-fg shadow-xs'
+                                : 'text-ink-secondary hover:text-ink'
+                            }`}
+                          >
+                            <Icon name={item.icon} className="w-3.5 h-3.5" />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1454,7 +1521,7 @@ export const SettingsView: React.FC = () => {
                           Book Card Layout & Info Fields
                         </p>
                         <p className="text-xs text-ink-secondary mt-0.5">
-                          Configure card size, cover-only mode, overlays, and details globally or per view.
+                          Configure cover ratio, card size, full-bleed or framed style, overlays, and details globally or per view.
                         </p>
                       </div>
                       {cardConfigScope !== 'global' && scopedConfig.hasCustomOverride && (
@@ -1732,37 +1799,71 @@ export const SettingsView: React.FC = () => {
                         );
                       })()}
 
-                      {/* Card Size */}
+                      {/* Card Size & Cover Ratio */}
                       <div className="space-y-3">
-                        <div>
-                          <p className="text-xs font-semibold text-ink">
-                            {t('settings.bookCardSizeLabel')}
-                          </p>
-                          <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-surface border border-edge max-w-lg">
-                            {[
-                              { id: 'compact' as const, label: t('settings.bookCardCompact') },
-                              { id: 'regular' as const, label: t('settings.bookCardRegular') },
-                              { id: 'large' as const, label: t('settings.bookCardLarge') },
-                              { id: 'custom' as const, label: t('settings.bookCardCustom') },
-                            ].map((item) => {
-                              const active = scopedConfig.size === item.id;
-                              return (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  data-card-size-option={item.id}
-                                  onClick={() => void updateScopedBookCardConfig({ size: item.id })}
-                                  aria-pressed={active}
-                                  className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                                    active
-                                      ? 'bg-primary text-primary-fg shadow-xs'
-                                      : 'text-ink-secondary hover:text-ink'
-                                  }`}
-                                >
-                                  {item.label}
-                                </button>
-                              );
-                            })}
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
+                          <div>
+                            <p className="text-xs font-semibold text-ink">
+                              {t('settings.bookCardSizeLabel')}
+                            </p>
+                            <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-surface border border-edge">
+                              {[
+                                { id: 'compact' as const, label: t('settings.bookCardCompact') },
+                                { id: 'regular' as const, label: t('settings.bookCardRegular') },
+                                { id: 'large' as const, label: t('settings.bookCardLarge') },
+                                { id: 'custom' as const, label: t('settings.bookCardCustom') },
+                              ].map((item) => {
+                                const active = scopedConfig.size === item.id;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    data-card-size-option={item.id}
+                                    onClick={() => void updateScopedBookCardConfig({ size: item.id })}
+                                    aria-pressed={active}
+                                    className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      active
+                                        ? 'bg-primary text-primary-fg shadow-xs'
+                                        : 'text-ink-secondary hover:text-ink'
+                                    }`}
+                                  >
+                                    {item.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div>
+                            <p className="text-xs font-semibold text-ink">
+                              {t('settings.coverAspectLabel')}
+                            </p>
+                            <div className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge">
+                              {[
+                                { id: 'square' as const, label: t('settings.coverAspectSquare') },
+                                { id: 'portrait' as const, label: t('settings.coverAspectPortrait') },
+                              ].map((item) => {
+                                const active = scopedConfig.aspectRatio === item.id;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    data-cover-aspect-option={item.id}
+                                    onClick={() =>
+                                      void updateScopedBookCardConfig({ aspectRatio: item.id })
+                                    }
+                                    aria-pressed={active}
+                                    className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      active
+                                        ? 'bg-primary text-primary-fg shadow-xs'
+                                        : 'text-ink-secondary hover:text-ink'
+                                    }`}
+                                  >
+                                    {item.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         </div>
 
@@ -1802,12 +1903,12 @@ export const SettingsView: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Info Placement: Below / Below (No Card) / Overlay / Cover Only */}
+                      {/* Info Placement: Below / Full-Bleed Top / Below (No Card) / Overlay / Cover Only */}
                       <div>
                         <p className="text-xs font-semibold text-ink">
                           Info Placement
                         </p>
-                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                           {placementOptions.map((opt) => {
                             const active =
                               opt.placement === 'below'
@@ -1855,10 +1956,11 @@ export const SettingsView: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        <div className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge max-w-md">
+                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge max-w-xl">
                           {(
                             [
                               { id: 'framed' as BookCardFrame, label: t('settings.bookCardFrameFramed') },
+                              { id: 'full-bleed' as BookCardFrame, label: t('settings.bookCardFrameFullBleed') },
                               { id: 'borderless' as BookCardFrame, label: t('settings.bookCardFrameBorderless') },
                             ] as const
                           ).map((opt) => {
@@ -2053,6 +2155,40 @@ export const SettingsView: React.FC = () => {
                             key={item.id}
                             type="button"
                             onClick={() => handleBookDetailStyleChange(item.id)}
+                            aria-pressed={active}
+                            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                              active
+                                ? 'bg-primary text-primary-fg shadow-xs'
+                                : 'text-ink-secondary hover:text-ink'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Detail Cover Size: Standard vs Large · Scroll-Shrink */}
+                  <div className="pt-4 border-t border-edge-subtle">
+                    <p className="text-sm font-semibold text-ink">
+                      {t('settings.bookDetailCoverSizeLabel')}
+                    </p>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      {t('settings.bookDetailCoverSizeHint')}
+                    </p>
+                    <div className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm">
+                      {[
+                        { id: 'standard' as const, label: t('settings.bookDetailCoverStandard') },
+                        { id: 'large' as const, label: t('settings.bookDetailCoverLarge') },
+                      ].map((item) => {
+                        const active = (state.settings.bookDetailCoverMode || 'large') === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-book-detail-cover-mode={item.id}
+                            onClick={() => handleBookDetailCoverModeChange(item.id)}
                             aria-pressed={active}
                             className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                               active
@@ -4822,6 +4958,96 @@ export const SettingsView: React.FC = () => {
                   />
                 </div>
 
+                {/* Home Hub Age Filtering & Click Behavior */}
+                <div className="pt-3 border-t border-edge-subtle space-y-3">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">
+                      Author, Illustrator &amp; Character Circles
+                    </p>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Control how circular discovery hubs filter against the catalog and open in Library.
+                    </p>
+                  </div>
+
+                  <div
+                    data-setting="filter-home-hubs-by-age"
+                    className="flex items-start justify-between gap-3 rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p
+                        id="label-filter-hubs-by-age"
+                        className="text-xs font-semibold text-ink"
+                      >
+                        Only show hubs with 2+ books for {activeProfile?.name || 'reader'}’s age
+                      </p>
+                      <p className="text-[11px] text-ink-secondary mt-0.5">
+                        When off, every character, author, illustrator &amp; series with 2+ catalog or library books appears on Home.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={Boolean(discoverySettings.filterHomeHubsByAge)}
+                      onChange={() => {
+                        void updateDiscoverySettings({
+                          filterHomeHubsByAge: !discoverySettings.filterHomeHubsByAge,
+                        });
+                      }}
+                      ariaLabelledBy="label-filter-hubs-by-age"
+                      onLabel={t('common.on')}
+                      offLabel={t('common.off')}
+                    />
+                  </div>
+
+                  <div
+                    data-setting="home-hub-click-scope"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-ink">
+                        When tapping a Home circle
+                      </p>
+                      <p className="text-[11px] text-ink-secondary mt-0.5">
+                        Choose whether Library opens all matching books or starts filtered to the active reader’s age.
+                      </p>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Home hub click scope"
+                      className="inline-flex rounded-lg border border-edge bg-surface p-0.5 shrink-0"
+                    >
+                      <button
+                        type="button"
+                        data-hub-click-scope="all-books"
+                        aria-pressed={(discoverySettings.homeHubClickScope || 'all-books') === 'all-books'}
+                        onClick={() => {
+                          void updateDiscoverySettings({ homeHubClickScope: 'all-books' });
+                        }}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                          (discoverySettings.homeHubClickScope || 'all-books') === 'all-books'
+                            ? 'bg-primary text-primary-fg shadow-2xs'
+                            : 'text-ink-secondary hover:text-ink'
+                        }`}
+                      >
+                        Show all books
+                      </button>
+                      <button
+                        type="button"
+                        data-hub-click-scope="target-age-only"
+                        aria-pressed={discoverySettings.homeHubClickScope === 'target-age-only'}
+                        onClick={() => {
+                          void updateDiscoverySettings({ homeHubClickScope: 'target-age-only' });
+                        }}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                          discoverySettings.homeHubClickScope === 'target-age-only'
+                            ? 'bg-primary text-primary-fg shadow-2xs'
+                            : 'text-ink-secondary hover:text-ink'
+                        }`}
+                      >
+                        Target age only
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Pin / Hide Key Home Recommendation Shelves */}
                 <div className="pt-3 border-t border-edge-subtle space-y-2.5">
                   <div>
@@ -4833,38 +5059,7 @@ export const SettingsView: React.FC = () => {
                     </p>
                   </div>
                   <div className="rounded-lg bg-surface-subtle border border-edge divide-y divide-edge-subtle">
-                    {[
-                      {
-                        key: 'mood-bedtime',
-                        label: 'Wind-Down & Bedtime (Owned)',
-                        note: 'Automatically rises in priority after 6:30 PM',
-                      },
-                      {
-                        key: 'ext-discover-bedtime',
-                        label: 'Discover Calm Bedtime Books',
-                        note: 'External bedtime picks shown at night or when pinned',
-                      },
-                      {
-                        key: 'ext-discover-award-modern',
-                        label: 'Acclaimed Modern Storybooks',
-                        note: 'Award winners & recent illustrated standouts',
-                      },
-                      {
-                        key: 'reread-favorites',
-                        label: 'Ready for a Re-Read',
-                        note: 'Loved favorites rested for 30+ days',
-                      },
-                      {
-                        key: 'dusty-gems',
-                        label: 'Dusty Gems on Your Shelf',
-                        note: 'Owned books waiting for a rotation turn',
-                      },
-                      {
-                        key: 'wishlist-spotlight',
-                        label: 'From Your Wishlist',
-                        note: 'Books saved to borrow or buy next',
-                      },
-                    ].map((shelf) => {
+                    {configurableHomeShelves.map((shelf) => {
                       const isPinned = discoverySettings.pinnedShelfKeys.includes(shelf.key);
                       const isHidden = discoverySettings.disabledShelfKeys.includes(shelf.key);
                       return (
@@ -5476,6 +5671,171 @@ export const SettingsView: React.FC = () => {
                   )}
                 </div>
               </section>
+              {/* Catalog Reconciliation & Push Sync Outbox */}
+              <section
+                aria-labelledby="sync-reconciliation-heading"
+                className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 pb-3 border-b border-edge-subtle">
+                  <div>
+                    <h2
+                      id="sync-reconciliation-heading"
+                      className="font-display text-lg font-semibold text-ink"
+                    >
+                      Server Push &amp; Reconciliation
+                    </h2>
+                    <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
+                      Queue new books, metadata field overrides, and reading signals locally, then push batches to your verification webhook or Cloudflare Worker.
+                    </p>
+                  </div>
+                  {syncStatus?.deviceId && (
+                    <span className="px-2.5 py-1 rounded-full bg-surface-subtle border border-edge text-[11px] font-mono-tabular text-ink-muted shrink-0">
+                      Device {syncStatus.deviceId.slice(0, 12)}
+                    </span>
+                  )}
+                </div>
+
+                <form onSubmit={handleSaveSyncEndpoint} className="space-y-2.5">
+                  <label
+                    htmlFor="sync-endpoint-url"
+                    className="block text-xs font-semibold text-ink"
+                  >
+                    Reconciliation Endpoint URL
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="sync-endpoint-url"
+                      type="url"
+                      inputMode="url"
+                      placeholder="https://your-worker.workers.dev/push"
+                      value={syncEndpointDraft}
+                      onChange={(e) => {
+                        setSyncEndpointDraft(e.target.value);
+                        if (syncEndpointError) setSyncEndpointError('');
+                      }}
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-lg bg-surface-subtle border border-edge text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                    <button
+                      type="submit"
+                      data-action="save-sync-endpoint"
+                      className="min-h-[44px] px-4 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Save Endpoint
+                    </button>
+                  </div>
+                  {syncEndpointError && (
+                    <p role="alert" className="text-xs font-medium text-danger">
+                      {syncEndpointError}
+                    </p>
+                  )}
+                </form>
+
+                <div className="divide-y divide-edge-subtle rounded-lg border border-edge-subtle bg-surface-subtle/50 px-3.5">
+                  <div className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-ink">
+                        Push explicit changes automatically
+                      </p>
+                      <p className="text-[11px] text-ink-secondary mt-0.5 leading-relaxed">
+                        Batches new books, metadata edits, hearts, and ratings after a brief pause.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={state.settings.syncAutoPush !== false}
+                      onChange={handleToggleSyncAutoPush}
+                      ariaLabel="Push explicit changes automatically"
+                    />
+                  </div>
+
+                  <div className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-ink">
+                        24-hour bulk catch-up sync
+                      </p>
+                      <p className="text-[11px] text-ink-secondary mt-0.5 leading-relaxed">
+                        Automatically flushes any queued events or offline edits if over 24 hours have passed.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={state.settings.sync24hCatchUp !== false}
+                      onChange={handleToggleSync24hCatchUp}
+                      ariaLabel="24-hour bulk catch-up sync"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div className="rounded-lg bg-surface-subtle border border-edge-subtle p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Pending Queue
+                    </span>
+                    <span className="mt-1 block font-mono-tabular text-base font-bold text-ink">
+                      {syncStatus ? syncStatus.pendingCount : 0}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-surface-subtle border border-edge-subtle p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Field Overrides
+                    </span>
+                    <span className="mt-1 block font-mono-tabular text-base font-bold text-ink">
+                      {syncStatus ? syncStatus.pendingOverridesCount : 0}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-surface-subtle border border-edge-subtle p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Recorded Events
+                    </span>
+                    <span className="mt-1 block font-mono-tabular text-base font-bold text-ink">
+                      {syncStatus ? syncStatus.eventsCount : 0}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-surface-subtle border border-edge-subtle p-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Last Pushed
+                    </span>
+                    <span className="mt-1 block font-mono-tabular text-xs font-semibold text-ink truncate">
+                      {syncStatus?.lastPushedAt
+                        ? new Date(syncStatus.lastPushedAt).toLocaleDateString()
+                        : 'Never'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    data-action="push-sync-queue-now"
+                    onClick={handlePushQueueNow}
+                    disabled={Boolean(syncStatus?.isSyncing)}
+                    className="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover disabled:opacity-60 text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                  >
+                    <Icon
+                      name={syncStatus?.isSyncing ? 'refresh' : 'upload'}
+                      className={syncStatus?.isSyncing ? 'w-3.5 h-3.5 animate-spin' : 'w-3.5 h-3.5'}
+                    />
+                    <span>{syncStatus?.isSyncing ? 'Pushing Queue…' : 'Push Queue Now'}</span>
+                  </button>
+
+                  {syncStatus?.lastError && (
+                    <span className="text-[11px] font-medium text-danger">
+                      Last error: {syncStatus.lastError}
+                    </span>
+                  )}
+                </div>
+
+                {syncReport && (
+                  <div
+                    role={syncReportTone === 'error' ? 'alert' : 'status'}
+                    className={`rounded-lg px-3.5 py-2.5 text-xs font-medium leading-relaxed ${
+                      syncReportTone === 'error'
+                        ? 'bg-danger/10 border border-danger/35 text-danger'
+                        : 'bg-secondary/12 border border-secondary/35 text-ink'
+                    }`}
+                  >
+                    {syncReport}
+                  </div>
+                )}
+              </section>
             </>
           );
 
@@ -5536,14 +5896,11 @@ export const SettingsView: React.FC = () => {
                 </div>
               </section>
 
-              {/* Curated Discovery Canon Studio & GitHub JSON Sync */}
-              <DiscoveryCanonStudio />
-
-              {/* Sample Data & QA User State Switching */}
+              {/* QA User State Switching */}
               <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-3.5">
                 <div>
                   <h2 className="font-display text-lg font-semibold text-ink">
-                    User State Switching &amp; Sample Data
+                    User State Switching
                   </h2>
                   <p className="text-xs text-ink-secondary mt-0.5">
                     Test brand-new clean-slate onboarding or swap back to your backed-up household snapshot.
@@ -5568,24 +5925,6 @@ export const SettingsView: React.FC = () => {
                     className="min-h-[44px] px-4 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold text-ink cursor-pointer"
                   >
                     {t('devTools.restoreSnapshotBtn')}
-                  </button>
-
-                  <button
-                    type="button"
-                    data-action="dev-add-sample-books"
-                    onClick={() => store.importSampleCollectionAdditive()}
-                    className="min-h-[44px] px-4 py-2 rounded-lg border border-edge hover:bg-surface-subtle text-xs font-semibold text-ink cursor-pointer"
-                  >
-                    {t('devTools.loadSampleAdditiveBtn')}
-                  </button>
-
-                  <button
-                    type="button"
-                    data-action="dev-load-sample-household"
-                    onClick={() => store.loadFullSampleHousehold()}
-                    className="min-h-[44px] px-4 py-2 rounded-lg border border-edge hover:bg-surface-subtle text-xs font-semibold text-ink cursor-pointer"
-                  >
-                    {t('devTools.loadSampleHouseholdBtn')}
                   </button>
                 </div>
 
@@ -6080,6 +6419,7 @@ export const SettingsView: React.FC = () => {
               iconTone="slate"
               title={t('settings.rowBackupTitle')}
               subtitle={t('settings.rowBackupSubtitle')}
+              value={syncStatus && syncStatus.pendingCount > 0 ? `${syncStatus.pendingCount} queued` : undefined}
               onClick={() => openSection('backup')}
             />
             {isDevToolsVisible && (

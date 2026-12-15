@@ -7,7 +7,8 @@ import { BookCover } from '../common/BookCover.js';
 import { FoundBookSheet } from '../modals/FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
 import { SearchResultsSkeleton } from '../common/SkeletonLoaders.js';
-import { parseUnifiedCatalogQuery } from '../../features/scan/scan-shell-view.js';
+import { parseUnifiedCatalogQuery } from '../../features/catalog/query-parser.js';
+import { catalogBookRecordToCandidate } from '../../features/catalog/catalog-loader.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 import type {
@@ -15,7 +16,11 @@ import type {
   BookFormat,
   ReadingStage,
 } from '../../types/models.js';
-import { formatBookBinding, getEffectiveProfileAge } from '../../types/models.js';
+import {
+  formatBookAgeLabel,
+  formatBookBinding,
+  getEffectiveProfileAge,
+} from '../../types/models.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 
 type ActiveSheet = 'none' | 'search' | 'manual';
@@ -24,112 +29,11 @@ interface OnboardingLibraryStepProps {
   primaryProfileId?: string;
 }
 
-interface CuratedStarterBook {
-  title: string;
-  authors: string[];
-  isbn: string;
-  publishedYear: number;
-  pageCount: number;
-  coverUrl: string;
-  dominantColor: string;
-  format: BookFormat;
-  ageMin: number;
-  ageMax: number;
-  readingStage: ReadingStage;
-  tags: string[];
-}
-
-const OLDER_READER_STARTER_BOOKS: CuratedStarterBook[] = [
-  {
-    title: "Charlotte's Web",
-    authors: ['E. B. White'],
-    isbn: '9780064400558',
-    publishedYear: 1952,
-    pageCount: 192,
-    coverUrl: 'https://covers.openlibrary.org/b/id/8461797-L.jpg',
-    dominantColor: '#B5C7A3',
-    format: 'paperback',
-    ageMin: 7,
-    ageMax: 12,
-    readingStage: 'chapter-book',
-    tags: ['animals', 'friendship', 'classic'],
-  },
-  {
-    title: 'The Wild Robot',
-    authors: ['Peter Brown'],
-    isbn: '9780316382007',
-    publishedYear: 2016,
-    pageCount: 288,
-    coverUrl: 'https://covers.openlibrary.org/b/id/7443301-L.jpg',
-    dominantColor: '#98C4B4',
-    format: 'hardcover',
-    ageMin: 8,
-    ageMax: 13,
-    readingStage: 'middle-grade',
-    tags: ['nature', 'animals', 'science', 'adventure'],
-  },
-  {
-    title: 'The Little Prince',
-    authors: ['Antoine de Saint-Exupéry'],
-    isbn: '9780156012195',
-    publishedYear: 1943,
-    pageCount: 96,
-    coverUrl: 'https://covers.openlibrary.org/b/id/10746692-L.jpg',
-    dominantColor: '#B3C6D4',
-    format: 'paperback',
-    ageMin: 8,
-    ageMax: 99,
-    readingStage: 'middle-grade',
-    tags: ['space', 'classic', 'wonder', 'art'],
-  },
-  {
-    title: 'A Wrinkle in Time',
-    authors: ['Madeleine L’Engle'],
-    isbn: '9780312367541',
-    publishedYear: 1962,
-    pageCount: 256,
-    coverUrl: 'https://covers.openlibrary.org/b/id/8709146-L.jpg',
-    dominantColor: '#A8A9CA',
-    format: 'paperback',
-    ageMin: 10,
-    ageMax: 17,
-    readingStage: 'teen-ya',
-    tags: ['space', 'science', 'adventure'],
-  },
-  {
-    title: 'The Hobbit',
-    authors: ['J. R. R. Tolkien'],
-    isbn: '9780547928227',
-    publishedYear: 1937,
-    pageCount: 300,
-    coverUrl: 'https://covers.openlibrary.org/b/id/14627509-L.jpg',
-    dominantColor: '#A2BEA7',
-    format: 'paperback',
-    ageMin: 11,
-    ageMax: 99,
-    readingStage: 'teen-ya',
-    tags: ['adventure', 'fairy-tales', 'classic'],
-  },
-  {
-    title: 'Braiding Sweetgrass',
-    authors: ['Robin Wall Kimmerer'],
-    isbn: '9781571313560',
-    publishedYear: 2013,
-    pageCount: 408,
-    coverUrl: 'https://covers.openlibrary.org/b/id/7281575-L.jpg',
-    dominantColor: '#AFC2A1',
-    format: 'paperback',
-    ageMin: 16,
-    ageMax: 99,
-    readingStage: 'adult',
-    tags: ['nature', 'science', 'history'],
-  },
-];
-
 export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   primaryProfileId,
 }) => {
-  const { state, store, catalogService, activeProfile, setInspectedBookId } = useApp();
+  const { state, catalogBooks, store, catalogService, activeProfile, setInspectedBookId } =
+    useApp();
 
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>('none');
   const [isNativeScannerOpen, setIsNativeScannerOpen] = useState(false);
@@ -224,6 +128,12 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
     setSearchError('');
 
     try {
+      const catalogHits = await store.lookupCanonicalCatalog(isbn, { limit: 1 });
+      if (catalogHits.length > 0) {
+        setFoundCandidate(catalogHits[0]);
+        return;
+      }
+
       const res = await catalogService.lookupByIsbn(isbn, {
         retainRaw: state.settings?.retainRawProviderPayloads,
         enabledProviderIds: state.settings?.enabledMetadataProviders,
@@ -261,6 +171,13 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
     setIsSearching(true);
     setSearchError('');
     setNotFoundIsbn('');
+
+    const localQuery = [parsed.query, parsed.author].filter(Boolean).join(' ').trim();
+    const localCatalogHits = await store.lookupCanonicalCatalog(localQuery, { limit: 8 });
+    if (localCatalogHits.length > 0) {
+      setSearchCandidates(localCatalogHits);
+    }
+
     try {
       const res = await catalogService.searchBooks(
         { query: parsed.query, author: parsed.author || undefined },
@@ -270,12 +187,31 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
           limit: 8,
         }
       );
-      setSearchCandidates(res.candidates);
-      if (res.candidates.length === 0) {
+
+      const seenIsbns = new Set(
+        localCatalogHits.flatMap((c) => [c.isbn13, c.isbn10]).filter((v): v is string => Boolean(v))
+      );
+      const seenTitles = new Set(
+        localCatalogHits
+          .map((c) => String(c.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+          .filter(Boolean)
+      );
+      const extraOnline = res.candidates.filter((cand: BookCandidate) => {
+        if ((cand.isbn13 && seenIsbns.has(cand.isbn13)) || (cand.isbn10 && seenIsbns.has(cand.isbn10))) {
+          return false;
+        }
+        const normT = String(cand.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return !normT || !seenTitles.has(normT);
+      });
+      const combined = [...localCatalogHits, ...extraOnline];
+      setSearchCandidates(combined);
+      if (combined.length === 0) {
         setSearchError('No matching titles found. Try fewer words or add manually.');
       }
     } catch (err) {
-      setSearchError(err instanceof Error ? err.message : String(err));
+      if (localCatalogHits.length === 0) {
+        setSearchError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setIsSearching(false);
     }
@@ -341,60 +277,62 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
     setImportingSample(true);
     try {
       const targetProfileId = primaryProfileId || activeProfile?.id || '';
-      const hasYoungReaders = readerAges.length === 0 || readerAges.some((age) => age <= 8);
-      const hasOlderReaders = readerAges.some((age) => age >= 9);
-      let addedCount = 0;
+      const records =
+        catalogBooks.length > 0 ? catalogBooks : await store.getCanonicalCatalogBooks();
 
-      if (hasYoungReaders) {
-        const res = await store.importSampleCollectionAdditive({
-          assignToProfileId: targetProfileId,
-          silent: true,
-        });
-        addedCount += res.addedBooks.length;
+      if (records.length === 0) {
+        store.notify(
+          'No catalog titles available offline right now—scan a barcode or search to add books.',
+          'info'
+        );
+        return;
       }
 
-      if (hasOlderReaders) {
-        const existingIsbns = new Set(
-          state.books.map((b) => b.isbn13).filter((isbn) => typeof isbn === 'string' && isbn.length > 0)
-        );
-        const existingTitles = new Set(state.books.map((b) => b.title.trim().toLowerCase()));
-        const maxAge = Math.max(...readerAges);
-        const minOlderAge = Math.min(...readerAges.filter((a) => a >= 9));
+      const existingIsbns = new Set(
+        state.books
+          .map((b) => b.isbn13)
+          .filter((isbn): isbn is string => typeof isbn === 'string' && isbn.length > 0)
+      );
+      const existingTitles = new Set(state.books.map((b) => b.title.trim().toLowerCase()));
 
-        const matchedOlder = OLDER_READER_STARTER_BOOKS.filter(
-          (book) => book.ageMax >= minOlderAge && book.ageMin <= maxAge + 2
-        );
-        const booksToImport = matchedOlder.length > 0 ? matchedOlder : OLDER_READER_STARTER_BOOKS.slice(0, 4);
+      let matched = records;
+      if (readerAges.length > 0) {
+        const minReaderAge = Math.min(...readerAges);
+        const maxReaderAge = Math.max(...readerAges);
+        const ageFiltered = records.filter((rec) => {
+          const recMin = typeof rec.age_min === 'number' ? rec.age_min : null;
+          const recMax = typeof rec.age_max === 'number' ? rec.age_max : null;
+          if (recMin === null && recMax === null) return true;
+          if (recMin !== null && recMin > maxReaderAge + 2) return false;
+          if (recMax !== null && recMax < minReaderAge - 1) return false;
+          return true;
+        });
+        if (ageFiltered.length > 0) matched = ageFiltered;
+      }
 
-        for (const item of booksToImport) {
-          if (existingIsbns.has(item.isbn) || existingTitles.has(item.title.toLowerCase())) {
-            continue;
-          }
-          await store.addManualBook({
-            title: item.title,
-            authors: item.authors,
-            isbn: item.isbn,
-            publishedYear: item.publishedYear,
-            pageCount: item.pageCount,
-            coverUrl: item.coverUrl,
-            dominantColor: item.dominantColor,
-            format: item.format,
-            ageMin: item.ageMin,
-            ageMax: item.ageMax,
-            readingStage: item.readingStage,
-            tags: item.tags,
-            owners: targetProfileId ? [targetProfileId, 'shared'] : ['shared'],
-            sources: [{ provider: 'seed', fetchedAt: new Date().toISOString() }],
-          });
-          addedCount += 1;
-        }
+      const available = matched.filter(
+        (rec) =>
+          (!rec.isbn_13 || !existingIsbns.has(rec.isbn_13)) &&
+          !existingTitles.has(rec.title.trim().toLowerCase())
+      );
+      const picks = available.slice(0, 6);
+      let addedCount = 0;
+
+      for (const rec of picks) {
+        const candidate = catalogBookRecordToCandidate(rec);
+        await store.addBookFromCandidate(candidate, {
+          collectionStatus: 'owned',
+          condition: 'good',
+          owners: targetProfileId ? [targetProfileId, 'shared'] : ['shared'],
+        });
+        addedCount += 1;
       }
 
       setStarterImported(true);
       store.notify(
         addedCount > 0
-          ? `Added ${addedCount} age-tailored starter books to your shelf.`
-          : 'Starter collection books are already on your shelf.',
+          ? `Added ${addedCount} catalog starter books to your shelf.`
+          : 'Starter catalog books are already on your shelf.',
         addedCount > 0 ? 'success' : 'info'
       );
     } finally {
@@ -859,9 +797,17 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                             <p className="text-xs text-ink-secondary truncate">
                               {cand.authors.join(', ')}
                             </p>
-                            <p className="text-[11px] text-ink-muted mt-0.5">
-                              Ages {cand.ageMin}–{cand.ageMax} · {formatBookBinding(cand.format)}
-                            </p>
+                            {(() => {
+                              const metaText = [
+                                formatBookAgeLabel(cand.ageMin, cand.ageMax),
+                                formatBookBinding(cand.format),
+                              ]
+                                .filter(Boolean)
+                                .join(' · ');
+                              return metaText ? (
+                                <p className="text-[11px] text-ink-muted mt-0.5">{metaText}</p>
+                              ) : null;
+                            })()}
                             {cand.sources && cand.sources.length > 0 && (
                               <div className="mt-1">
                                 <ProviderAttribution sources={cand.sources} />
