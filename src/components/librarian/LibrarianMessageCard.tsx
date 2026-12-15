@@ -136,40 +136,45 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
       <article
         key={pick.key}
         className={`${
-          compact ? 'w-[146px] sm:w-[158px]' : 'w-[164px] sm:w-[178px]'
-        } shrink-0 snap-start rounded-2xl bg-surface border border-edge p-2.5 flex flex-col justify-between gap-2 shadow-2xs`}
+          compact ? 'w-[148px] sm:w-[162px]' : 'w-[164px] sm:w-[178px]'
+        } shrink-0 snap-start rounded-2xl bg-surface border border-edge hover:border-primary/35 overflow-hidden flex flex-col justify-between shadow-2xs transition-colors`}
       >
-        <div className="space-y-2">
+        <div className="flex flex-col flex-1">
           <button
             type="button"
             onClick={handleOpen}
-            className="w-full text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-lg"
+            aria-label={`Open details for ${pick.title}`}
+            className="w-full text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <div className="w-full flex justify-center py-1 rounded-xl bg-surface-subtle/70 group-hover:bg-surface-elevated transition-colors">
+            <div className="w-full overflow-hidden border-b border-edge-subtle bg-surface-subtle">
               <BookCover
                 book={pseudo}
-                size={compact ? 'sm' : 'md'}
+                size="grid"
+                flush
                 aspectRatio={coverAspectRatio}
+                className="transition-transform duration-200 group-hover:scale-[1.02]"
               />
             </div>
-            <h4 className="mt-2 font-display text-[13px] font-semibold text-ink leading-snug line-clamp-2 group-hover:text-primary transition-colors">
-              {pick.title}
-            </h4>
-            <p className="text-[11px] text-ink-secondary truncate mt-0.5">
-              {pick.authors.join(', ')}
-            </p>
-            <p className="text-[10px] text-ink-muted truncate mt-0.5">
-              {[statusLabel, formatBookBinding(pseudo.format)].filter(Boolean).join(' · ')}
-            </p>
-            {pick.restingLabel && (
-              <p className="text-[10px] font-medium text-primary/90 truncate mt-0.5">
-                {pick.restingLabel}
+            <div className="px-2.5 sm:px-3 pt-2.5 space-y-0.5">
+              <h4 className="font-display text-[13px] font-semibold text-ink leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+                {pick.title}
+              </h4>
+              <p className="text-[11px] text-ink-secondary truncate">
+                {pick.authors.join(', ')}
               </p>
-            )}
+              <p className="text-[10px] text-ink-muted truncate">
+                {[statusLabel, formatBookBinding(pseudo.format)].filter(Boolean).join(' · ')}
+              </p>
+              {pick.restingLabel && (
+                <p className="text-[10px] font-medium text-primary/90 truncate pt-0.5">
+                  {pick.restingLabel}
+                </p>
+              )}
+            </div>
           </button>
 
           {/* Ask Bunko Why */}
-          <div className="space-y-1">
+          <div className="px-2.5 sm:px-3 pt-1.5 pb-2 space-y-1.5 mt-auto">
             <button
               type="button"
               onClick={() => toggleWhy(pick.key)}
@@ -188,8 +193,12 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
         </div>
 
         {/* Bottom Card Actions */}
-        <div className="pt-1.5 border-t border-edge-subtle flex items-center justify-between gap-1">
-          {isExternal ? (
+        <div
+          className={`px-2 py-1.5 border-t border-edge-subtle flex items-center gap-1 ${
+            isExternal ? 'justify-between' : 'justify-around'
+          }`}
+        >
+          {isExternal && (
             <button
               type="button"
               disabled={isWishlistSaved}
@@ -206,57 +215,53 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
               <Icon name={isWishlistSaved ? 'check' : 'plus'} className="w-3 h-3" />
               <span>{isWishlistSaved ? 'Wishlisted' : 'Wishlist'}</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleOpen}
-              aria-label={`Open details for ${pick.title}`}
-              className="min-h-[34px] px-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-[11px] font-medium text-ink-secondary hover:text-ink inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Icon name="bookOpen" className="w-3 h-3" />
-              <span>Open</span>
-            </button>
           )}
 
-          <div className="flex items-center gap-0.5">
-            {onChatAboutBook && (
-              <button
-                type="button"
-                title="Chat about this book"
-                aria-label={`Chat about ${pick.title}`}
-                onClick={() => onChatAboutBook(pick)}
-                className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-              >
-                <Icon name="messageCircle" className="w-3.5 h-3.5" />
-              </button>
-            )}
+          {onChatAboutBook && (
             <button
               type="button"
-              aria-label={`Like ${pick.title}`}
-              aria-pressed={pick.feedback === 'liked'}
-              onClick={() => onFeedback(pick, 'like', message.id)}
-              className={`min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                pick.feedback === 'liked'
-                  ? 'bg-primary/15 text-primary'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
-              }`}
+              title="Chat about this book"
+              aria-label={`Chat about ${pick.title}`}
+              onClick={() => onChatAboutBook(pick)}
+              className={`${
+                isExternal ? 'min-w-[34px]' : 'flex-1'
+              } min-h-[34px] rounded-lg flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer`}
             >
-              <Icon name="thumbsUp" className="w-3.5 h-3.5" />
+              <Icon name="messageCircle" className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              aria-label={`Skip ${pick.title}`}
-              aria-pressed={pick.feedback === 'disliked'}
-              onClick={() => onFeedback(pick, 'dislike', message.id)}
-              className={`min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                pick.feedback === 'disliked'
-                  ? 'bg-danger/15 text-danger'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
-              }`}
-            >
-              <Icon name="thumbsDown" className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            title={`Like ${pick.title}`}
+            aria-label={`Like ${pick.title}`}
+            aria-pressed={pick.feedback === 'liked'}
+            onClick={() => onFeedback(pick, 'like', message.id)}
+            className={`${
+              isExternal ? 'min-w-[34px]' : 'flex-1'
+            } min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              pick.feedback === 'liked'
+                ? 'bg-primary/15 text-primary'
+                : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+            }`}
+          >
+            <Icon name="thumbsUp" className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title={`Skip ${pick.title}`}
+            aria-label={`Skip ${pick.title}`}
+            aria-pressed={pick.feedback === 'disliked'}
+            onClick={() => onFeedback(pick, 'dislike', message.id)}
+            className={`${
+              isExternal ? 'min-w-[34px]' : 'flex-1'
+            } min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              pick.feedback === 'disliked'
+                ? 'bg-danger/15 text-danger'
+                : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+            }`}
+          >
+            <Icon name="thumbsDown" className="w-3.5 h-3.5" />
+          </button>
         </div>
       </article>
     );

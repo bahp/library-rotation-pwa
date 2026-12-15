@@ -407,6 +407,13 @@ function pickToFocusedBook(
   };
 }
 
+const LIBRARIAN_GEMINI_MODELS = [
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon' },
+  { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+] as const;
+
 export const LibrarianView: React.FC = () => {
   const {
     state,
@@ -453,6 +460,8 @@ export const LibrarianView: React.FC = () => {
     activeModel?: string;
   } | null>(null);
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
+  const [showSuggestionsBar, setShowSuggestionsBar] = useState(false);
+  const [isMultilineComposer, setIsMultilineComposer] = useState(false);
 
   // Inline pickers inside submenu
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
@@ -484,6 +493,33 @@ export const LibrarianView: React.FC = () => {
   const threadEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachmentMenuContainerRef = useRef<HTMLDivElement>(null);
+  const suggestionsHoverTimeoutRef = useRef<number | null>(null);
+
+  const openSuggestions = () => {
+    if (suggestionsHoverTimeoutRef.current !== null) {
+      window.clearTimeout(suggestionsHoverTimeoutRef.current);
+      suggestionsHoverTimeoutRef.current = null;
+    }
+    setShowSuggestionsBar(true);
+  };
+
+  const scheduleCloseSuggestions = () => {
+    if (suggestionsHoverTimeoutRef.current !== null) {
+      window.clearTimeout(suggestionsHoverTimeoutRef.current);
+    }
+    suggestionsHoverTimeoutRef.current = window.setTimeout(() => {
+      setShowSuggestionsBar(false);
+      suggestionsHoverTimeoutRef.current = null;
+    }, 180);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (suggestionsHoverTimeoutRef.current !== null) {
+        window.clearTimeout(suggestionsHoverTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Active conversation messages synced from store or draft
   const activeConversation = useMemo(
@@ -511,20 +547,23 @@ export const LibrarianView: React.FC = () => {
     setPickerMode('none');
     setCompareSelection([]);
     setIsAttachmentMenuOpen(false);
+    setShowSuggestionsBar(false);
   }, [profileId]);
 
-  // Close + attachment menu when clicking/tapping outside or pressing Escape
+  // Close + attachment menu and floating quick suggestions when clicking outside or pressing Escape
   useEffect(() => {
-    if (!isAttachmentMenuOpen) return;
+    if (!isAttachmentMenuOpen && !showSuggestionsBar) return;
     const handlePointerDown = (event: PointerEvent) => {
       const container = attachmentMenuContainerRef.current;
       if (container && !container.contains(event.target as Node)) {
         setIsAttachmentMenuOpen(false);
+        setShowSuggestionsBar(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsAttachmentMenuOpen(false);
+        setShowSuggestionsBar(false);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -533,18 +572,37 @@ export const LibrarianView: React.FC = () => {
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isAttachmentMenuOpen]);
+  }, [isAttachmentMenuOpen, showSuggestionsBar]);
 
-  // Auto-grow composer textarea as lines wrap up to a comfortable max height
+  // Adapt composer between inline (between + and Send) and full-width multi-line above them
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+
+    if (!inputText) {
+      setIsMultilineComposer(false);
+      setShowSuggestionsBar(false);
+      el.style.height = '40px';
+      el.style.overflowY = 'hidden';
+      return;
+    }
+
+    if (inputText.includes('\n') && !isMultilineComposer) {
+      setIsMultilineComposer(true);
+    }
+
     el.style.height = 'auto';
-    const maxHeight = 144;
-    const nextHeight = Math.min(el.scrollHeight, maxHeight);
-    el.style.height = `${Math.max(40, nextHeight)}px`;
-    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
-  }, [inputText]);
+    const scrollH = el.scrollHeight;
+    if (!isMultilineComposer && scrollH > 44) {
+      setIsMultilineComposer(true);
+    }
+
+    const maxHeight = 148;
+    const minHeight = isMultilineComposer ? 42 : 40;
+    const nextHeight = Math.min(scrollH, maxHeight);
+    el.style.height = `${Math.max(minHeight, nextHeight)}px`;
+    el.style.overflowY = scrollH > maxHeight ? 'auto' : 'hidden';
+  }, [inputText, isMultilineComposer]);
 
   useEffect(() => {
     if (mode === 'chat') {
@@ -1052,14 +1110,66 @@ export const LibrarianView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {(() => {
+            const llmProvider = state.settings?.llmProvider || 'server-gemini';
+            const rawModel = state.settings?.llmModel?.trim() || 'gemini-4-hydrogen';
+            const activeModel =
+              rawModel === 'gemini-2.5-flash' || rawModel === 'gemini-3.8-flash'
+                ? 'gemini-4-hydrogen'
+                : rawModel;
+
+            if (llmProvider === 'byok-openai') {
+              return (
+                <span
+                  title="Configured custom OpenAI-compatible model"
+                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-subtle border border-edge-subtle text-[11px] font-medium text-ink-secondary truncate max-w-[145px] mr-0.5"
+                >
+                  <Icon name="sparkles" className="w-3 h-3 text-primary shrink-0" />
+                  <span className="truncate">{activeModel}</span>
+                </span>
+              );
+            }
+
+            return (
+              <div className="relative inline-flex items-center min-w-0 mr-0.5">
+                <Icon
+                  name="sparkles"
+                  className="w-3 h-3 text-primary pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
+                />
+                <select
+                  value={activeModel}
+                  onChange={(e) => {
+                    void store.updateSettings({ llmModel: e.target.value });
+                  }}
+                  aria-label="Select AI model"
+                  title="AI model used by Bunko"
+                  className="appearance-none min-h-[34px] max-w-[126px] sm:max-w-[190px] pl-6 pr-6 py-1 rounded-full bg-surface-subtle/85 hover:bg-surface-elevated border border-edge-subtle hover:border-edge text-[11px] sm:text-xs font-medium text-ink-secondary hover:text-ink truncate transition-colors cursor-pointer focus:outline-none focus:border-primary"
+                >
+                  {LIBRARIAN_GEMINI_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                  {!LIBRARIAN_GEMINI_MODELS.some((m) => m.id === activeModel) && (
+                    <option value={activeModel}>{activeModel}</option>
+                  )}
+                </select>
+                <Icon
+                  name="chevronDown"
+                  className="w-3 h-3 text-ink-muted pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
+                />
+              </div>
+            );
+          })()}
+
           {mode === 'chat' && (
             <button
               type="button"
               onClick={handleStartNewChat}
               aria-label="New conversation"
               title="New conversation"
-              className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[40px] sm:min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
             >
               <Icon name="plus" className="w-5 h-5" />
             </button>
@@ -1069,7 +1179,7 @@ export const LibrarianView: React.FC = () => {
             onClick={() => setIsHistoryOpen(true)}
             aria-label="Conversation history"
             title="Conversation history"
-            className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[40px] sm:min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
           >
             <Icon name="clock" className="w-5 h-5" />
           </button>
@@ -1078,7 +1188,7 @@ export const LibrarianView: React.FC = () => {
             onClick={() => setIsMemoryOpen(true)}
             aria-label="Bunko memory and preferences"
             title="Bunko memory & preferences"
-            className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[40px] sm:min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
           >
             <Icon name="settings" className="w-5 h-5" />
           </button>
@@ -1519,23 +1629,40 @@ export const LibrarianView: React.FC = () => {
               </div>
             )}
 
-            {/* Single-line contextual suggestion buttons reaching side to side */}
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 px-0.5">
-              {contextualSuggestions.map((label) => (
-                <button
-                  key={label}
-                  type="button"
-                  disabled={isThinking}
-                  onClick={() => void executeTurn({ userText: label })}
-                  className="min-h-[34px] px-3.5 py-1 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-2xs"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {/* Persistent Free-Text Input with + attachment button */}
+            {/* Adaptive Composer: Inline between + and Send while 1 line, expanding above to full width when multi-line */}
             <div ref={attachmentMenuContainerRef} className="relative">
+              {/* Animated Quick Prompts Popover (only available when input is empty; zero space used when closed) */}
+              {!inputText && (
+                <div
+                  onMouseEnter={openSuggestions}
+                  onMouseLeave={scheduleCloseSuggestions}
+                  aria-hidden={!showSuggestionsBar}
+                  className={`absolute bottom-full left-0 right-0 pb-2 z-20 transition-all duration-150 origin-bottom-right ${
+                    showSuggestionsBar
+                      ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
+                      : 'opacity-0 translate-y-1.5 scale-95 pointer-events-none'
+                  }`}
+                >
+                  <div className="flex items-center justify-end gap-1.5 overflow-x-auto no-scrollbar py-1 px-0.5">
+                    {contextualSuggestions.map((label) => (
+                      <button
+                        key={label}
+                        type="button"
+                        disabled={isThinking}
+                        tabIndex={showSuggestionsBar ? 0 : -1}
+                        onClick={() => {
+                          setShowSuggestionsBar(false);
+                          void executeTurn({ userText: label });
+                        }}
+                        className="min-h-[34px] px-3 py-1 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-md"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {isAttachmentMenuOpen && (
                 <div
                   role="menu"
@@ -1598,19 +1725,29 @@ export const LibrarianView: React.FC = () => {
 
               <form
                 onSubmit={handleComposerSubmit}
-                className="flex items-end gap-2 rounded-2xl bg-surface border border-edge px-2.5 py-2 shadow-xs focus-within:border-primary transition-colors"
+                className={`rounded-2xl bg-surface border border-edge shadow-xs focus-within:border-primary transition-colors grid grid-cols-[auto_1fr_auto] items-end ${
+                  isMultilineComposer
+                    ? 'gap-x-2 px-2 pb-2 pt-1'
+                    : 'gap-x-1.5 px-2 py-1.5'
+                }`}
               >
                 <button
                   type="button"
-                  onClick={() => setIsAttachmentMenuOpen((prev) => !prev)}
+                  onClick={() => {
+                    setShowSuggestionsBar(false);
+                    setIsAttachmentMenuOpen((prev) => !prev);
+                  }}
                   aria-label="Add book or topic"
                   aria-expanded={isAttachmentMenuOpen}
                   aria-haspopup="menu"
                   title="Add book or topic"
-                  className="min-h-[40px] min-w-[40px] rounded-xl text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  className={`min-h-[40px] min-w-[40px] rounded-xl text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                    isMultilineComposer ? 'row-start-2 col-start-1' : 'row-start-1 col-start-1'
+                  }`}
                 >
                   <Icon name="plus" className="w-4 h-4" />
                 </button>
+
                 <textarea
                   ref={inputRef}
                   rows={1}
@@ -1626,16 +1763,55 @@ export const LibrarianView: React.FC = () => {
                         : 'Ask Bunko anything...'
                   }
                   aria-label="Ask Bunko anything"
-                  className="flex-1 min-w-0 min-h-[40px] max-h-[144px] py-2.5 px-1 bg-transparent text-sm leading-5 text-ink placeholder:text-ink-muted resize-none overflow-x-hidden break-words focus:outline-none"
+                  className={`min-w-0 w-full bg-transparent text-sm leading-5 text-ink placeholder:text-ink-muted resize-none overflow-x-hidden break-words focus:outline-none block ${
+                    isMultilineComposer
+                      ? 'row-start-1 col-start-1 col-span-3 min-h-[42px] max-h-[148px] px-2 pt-2 pb-1.5'
+                      : 'row-start-1 col-start-2 min-h-[40px] max-h-[148px] py-2.5 px-1'
+                  }`}
                 />
-                <button
-                  type="submit"
-                  disabled={!inputText.trim() || isThinking}
-                  aria-label="Send message to Bunko"
-                  className="min-h-[40px] min-w-[40px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-40 text-primary-fg flex items-center justify-center transition-colors cursor-pointer shrink-0"
+
+                <div
+                  className={`flex items-center gap-1 shrink-0 ${
+                    isMultilineComposer ? 'row-start-2 col-start-3 justify-self-end' : 'row-start-1 col-start-3'
+                  }`}
                 >
-                  <Icon name="send" className="w-4 h-4" />
-                </button>
+                  {!inputText && (
+                    <button
+                      type="button"
+                      onMouseEnter={openSuggestions}
+                      onMouseLeave={scheduleCloseSuggestions}
+                      onClick={() => {
+                        setIsAttachmentMenuOpen(false);
+                        setShowSuggestionsBar((prev) => !prev);
+                      }}
+                      aria-expanded={showSuggestionsBar}
+                      aria-label={showSuggestionsBar ? 'Hide quick ideas' : 'Show quick ideas'}
+                      title="Quick ideas"
+                      className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                        showSuggestionsBar
+                          ? 'bg-primary/12 text-primary'
+                          : 'text-ink-secondary hover:text-ink hover:bg-surface-subtle'
+                      }`}
+                    >
+                      <span className="relative inline-flex items-center justify-center">
+                        <Icon name="lightbulb" className="w-4 h-4 shrink-0" />
+                        <Icon
+                          name="sparkles"
+                          className="w-2.5 h-2.5 text-primary absolute -top-1 -right-1.5 pointer-events-none"
+                        />
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={!inputText.trim() || isThinking}
+                    aria-label="Send message to Bunko"
+                    className="min-h-[40px] min-w-[40px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-40 text-primary-fg flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  >
+                    <Icon name="send" className="w-4 h-4" />
+                  </button>
+                </div>
               </form>
             </div>
           </div>
