@@ -256,9 +256,15 @@ export const Sidebar: React.FC = () => {
             aria-label="Open sidebar"
             aria-expanded="false"
             title="Open sidebar"
-            className="w-10 h-10 rounded-xl hover:bg-sidebar-active flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-sidebar-accent"
+            className="group relative w-10 h-10 rounded-xl hover:bg-sidebar-active flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-sidebar-accent"
           >
-            <BrandEmblem presetId={effectiveTheme.id} size="md" />
+            <span className="flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0">
+              <BrandEmblem presetId={effectiveTheme.id} size="md" />
+            </span>
+            <Icon
+              name="panelLeftOpen"
+              className="w-5 h-5 text-sidebar-text absolute transition-opacity duration-150 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+            />
           </button>
         </div>
       ) : (
@@ -295,9 +301,16 @@ export const Sidebar: React.FC = () => {
             aria-label="Close sidebar"
             aria-expanded="true"
             title="Close sidebar"
-            className="w-8 h-8 rounded-lg text-sidebar-muted hover:text-sidebar-text hover:bg-sidebar-surface/75 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-sidebar-accent"
+            className="group relative w-8 h-8 rounded-lg text-sidebar-muted hover:text-sidebar-text hover:bg-sidebar-surface/75 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-sidebar-accent"
           >
-            <Icon name="panelLeft" className="w-4 h-4" />
+            <Icon
+              name="panelLeft"
+              className="w-4 h-4 transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0"
+            />
+            <Icon
+              name="panelLeftClose"
+              className="w-4 h-4 absolute transition-opacity duration-150 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+            />
           </button>
         </div>
       )}
