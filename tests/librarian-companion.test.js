@@ -22,8 +22,8 @@ import {
   runLibrarianTurn,
 } from '../src/features/librarian/librarian-engine.js';
 import { formatLastReadPillLabel } from '../src/features/rotations/usage-insights.js';
-import { createStorageAdapter, migrateState } from '../src/core/storage.js';
-import { createAppStore } from '../src/core/store.js';
+import { migrateState } from '../src/core/storage.js';
+import { createTestStore } from './helpers/test-fixture.js';
 
 /** @returns {any[]} */
 function makeFixtureBooks() {
@@ -177,13 +177,12 @@ describe('Bunko Personal Librarian Suite', () => {
     assert.equal(analysis.seriesList[0].seriesName, 'Forest Tales');
   });
 
-  it('buildSanitizedLibrarianContext strictly redacts PII (name, birthDate, notes, recordings, householdName)', () => {
+  it('buildSanitizedLibrarianContext strictly redacts PII (name, birthDate, bookNotes, recordings, householdName)', () => {
     const profile = makeFixtureProfile();
     const books = makeFixtureBooks().map((b, idx) =>
       idx === 0
         ? {
             ...b,
-            notes: 'Private parent note about Grandma house',
             bookNotes: [
               {
                 id: 'n1',
@@ -215,7 +214,6 @@ describe('Bunko Personal Librarian Suite', () => {
     const serialized = JSON.stringify(sanitized);
     assert.equal(serialized.includes('Momo SecretName'), false);
     assert.equal(serialized.includes('2022-05-14'), false);
-    assert.equal(serialized.includes('Private parent note about Grandma house'), false);
     assert.equal(serialized.includes('UltraSecretQuoteFromChild'), false);
     assert.equal(serialized.includes('SecretBedtimeVoiceMemo'), false);
     assert.equal(sanitized.reader.ageYears >= 3, true);
@@ -304,9 +302,7 @@ describe('Bunko Personal Librarian Suite', () => {
   });
 
   it('store integration: conversation persistence, per-profile memory isolation, pause/reset toggles, and migrateState round-trip', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const p1 = store.getState().profiles[0];
     const p2 = await store.addProfile({
@@ -588,9 +584,7 @@ describe('Bunko Personal Librarian Suite', () => {
     assert.equal(formatLastReadPillLabel(new Date(2026, 4, 17, 12, 0, 0).toISOString(), ref), 'Last read 3d ago');
     assert.equal(formatLastReadPillLabel('2025-05-13', ref), 'Last read 13 May 2025');
 
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
     const p1 = store.getState().profiles[0];
 
     const saved = await store.addBookFromCandidate(

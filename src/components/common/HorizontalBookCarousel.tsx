@@ -78,14 +78,14 @@ export const HorizontalBookCarousel: React.FC<HorizontalBookCarouselProps> = ({
       ? '-mx-4 sm:-mx-6 lg:-mx-8'
       : bleedMode === 'card'
         ? '-mx-3.5 sm:-mx-5'
-        : '';
+        : '-mx-3';
 
   const bleedScrollerClass =
     bleedMode === 'page'
       ? 'px-4 sm:px-6 lg:px-8 scroll-px-4 sm:scroll-px-6 lg:scroll-px-8'
       : bleedMode === 'card'
         ? 'px-3.5 sm:px-5 scroll-px-3.5 sm:scroll-px-5'
-        : '';
+        : 'px-3 scroll-px-3';
 
   const leftArrowPosClass =
     bleedMode === 'page' ? 'left-3' : bleedMode === 'card' ? 'left-2' : 'left-1.5';
@@ -122,7 +122,7 @@ export const HorizontalBookCarousel: React.FC<HorizontalBookCarouselProps> = ({
         role="region"
         aria-label={ariaLabel}
         onScroll={recalc}
-        className={`flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-1 ${bleedScrollerClass}`}
+        className={`flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pt-3 pb-10 -mt-3 -mb-8 ${bleedScrollerClass}`}
       >
         {children}
       </div>
@@ -130,7 +130,7 @@ export const HorizontalBookCarousel: React.FC<HorizontalBookCarouselProps> = ({
       {showPagination && dotCount > 1 && (
         <div
           aria-label="Carousel progress"
-          className="mt-2 flex items-center justify-center gap-1"
+          className="relative z-10 mt-1 flex items-center justify-center gap-1"
         >
           {Array.from({ length: dotCount }).map((_, idx) => {
             const isActive = idx === activeDot;

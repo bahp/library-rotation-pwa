@@ -238,7 +238,7 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
                     ? matchedReasons.slice(0, 2).join(' · ')
                     : inCooldown
                       ? 'Recently rotated (cooldown)'
-                      : formatBookBinding(book.format);
+                      : formatBookBinding(book.format) || 'In library';
 
                 return (
                   <div
@@ -281,7 +281,9 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
                         )}
                       </div>
                       <p className="text-xs text-ink-secondary truncate">
-                        {book.authors.join(', ')} · {formatBookBinding(book.format)}
+                        {[book.authors.join(', '), formatBookBinding(book.format)]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </p>
                       <p className="text-[11px] text-ink-muted truncate mt-0.5">{reasonLine}</p>
                     </label>

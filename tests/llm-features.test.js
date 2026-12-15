@@ -17,9 +17,8 @@ import {
   DEVELOPMENTAL_THEME_CATEGORIES,
   CONCEPT_CATEGORIES,
 } from '../src/features/llm/llm-client.js';
-import { createStorageAdapter } from '../src/core/storage.js';
-import { createAppStore } from '../src/core/store.js';
 import { createDefaultAppSettings, LLM_PROMPT_CATALOG } from '../src/config/defaults.js';
+import { createTestStore } from './helpers/test-fixture.js';
 import {
   getBookSeriesName,
   getBookTagSlugs,
@@ -111,9 +110,7 @@ describe('LLM Free / BYOK Features Suite', () => {
   });
 
   it('store integration: applies LLM categorized tags to book', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const book = store.getState().books[0];
     assert.ok(book);
@@ -145,9 +142,7 @@ describe('LLM Free / BYOK Features Suite', () => {
   });
 
   it('store integration: saves and activates an AI-curated rotation', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const activeProfileId = store.getState().activeProfileId;
     const testBookIds = store.getState().books.slice(0, 4).map((b) => b.id);
@@ -171,9 +166,7 @@ describe('LLM Free / BYOK Features Suite', () => {
   });
 
   it('store integration: 1-tap adds an AI recommended book to wishlist', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
+    const store = await createTestStore();
 
     const initialWishlistCount = store.getState().books.filter((b) => b.collectionStatus === 'wishlist').length;
 

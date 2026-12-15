@@ -209,7 +209,7 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
                       {book.title}
                     </p>
                     <p className="text-[11px] text-ink-secondary truncate mt-0.5">
-                      {primaryAuthor} · {formatBookBinding(book.format)}
+                      {[primaryAuthor, formatBookBinding(book.format)].filter(Boolean).join(' · ')}
                     </p>
                   </div>
 

@@ -9,14 +9,12 @@ import {
   PWA_BANNER_DISMISSED_STORAGE_KEY,
   createPwaInstallController,
   loadPwaBannerDismissed,
-  renderPwaInstallBanner,
   savePwaBannerDismissed,
 } from './pwa-install-banner.js';
 
 export {
   PWA_BANNER_DISMISSED_STORAGE_KEY,
   loadPwaBannerDismissed,
-  renderPwaInstallBanner,
   savePwaBannerDismissed,
 };
 

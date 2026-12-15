@@ -127,33 +127,36 @@ export const BookCard: React.FC<BookCardProps> = ({
           <p className="text-xs text-ink-secondary truncate leading-tight mt-0.5">
             {primaryAuthor}
           </p>
-          <p className="text-[11px] text-ink-muted truncate mt-1 font-medium">
-            <span>{formatReadingStage(book.readingStage)}</span>
-            {statusMeta && (
-              <>
-                <span aria-hidden="true" className="mx-1">·</span>
-                <span
-                  className={
-                    isRead
-                      ? 'text-primary font-semibold'
-                      : isStaleUnread
-                        ? 'text-accent font-semibold'
-                        : isOnShelf
-                          ? 'text-primary font-semibold'
-                          : ''
-                  }
-                >
-                  {statusMeta}
-                </span>
-              </>
-            )}
-            {ownerLabels.length > 0 && (
-              <>
-                <span aria-hidden="true" className="mx-1">·</span>
-                <span>{ownerLabels.join(', ')}</span>
-              </>
-            )}
-          </p>
+          {(() => {
+            const stageLabel = formatReadingStage(book.readingStage);
+            const ownersText = ownerLabels.join(', ');
+            const statusClass = isRead
+              ? 'text-primary font-semibold'
+              : isStaleUnread
+                ? 'text-accent font-semibold'
+                : isOnShelf
+                  ? 'text-primary font-semibold'
+                  : '';
+            const items: Array<{ text: string; className?: string }> = [];
+            if (stageLabel) items.push({ text: stageLabel });
+            if (statusMeta) items.push({ text: statusMeta, className: statusClass });
+            if (ownersText) items.push({ text: ownersText });
+            if (items.length === 0) return null;
+            return (
+              <p className="text-[11px] text-ink-muted truncate mt-1 font-medium">
+                {items.map((item, idx) => (
+                  <React.Fragment key={`${item.text}-${idx}`}>
+                    {idx > 0 && (
+                      <span aria-hidden="true" className="mx-1">
+                        ·
+                      </span>
+                    )}
+                    <span className={item.className}>{item.text}</span>
+                  </React.Fragment>
+                ))}
+              </p>
+            );
+          })()}
         </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -358,39 +361,38 @@ export const BookCard: React.FC<BookCardProps> = ({
             </p>
           )}
 
-          <p className="text-[11px] text-ink-muted truncate font-medium pt-0.5">
-            {fieldSet.has('year') && yearLabel && (
-              <>
-                <span>{yearLabel}</span>
-                <span aria-hidden="true" className="mx-1">·</span>
-              </>
-            )}
-            {fieldSet.has('pages') && pagesLabel && (
-              <>
-                <span>{pagesLabel}</span>
-                <span aria-hidden="true" className="mx-1">·</span>
-              </>
-            )}
-            <span>{formatReadingStage(book.readingStage)}</span>
-            {statusMeta && fieldSet.has('usage') && (
-              <>
-                <span aria-hidden="true" className="mx-1">·</span>
-                <span
-                  className={
-                    isRead
-                      ? 'text-primary font-semibold'
-                      : isStaleUnread
-                        ? 'text-accent font-semibold'
-                        : isOnShelf
-                          ? 'text-primary font-semibold'
-                          : ''
-                  }
-                >
-                  {statusMeta}
-                </span>
-              </>
-            )}
-          </p>
+          {(() => {
+            const stageLabel = formatReadingStage(book.readingStage);
+            const statusClass = isRead
+              ? 'text-primary font-semibold'
+              : isStaleUnread
+                ? 'text-accent font-semibold'
+                : isOnShelf
+                  ? 'text-primary font-semibold'
+                  : '';
+            const items: Array<{ text: string; className?: string }> = [];
+            if (fieldSet.has('year') && yearLabel) items.push({ text: yearLabel });
+            if (fieldSet.has('pages') && pagesLabel) items.push({ text: pagesLabel });
+            if (stageLabel) items.push({ text: stageLabel });
+            if (statusMeta && fieldSet.has('usage')) {
+              items.push({ text: statusMeta, className: statusClass });
+            }
+            if (items.length === 0) return null;
+            return (
+              <p className="text-[11px] text-ink-muted truncate font-medium pt-0.5">
+                {items.map((item, idx) => (
+                  <React.Fragment key={`${item.text}-${idx}`}>
+                    {idx > 0 && (
+                      <span aria-hidden="true" className="mx-1">
+                        ·
+                      </span>
+                    )}
+                    <span className={item.className}>{item.text}</span>
+                  </React.Fragment>
+                ))}
+              </p>
+            );
+          })()}
         </div>
       )}
     </div>

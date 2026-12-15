@@ -182,7 +182,6 @@ export function recomputeBookFromPayloads(book, payloadArchive, taggingRules, op
       tags: seededTags,
       synopsis: nextSynopsis,
       subjects: normalizedSubjects,
-      notes: book.notes,
       edition: book.edition,
       language: book.language,
       bookNotes: book.bookNotes,
@@ -220,8 +219,10 @@ export function recomputeBookFromPayloads(book, payloadArchive, taggingRules, op
     ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
     ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
     ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
-    readingStage: ruleResult.readingStage,
-    readingLevelHint: ruleResult.readingLevelHint || book.readingLevelHint,
+    ...(ruleResult.readingStage ? { readingStage: ruleResult.readingStage } : {}),
+    ...(ruleResult.readingLevelHint || book.readingLevelHint
+      ? { readingLevelHint: ruleResult.readingLevelHint || book.readingLevelHint }
+      : {}),
   };
 
   return {

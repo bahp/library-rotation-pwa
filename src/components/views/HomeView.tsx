@@ -28,22 +28,38 @@ import {
   planHomeDiscoveryShelves,
 } from '../../features/tagging/recommendations.js';
 import {
-  getImmediateCanonShelfFallback,
   isBookDiscardedForProfile,
   matchCandidateInLibrary,
+  rankCatalogRecordsForShelf,
   rankStoredSuggestionsForShelf,
 } from '../../features/tagging/discovery-engine.js';
-import { getAllRotationPresets } from '../../features/rotations/rotation-presets.js';
+import {
+  getAllRotationPresets
+} from '../../features/rotations/rotation-presets.js';
 import { computeRotationSchedule } from '../../features/rotations/rotation-schedule.js';
 import { formatLastReadPillLabel } from '../../features/rotations/usage-insights.js';
 import { resolveBookCardDisplayConfig } from '../../config/index.js';
+import {
+  buildCatalogEntityHubs,
+  evaluateClientConfigShelves,
+} from '../../features/catalog/book-entity-index.js';
+import {
+  EntityHubCarousel,
+  EntityHubDirectoryModal,
+} from '../home/EntityHubCarousel.js';
 import {
   formatCollectionStatus,
   getBookSeriesName,
   getBookTagSlugs,
   normalizeCollectionStatus,
 } from '../../types/models.js';
-import type { Book, BookCardSize, RotationShelf } from '../../types/models.js';
+import type {
+  Book,
+  BookCardSize,
+  HomeEntityHubItem,
+  HomeEntityHubKind,
+  RotationShelf,
+} from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 
 function useIsDesktop(): boolean {
@@ -118,12 +134,39 @@ type DiscoveryShelfDescriptor =
       size: BookCardSize;
       contextReason?: string;
       isPinned?: boolean;
+    }
+  | {
+      key: string;
+      kind: 'entity-hub';
+      hubKind: HomeEntityHubKind;
+      title: string;
+      subtitle?: string;
+      items: HomeEntityHubItem[];
+      isPinned?: boolean;
+    }
+    | {
+      key: string;
+      kind: 'config-shelf';
+      title: string;
+      subtitle?: string;
+      badgeText?: string;
+      size: BookCardSize;
+      hubLink?: HomeEntityHubItem;
+      items: Array<{ book: Book; matchReasons: string[] }>;
+      targetRotation?: RotationShelf | null;
+      anchorBook?: Book;
+      actionType?: 'manage-rotation' | 'ai-picks';
+      showQuickAdd?: boolean;
+      ranked?: boolean;
+      contextReason?: string;
     };
 
 export const HomeView: React.FC = () => {
   const {
     state,
     store,
+    catalogBooks,
+    clientConfig,
     catalogService,
     activeProfile,
     activeRotation,
@@ -144,6 +187,12 @@ export const HomeView: React.FC = () => {
   const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
   const [visibleShelfCount, setVisibleShelfCount] = useState(5);
   const [externalFeeds, setExternalFeeds] = useState<Record<string, ExternalFeedState>>({});
+  const [directoryModal, setDirectoryModal] = useState<{
+    isOpen: boolean;
+    hubKind: HomeEntityHubKind | null;
+    title: string;
+    items: HomeEntityHubItem[];
+  }>({ isOpen: false, hubKind: null, title: '', items: [] });
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const sessionRefreshDecisionRef = useRef<{
     key: string;
@@ -327,6 +376,7 @@ export const HomeView: React.FC = () => {
 
   const discoverySettingsKey = JSON.stringify({
     profileId: activeProfile?.id || '',
+    hasCatalog: catalogBooks.length > 0,
     pool: state.settings?.discoverySettings?.candidatePoolSize ?? 60,
     engine: state.settings?.discoverySettings?.embeddingEngine || 'gemini-with-fallback',
     flash: state.settings?.discoverySettings?.useFlashQueryExpansion !== false,
@@ -338,6 +388,42 @@ export const HomeView: React.FC = () => {
     setExternalFeeds({});
     sessionRefreshDecisionRef.current = null;
   }, [discoverySettingsKey]);
+
+  const filterHomeHubsByAge = Boolean(state.settings?.discoverySettings?.filterHomeHubsByAge);
+  const homeHubClickScope = state.settings?.discoverySettings?.homeHubClickScope || 'all-books';
+
+  const { poolEntries, hubs } = useMemo(() => {
+    return buildCatalogEntityHubs({
+      userBooks: state.books,
+      catalogBooks,
+      clientConfig,
+      profile: activeProfile,
+      filterByAge: filterHomeHubsByAge,
+      minBooks: 2,
+    });
+  }, [state.books, catalogBooks, clientConfig, activeProfile, filterHomeHubsByAge]);
+
+  const configShelves = useMemo(() => {
+    return evaluateClientConfigShelves({
+      poolEntries,
+      hubs,
+      clientConfig,
+      profile: activeProfile,
+      discoverySettings: state.settings?.discoverySettings,
+    });
+  }, [poolEntries, hubs, clientConfig, activeProfile, state.settings?.discoverySettings]);
+
+  const handleSelectEntityHub = (item: HomeEntityHubItem) => {
+    const query: Record<string, string> = {
+      hubKind: item.kind,
+      hubId: item.id,
+      hubName: item.name,
+    };
+    if (homeHubClickScope === 'target-age-only' && activeProfile) {
+      query.hubAgeOnly = '1';
+    }
+    navigate('library', query);
+  };
 
   const discoveryShelves = useMemo<DiscoveryShelfDescriptor[]>(() => {
     return planHomeDiscoveryShelves({
@@ -357,6 +443,8 @@ export const HomeView: React.FC = () => {
       languageShelf,
       seasonalShelf,
       wishlistSpotlight,
+      hubs,
+      configShelves,
       discoverySettings: state.settings?.discoverySettings,
     }) as DiscoveryShelfDescriptor[];
   }, [
@@ -374,6 +462,8 @@ export const HomeView: React.FC = () => {
     languageShelf,
     seasonalShelf,
     wishlistSpotlight,
+    hubs,
+    configShelves,
   ]);
 
   // Progressive scroll-based shelf reveal via IntersectionObserver
@@ -446,40 +536,34 @@ export const HomeView: React.FC = () => {
       });
 
       if (sessionDecision.withinCooldown || storedRanked.totalAvailable >= 6) {
-        const canonFallback =
-          storedRanked.items.length < 6
-            ? getImmediateCanonShelfFallback({
-                settings: state.settings,
+        const seedBookObj = shelf.anchorBookId ? bookMap.get(shelf.anchorBookId) || null : null;
+        const catalogFallback =
+          catalogBooks.length > 0 && storedRanked.items.length < 10
+            ? rankCatalogRecordsForShelf({
+                catalogRecords: catalogBooks,
                 books: state.books,
                 profile: activeProfile,
                 intent: shelf.intent,
                 topic: shelf.topic || '',
-                seedBook: shelf.anchorBookId ? bookMap.get(shelf.anchorBookId) || null : null,
+                seedBook: seedBookObj,
                 seriesName: shelf.seriesName || '',
                 author: shelf.author || '',
                 language: shelf.language || '',
-                limit: 8,
+                recencyPreference: state.settings?.discoverySettings?.recencyPreference || 'modern',
+                limit: 10,
               })
             : [];
-        const seenLocalKeys = new Set(
-          storedRanked.items.flatMap((it) =>
-            [
-              it.candidate.isbn13 ? `isbn:${it.candidate.isbn13}` : '',
-              `ta:${it.candidate.title.toLowerCase()}`,
-            ].filter(Boolean)
-          )
-        );
-        const mergedLocalItems = [
-          ...canonFallback.filter((it) => {
-            const k1 = it.candidate.isbn13 ? `isbn:${it.candidate.isbn13}` : '';
-            const k2 = `ta:${it.candidate.title.toLowerCase()}`;
-            if ((k1 && seenLocalKeys.has(k1)) || seenLocalKeys.has(k2)) return false;
-            if (k1) seenLocalKeys.add(k1);
-            seenLocalKeys.add(k2);
-            return true;
-          }),
-          ...storedRanked.items,
-        ].slice(0, 12);
+        const seenLocalKeys = new Set<string>();
+        const mergedLocalItems: ExternalDiscoveryItem[] = [];
+        for (const it of [...storedRanked.items, ...catalogFallback]) {
+          const k1 = it.candidate.isbn13 ? `isbn:${it.candidate.isbn13}` : '';
+          const k2 = `ta:${it.candidate.title.toLowerCase()}`;
+          if ((k1 && seenLocalKeys.has(k1)) || seenLocalKeys.has(k2)) continue;
+          if (k1) seenLocalKeys.add(k1);
+          seenLocalKeys.add(k2);
+          mergedLocalItems.push(it);
+          if (mergedLocalItems.length >= 12) break;
+        }
 
         setExternalFeeds((prev) => {
           if (prev[shelf.key]?.loading || prev[shelf.key]?.loaded) return prev;
@@ -491,7 +575,7 @@ export const HomeView: React.FC = () => {
               loaded: true,
               page: 0,
               hasMore: true,
-              engineUsed: canonFallback.length > 0 ? 'curated-canon' : 'local-stored',
+              engineUsed: catalogFallback.length > 0 ? 'canonical-catalog' : 'local-stored',
               items: mergedLocalItems,
             },
           };
@@ -549,6 +633,21 @@ export const HomeView: React.FC = () => {
           }));
         })
         .catch(() => {
+          const fallbackCatalog =
+            catalogBooks.length > 0
+              ? rankCatalogRecordsForShelf({
+                  catalogRecords: catalogBooks,
+                  books: state.books,
+                  profile: activeProfile,
+                  intent: shelf.intent,
+                  topic: shelf.topic || '',
+                  seedBook: shelf.anchorBookId ? bookMap.get(shelf.anchorBookId) || null : null,
+                  seriesName: shelf.seriesName || '',
+                  author: shelf.author || '',
+                  language: shelf.language || '',
+                  limit: 10,
+                })
+              : [];
           setExternalFeeds((prev) => ({
             ...prev,
             [shelf.key]: {
@@ -557,7 +656,12 @@ export const HomeView: React.FC = () => {
               loaded: true,
               page: 1,
               hasMore: false,
-              items: storedRanked.items.length > 0 ? storedRanked.items : prev[shelf.key]?.items || [],
+              items:
+                storedRanked.items.length > 0
+                  ? storedRanked.items
+                  : fallbackCatalog.length > 0
+                    ? fallbackCatalog
+                    : prev[shelf.key]?.items || [],
             },
           }));
         });
@@ -572,12 +676,14 @@ export const HomeView: React.FC = () => {
     activeProfile,
     bookMap,
     state.books,
+    catalogBooks,
     state.settings?.discoverySettings?.recencyPreference,
     state.settings?.discoverySettings?.refreshIntervalHours,
     state.discoveryQueryStateByProfile,
   ]);
 
   const handleQueryMoreForShelf = async (shelf: DiscoveryShelfDescriptor) => {
+    if (shelf.kind === 'entity-hub' || shelf.kind === 'config-shelf') return;
     const current = externalFeeds[shelf.key];
     if (current?.loading || current?.loadingMore) return;
     const nextPage = current?.loaded ? current.page + 1 : 1;
@@ -986,7 +1092,9 @@ export const HomeView: React.FC = () => {
         ? 'On Wishlist'
         : colStatus === 'library'
           ? 'On Loan'
-          : 'Owned';
+          : colStatus === 'interested'
+            ? 'In Catalog'
+            : 'Owned';
     const recMetaLine =
       reason && !reason.toLowerCase().includes(ownershipPrefix.toLowerCase())
         ? `${ownershipPrefix} · ${reason}`
@@ -1104,7 +1212,7 @@ export const HomeView: React.FC = () => {
   };
 
   const renderQueryMoreBooksTile = (
-    shelf: DiscoveryShelfDescriptor,
+    shelf: Extract<DiscoveryShelfDescriptor, { kind: 'owned-rec' | 'external-discovery' }>,
     isLoadingMore: boolean,
     hasLoadedBefore: boolean
   ) => {
@@ -1117,10 +1225,11 @@ export const HomeView: React.FC = () => {
     const isCoverOnly = suggestedCardConfig.infoPlacement === 'cover-only';
     const isOverlay = suggestedCardConfig.infoPlacement === 'overlay';
     const isBorderless = suggestedCardConfig.cardFrame === 'borderless' || isCoverOnly;
+    const isFullBleed = !isCoverOnly && !isOverlay && suggestedCardConfig.cardFrame === 'full-bleed';
     const coverAspectClass =
       suggestedCardConfig.aspectRatio === 'portrait' ? 'aspect-[3/4]' : 'aspect-square';
     const cardPaddingClass =
-      !isBorderless && !isOverlay
+      !isBorderless && !isOverlay && !isFullBleed
         ? sizeTier === 'compact'
           ? 'p-1.5 sm:p-2'
           : sizeTier === 'large'
@@ -1135,7 +1244,9 @@ export const HomeView: React.FC = () => {
           : 'group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden bg-surface-subtle border border-edge hover:border-secondary lr-card transition-all lr-book-slide-card'
         : isBorderless
           ? 'group isolate flex flex-col justify-between min-w-0 transition-transform lr-book-slide-card'
-          : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border border-edge hover:border-secondary ${cardPaddingClass} lr-card transition-all lr-book-slide-card`;
+          : isFullBleed
+            ? 'group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border border-edge hover:border-secondary p-0 lr-card transition-all lr-book-slide-card'
+            : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border border-edge hover:border-secondary ${cardPaddingClass} lr-card transition-all lr-book-slide-card`;
     const ctaTitle = isLoadingMore
       ? 'Querying...'
       : hasLoadedBefore || shelf.kind === 'external-discovery'
@@ -1146,7 +1257,7 @@ export const HomeView: React.FC = () => {
       <article
         key={`${shelf.key}-query-more`}
         data-book-card={`${shelf.key}-query-more`}
-        data-card-frame={isBorderless ? 'borderless' : 'framed'}
+        data-card-frame={isBorderless ? 'borderless' : isFullBleed ? 'full-bleed' : 'framed'}
         style={
           {
             '--lr-card-min-sm': `${widthTokens.sm}px`,
@@ -1162,7 +1273,11 @@ export const HomeView: React.FC = () => {
           disabled={isLoadingMore}
           onClick={() => void handleQueryMoreForShelf(shelf)}
           aria-label={`Query more books for ${shelf.title}`}
-          className={`relative block w-full ${coverAspectClass} rounded-[var(--radius-cover)] border border-dashed border-edge hover:border-primary/65 bg-surface-subtle/75 hover:bg-surface-elevated p-2.5 flex flex-col items-center justify-center text-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer`}
+          className={`relative block w-full ${coverAspectClass} ${
+            isFullBleed
+              ? 'rounded-none border-0 border-b border-dashed border-edge'
+              : 'rounded-[var(--radius-cover)] border border-dashed border-edge'
+          } hover:border-primary/65 bg-surface-subtle/75 hover:bg-surface-elevated p-2.5 flex flex-col items-center justify-center text-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer`}
         >
           <span className="w-9 h-9 rounded-full bg-surface border border-edge text-primary flex items-center justify-center shadow-2xs">
             <Icon
@@ -1185,9 +1300,17 @@ export const HomeView: React.FC = () => {
             type="button"
             disabled={isLoadingMore}
             onClick={() => void handleQueryMoreForShelf(shelf)}
-            className={`mt-1.5 ${
-              isBorderless ? 'px-0 pb-0' : 'px-0.5 pb-0.5'
-            } text-left min-w-0 flex-1 flex flex-col justify-between rounded cursor-pointer disabled:opacity-60`}
+            className={`${
+              isFullBleed
+                ? sizeTier === 'compact'
+                  ? 'px-2 pt-1.5 pb-2'
+                  : sizeTier === 'large'
+                    ? 'px-3 pt-2.5 pb-3'
+                    : 'px-2.5 pt-2 pb-2.5'
+                : `mt-1.5 ${isBorderless ? 'px-0 pb-0' : 'px-0.5 pb-0.5'}`
+            } text-left min-w-0 flex-1 flex flex-col justify-between ${
+              isFullBleed ? 'rounded-none' : 'rounded'
+            } cursor-pointer disabled:opacity-60`}
           >
             <div className="min-w-0 w-full">
               <p className="font-sans text-[11px] sm:text-xs font-semibold text-ink leading-tight line-clamp-2 group-hover:text-primary transition-colors">
@@ -1498,6 +1621,24 @@ export const HomeView: React.FC = () => {
 
       {/* Discovery & Contextual Recommendation Rows */}
       {visibleShelves.map((shelf) => {
+        if (shelf.kind === 'entity-hub') {
+          return (
+            <EntityHubCarousel
+              key={shelf.key}
+              shelfKey={shelf.key}
+              hubKind={shelf.hubKind}
+              title={shelf.title}
+              subtitle={shelf.subtitle}
+              items={shelf.items}
+              filterByAge={filterHomeHubsByAge && Boolean(activeProfile)}
+              onSelectEntity={handleSelectEntityHub}
+              onOpenDirectory={(hubKind, title, items) =>
+                setDirectoryModal({ isOpen: true, hubKind, title, items })
+              }
+            />
+          );
+        }
+
         if (shelf.kind === 'external-discovery') {
           const feedState = externalFeeds[shelf.key];
           const isLoading = !feedState || (feedState.loading && !feedState.loaded);
@@ -1646,10 +1787,25 @@ export const HomeView: React.FC = () => {
                   <span>AI Picks</span>
                 </button>
               )}
+
+              {shelf.kind === 'config-shelf' && shelf.hubLink && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectEntityHub(shelf.hubLink!)}
+                  className="min-h-[36px] pl-2 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Explore all</span>
+                  <Icon name="chevronRight" className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <BookCoverSlide
-              itemCount={shelf.items.length + extraDiscoveryItems.length + 1}
+              itemCount={
+                shelf.items.length +
+                extraDiscoveryItems.length +
+                (shelf.kind === 'config-shelf' ? 0 : 1)
+              }
               ariaLabel={shelf.title}
               showPagination={false}
               fullBleed
@@ -1668,11 +1824,12 @@ export const HomeView: React.FC = () => {
               {extraDiscoveryItems.map((entry) =>
                 renderExternalDiscoveryCard(entry, `${shelf.key}-ext`, shelf.size)
               )}
-              {renderQueryMoreBooksTile(
-                shelf,
-                Boolean(ownedFeedState?.loading || ownedFeedState?.loadingMore),
-                Boolean(ownedFeedState?.loaded)
-              )}
+              {shelf.kind !== 'config-shelf' &&
+                renderQueryMoreBooksTile(
+                  shelf,
+                  Boolean(ownedFeedState?.loading || ownedFeedState?.loadingMore),
+                  Boolean(ownedFeedState?.loaded)
+                )}
             </BookCoverSlide>
           </section>
         );
@@ -1961,6 +2118,19 @@ export const HomeView: React.FC = () => {
           });
         }}
         onClose={() => setFoundCandidate(null)}
+      />
+
+      {/* Searchable Full Directory Modal for Characters / Authors / Illustrators / Series */}
+      <EntityHubDirectoryModal
+        isOpen={directoryModal.isOpen}
+        hubKind={directoryModal.hubKind}
+        title={directoryModal.title}
+        items={directoryModal.items}
+        filterByAge={filterHomeHubsByAge && Boolean(activeProfile)}
+        onSelectEntity={handleSelectEntityHub}
+        onClose={() =>
+          setDirectoryModal({ isOpen: false, hubKind: null, title: '', items: [] })
+        }
       />
 
       {/* Manual Replace / Add Picker Modal for Home Rotation Slide-Up Sheet */}

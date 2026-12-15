@@ -36,9 +36,9 @@ import {
   splitDescriptionParagraphs,
 } from '../../features/catalog/normalizer.js';
 import {
-  canonEntryToBook,
-  getEffectiveCanonEntries,
-} from '../../features/catalog/canon-engine.js';
+  catalogBookRecordToBook,
+  catalogBookRecordToCandidate,
+} from '../../features/catalog/catalog-loader.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import {
   computeBookUsageSummary,
@@ -48,7 +48,6 @@ import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engi
 import { getSeriesAndSimilarBooksForBook } from '../../features/tagging/recommendations.js';
 import {
   computeOwnerInitials,
-  deriveSummaryPitch,
   formatBookAgeLabel,
   formatBookBinding,
   formatBookCondition,
@@ -71,10 +70,12 @@ import {
   resolveBookTagSource,
 } from '../../types/models.js';
 import { AVATAR_TONES, DARK_THEME_PRESET_IDS } from '../../config/index.js';
+import { resolveCanonicalBookKey } from '../../core/db/schema.js';
 import type {
   BookAudioRecording,
   BookCondition,
   BookNote,
+  BookOverrideRecord,
   BookPayloadArchive,
   BookReadingStatus,
   BookTag,
@@ -125,25 +126,24 @@ const TAG_SOURCE_META: Record<
   curated: {
     icon: 'bookmark',
     label: 'Curated',
-    badgeTitle: 'Curated in Discovery Canon',
+    badgeTitle: 'Curated catalog tag',
     badgeClass: 'text-primary border-primary/35 bg-primary/10',
   },
 };
 
 interface BookInspectorModalProps {
   bookId: string | null;
-  canonEntryId?: string | null;
   onClose: () => void;
   onOpenCoverStudio?: () => void;
 }
 
 export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   bookId,
-  canonEntryId = null,
   onClose,
 }) => {
   const {
     state,
+    catalogBooks,
     store,
     catalogService,
     activeProfile,
@@ -157,39 +157,35 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     () => (bookId ? state.books.find((b) => b.id === bookId) : undefined),
     [state.books, bookId]
   );
-  const canonEntry = useMemo(() => {
-    if (!canonEntryId) return null;
-    return getEffectiveCanonEntries(state.settings).find((e) => e.id === canonEntryId) || null;
-  }, [canonEntryId, state.settings]);
-  const isCanonInspection = Boolean(!libraryBook && canonEntry);
-  const book = useMemo(() => {
-    if (libraryBook) return libraryBook;
-    if (canonEntry) {
-      return canonEntryToBook(canonEntry, {
-        collectionStatus: 'interested',
-        includeCuratedTag: false,
-      });
-    }
-    return undefined;
-  }, [libraryBook, canonEntry]);
-
-  const showCanonQuickAction = Boolean(
-    !isCanonInspection && (state.settings.devModeUnlocked || (import.meta as any).env?.DEV)
-  );
-  const matchedCanonEntry = useMemo(() => {
-    if (!showCanonQuickAction || !book) return null;
-    const entries = getEffectiveCanonEntries(state.settings);
-    const titleLower = book.title.trim().toLowerCase();
+  const matchedCatalogRecord = useMemo(() => {
+    if (libraryBook || !bookId) return null;
+    const cleanKey = bookId.replace(/^cat_/, '');
     return (
-      entries.find(
-        (e) =>
-          (book.isbn13 && e.isbn13 === book.isbn13) ||
-          e.title.trim().toLowerCase() === titleLower
+      catalogBooks.find(
+        (r) =>
+          r.id === bookId ||
+          r.book_key === bookId ||
+          r.book_key === cleanKey ||
+          r.canonical_id === bookId ||
+          r.canonical_id === cleanKey
       ) || null
     );
-  }, [showCanonQuickAction, state.settings, book]);
+  }, [libraryBook, bookId, catalogBooks]);
+  const isCatalogPreview = Boolean(!libraryBook && matchedCatalogRecord);
+  const isNonLibraryInspection = isCatalogPreview;
+  const book = useMemo(() => {
+    if (libraryBook) return libraryBook;
+    if (matchedCatalogRecord) {
+      return catalogBookRecordToBook(matchedCatalogRecord);
+    }
+    return undefined;
+  }, [libraryBook, matchedCatalogRecord]);
 
   const detailStyle = state.settings?.bookDetailStyle || 'editorial';
+  const useLargeDetailCover = (state.settings?.bookDetailCoverMode || 'large') === 'large';
+
+  const editorialScrollRef = useRef<HTMLDivElement | null>(null);
+  const editorialScrollRafRef = useRef<number | null>(null);
 
   const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
 
@@ -257,7 +253,39 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setIsGiftSheetOpen(false);
     setIsGenresSheetOpen(false);
     setIsRotationsSheetOpen(false);
-  }, [bookId, canonEntryId]);
+    if (editorialScrollRef.current) {
+      editorialScrollRef.current.scrollTop = 0;
+      editorialScrollRef.current.style.setProperty('--hero-cover-scroll', '0');
+    }
+  }, [bookId]);
+
+  useEffect(() => {
+    if (!useLargeDetailCover && editorialScrollRef.current) {
+      editorialScrollRef.current.style.setProperty('--hero-cover-scroll', '0');
+    }
+  }, [useLargeDetailCover]);
+
+  useEffect(() => {
+    return () => {
+      if (editorialScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(editorialScrollRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleEditorialScroll = () => {
+    if (!useLargeDetailCover) return;
+    const el = editorialScrollRef.current;
+    if (!el || editorialScrollRafRef.current !== null) return;
+    editorialScrollRafRef.current = window.requestAnimationFrame(() => {
+      editorialScrollRafRef.current = null;
+      const target = editorialScrollRef.current;
+      if (!target) return;
+      const raw = Math.min(1, Math.max(0, target.scrollTop / 200));
+      const eased = 1 - Math.pow(1 - raw, 1.4);
+      target.style.setProperty('--hero-cover-scroll', eased.toFixed(4));
+    });
+  };
 
   // Load raw archived payloads from `book_payloads` store on open / updates
   useEffect(() => {
@@ -278,6 +306,40 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       cancelled = true;
     };
   }, [bookId, libraryBook, book?.sources?.length, book?.tags?.length, book?.wikidataQid, store]);
+
+  const [pendingOverrides, setPendingOverrides] = useState<BookOverrideRecord[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const repos = store.getRepositories?.();
+    const syncSvc = store.getSyncService?.();
+    if (!book || !repos?.overrides) {
+      setPendingOverrides([]);
+      return;
+    }
+    const targetKey = resolveCanonicalBookKey(book) || book.id;
+    const refreshOverrides = () => {
+      Promise.all([
+        repos.overrides.listForBook(targetKey),
+        book.id && book.id !== targetKey ? repos.overrides.listForBook(book.id) : Promise.resolve([]),
+      ])
+        .then(([byKey, byId]) => {
+          if (cancelled) return;
+          const unique = Array.from(
+            new Map([...byKey, ...byId].map((o) => [o.id, o])).values()
+          ).filter((o) => o.status === 'pending');
+          setPendingOverrides(unique);
+        })
+        .catch(() => {
+          if (!cancelled) setPendingOverrides([]);
+        });
+    };
+    refreshOverrides();
+    const unsubSync = syncSvc?.subscribe ? syncSvc.subscribe(refreshOverrides) : undefined;
+    return () => {
+      cancelled = true;
+      unsubSync?.();
+    };
+  }, [book, store]);
 
   // Lazy-load IndexedDB audio blobs for playback & revoke stale object URLs
   useEffect(() => {
@@ -422,7 +484,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             book.dominantColorMode !== dynamicCoverTintMode ||
             (resolvedSwatches.length > 0 && storedSwatches.length === 0));
 
-        if (shouldPersistAutoTint && palette.primary) {
+        if (shouldPersistAutoTint && palette.primary && !isNonLibraryInspection) {
           store
             .setBookDominantColor(book.id, palette.primary, {
               manual: false,
@@ -482,11 +544,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     const trimmed = tagValue.trim();
     if (!trimmed) return;
     try {
-      if (isCanonInspection && canonEntry) {
+      if (isCatalogPreview && matchedCatalogRecord) {
         const slug = normalizeTagSlugValue(trimmed);
         if (!slug) return;
-        const nextTags = Array.from(new Set([...(canonEntry.tags || []), slug]));
-        await store.updateDiscoveryCanonEntry(canonEntry.id, { tags: nextTags });
+        const nextTags = Array.from(new Set([...(matchedCatalogRecord.tags || []), slug]));
+        await store.recordCatalogOverride(matchedCatalogRecord, { tags: nextTags });
         return;
       }
       await store.addBookTag(book.id, trimmed);
@@ -496,16 +558,19 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleRemoveTag = async (tag: string) => {
-    if (isCanonInspection && canonEntry) {
+    if (isCatalogPreview && matchedCatalogRecord) {
       const targetSlug = normalizeTagSlugValue(tag);
-      const nextTags = (canonEntry.tags || []).filter((t) => normalizeTagSlugValue(t) !== targetSlug);
-      await store.updateDiscoveryCanonEntry(canonEntry.id, { tags: nextTags });
+      const nextTags = (matchedCatalogRecord.tags || []).filter(
+        (t) => normalizeTagSlugValue(t) !== targetSlug
+      );
+      await store.recordCatalogOverride(matchedCatalogRecord, { tags: nextTags });
       return;
     }
     await store.removeBookTag(book.id, tag);
   };
 
   const handleEnrichRules = async () => {
+    if (isNonLibraryInspection) return;
     try {
       const prevTagsCount = book.tags.length;
       const updated = await store.enrichSingleBook(book.id);
@@ -582,8 +647,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleSelectCover = async (coverUrl: string) => {
-    if (isCanonInspection && canonEntry) {
-      await store.updateDiscoveryCanonEntry(canonEntry.id, { coverUrl });
+    if (isCatalogPreview && matchedCatalogRecord) {
+      await store.recordCatalogOverride(matchedCatalogRecord, { coverUrl });
       setIsCoverPickerOpen(false);
       return;
     }
@@ -613,8 +678,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleClearCover = async () => {
-    if (isCanonInspection && canonEntry) {
-      await store.updateDiscoveryCanonEntry(canonEntry.id, { coverUrl: '' });
+    if (isCatalogPreview && matchedCatalogRecord) {
+      await store.recordCatalogOverride(matchedCatalogRecord, { coverUrl: '' });
       setIsCoverPickerOpen(false);
       return;
     }
@@ -682,18 +747,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleConfirmDelete = async () => {
-    if (isCanonInspection && canonEntry) {
-      await store.removeDiscoveryCanonEntry(canonEntry.id);
-      onClose();
-      return;
-    }
     await store.deleteBook(book.id);
     onClose();
-  };
-
-  const handleToggleCanonVisibility = async () => {
-    if (!canonEntry) return;
-    await store.toggleDiscoveryCanonEntryHidden(canonEntry.id);
   };
 
   const currentStatus = normalizeCollectionStatus(book.collectionStatus);
@@ -703,21 +758,37 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const discardProfileId = activeProfile?.id;
   const isDiscardedForProfile = isBookDiscardedForProfile(book, discardProfileId);
 
+  const handleAddCatalogBook = async (status: 'owned' | 'wishlist') => {
+    if (!matchedCatalogRecord) return;
+    try {
+      const candidate = catalogBookRecordToCandidate(matchedCatalogRecord);
+      const added = await store.addBookFromCandidate(candidate, {
+        collectionStatus: status,
+        owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
+      });
+      if (added?.id) {
+        setInspectedBookId(added.id);
+      }
+    } catch (err) {
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
   const handleDiscardBook = async () => {
+    if (isCatalogPreview && matchedCatalogRecord) {
+      await store.discardSuggestedBook(
+        catalogBookRecordToCandidate(matchedCatalogRecord),
+        discardProfileId
+      );
+      onClose();
+      return;
+    }
     await store.discardSuggestedBook(book, discardProfileId);
     onClose();
   };
 
   const handleRestoreDiscardedBook = async () => {
     await store.restoreDiscardedBook(book.id, discardProfileId);
-  };
-
-  const handleToggleDiscoveryCanon = async () => {
-    if (matchedCanonEntry) {
-      await store.removeDiscoveryCanonEntry(matchedCanonEntry.id);
-    } else {
-      await store.addBooksToDiscoveryCanon([book.id]);
-    }
   };
 
   const rawOwners = normalizeOwnersList(book.owners);
@@ -911,18 +982,37 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   })();
 
   const dimensionsLabel = formatBookDimensionsLabel(book.dimensions);
-  const displayedNotes: BookNote[] =
-    Array.isArray(book.bookNotes) && book.bookNotes.length > 0
-      ? book.bookNotes
-      : book.notes
-        ? [
-            {
-              id: `legacy_${book.id}`,
-              text: book.notes,
-              createdAt: book.addedAt || '',
-            },
-          ]
-        : [];
+  const nonAuthorCredits = (() => {
+    if (!Array.isArray(book.contributors) || book.contributors.length === 0) return '';
+    const authorSet = new Set(book.authors.map((a) => a.trim().toLowerCase()));
+    const extras = book.contributors.filter((c) => {
+      const nameLower = String(c.name || '').trim().toLowerCase();
+      const roleLower = String(c.role || '').trim().toLowerCase();
+      if (!nameLower) return false;
+      if (authorSet.has(nameLower) && (!roleLower || roleLower === 'author')) return false;
+      return true;
+    });
+    if (extras.length === 0) return '';
+    const byRole = new Map<string, string[]>();
+    for (const c of extras) {
+      const rawRole = String(c.role || 'Contributor').trim().toLowerCase();
+      const label =
+        rawRole === 'illustrator'
+          ? 'Illustrated by'
+          : rawRole === 'translator'
+            ? 'Translated by'
+            : rawRole === 'editor'
+              ? 'Edited by'
+              : `${rawRole.charAt(0).toUpperCase() + rawRole.slice(1)}:`;
+      const list = byRole.get(label) || [];
+      if (!list.includes(c.name)) list.push(c.name);
+      byRole.set(label, list);
+    }
+    return Array.from(byRole.entries())
+      .map(([label, names]) => `${label} ${names.join(', ')}`)
+      .join(' · ');
+  })();
+  const displayedNotes: BookNote[] = Array.isArray(book.bookNotes) ? book.bookNotes : [];
   const recordingsList = Array.isArray(book.recordings) ? book.recordings : [];
 
   const titleAuthorQuery = `${book.title} ${book.authors[0] || ''}`.trim();
@@ -1203,7 +1293,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       aria-label="Book description"
       className="pt-4 border-t border-edge-subtle space-y-3 text-xs"
     >
-      {/* 1-Sentence Pitch (all books & canon entries) */}
+      {/* 1-Sentence Pitch */}
       <div className="rounded-xl bg-surface-subtle/85 border border-edge/85 px-3.5 py-2.5 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
@@ -1450,7 +1540,30 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const inspectedTag = inspectedTagSlug
     ? structuredTags.find((t) => t.slug === inspectedTagSlug) || null
     : null;
-  const seriesAndSimilar = getSeriesAndSimilarBooksForBook(book, state.books, effectiveReader, 8);
+  const relatedLookupPool = (() => {
+    if (!isCatalogPreview && catalogBooks.length === 0) return state.books;
+    const seenKeys = new Set<string>();
+    const pool = [...state.books];
+    for (const b of state.books) {
+      const k = resolveCanonicalBookKey(b);
+      if (k) seenKeys.add(k);
+      if (b.isbn13) seenKeys.add(b.isbn13);
+      if (b.isbn10) seenKeys.add(b.isbn10);
+    }
+    for (const rec of catalogBooks) {
+      const k = resolveCanonicalBookKey(rec);
+      if (
+        (k && seenKeys.has(k)) ||
+        (rec.isbn_13 && seenKeys.has(rec.isbn_13)) ||
+        (rec.isbn_10 && seenKeys.has(rec.isbn_10))
+      ) {
+        continue;
+      }
+      pool.push(catalogBookRecordToBook(rec));
+    }
+    return pool;
+  })();
+  const seriesAndSimilar = getSeriesAndSimilarBooksForBook(book, relatedLookupPool, effectiveReader, 8);
 
   const genresAndTopicsSection = (
     <section
@@ -1462,7 +1575,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           Genres &amp; Topics ({structuredTags.length})
         </strong>
         <div className="flex flex-wrap items-center gap-1.5">
-          {!isCanonInspection && (
+          {!isNonLibraryInspection && (
             <>
               <button
                 type="button"
@@ -1645,7 +1758,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             }`}
           >
             <strong className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-              Similar Books in Library ({seriesAndSimilar.similarBooks.length})
+              Similar Books ({seriesAndSimilar.similarBooks.length})
             </strong>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {seriesAndSimilar.similarBooks.slice(0, 4).map((item) => (
@@ -1765,37 +1878,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         existingPublishers={existingPublishers}
         onClose={() => setActiveEditorialField(null)}
         onPatchBook={async (patch) => {
-          if (isCanonInspection && canonEntry) {
-            const canonPatch: Record<string, unknown> = {};
-            if (patch.title !== undefined) canonPatch.title = patch.title;
-            if (patch.authors !== undefined) canonPatch.authors = patch.authors;
-            if (patch.isbn13 !== undefined) canonPatch.isbn13 = patch.isbn13;
-            if (patch.publishedYear !== undefined) canonPatch.publishedYear = patch.publishedYear;
-            if (patch.format !== undefined) canonPatch.format = patch.format;
-            if (patch.readingStage !== undefined) canonPatch.readingStage = patch.readingStage;
-            if (patch.ageMin !== undefined) canonPatch.ageMin = patch.ageMin;
-            if (patch.ageMax !== undefined) canonPatch.ageMax = patch.ageMax;
-            if (patch.language !== undefined) canonPatch.language = patch.language;
-            if (patch.series !== undefined) {
-              canonPatch.seriesName =
-                (patch.series as { name?: string } | null | undefined)?.name || '';
+          if (isCatalogPreview && matchedCatalogRecord) {
+            if (patch.collectionStatus === 'owned' || patch.collectionStatus === 'wishlist') {
+              await handleAddCatalogBook(patch.collectionStatus);
+              return;
             }
-            if (patch.seriesName !== undefined) {
-              canonPatch.seriesName = String(patch.seriesName || '');
-            }
-            if (patch.summaryPitch !== undefined) {
-              canonPatch.summaryPitch = patch.summaryPitch;
-              canonPatch.whyRecommended = patch.summaryPitch;
-            }
-            if (patch.synopsis !== undefined) {
-              const cleanSyn = typeof patch.synopsis === 'string' ? patch.synopsis : '';
-              canonPatch.synopsis = cleanSyn;
-              if (!canonEntry.whyRecommended && !canonPatch.whyRecommended) {
-                const derived = deriveSummaryPitch(cleanSyn);
-                if (derived) canonPatch.whyRecommended = derived;
-              }
-            }
-            await store.updateDiscoveryCanonEntry(canonEntry.id, canonPatch);
+            await store.recordCatalogOverride(matchedCatalogRecord, patch);
             return;
           }
           await store.updateBook(book.id, patch);
@@ -1926,13 +2014,14 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           aria-modal="true"
           aria-labelledby="inspect-book-title"
           data-book-detail-style="editorial"
+          data-hero-cover-mode={useLargeDetailCover ? 'large' : 'standard'}
           style={dialogTintStyle}
           data-cover-tint={dynamicCoverTint ? tintHex : undefined}
           data-cover-tint-style={dynamicCoverTint ? dynamicCoverTintStyle : undefined}
           data-cover-tint-behavior={dynamicCoverTint ? dynamicCoverTintBehavior : undefined}
           data-book-accent={coverAccentTokens ? 'cover' : undefined}
           onClick={(e) => e.stopPropagation()}
-          className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-xl max-h-[94dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-2xl ${
+          className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-xl lg:max-w-4xl xl:max-w-5xl max-h-[94dvh] sm:max-h-[90vh] lg:max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl ${
             dynamicCoverTint ? 'lr-tinted-card ' : ''
           }bg-surface border border-edge shadow-2xl overflow-hidden`}
         >
@@ -1944,8 +2033,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             />
           )}
 
-          <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar">
-            <div className="relative min-h-full">
+          <div
+            ref={editorialScrollRef}
+            onScroll={handleEditorialScroll}
+            className="relative z-10 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden no-scrollbar flex flex-col"
+          >
+            <div className="relative min-h-full lg:h-full lg:flex-1 lg:min-h-0 flex flex-col">
               {dynamicCoverTint && dynamicCoverTintBehavior === 'scroll' && (
                 <div
                   aria-hidden="true"
@@ -1955,12 +2048,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               )}
 
               {/* Sticky Floating Top Controls: Back (left), Drag Handle (mobile), & Love (right) */}
-              <div className="sticky top-0 z-30 px-5 pt-4 pb-1 flex items-center justify-between pointer-events-none">
+              <div className="sticky top-0 z-30 px-5 pt-4 pb-1 flex items-center justify-between pointer-events-none shrink-0">
                 <button
                   type="button"
                   data-action="close-inspect-book"
                   onClick={onClose}
                   aria-label="Close book details"
+                  title="Close book details (Esc)"
                   className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
                 >
                   <Icon name="arrowLeft" className="w-4 h-4" />
@@ -1971,7 +2065,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   aria-hidden="true"
                 />
 
-                {!isCanonInspection ? (
+                {!isNonLibraryInspection ? (
                   <button
                     type="button"
                     data-action="toggle-book-loved"
@@ -1991,16 +2085,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 )}
               </div>
 
-              {/* Hero Header (flush top alignment so tint covers 100% of top area without gap) */}
-              <div className="relative z-10 -mt-[60px] px-5 pt-[60px] pb-6">
+              {/* Responsive Shell: Single-Column Scroll on Mobile/Tablet -> Two-Column Split Studio on Desktop (lg+) */}
+              <div className="relative z-10 lg:flex-1 lg:min-h-0 lg:grid lg:grid-cols-[350px_minmax(0,1fr)] xl:grid-cols-[385px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+                {/* Left Column (Desktop: Pinned/Scrollable Identity & Primary Actions; Mobile: Flush Hero Top) */}
+                <div className="relative z-10 -mt-[60px] px-5 pt-[60px] pb-6 lg:mt-0 lg:pt-2 lg:px-7 lg:pb-7 lg:overflow-y-auto no-scrollbar lg:border-r lg:border-edge-subtle/75">
               {/* Centered Tracked Uppercase Collection Status Divider */}
               <div className="mt-1 flex flex-col items-center">
-                {isCanonInspection ? (
+                {isCatalogPreview ? (
                   <span className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">
                     <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
-                    <span>
-                      {canonEntry?.hidden ? 'Curated Canon · Hidden' : 'Curated Canon'}
-                    </span>
+                    <span>Bunko Catalog · Discovery</span>
                     <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
                   </span>
                 ) : (
@@ -2019,7 +2113,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 )}
               </div>
 
-              {/* Centered Floating Cover with Subtle Physical Depth & Pencil Cue */}
+              {/* Centered Floating Cover with Subtle Physical Depth, Pencil Cue & Scroll-Shrink */}
               <div className="mt-4 flex justify-center">
                 <button
                   type="button"
@@ -2027,11 +2121,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   aria-expanded={isCoverPickerOpen}
                   aria-label={`Change cover for ${book.title}`}
                   onClick={() => setIsCoverPickerOpen(true)}
-                  className="group relative rounded-xl shadow-cover-hero ring-1 ring-hairline transition-transform active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer"
+                  className={`group relative rounded-xl shadow-cover-hero ring-1 ring-hairline transition-transform active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer ${
+                    useLargeDetailCover ? 'lr-hero-cover-motion' : ''
+                  }`}
                 >
                   <BookCover
                     book={book}
-                    size="lg"
+                    size={useLargeDetailCover ? 'xl' : 'lg'}
                     aspectRatio={state.settings?.coverAspectRatio || 'square'}
                   />
                   <span
@@ -2043,7 +2139,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 </button>
               </div>
 
-              {/* Centered Individually Editable Title + Author + Active Reader Rating */}
+              {/* Centered Individually Editable Title + Author + Contributors + Active Reader Rating */}
               <div className="mt-5 text-center px-2 flex flex-col items-center">
                 <button
                   type="button"
@@ -2068,7 +2164,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 >
                   <span>by {book.authors.join(', ')}</span>
                 </button>
-                {!isCanonInspection && (
+                {nonAuthorCredits && (
+                  <p className="mt-0.5 text-xs text-ink-muted italic">{nonAuthorCredits}</p>
+                )}
+                {!isNonLibraryInspection && (
                   <div
                     data-editorial-active-rating="true"
                     className="mt-2.5 inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-surface-subtle/75 border border-edge/70"
@@ -2096,23 +2195,45 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 )}
               </div>
 
-              {/* Clean Actions Control (Canon vs Household) */}
+              {/* Clean Actions Control (Catalog Preview vs Household) */}
               <div className="mt-4 flex flex-col items-center gap-2.5">
-                {isCanonInspection && canonEntry ? (
+                {isCatalogPreview ? (
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
-                      data-action="toggle-canon-hidden"
-                      onClick={() => void handleToggleCanonVisibility()}
-                      aria-pressed={Boolean(canonEntry.hidden)}
-                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        canonEntry.hidden
-                          ? 'bg-accent/15 border-accent/40 text-accent'
-                          : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
-                      }`}
+                      data-action="add-catalog-to-owned"
+                      onClick={() => void handleAddCatalogBook('owned')}
+                      className="min-h-[38px] px-4 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                     >
-                      <Icon name={canonEntry.hidden ? 'eye' : 'eyeOff'} className="w-3.5 h-3.5" />
-                      <span>{canonEntry.hidden ? 'Show in Discovery' : 'Hide from Discovery'}</span>
+                      <Icon name="plus" className="w-3.5 h-3.5" />
+                      <span>Add to Library</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-action="add-catalog-to-wishlist"
+                      onClick={() => void handleAddCatalogBook('wishlist')}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Icon name="wishlist" className="w-3.5 h-3.5 text-accent" />
+                      <span>Wishlist</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-action="open-gift-sheet"
+                      onClick={() => setIsGiftSheetOpen(true)}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
+                      <span>Gift / Buy</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-action="discard-suggested-book"
+                      onClick={handleDiscardBook}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface-subtle hover:bg-danger/10 border border-edge text-xs font-semibold text-ink-secondary hover:text-danger inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Icon name="eyeOff" className="w-3.5 h-3.5" />
+                      <span>Not interested</span>
                     </button>
                   </div>
                 ) : (
@@ -2198,25 +2319,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         <span>Gift / Buy</span>
                       </button>
 
-                      {showCanonQuickAction && (
-                        <button
-                          type="button"
-                          data-action="toggle-discovery-canon"
-                          onClick={handleToggleDiscoveryCanon}
-                          className={`min-h-[32px] px-3 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                            matchedCanonEntry
-                              ? 'bg-primary/15 border-primary/45 text-primary'
-                              : 'bg-surface-subtle/90 hover:bg-surface-elevated border-edge text-ink'
-                          }`}
-                        >
-                          <Icon
-                            name={matchedCanonEntry ? 'check' : 'plus'}
-                            className="w-3.5 h-3.5"
-                          />
-                          <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
-                        </button>
-                      )}
-
                       {isDiscardedForProfile ? (
                         <button
                           type="button"
@@ -2244,7 +2346,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </>
                 )}
 
-                {(hintParts.length > 0 || displaySeriesName) && (
+                {(hintParts.length > 0 || displaySeriesName || pendingOverrides.length > 0) && (
                   <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-ink-muted font-medium">
                     {displaySeriesName && (
                       <button
@@ -2256,13 +2358,26 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         Series: <strong className="text-ink">{displaySeriesName}</strong>
                       </button>
                     )}
+                    {pendingOverrides.length > 0 && (
+                      <span
+                        data-pending-overrides-badge="true"
+                        title={`Local metadata edits queued for review: ${pendingOverrides.map((o) => o.field_name).join(', ')}`}
+                        className="px-2.5 py-0.5 rounded-full bg-accent/15 border border-accent/35 text-accent font-semibold inline-flex items-center gap-1"
+                      >
+                        <Icon name="edit" className="w-3 h-3" />
+                        <span>
+                          {pendingOverrides.length} local {pendingOverrides.length === 1 ? 'edit' : 'edits'} queued
+                        </span>
+                      </span>
+                    )}
                     {hintParts.length > 0 && <span>{hintParts.join(' · ')}</span>}
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="relative z-10 px-5 pb-[max(1.75rem,calc(env(safe-area-inset-bottom,0px)+1rem))] space-y-4">
+            {/* Right Column (Desktop: Independently Scrolling Metadata, Notes & Discovery; Mobile: Continues Flow) */}
+            <div className="relative z-10 px-5 lg:px-7 lg:pt-2 pb-[max(1.75rem,calc(env(safe-area-inset-bottom,0px)+1rem))] lg:overflow-y-auto no-scrollbar space-y-4">
               {/* Contextual Scan Verification Card ("Is this the right book?") */}
               {book.needsScanReview && (
                 <section
@@ -2332,7 +2447,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
                     Format
                   </span>
-                  <span className="mt-0.5 block font-display text-sm font-semibold text-ink truncate">
+                  <span
+                    className={`mt-0.5 block font-display text-sm font-semibold truncate ${
+                      formatBookBinding(book.format) ? 'text-ink' : 'italic text-ink-muted'
+                    }`}
+                  >
                     {formatBookBinding(book.format) || 'Set format'}
                   </span>
                 </button>
@@ -2346,8 +2465,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
                     Stage
                   </span>
-                  <span className="mt-0.5 block font-display text-sm font-semibold text-ink truncate">
-                    {formatReadingStage(book.readingStage)}
+                  <span
+                    className={`mt-0.5 block font-display text-sm font-semibold truncate ${
+                      formatReadingStage(book.readingStage) ? 'text-ink' : 'italic text-ink-muted'
+                    }`}
+                  >
+                    {formatReadingStage(book.readingStage) || 'Set stage'}
                   </span>
                 </button>
 
@@ -2408,9 +2531,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </span>
 
                   <span className="flex items-center gap-2 min-w-0">
-                    {!editorialEditionExpanded && (book.publisher || book.publishedYear || isbnVal) && (
+                    {!editorialEditionExpanded && (book.publisher || book.publishedYear || dimensionsLabel || isbnVal) && (
                       <span className="text-[11px] text-ink-muted truncate font-mono-tabular">
-                        {[book.publisher, book.publishedYear, isbnVal].filter(Boolean).join(' · ')}
+                        {[book.publisher, book.publishedYear, dimensionsLabel, isbnVal].filter(Boolean).join(' · ')}
                       </span>
                     )}
                     <Icon
@@ -2423,12 +2546,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 </button>
 
                 {editorialEditionExpanded && (
-                  <div className="px-4 pb-3.5 divide-y divide-edge-subtle text-xs">
+                  <div className="px-4 pb-3.5 divide-y divide-edge-subtle lg:divide-y-0 lg:grid lg:grid-cols-2 lg:gap-x-6 text-xs">
                     <button
                       type="button"
                       data-editorial-field="isbn"
                       onClick={() => setActiveEditorialField('isbn')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="qrcode" className="w-4 h-4" />
@@ -2446,7 +2569,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       type="button"
                       data-editorial-field="publisher"
                       onClick={() => setActiveEditorialField('publisher')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="building" className="w-4 h-4" />
@@ -2464,7 +2587,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       type="button"
                       data-editorial-field="publishedYear"
                       onClick={() => setActiveEditorialField('publishedYear')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="calendar" className="w-4 h-4" />
@@ -2482,7 +2605,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       type="button"
                       data-editorial-field="edition"
                       onClick={() => setActiveEditorialField('edition')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="bookmark" className="w-4 h-4" />
@@ -2500,7 +2623,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       type="button"
                       data-editorial-field="language"
                       onClick={() => setActiveEditorialField('language')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="globe" className="w-4 h-4" />
@@ -2518,7 +2641,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       type="button"
                       data-editorial-field="estimatedValue"
                       onClick={() => setActiveEditorialField('estimatedValue')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="award" className="w-4 h-4" />
@@ -2546,7 +2669,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       type="button"
                       data-editorial-field="condition"
                       onClick={() => setActiveEditorialField('condition')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="compass" className="w-4 h-4" />
@@ -2562,7 +2685,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       type="button"
                       data-editorial-field="dimensions"
                       onClick={() => setActiveEditorialField('dimensions')}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:text-ink lg:border-b lg:border-edge-subtle lg:[&:nth-last-child(-n+2)]:border-b-0"
                     >
                       <span className="inline-flex items-center gap-2.5 text-ink-secondary">
                         <Icon name="ruler" className="w-4 h-4" />
@@ -2580,7 +2703,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </section>
 
               {/* Assigned Rotations + Rotation Eligibility Card */}
-              {!isCanonInspection && (
+              {!isNonLibraryInspection && (
                 <div className="lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 divide-y divide-edge-subtle overflow-hidden">
                   <button
                     type="button"
@@ -2639,7 +2762,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               {catalogLinksSection}
 
               {/* Aligned Other Readers' Ratings + Owners Row with Chevron */}
-              {!isCanonInspection && (() => {
+              {!isNonLibraryInspection && (() => {
                 const otherProfiles = effectiveReader
                   ? state.profiles.filter((p) => p.id !== effectiveReader.id)
                   : state.profiles;
@@ -2724,13 +2847,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {descriptionSection}
 
-              {!isCanonInspection && quotesAndNotesSection}
+              {!isNonLibraryInspection && quotesAndNotesSection}
 
               {genresAndTopicsSection}
 
-              {!isCanonInspection && relatedBooksSection}
+              {relatedBooksSection}
 
-              {!isCanonInspection && cardTintSwatchesBar}
+              {!isNonLibraryInspection && cardTintSwatchesBar}
 
               {/* Source Provenance, External IDs & Date Added */}
               <div className="pt-2 space-y-2 text-xs">
@@ -2755,18 +2878,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </div>
                 </div>
 
-                {formattedAddedDate && (
+                {formattedAddedDate && !isCatalogPreview && (
                   <p className="text-[11px] text-ink-muted text-center w-full mt-2">
                     Added {formattedAddedDate}
                   </p>
                 )}
 
-                {!isCanonInspection && rawPayloadsSection}
+                {!isNonLibraryInspection && rawPayloadsSection}
               </div>
 
               {/* Bottom Remove Hairline Footer */}
               <div className="pt-3 border-t border-edge-subtle flex flex-wrap items-center justify-center gap-2">
-                {!isCanonInspection && (isDiscardedForProfile ? (
+                {isDiscardedForProfile ? (
                   <button
                     type="button"
                     data-action="restore-discarded-book"
@@ -2788,8 +2911,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       <span>Not interested</span>
                     </button>
                   )
-                ))}
-                {!confirmDelete ? (
+                )}
+                {!isCatalogPreview && (!confirmDelete ? (
                   <button
                     type="button"
                     data-action="delete-book"
@@ -2797,13 +2920,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     className="min-h-[40px] px-4 py-1.5 rounded-lg text-xs font-semibold text-danger hover:bg-danger/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Icon name="trash" className="w-3.5 h-3.5" />
-                    <span>{isCanonInspection ? 'Remove from Canon' : 'Remove book'}</span>
+                    <span>Remove book</span>
                   </button>
                 ) : (
                   <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl bg-danger/10 border border-danger/35 px-3 py-2.5 text-xs">
-                    <span className="font-semibold text-danger">
-                      {isCanonInspection ? 'Remove from Discovery Canon?' : 'Remove from library?'}
-                    </span>
+                    <span className="font-semibold text-danger">Remove from library?</span>
                     <button
                       type="button"
                       data-action="confirm-delete-book"
@@ -2820,9 +2941,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       Cancel
                     </button>
                   </div>
-                )}
+                ))}
               </div>
             </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2886,10 +3008,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             {/* Top Utility Header: Calm Status Context (left) + Love / Close (right) */}
             <div className="relative z-10 px-5 pt-3 pb-2.5 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 truncate flex items-center gap-1.5 text-xs text-ink-secondary">
-            {isCanonInspection ? (
-              <span className="font-semibold text-primary">
-                {canonEntry?.hidden ? 'Curated Canon · Hidden' : 'Curated Canon'}
-              </span>
+            {isCatalogPreview ? (
+              <span className="font-semibold text-primary">Bunko Catalog · Discovery</span>
             ) : (
               <button
                 type="button"
@@ -2901,12 +3021,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 <Icon name="chevronDown" className="w-3 h-3 text-ink-muted" />
               </button>
             )}
-            <span aria-hidden="true" className="opacity-50">·</span>
-            <span className="truncate">{formatBookBinding(book.format)}</span>
+            {formatBookBinding(book.format) && (
+              <>
+                <span aria-hidden="true" className="opacity-50">·</span>
+                <span className="truncate">{formatBookBinding(book.format)}</span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {!isCanonInspection && (
+            {!isNonLibraryInspection && (
               <button
                 type="button"
                 data-action="toggle-book-loved"
@@ -2937,7 +3061,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         </div>
 
         {/* Scrollable Card Body */}
-        <div className="relative z-10 p-4 sm:p-6 pb-[max(1.75rem,calc(env(safe-area-inset-bottom,0px)+1rem))] md:grid md:grid-cols-[200px_minmax(0,1fr)] md:gap-6 md:items-start space-y-4 md:space-y-0">
+        <div
+          className={`relative z-10 p-4 sm:p-6 pb-[max(1.75rem,calc(env(safe-area-inset-bottom,0px)+1rem))] md:grid ${
+            useLargeDetailCover
+              ? 'md:grid-cols-[216px_minmax(0,1fr)]'
+              : 'md:grid-cols-[200px_minmax(0,1fr)]'
+          } md:gap-6 md:items-start space-y-4 md:space-y-0`}
+        >
           {/* Column 1: Cover + Stars + Mobile-Inline Title Block */}
           <div className="flex items-start gap-3.5 sm:gap-4 md:flex-col md:items-center md:sticky md:top-0 min-w-0">
             <div className="flex flex-col items-center shrink-0">
@@ -2950,11 +3080,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 onClick={() => setIsCoverPickerOpen(true)}
                 className="group relative rounded-xl shadow-cover ring-1 ring-hairline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-transform active:scale-95 cursor-pointer"
               >
-                <BookCover
-                  book={book}
-                  size="md"
-                  aspectRatio={state.settings?.coverAspectRatio || 'square'}
-                />
+                <span className={useLargeDetailCover ? 'md:hidden' : undefined}>
+                  <BookCover
+                    book={book}
+                    size="md"
+                    aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                  />
+                </span>
+                {useLargeDetailCover && (
+                  <span className="hidden md:block">
+                    <BookCover
+                      book={book}
+                      size="lg"
+                      aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                    />
+                  </span>
+                )}
                 <span
                   data-cover-badge="centered"
                   className="pointer-events-none absolute inset-x-1.5 bottom-1.5 z-20 flex justify-center"
@@ -2967,7 +3108,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </button>
 
               {/* Per-Reader 5 Stars Underneath the Cover Image */}
-              {!isCanonInspection && (
+              {!isNonLibraryInspection && (
                 <div className="mt-2 flex flex-col items-center justify-center" data-inspector-cover-stars="true">
                   <StarRating
                     rating={readerRating}
@@ -3008,6 +3149,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               >
                 {book.authors.join(', ')}
               </button>
+              {nonAuthorCredits && (
+                <p className="mt-0.5 text-[11px] text-ink-muted italic">{nonAuthorCredits}</p>
+              )}
 
               {/* Slightly Separated 2x2 Metadata Cards */}
               <div className="mt-2.5 grid grid-cols-2 gap-1.5">
@@ -3020,7 +3164,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   <span className="block text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
                     Format
                   </span>
-                  <span className="block text-[11px] font-semibold text-ink truncate">
+                  <span
+                    className={`block text-[11px] font-semibold truncate ${
+                      formatBookBinding(book.format) ? 'text-ink' : 'italic text-ink-muted'
+                    }`}
+                  >
                     {formatBookBinding(book.format) || 'Set'}
                   </span>
                 </button>
@@ -3033,8 +3181,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   <span className="block text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
                     Stage
                   </span>
-                  <span className="block text-[11px] font-semibold text-ink truncate">
-                    {formatReadingStage(book.readingStage)}
+                  <span
+                    className={`block text-[11px] font-semibold truncate ${
+                      formatReadingStage(book.readingStage) ? 'text-ink' : 'italic text-ink-muted'
+                    }`}
+                  >
+                    {formatReadingStage(book.readingStage) || 'Set'}
                   </span>
                 </button>
                 <button
@@ -3117,6 +3269,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               >
                 {book.authors.join(', ')}
               </button>
+              {nonAuthorCredits && (
+                <p className="mt-0.5 text-xs text-ink-muted italic">{nonAuthorCredits}</p>
+              )}
 
               {/* Desktop Slightly Separated Metadata Cards */}
               <div className="mt-3 grid grid-cols-4 gap-2">
@@ -3129,7 +3284,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Format
                   </span>
-                  <span className="mt-0.5 block text-xs font-semibold text-ink truncate">
+                  <span
+                    className={`mt-0.5 block text-xs font-semibold truncate ${
+                      formatBookBinding(book.format) ? 'text-ink' : 'italic text-ink-muted'
+                    }`}
+                  >
                     {formatBookBinding(book.format) || 'Set'}
                   </span>
                 </button>
@@ -3142,8 +3301,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Stage
                   </span>
-                  <span className="mt-0.5 block text-xs font-semibold text-ink truncate">
-                    {formatReadingStage(book.readingStage)}
+                  <span
+                    className={`mt-0.5 block text-xs font-semibold truncate ${
+                      formatReadingStage(book.readingStage) ? 'text-ink' : 'italic text-ink-muted'
+                    }`}
+                  >
+                    {formatReadingStage(book.readingStage) || 'Set'}
                   </span>
                 </button>
                 <button
@@ -3180,11 +3343,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 </button>
               </div>
 
-              {(editionSpecs.length > 0 || hintParts.length > 0 || isbnVal) && (
+              {(editionSpecs.length > 0 || dimensionsLabel || hintParts.length > 0 || isbnVal || pendingOverrides.length > 0) && (
                 <div className="mt-2.5 space-y-1">
-                  {(book.publisher || formattedBookLanguage) && (
+                  {(book.publisher || formattedBookLanguage || dimensionsLabel) && (
                     <p className="text-xs text-ink-secondary">
-                      {[book.publisher, formattedBookLanguage]
+                      {[book.publisher, formattedBookLanguage, dimensionsLabel]
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
@@ -3204,31 +3367,56 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       ISBN {isbnVal}
                     </p>
                   )}
+
+                  {pendingOverrides.length > 0 && (
+                    <span
+                      data-pending-overrides-badge="true"
+                      className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent/15 border border-accent/35 text-accent text-[11px] font-semibold"
+                    >
+                      <Icon name="edit" className="w-3 h-3" />
+                      <span>
+                        {pendingOverrides.length} local {pendingOverrides.length === 1 ? 'edit' : 'edits'} queued
+                      </span>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
 
-          {isCanonInspection && canonEntry ? (
+          {isCatalogPreview ? (
             <div className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-secondary">
-                {canonEntry.hidden
-                  ? 'Hidden from Discovery seeding and recommendations'
-                  : 'Active in Curated Discovery Canon'}
+                Canonical Bunko catalog book (outside your library)
               </span>
-              <button
-                type="button"
-                data-action="toggle-canon-hidden"
-                onClick={() => void handleToggleCanonVisibility()}
-                aria-pressed={Boolean(canonEntry.hidden)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  canonEntry.hidden
-                    ? 'bg-accent/15 border-accent/40 text-accent'
-                    : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
-                }`}
-              >
-                <Icon name={canonEntry.hidden ? 'eye' : 'eyeOff'} className="w-3.5 h-3.5" />
-                <span>{canonEntry.hidden ? 'Show in Discovery' : 'Hide from Discovery'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-action="add-catalog-to-owned"
+                  onClick={() => void handleAddCatalogBook('owned')}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Icon name="plus" className="w-3.5 h-3.5" />
+                  <span>Add to Library</span>
+                </button>
+                <button
+                  type="button"
+                  data-action="add-catalog-to-wishlist"
+                  onClick={() => void handleAddCatalogBook('wishlist')}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Icon name="wishlist" className="w-3.5 h-3.5 text-accent" />
+                  <span>Wishlist</span>
+                </button>
+                <button
+                  type="button"
+                  data-action="open-gift-sheet"
+                  onClick={() => setIsGiftSheetOpen(true)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
+                  <span>Gift / Buy</span>
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -3346,22 +3534,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       <Icon name="gift" className="w-3.5 h-3.5 text-primary" />
                       <span>Gift / Buy</span>
                     </button>
-
-                    {showCanonQuickAction && (
-                      <button
-                        type="button"
-                        data-action="toggle-discovery-canon"
-                        onClick={handleToggleDiscoveryCanon}
-                        className={`min-h-[40px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                          matchedCanonEntry
-                            ? 'bg-primary/15 border-primary/45 text-primary'
-                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
-                        }`}
-                      >
-                        <Icon name={matchedCanonEntry ? 'check' : 'plus'} className="w-3.5 h-3.5" />
-                        <span>{matchedCanonEntry ? 'In Canon' : 'Add to Canon'}</span>
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -3535,13 +3707,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
           {descriptionSection}
 
-          {!isCanonInspection && quotesAndNotesSection}
+          {!isNonLibraryInspection && quotesAndNotesSection}
 
           {genresAndTopicsSection}
 
-          {!isCanonInspection && relatedBooksSection}
+          {relatedBooksSection}
 
-          {!isCanonInspection && cardTintSwatchesBar}
+          {!isNonLibraryInspection && cardTintSwatchesBar}
 
           {/* External Catalog & Review Links in Mobile */}
           {catalogLinksSection}
@@ -3569,7 +3741,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {!isCanonInspection && (isDiscardedForProfile ? (
+                {isDiscardedForProfile ? (
                   <button
                     type="button"
                     data-action="restore-discarded-book"
@@ -3591,24 +3763,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       <span>Not interested</span>
                     </button>
                   )
-                ))}
+                )}
 
-                {!confirmDelete ? (
+                {!isCatalogPreview && (!confirmDelete ? (
                   <button
                     type="button"
                     data-action="delete-book"
                     onClick={() => setConfirmDelete(true)}
-                    aria-label={isCanonInspection ? `Remove ${book.title} from canon` : `Remove ${book.title} from catalog`}
+                    aria-label={`Remove ${book.title} from catalog`}
                     className="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold text-danger hover:bg-danger/10 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Icon name="trash" className="w-3.5 h-3.5" />
-                    <span>{isCanonInspection ? 'Remove from Canon' : 'Remove Book'}</span>
+                    <span>Remove Book</span>
                   </button>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2 rounded-lg bg-danger/10 border border-danger/35 px-3 py-2">
-                    <span className="text-xs font-semibold text-danger">
-                      {isCanonInspection ? 'Remove from Canon?' : 'Remove from library?'}
-                    </span>
+                    <span className="text-xs font-semibold text-danger">Remove from library?</span>
                     <button
                       type="button"
                       data-action="confirm-delete-book"
@@ -3625,17 +3795,17 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       Cancel
                     </button>
                   </div>
-                )}
+                ))}
               </div>
             </div>
 
-            {formattedAddedDate && (
+            {formattedAddedDate && !isCatalogPreview && (
               <p className="text-[11px] text-ink-muted text-center w-full mt-2">
                 Added {formattedAddedDate}
               </p>
             )}
 
-            {!isCanonInspection && rawPayloadsSection}
+            {!isNonLibraryInspection && rawPayloadsSection}
           </div>
           </div>
           </div>

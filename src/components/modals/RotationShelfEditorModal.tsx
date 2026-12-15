@@ -8,6 +8,7 @@ import { findMatchingNewBooksForRotation } from '../../features/rotations/rotati
 import { AVATAR_TONES } from '../../config/index.js';
 import {
   computeOwnerInitials,
+  formatBookAgeLabel,
   formatBookBinding,
   formatReadingStage,
   normalizeOwnersList,
@@ -566,11 +567,30 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                           </p>
                         </button>
 
-                        <p className="text-[11px] text-ink-secondary mt-1">
-                          Ages <span className="font-mono-tabular">{book.ageMin}–{book.ageMax}</span> · {formatBookBinding(book.format)} ·{' '}
-                          {formatReadingStage(book.readingStage)}
-                          {book.pageCount ? ` · ${book.pageCount} pp` : ''}
-                        </p>
+                        {(() => {
+                          const ageText = formatBookAgeLabel(book.ageMin, book.ageMax);
+                          const specParts = [
+                            ageText,
+                            formatBookBinding(book.format),
+                            formatReadingStage(book.readingStage),
+                            book.pageCount ? `${book.pageCount} pp` : '',
+                          ].filter(Boolean);
+                          if (specParts.length === 0) return null;
+                          return (
+                            <p className="text-[11px] text-ink-secondary mt-1">
+                              {specParts.map((part, idx) => (
+                                <React.Fragment key={`${part}-${idx}`}>
+                                  {idx > 0 && ' · '}
+                                  <span
+                                    className={part === ageText ? 'font-mono-tabular' : undefined}
+                                  >
+                                    {part}
+                                  </span>
+                                </React.Fragment>
+                              ))}
+                            </p>
+                          );
+                        })()}
 
                         <p className="text-[11px] text-accent truncate mt-0.5">
                           Topics: {topicsLabel}

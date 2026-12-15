@@ -10,9 +10,6 @@ import assert from 'node:assert/strict';
 
 import { queryLogger } from '../src/features/telemetry/query-logger.js';
 import { getPlayAppsConfig, PLAY_APPS_CONFIG } from '../src/config/play-apps.js';
-import { renderPlayView, createDefaultPlayUiState } from '../src/features/play/play-view.js';
-import { createStorageAdapter } from '../src/core/storage.js';
-import { createAppStore } from '../src/core/store.js';
 
 describe('Reading Passport & Query Usage Logger Suite', () => {
   beforeEach(() => {
@@ -119,20 +116,6 @@ describe('Reading Passport & Query Usage Logger Suite', () => {
     assert.ok(passportApp.imageUrl.includes('reading-passport-preview'));
     assert.ok(passportApp.logoUrl.includes('reading-passport-logo'));
     assert.ok(passportApp.description.includes('stamp') || passportApp.description.includes('passport'));
-  });
-
-  it('Play view renders reading-passport card with launcher button', async () => {
-    const storage = createStorageAdapter({ forceMemory: true });
-    const store = createAppStore(storage);
-    await store.init();
-    const state = store.getState();
-
-    const playUiState = createDefaultPlayUiState();
-    const html = renderPlayView({ state, playUiState });
-
-    assert.ok(html.includes('Reading Passport'), 'Should render Reading Passport card');
-    assert.ok(html.includes('data-action="open-play-app"'), 'Should contain launch trigger');
-    assert.ok(html.includes('data-play-app-id="reading-passport"'), 'Should target reading-passport app ID');
   });
 
   it('Play Apps config allows customizing reading-passport attributes via overrides', () => {

@@ -2210,7 +2210,7 @@
 
 .lr-tint-layer-circular {
   background-image: radial-gradient(
-    circle var(--lr-tint-circular-fade, 310px) at 50% 175px,
+    circle var(--lr-tint-circular-fade, 310px) at var(--lr-tint-center-x, 50%) 175px,
     color-mix(in srgb, var(--lr-cover-tint, var(--primary)) 32%, transparent) 0%,
     color-mix(in srgb, var(--lr-cover-tint, var(--primary)) 14%, transparent) 48%,
     transparent 80%
@@ -2219,11 +2219,23 @@
 
 .dark .lr-tint-layer-circular {
   background-image: radial-gradient(
-    circle var(--lr-tint-circular-fade, 310px) at 50% 175px,
+    circle var(--lr-tint-circular-fade, 310px) at var(--lr-tint-center-x, 50%) 175px,
     color-mix(in srgb, var(--lr-cover-tint, var(--primary)) 38%, transparent) 0%,
     color-mix(in srgb, var(--lr-cover-tint, var(--primary)) 16%, transparent) 48%,
     transparent 80%
   );
+}
+
+@media (min-width: 1024px) {
+  [data-book-detail-style="editorial"] .lr-tint-layer-circular {
+    --lr-tint-center-x: 185px;
+  }
+}
+
+@media (min-width: 1280px) {
+  [data-book-detail-style="editorial"] .lr-tint-layer-circular {
+    --lr-tint-center-x: 202px;
+  }
 }
 
 .lr-tint-layer-linear {
@@ -2683,7 +2695,28 @@
   }
 }
 
+.lr-hero-cover-motion {
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  transform: translate3d(0, calc(var(--hero-cover-scroll, 0) * -18px), 0)
+    scale(calc(1 - var(--hero-cover-scroll, 0) * 0.34));
+  opacity: calc(1 - var(--hero-cover-scroll, 0) * 0.85);
+}
+
+@media (min-width: 1024px) {
+  .lr-hero-cover-motion {
+    transform: none;
+    opacity: 1;
+    will-change: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .lr-hero-cover-motion {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { setWelcomeBooksModalDismissed } from '../../ui/components/welcome-setup-modal.js';
+import { setWelcomeBooksModalDismissed } from '../../config/help-copy.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 
 interface WelcomeSetupModalProps {

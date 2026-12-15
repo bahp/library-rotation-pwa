@@ -650,7 +650,6 @@ function buildExtraNoiseSet(ruleConfig) {
  *   synopsis?: string,
  *   summary?: string,
  *   description?: string,
- *   notes?: string,
  *   edition?: string,
  *   bookNotes?: import('../../types/models.js').BookNote[]
  * }} input
@@ -681,7 +680,7 @@ function prepareMatchingChannels(input) {
   const noteTexts = Array.isArray(input.bookNotes)
     ? input.bookNotes.map((n) => n?.text || '').filter(Boolean)
     : [];
-  const rawNotes = [input.notes || '', ...noteTexts, input.edition || ''].filter(Boolean).join(' ');
+  const rawNotes = [...noteTexts, input.edition || ''].filter(Boolean).join(' ');
   const notesScrubbed = stripMarketingFluff(rawNotes, { stripFullFluff: true });
 
   return {
@@ -732,7 +731,6 @@ function collectMatchedTerms(re, text) {
  *   synopsis?: string,
  *   summary?: string,
  *   description?: string,
- *   notes?: string,
  *   edition?: string,
  *   bookNotes?: import('../../types/models.js').BookNote[],
  *   existingTags?: Array<import('../../types/models.js').BookTag | string>,
@@ -968,8 +966,8 @@ export function inferLocalTopicTags(input) {
 }
 
 /**
- * Refines age range (`ageMin`, `ageMax`) and `readingStage` using explicit text cues (EN/ES/IT),
- * format, and page count.
+ * Refines age range (`ageMin`, `ageMax`) and `readingStage` using explicit text cues (EN/ES/IT)
+ * and format without inventing unverified age/stage defaults.
  *
  * @param {{
  *   hints?: string[],
@@ -980,13 +978,12 @@ export function inferLocalTopicTags(input) {
  *   fallbackStage?: import('../../types/models.js').ReadingStage,
  *   autoInferAgeRange?: boolean
  * }} input
- * @returns {{ ageMin?: number, ageMax?: number, readingStage: import('../../types/models.js').ReadingStage }}
+ * @returns {{ ageMin?: number, ageMax?: number, readingStage?: import('../../types/models.js').ReadingStage }}
  */
 export function inferAgeAndStageFromSignals(input) {
   const joined = stripDiacritics((input.hints || []).join(' ')).toLowerCase();
-  const format = input.format || 'hardcover';
-  const pageCount = input.pageCount;
-  const allowHeuristicAges = input.autoInferAgeRange !== false;
+  const format = input.format;
+  const allowHeuristicAges = input.autoInferAgeRange === true;
 
   // Check explicit "ages X-Y", "de X a Y años", "da X a Y anni", "X-Y anni", or "0+" / "3+" / "+3 años" cues
   const explicitRange =
@@ -1009,39 +1006,40 @@ export function inferAgeAndStageFromSignals(input) {
     explicitMax = 99;
   }
 
-  /** @type {import('../../types/models.js').ReadingStage} */
-  let readingStage = 'picture-book';
-  if (
+  /** @type {import('../../types/models.js').ReadingStage | undefined} */
+  let readingStage;
+  if (input.fallbackStage && VALID_READING_STAGES.has(input.fallbackStage)) {
+    readingStage = input.fallbackStage;
+  } else if (
     format === 'board-book' ||
-    /\b(baby|infant|toddler|board\s*book|ages?\s*0|0-3|1-3|bebes?|primera infancia|libro de carton|todo carton|primi passi|cartonato)\b/.test(
-      joined
-    )
+    /\b(board\s*book|primera infancia|libro de carton|todo carton|cartonato)\b/.test(joined)
   ) {
     readingStage = 'board-toddler';
   } else if (
-    /\b(middle grade|chapter book|novel|ages?\s*8-12|ages?\s*9-12|novela infantil|narrativa juvenil)\b/.test(
+    /\b(middle grade|chapter book|ages?\s*8-12|ages?\s*9-12|novela infantil|narrativa juvenil)\b/.test(
       joined
-    ) ||
-    (pageCount && pageCount >= 96)
+    )
   ) {
     readingStage = 'chapter-book';
   } else if (
     /\b(early reader|beginning reader|beginner books|i can read|step into reading|level\s*[123]\s*reader|ages?\s*5-8|ages?\s*6-8|primeros lectores|prime letture)\b/.test(
       joined
-    ) ||
-    (pageCount && pageCount >= 58 && pageCount < 96)
+    )
   ) {
     readingStage = 'early-reader';
   } else if (explicitMin !== null && explicitMax !== null && explicitMax >= explicitMin) {
     if (explicitMax <= 3 || (explicitMax >= 99 && explicitMin <= 1)) readingStage = 'board-toddler';
     else if (explicitMin >= 8) readingStage = 'chapter-book';
     else if (explicitMin >= 5) readingStage = 'early-reader';
-  } else if (input.fallbackStage && VALID_READING_STAGES.has(input.fallbackStage)) {
-    readingStage = input.fallbackStage;
+    else readingStage = 'picture-book';
   }
 
   if (explicitMin !== null && explicitMax !== null && explicitMax >= explicitMin) {
-    return { ageMin: explicitMin, ageMax: explicitMax, readingStage };
+    return {
+      ageMin: explicitMin,
+      ageMax: explicitMax,
+      ...(readingStage ? { readingStage } : {}),
+    };
   }
 
   if (
@@ -1051,12 +1049,16 @@ export function inferAgeAndStageFromSignals(input) {
     return {
       ageMin: input.fallbackAgeMin,
       ageMax: Math.max(input.fallbackAgeMin, input.fallbackAgeMax),
-      readingStage,
+      ...(readingStage ? { readingStage } : {}),
     };
   }
 
   if (!allowHeuristicAges) {
-    return { ageMin: undefined, ageMax: undefined, readingStage };
+    return {
+      ageMin: undefined,
+      ageMax: undefined,
+      ...(readingStage ? { readingStage } : {}),
+    };
   }
 
   if (readingStage === 'board-toddler') {
@@ -1068,14 +1070,17 @@ export function inferAgeAndStageFromSignals(input) {
   if (readingStage === 'early-reader') {
     return { ageMin: 5, ageMax: 8, readingStage };
   }
-  return { ageMin: 3, ageMax: 7, readingStage: 'picture-book' };
+  if (readingStage === 'picture-book') {
+    return { ageMin: 3, ageMax: 7, readingStage };
+  }
+  return { ageMin: undefined, ageMax: undefined };
 }
 
 /**
  * Generates a concise, parent-friendly reading level and read-aloud pacing hint.
  *
  * @param {{
- *   readingStage: import('../../types/models.js').ReadingStage,
+ *   readingStage?: import('../../types/models.js').ReadingStage,
  *   format?: import('../../types/models.js').BookFormat,
  *   pageCount?: number,
  *   tags?: Array<import('../../types/models.js').BookTag | string>,
@@ -1084,6 +1089,7 @@ export function inferAgeAndStageFromSignals(input) {
  * @returns {string}
  */
 export function inferReadingLevelHint(input) {
+  if (!input.readingStage) return '';
   const tags = new Set(
     (input.tags || []).map((t) => (typeof t === 'string' ? t : normalizeTagSlugValue(t?.slug || '')))
   );
@@ -1153,7 +1159,6 @@ export function inferReadingLevelHint(input) {
  *   description?: string,
  *   subjects?: string[],
  *   categories?: string[],
- *   notes?: string,
  *   edition?: string,
  *   language?: string,
  *   bookNotes?: import('../../types/models.js').BookNote[]
@@ -1173,7 +1178,7 @@ export function inferReadingLevelHint(input) {
  *   ageMin?: number,
  *   ageMax?: number,
  *   targetAgeRange?: import('../../types/models.js').TargetAgeRange,
- *   readingStage: import('../../types/models.js').ReadingStage,
+ *   readingStage?: import('../../types/models.js').ReadingStage,
  *   readingLevelHint: string,
  *   ruleHits: ReturnType<typeof evaluateLocalRules>['ruleHits'],
  *   strippedFluff: string[]
@@ -1210,7 +1215,9 @@ export function enrichBookWithLocalRules(bookInput, options = {}) {
     getBookSeriesName(bookInput),
     ...subjectsList,
     proseText,
-    bookInput.notes || '',
+    ...(Array.isArray(bookInput.bookNotes)
+      ? bookInput.bookNotes.map((n) => n?.text || '').filter(Boolean)
+      : []),
     bookInput.edition || '',
   ].filter(Boolean);
 
@@ -1237,7 +1244,11 @@ export function enrichBookWithLocalRules(bookInput, options = {}) {
           autoInferAgeRange: options.autoInferAgeRange,
         });
 
-  if (tags.length === existingTags.length && tags.length < 3) {
+  if (
+    tags.length === existingTags.length &&
+    tags.length < 3 &&
+    (bookInput.format === 'board-book' || ageAndStage.readingStage)
+  ) {
     const structuralSlug =
       bookInput.format === 'board-book' || ageAndStage.readingStage === 'board-toddler'
         ? 'toddler-read'
@@ -1254,7 +1265,7 @@ export function enrichBookWithLocalRules(bookInput, options = {}) {
             slug: structuralSlug,
             label: humanizeTagSlug(structuralSlug),
             source: 'rule',
-            detail: `rule:stage-fallback (${ageAndStage.readingStage})`,
+            detail: `rule:stage-fallback (${ageAndStage.readingStage || 'board-book'})`,
             confidence: 'medium',
           },
         ],
@@ -1270,13 +1281,15 @@ export function enrichBookWithLocalRules(bookInput, options = {}) {
   const readingLevelHint =
     bookInput.readingLevelHint && bookInput.readingLevelHint.trim()
       ? bookInput.readingLevelHint.trim()
-      : inferReadingLevelHint({
-          readingStage: ageAndStage.readingStage,
-          format: bookInput.format,
-          pageCount: bookInput.pageCount,
-          tags,
-          textCorpus: hints.join(' '),
-        });
+      : ageAndStage.readingStage
+        ? inferReadingLevelHint({
+            readingStage: ageAndStage.readingStage,
+            format: bookInput.format,
+            pageCount: bookInput.pageCount,
+            tags,
+            textCorpus: hints.join(' '),
+          })
+        : '';
 
   const syncedAge = syncTargetAgeRange(
     bookInput.targetAgeRange,
@@ -1293,7 +1306,7 @@ export function enrichBookWithLocalRules(bookInput, options = {}) {
     ...(typeof syncedAge.ageMin === 'number' ? { ageMin: syncedAge.ageMin } : {}),
     ...(typeof syncedAge.ageMax === 'number' ? { ageMax: syncedAge.ageMax } : {}),
     ...(syncedAge.targetAgeRange ? { targetAgeRange: syncedAge.targetAgeRange } : {}),
-    readingStage: ageAndStage.readingStage,
+    ...(ageAndStage.readingStage ? { readingStage: ageAndStage.readingStage } : {}),
     readingLevelHint,
     ruleHits: evaluation.ruleHits,
     strippedFluff: evaluation.strippedFluff,

@@ -577,8 +577,8 @@ export async function querySmartRotationPlan(params) {
   const objectiveLower = (rules.objective || '').toLowerCase();
   const sortedCandidates = [...rotatableBooks].sort((a, b) => {
     // If objective mentions format or tags, boost matches
-    const aMatch = getBookTagSlugs(a).some((t) => objectiveLower.includes(t)) || objectiveLower.includes(a.format);
-    const bMatch = getBookTagSlugs(b).some((t) => objectiveLower.includes(t)) || objectiveLower.includes(b.format);
+    const aMatch = getBookTagSlugs(a).some((t) => objectiveLower.includes(t)) || Boolean(a.format && objectiveLower.includes(a.format));
+    const bMatch = getBookTagSlugs(b).some((t) => objectiveLower.includes(t)) || Boolean(b.format && objectiveLower.includes(b.format));
     if (aMatch && !bMatch) return -1;
     if (!aMatch && bMatch) return 1;
 

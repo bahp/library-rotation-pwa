@@ -34,11 +34,6 @@ import {
   embedTextsLocal,
 } from '../tagging/vector-store.js';
 import { extractSeriesNameFromTitle } from '../catalog/normalizer.js';
-import {
-  canonEntryToCandidate,
-  getEffectiveCanonEntries,
-  rankCanonCandidatesForProfile,
-} from '../catalog/canon-engine.js';
 import { queryLibrarianCompanionWithLlm } from '../llm/llm-client.js';
 
 const STAGE_ORDER = [
@@ -375,10 +370,14 @@ export function analyzeLibraryForProfile({
 
   for (const book of ownedBooks) {
     const fmtLabel = formatBookBinding(book.format);
-    formatCounts[fmtLabel] = (formatCounts[fmtLabel] || 0) + 1;
+    if (fmtLabel) {
+      formatCounts[fmtLabel] = (formatCounts[fmtLabel] || 0) + 1;
+    }
 
     const stLabel = formatReadingStage(book.readingStage);
-    stageCounts[stLabel] = (stageCounts[stLabel] || 0) + 1;
+    if (stLabel) {
+      stageCounts[stLabel] = (stageCounts[stLabel] || 0) + 1;
+    }
 
     const lang = (book.language || '').trim();
     if (lang) {
@@ -771,15 +770,21 @@ export function buildUnexpectedPairing({
   };
 
   const { a, b, sharedTags, pairKey } = bestPair;
+  const bindingA = formatBookBinding(a.format);
+  const bindingB = formatBookBinding(b.format);
   const sharedThread =
     sharedTags.length > 0
       ? `Shared thread: ${humanizeTag(sharedTags[0])}`
-      : `Contrasting ${formatBookBinding(a.format)} + ${formatBookBinding(b.format)} pairing`;
+      : bindingA && bindingB
+        ? `Contrasting ${bindingA} + ${bindingB} pairing`
+        : 'Unexpected two-book pairing';
 
+  const labelA = bindingA ? `"${a.title}" (${bindingA})` : `"${a.title}"`;
+  const labelB = bindingB ? `"${b.title}" (${bindingB})` : `"${b.title}"`;
   const explanation =
     sharedTags.length > 0
-      ? `Even though "${a.title}" (${formatBookBinding(a.format)}) and "${b.title}" (${formatBookBinding(b.format)}) feel very different on the cover, both gently explore ${humanizeTag(sharedTags[0]).toLowerCase()} from fresh angles.`
-      : `Pair "${a.title}" and "${b.title}" side by side tonight—one brings ${humanizeTag(getBookTagSlugs(a)[0] || a.readingStage)} energy while the other balances it with ${humanizeTag(getBookTagSlugs(b)[0] || b.readingStage)}.`;
+      ? `Even though ${labelA} and ${labelB} feel very different on the cover, both gently explore ${humanizeTag(sharedTags[0]).toLowerCase()} from fresh angles.`
+      : `Pair "${a.title}" and "${b.title}" side by side tonight—one brings ${humanizeTag(getBookTagSlugs(a)[0] || a.readingStage || 'curious')} energy while the other balances it with ${humanizeTag(getBookTagSlugs(b)[0] || b.readingStage || 'reflective')}.`;
 
   return {
     title: 'Unexpected Pairing',
@@ -787,8 +792,8 @@ export function buildUnexpectedPairing({
     explanation,
     pairKey,
     books: [
-      bookToLibrarianPick(a, `Half 1 · ${formatBookBinding(a.format)} perspective`, memory),
-      bookToLibrarianPick(b, `Half 2 · ${formatBookBinding(b.format)} contrast`, memory),
+      bookToLibrarianPick(a, bindingA ? `Half 1 · ${bindingA} perspective` : 'Half 1 · Fresh perspective', memory),
+      bookToLibrarianPick(b, bindingB ? `Half 2 · ${bindingB} contrast` : 'Half 2 · Fresh contrast', memory),
     ],
   };
 }
@@ -856,7 +861,7 @@ export function buildReadingPath({ books = [], profile = null, topicOrGoal = '',
       if (queryVec) score += cosineSimilarity(queryVec, bookVecs[idx]) * 18;
       if (profile && book.readingStage === profile.readingStage) score += 6;
       if (book.loved) score += 4;
-      const stageIdx = STAGE_ORDER.indexOf(book.readingStage);
+      const stageIdx = book.readingStage ? STAGE_ORDER.indexOf(book.readingStage) : -1;
       return { book, score, stageIdx: stageIdx >= 0 ? stageIdx : 1 };
     })
     .sort((a, b) => b.score - a.score);
@@ -880,12 +885,15 @@ export function buildReadingPath({ books = [], profile = null, topicOrGoal = '',
   const stepLabels = ['Warm Opener', 'Deepen the Thread', 'Curious Stretch', 'Quiet Closer'];
   const steps = picked.map((entry, idx) => {
     const label = stepLabels[idx] || `Step ${idx + 1}`;
+    const fmtLower = formatBookBinding(entry.book.format).toLowerCase();
     const why =
       idx === 0
-        ? `Accessible ${formatBookBinding(entry.book.format).toLowerCase()} entry point into this theme.`
+        ? fmtLower
+          ? `Accessible ${fmtLower} entry point into this theme.`
+          : 'Accessible entry point into this theme.'
         : idx === picked.length - 1
           ? `A richer closing read to linger on together.`
-          : `Expands the conversation with ${humanizeTag(getBookTagSlugs(entry.book)[0] || entry.book.readingStage).toLowerCase()}.`;
+          : `Expands the conversation with ${humanizeTag(getBookTagSlugs(entry.book)[0] || entry.book.readingStage || 'curiosity').toLowerCase()}.`;
     return {
       stepNumber: idx + 1,
       label,
@@ -922,13 +930,13 @@ export function compareTwoBooks({ bookA, bookB, profile = null, memory = null })
     { label: 'Age Range', valueA: ageA, valueB: ageB },
     {
       label: 'Reading Stage',
-      valueA: formatReadingStage(bookA.readingStage),
-      valueB: formatReadingStage(bookB.readingStage),
+      valueA: formatReadingStage(bookA.readingStage) || 'Not listed',
+      valueB: formatReadingStage(bookB.readingStage) || 'Not listed',
     },
     {
       label: 'Format',
-      valueA: formatBookBinding(bookA.format),
-      valueB: formatBookBinding(bookB.format),
+      valueA: formatBookBinding(bookA.format) || 'Not listed',
+      valueB: formatBookBinding(bookB.format) || 'Not listed',
     },
     {
       label: 'Length',
@@ -1232,44 +1240,6 @@ async function fetchExternalSuggestions({
   /** @type {import('../../types/models.js').LibrarianBookPick[]} */
   const externalPicks = [];
   const ownedTitleSet = new Set(existingBooks.map((b) => b.title.trim().toLowerCase()));
-  let usedCanonCount = 0;
-
-  if (!homeOnlyRule && settings?.discoverySettings?.useCuratedCanon !== false) {
-    const canonEntries = getEffectiveCanonEntries(settings);
-    if (canonEntries.length > 0) {
-      const canonRanked = rankCanonCandidatesForProfile({
-        canonEntries,
-        books: existingBooks,
-        profile,
-        intent: promptMode,
-        topic: topic || searchQuery,
-        seriesName,
-        author,
-        seedBook,
-        limit: Math.max(limit, 4),
-      });
-      if (canonRanked.length > 0) {
-        onStep?.({
-          phase: 'canon',
-          label: 'Consulting Curated Discovery Canon…',
-          sourceKind: 'catalog',
-          detail: `${canonEntries.length} curated titles`,
-        });
-        for (let i = 0; i < canonRanked.length; i++) {
-          const item = canonRanked[i];
-          if (ownedTitleSet.has(item.entry.title.toLowerCase())) continue;
-          const why =
-            item.entry.whyRecommended ||
-            `From your Curated Discovery Canon (${item.matchReasons.join(' · ')}).`;
-          externalPicks.push(
-            candidateToLibrarianPick(item.candidate || canonEntryToCandidate(item.entry), why, `canon_${i}`)
-          );
-          usedCanonCount += 1;
-          if (externalPicks.length >= limit) break;
-        }
-      }
-    }
-  }
 
   if (agentCheck.canCall) {
     const agentLabel = llmAgentStatus?.providerLabel || 'Gemini Agent';
@@ -1290,7 +1260,7 @@ async function fetchExternalSuggestions({
       });
     } catch (_) {
       offlineNotice =
-        'Bunko could not reach the AI assistant right now—showing grounded suggestions from your catalog & curated canon.';
+        'Bunko could not reach the AI assistant right now—showing grounded suggestions from your catalog.';
     }
   } else {
     offlineNotice = buildHonestAgentNotice({ isOnline, reason: agentCheck.reason });
@@ -1344,7 +1314,7 @@ async function fetchExternalSuggestions({
         if (externalPicks.length >= limit) break;
       }
     } catch (_) {
-      if (!offlineNotice && usedCanonCount === 0) {
+      if (!offlineNotice) {
         offlineNotice = 'Online catalog lookup was unavailable—showing local library insights.';
       }
     }
@@ -1353,7 +1323,6 @@ async function fetchExternalSuggestions({
   return {
     llmRes,
     externalPicks: externalPicks.slice(0, limit),
-    usedCanonCount,
     offlineNotice,
     agentConnected: agentCheck.canCall,
   };
@@ -1594,6 +1563,8 @@ export async function runLibrarianTurn({
         ? formatBookAgeLabel(mergedAgeMin, mergedAgeMax)
         : '';
     const readerAge = profile ? getEffectiveProfileAge(profile) : null;
+    const stageLabel = formatReadingStage(mergedStage);
+    const bindingLabel = formatBookBinding(mergedFormat);
     const readerAgeCheck =
       readerAge !== null && typeof mergedAgeMin === 'number' && typeof mergedAgeMax === 'number'
         ? readerAge >= mergedAgeMin && readerAge <= mergedAgeMax
@@ -1602,8 +1573,12 @@ export async function runLibrarianTurn({
             ? `typically pitched a little older (${ageLabel}), so it works best as a cozy parent read-aloud with picture-pointing`
             : `geared slightly younger (${ageLabel}), making it an easy confidence-building or breezy read`
         : ageLabel
-          ? `marked for ${ageLabel} (${formatReadingStage(mergedStage)})`
-          : `classified as ${formatReadingStage(mergedStage)}`;
+          ? stageLabel
+            ? `marked for ${ageLabel} (${stageLabel})`
+            : `marked for ${ageLabel}`
+          : stageLabel
+            ? `classified as ${stageLabel}`
+            : 'in your library';
 
     let localSummaryParts = [];
     if (/\breview|rating|reception|parent|think|worth\b/.test(qLower)) {
@@ -1620,8 +1595,9 @@ export async function runLibrarianTurn({
         localSummaryParts.push(`Saved highlight: ${mergedPitch}`);
       }
     } else if (/\bage|year|old|toddler|fit|ready|like it\b/.test(qLower)) {
+      const specs = [bindingLabel, mergedPages ? `~${mergedPages} pages` : ''].filter(Boolean).join(', ');
       localSummaryParts.push(
-        `"${focusedBook.title}" by ${mergedAuthors.join(', ')} is ${readerAgeCheck} (${formatBookBinding(mergedFormat)}${mergedPages ? `, ~${mergedPages} pages` : ''}).`
+        `"${focusedBook.title}" by ${mergedAuthors.join(', ')} is ${readerAgeCheck}${specs ? ` (${specs})` : ''}.`
       );
       if (mergedTags.length > 0) {
         localSummaryParts.push(
@@ -1632,10 +1608,11 @@ export async function runLibrarianTurn({
       }
     } else {
       const blurb = mergedSynopsis || mergedPitch;
+      const descriptor = [stageLabel, bindingLabel].filter(Boolean).join(' ') || 'book';
       localSummaryParts.push(
         blurb
           ? `"${focusedBook.title}" (${mergedAuthors.join(', ')}): ${blurb}`
-          : `"${focusedBook.title}" by ${mergedAuthors.join(', ')} is cataloged as a ${formatReadingStage(mergedStage)} ${formatBookBinding(mergedFormat)}${mergedTags.length > 0 ? ` featuring ${mergedTags.slice(0, 4).map(humanizeTag).join(', ')}` : ''}.`
+          : `"${focusedBook.title}" by ${mergedAuthors.join(', ')} is cataloged as a ${descriptor}${mergedTags.length > 0 ? ` featuring ${mergedTags.slice(0, 4).map(humanizeTag).join(', ')}` : ''}.`
       );
       localSummaryParts.push(`Suggested fit: ${readerAgeCheck}.`);
     }
@@ -1854,13 +1831,14 @@ export async function runLibrarianTurn({
       return (bStage + bAge + bNever) - (aStage + aAge + aNever);
     });
 
-    const picks = rankedUnread.slice(0, 30).map((b) =>
-      bookToLibrarianPick(
+    const picks = rankedUnread.slice(0, 30).map((b) => {
+      const stLabel = formatReadingStage(b.readingStage);
+      return bookToLibrarianPick(
         b,
-        `Still unread for ${profile?.name || 'this reader'} · ${formatReadingStage(b.readingStage)}.`,
+        [ `Still unread for ${profile?.name || 'this reader'}`, stLabel ].filter(Boolean).join(' · ') + '.',
         memory
-      )
-    );
+      );
+    });
     if (picks.length === 0) {
       return makeReply({
         text: `Every single owned book (${analysis.ownedBooks.length}) has already been marked read for ${profile?.name || 'this reader'}! Would you like to revisit a forgotten gem or explore wishlist ideas?`,
@@ -2057,7 +2035,7 @@ export async function runLibrarianTurn({
         ? 'Never rotated onto an active shelf yet.'
         : !usage?.isReadByActiveProfile
           ? 'Unread pick that brings fresh variety.'
-          : `Balances ${humanizeTag(getBookTagSlugs(b)[0] || formatBookBinding(b.format)).toLowerCase()} on this shelf.`;
+          : `Balances ${humanizeTag(getBookTagSlugs(b)[0] || formatBookBinding(b.format) || 'variety').toLowerCase()} on this shelf.`;
       reasonsByBookId[b.id] = reason;
       return bookToLibrarianPick(b, reason, memory);
     });
@@ -2376,9 +2354,10 @@ export async function runLibrarianTurn({
           score += 10;
           reasons.push('still unread together');
         }
-        if (profile && book.readingStage === profile.readingStage) {
+        if (profile && book.readingStage && book.readingStage === profile.readingStage) {
           score += 8;
-          reasons.push(`great fit for ${formatReadingStage(book.readingStage)}`);
+          const stLabel = formatReadingStage(book.readingStage);
+          if (stLabel) reasons.push(`great fit for ${stLabel}`);
         }
         if (typeof book.ageMin === 'number' && typeof book.ageMax === 'number' && readerAge >= book.ageMin && readerAge <= book.ageMax) {
           score += 5;
@@ -2576,16 +2555,11 @@ export async function runLibrarianTurn({
       });
     }
 
-    const canonLead =
-      !ext.llmRes && ext.usedCanonCount > 0 && intent === 'wishlist-ideas'
-        ? `Here are ${ext.externalPicks.length} curated picks from your Discovery Canon matched to ${profile ? `${profile.name}'s stage` : 'your household'}:`
-        : introText;
-
     return makeReply({
       styleTag: 'wishlist-proposal',
       responseSource: ext.llmRes ? 'hybrid' : 'catalog',
       ...(ext.llmRes?.modelUsed ? { agentModelUsed: ext.llmRes.modelUsed } : {}),
-      text: ext.llmRes?.replyText || canonLead,
+      text: ext.llmRes?.replyText || introText,
       wishlistProposal: {
         title: intent === 'wishlist-series-missing' ? 'Missing Series Volumes' : 'Wishlist Suggestions',
         books: ext.externalPicks,

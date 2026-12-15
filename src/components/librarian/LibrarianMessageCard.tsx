@@ -158,7 +158,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
               {pick.authors.join(', ')}
             </p>
             <p className="text-[10px] text-ink-muted truncate mt-0.5">
-              {statusLabel} · {formatBookBinding(pseudo.format)}
+              {[statusLabel, formatBookBinding(pseudo.format)].filter(Boolean).join(' · ')}
             </p>
             {pick.restingLabel && (
               <p className="text-[10px] font-medium text-primary/90 truncate mt-0.5">

@@ -7,10 +7,6 @@ import { AVATAR_TONES } from '../../config/index.js';
 import { extractCoverPaletteFromUrl } from '../../features/catalog/cover-color-extractor.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
 import {
-  bookToCanonEntry,
-  getEffectiveCanonEntries,
-} from '../../features/catalog/canon-engine.js';
-import {
   computeOwnerInitials,
   formatBookAgeLabel,
   formatBookBinding,
@@ -127,7 +123,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     ...candidate,
     id: existingBook?.id || 'cand_found_preview',
     addedAt: '',
-    format: candidate.format || 'hardcover',
+    ...(candidate.format ? { format: candidate.format } : {}),
     condition: intakeCondition,
     collectionStatus: targetStatus,
     loved: intakeLoved,
@@ -219,42 +215,12 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     getBookSummaryPitch(candidate) ||
     (existingBook ? getBookSummaryPitch(existingBook) : '');
 
-  const showCanonQuickAction = Boolean(
-    state.settings.devModeUnlocked || (import.meta as any).env?.DEV
-  );
-  const matchedCanonEntry = showCanonQuickAction
-    ? getEffectiveCanonEntries(state.settings).find(
-        (e) =>
-          (candidate.isbn13 && e.isbn13 === candidate.isbn13) ||
-          e.title.trim().toLowerCase() === candidate.title.trim().toLowerCase()
-      ) || null
-    : null;
-
-  const handleToggleCanon = async () => {
-    if (matchedCanonEntry) {
-      await store.removeDiscoveryCanonEntry(matchedCanonEntry.id);
-      return;
-    }
-    const sourceEntry = bookToCanonEntry(existingBook || candidate);
-    if (!sourceEntry) return;
-    const currentEntries = getEffectiveCanonEntries(state.settings);
-    const nextEntries = [sourceEntry, ...currentEntries];
-    await store.updateSettings({
-      discoverySettings: {
-        candidatePoolSize: state.settings.discoverySettings?.candidatePoolSize ?? 60,
-        embeddingEngine: state.settings.discoverySettings?.embeddingEngine ?? 'gemini-with-fallback',
-        useFlashQueryExpansion: state.settings.discoverySettings?.useFlashQueryExpansion ?? true,
-        autoSaveQueriedAsSuggestions: state.settings.discoverySettings?.autoSaveQueriedAsSuggestions ?? true,
-        recencyPreference: state.settings.discoverySettings?.recencyPreference ?? 'balanced',
-        pinnedShelfKeys: state.settings.discoverySettings?.pinnedShelfKeys ?? [],
-        disabledShelfKeys: state.settings.discoverySettings?.disabledShelfKeys ?? [],
-        ...(state.settings.discoverySettings || {}),
-        canonEntries: nextEntries,
-      },
-    });
-    await store.seedDiscoveryFromCanon(nextEntries);
-    store.notify(`Added "${candidate.title}" to Discovery Canon.`, 'success');
-  };
+  const candidateFormatLabel = formatBookBinding(candidate.format);
+  const candidateMetaParts = [
+    candidateAgeLabel,
+    candidateFormatLabel,
+    candidate.publishedYear ? String(candidate.publishedYear) : '',
+  ].filter(Boolean);
 
   return (
     <div
@@ -313,8 +279,16 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
             disabled={isOpeningDetails}
             onClick={() => void handleOpenBookDetails()}
             aria-label={`Open full details for ${candidate.title}`}
-            className="group w-full flex gap-3.5 items-center text-left rounded-xl p-2 -mx-2 hover:bg-surface-subtle border border-transparent hover:border-edge transition-all cursor-pointer disabled:opacity-60"
+            className="group relative w-full flex gap-3.5 items-start text-left rounded-xl p-2.5 -mx-2.5 hover:bg-surface-subtle border border-transparent hover:border-edge transition-all cursor-pointer disabled:opacity-60"
           >
+            <span
+              aria-hidden="true"
+              className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-subtle group-hover:bg-primary/12 border border-edge group-hover:border-primary/35 text-[11px] font-semibold text-ink-secondary group-hover:text-primary shadow-2xs transition-colors"
+            >
+              <span>Details</span>
+              <Icon name="chevronRight" className="w-3.5 h-3.5" />
+            </span>
+
             <div className="w-20 aspect-[3/4] rounded-lg overflow-hidden shrink-0 shadow-md border border-edge-subtle group-hover:shadow-lg transition-shadow">
               <BookCover
                 book={pseudoBook as any}
@@ -325,28 +299,31 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
             </div>
 
             <div className="flex-1 min-w-0">
-              <h3 className="font-display text-lg font-semibold text-ink group-hover:text-primary line-clamp-2 leading-snug transition-colors">
+              <h3 className="font-display text-lg font-semibold text-ink group-hover:text-primary line-clamp-2 leading-snug pr-[84px] transition-colors">
                 {candidate.title}
               </h3>
               <p className="text-xs text-ink-secondary mt-0.5 truncate">
                 by {primaryAuthor}
               </p>
 
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-secondary mt-1">
-                {candidateAgeLabel && (
-                  <>
-                    <span>{candidateAgeLabel}</span>
-                    <span>·</span>
-                  </>
-                )}
-                <span>{formatBookBinding(candidate.format || 'hardcover')}</span>
-                {candidate.publishedYear && (
-                  <>
-                    <span>·</span>
-                    <span className="font-mono-tabular">{candidate.publishedYear}</span>
-                  </>
-                )}
-              </div>
+              {candidateMetaParts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-secondary mt-1">
+                  {candidateMetaParts.map((part, idx) => (
+                    <React.Fragment key={`${part}-${idx}`}>
+                      {idx > 0 && <span aria-hidden="true">·</span>}
+                      <span
+                        className={
+                          candidate.publishedYear && part === String(candidate.publishedYear)
+                            ? 'font-mono-tabular'
+                            : undefined
+                        }
+                      >
+                        {part}
+                      </span>
+                    </React.Fragment>
+                  ))}
+                </div>
+              )}
 
               {candidate.isbn13 && (
                 <p className="text-[10px] font-mono-tabular text-ink-muted mt-1">
@@ -366,35 +343,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                 </div>
               )}
             </div>
-
-            <span
-              aria-hidden="true"
-              className="shrink-0 self-center inline-flex flex-col items-center justify-center gap-0.5 pl-1 pr-0.5 text-ink-muted group-hover:text-primary transition-colors"
-            >
-              <span className="w-8 h-8 rounded-full bg-surface-subtle group-hover:bg-primary/12 border border-edge group-hover:border-primary/35 flex items-center justify-center transition-colors">
-                <Icon name="chevronRight" className="w-4 h-4" />
-              </span>
-              <span className="text-[9px] font-semibold uppercase tracking-wider">Details</span>
-            </span>
           </button>
-
-          {showCanonQuickAction && (
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                data-action="found-book-toggle-canon"
-                onClick={() => void handleToggleCanon()}
-                className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  matchedCanonEntry
-                    ? 'bg-primary/12 border-primary/40 text-primary'
-                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
-                }`}
-              >
-                <Icon name={matchedCanonEntry ? 'check' : 'plus'} className="w-3.5 h-3.5" />
-                <span>{matchedCanonEntry ? 'In Discovery Canon' : 'Add to Discovery Canon'}</span>
-              </button>
-            </div>
-          )}
 
           {existingBook ? (
             <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-3">

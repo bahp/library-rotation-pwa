@@ -9,7 +9,7 @@ import {
 } from '../../types/models.js';
 import type { Book, ReadingStage } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
-import { createSeedState } from '../../data/seed.js';
+import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 
 interface ProfileFormSheetProps {
@@ -38,7 +38,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
   editingProfileId,
   onClose,
 }) => {
-  const { state, store } = useApp();
+  const { state, catalogBooks, store } = useApp();
 
   const existingProfile = editingProfileId
     ? state.profiles.find((p) => p.id === editingProfileId)
@@ -92,17 +92,17 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
   const computedAge = birthDate ? computeAgeFromBirthDate(birthDate) : null;
 
   const starterPool = useMemo(() => {
-    const seedBooks = createSeedState().books;
+    const catalogPool = catalogBooks.map((r) => catalogBookRecordToBook(r));
     const seen = new Set<string>();
     const combined: Book[] = [];
-    for (const b of [...state.books, ...seedBooks]) {
+    for (const b of [...state.books, ...catalogPool]) {
       const k = b.isbn13 ? `isbn:${b.isbn13}` : `ta:${b.title.toLowerCase()}|${(b.authors?.[0] || '').toLowerCase()}`;
       if (seen.has(k)) continue;
       seen.add(k);
       combined.push(b);
     }
     return combined;
-  }, [state.books]);
+  }, [state.books, catalogBooks]);
 
   const calibrationBooks = useMemo(() => {
     if (existingProfile) return [];

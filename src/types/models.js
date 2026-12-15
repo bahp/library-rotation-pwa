@@ -56,11 +56,11 @@
  */
 
 /**
- * @typedef {'framed' | 'borderless'} BookCardFrame
+ * @typedef {'framed' | 'full-bleed' | 'borderless'} BookCardFrame
  */
 
 /**
- * @typedef {'title' | 'author' | 'year' | 'pages' | 'ageFormat' | 'usage'} BookCardMetaField
+ * @typedef {'title' | 'author' | 'year' | 'pages' | 'age' | 'format' | 'usage'} BookCardMetaField
  */
 
 /**
@@ -71,6 +71,7 @@
  * @typedef {Object} BookCardDisplayConfig
  * @property {BookCardSize} [size]
  * @property {number} [customWidth]
+ * @property {CoverAspectRatio} [aspectRatio]
  * @property {BookCardInfoPlacement} [infoPlacement]
  * @property {BookCardFrame} [cardFrame]
  * @property {boolean} [showCoverOverlays]
@@ -256,13 +257,14 @@
  * @property {string} title - Book title
  * @property {string} [subtitle] - Optional book subtitle
  * @property {string[]} authors - List of author names
+ * @property {Array<{ name: string, role?: string }>} [contributors] - Optional contributor credits (illustrator, translator, editor)
  * @property {number} [publishedYear] - Publication year
  * @property {number} [pageCount] - Page count
- * @property {BookFormat} format - Physical binding format
+ * @property {BookFormat} [format] - Optional physical binding format
  * @property {number} [ageMin] - Minimum recommended age in years (synced with targetAgeRange.min)
  * @property {number} [ageMax] - Maximum recommended age in years (synced with targetAgeRange.max)
  * @property {TargetAgeRange} [targetAgeRange] - Structured target age range with provenance
- * @property {ReadingStage} readingStage - Reading stage hint
+ * @property {ReadingStage} [readingStage] - Optional reading stage hint
  * @property {string} [readingLevelHint] - Human-readable reading complexity and read-aloud duration hint
  * @property {string[]} subjects - Normalized catalog subjects/categories from external providers
  * @property {BookTag[]} tags - Structured topic/theme tags with provenance & confidence
@@ -303,14 +305,14 @@
  * @property {string} [discoveryShelfKey] - Home shelf key that surfaced this book
  * @property {string} [discardedAt] - ISO-8601 timestamp when dismissed/discarded by user
  * @property {string[]} [discardedByProfileIds] - Profile IDs that dismissed/discarded this book
- * @property {number} [userRating] - Legacy single-user rating (1 to 5 stars)
  * @property {Record<string, number>} [userRatings] - Per-reader star ratings keyed by ChildProfile ID (1 to 5 stars)
  * @property {boolean} [excludeFromRotations] - Exclude from automated shelf rotations
- * @property {string} [notes] - Legacy primary quote or reading note summary
  * @property {BookNote[]} [bookNotes] - Multi-entry family quotes and reading notes with attribution
  * @property {BookAudioRecording[]} [recordings] - Family voice/reading audio clip metadata (blobs stored in IndexedDB)
  * @property {boolean} [needsScanReview] - True when newly scanned book awaits user verification
  * @property {string} [verifiedAt] - ISO-8601 timestamp when scan match was verified
+ * @property {string} [book_key] - Optional canonical catalog book_key (e.g. normalized ISBN-13)
+ * @property {SimilarBookNeighbor[]} [neighbors] - Optional precomputed similarity neighbors when available
  * @property {ProviderSource[]} sources - Compact metadata provenance list (without raw JSON blobs)
  */
 
@@ -483,26 +485,118 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
- * Privacy-safe curated recommendation entry stored in `curated-canon.json` or synced from GitHub.
- * @typedef {Object} CanonBookEntry
- * @property {string} id - Stable canon entry slug/id
- * @property {string} title - Book title
- * @property {string[]} authors - Author names
- * @property {string} [isbn13] - 13-digit ISBN when available
- * @property {string} [isbn10] - 10-digit ISBN when available
- * @property {number} [publishedYear] - Publication year
- * @property {BookFormat} [format] - Recommended binding format
- * @property {ReadingStage} [readingStage] - Target reading stage
- * @property {number} [ageMin] - Minimum target age in years
- * @property {number} [ageMax] - Maximum target age in years
- * @property {string} [language] - Normalized language tag ('english', 'spanish', etc.)
- * @property {string} [seriesName] - Optional series name
- * @property {string[]} tags - Curated topic/theme slugs
- * @property {string} [coverUrl] - Verified HTTPS cover URL
- * @property {string} [whyRecommended] - 1-sentence editorial pitch for parents
- * @property {string} [synopsis] - Concise summary
- * @property {boolean} [hidden] - When true, kept in canon file but omitted from Discovery & recommendations
- * @property {string} [addedAt] - ISO-8601 timestamp when added to canon
+ * @typedef {'all-books' | 'target-age-only'} HomeHubClickScope
+ */
+
+/**
+ * @typedef {Object} ClientConfigCharacter
+ * @property {string} id
+ * @property {string} name
+ * @property {string[]} aliases
+ * @property {string[]} match_terms
+ * @property {string[]} creator_ids
+ * @property {string[]} tags
+ * @property {string | null} image_url
+ * @property {string | null} note
+ */
+
+/**
+ * @typedef {Object} ClientConfigCreator
+ * @property {string} id
+ * @property {string} name
+ * @property {string[]} aliases
+ * @property {string[]} roles
+ * @property {string[]} tags
+ * @property {string | null} image_url
+ * @property {string | null} note
+ */
+
+/**
+ * @typedef {Object} ClientConfigSeries
+ * @property {string} id
+ * @property {string} name
+ * @property {string[]} aliases
+ * @property {string[]} match_terms
+ * @property {string[]} book_keys
+ * @property {string | null} image_url
+ * @property {string | null} note
+ */
+
+/**
+ * @typedef {Object} ClientConfigShelfSchedule
+ * @property {{ start: string, end: string }} active_window
+ * @property {boolean} [hide_outside_window]
+ * @property {number} [priority_boost]
+ */
+
+/**
+ * @typedef {Object} ClientConfigShelfRule
+ * @property {string} id
+ * @property {string} kind
+ * @property {string} title
+ * @property {string | null} [subtitle]
+ * @property {string | null} [title_template]
+ * @property {string | null} [badge]
+ * @property {'owned' | 'unowned' | 'wishlist' | 'any'} [ownership]
+ * @property {number} [max_items]
+ * @property {number} [default_priority]
+ * @property {boolean} [default_pinned]
+ * @property {boolean} [default_hidden]
+ * @property {string[]} [include_tags_any]
+ * @property {string[]} [include_tags_all]
+ * @property {string[]} [exclude_tags]
+ * @property {string[]} [categories_any]
+ * @property {string[]} [languages]
+ * @property {number | null} [age_min_months]
+ * @property {number | null} [age_max_months]
+ * @property {string[]} [book_keys]
+ * @property {string[]} [fallback_seed_book_keys]
+ * @property {string | null} [role]
+ * @property {string | null} [pinned_creator_id]
+ * @property {string | null} [pinned_series_id]
+ * @property {string | null} [pinned_character_id]
+ * @property {string | null} [selection_mode]
+ * @property {string | null} [sort_by]
+ * @property {number | null} [min_days_since_last_read]
+ * @property {number | null} [max_read_count]
+ * @property {boolean} [require_favorite]
+ * @property {ClientConfigShelfSchedule | null} [schedule]
+ */
+
+/**
+ * @typedef {Object} ClientConfig
+ * @property {number} schema_version
+ * @property {ClientConfigCharacter[]} featured_characters
+ * @property {ClientConfigCreator[]} featured_creators
+ * @property {ClientConfigSeries[]} series
+ * @property {ClientConfigShelfRule[]} shelves
+ * @property {string[]} hidden_tags
+ * @property {Array<{ id: string, label: string, description: string }>} similarity_presets
+ */
+
+/**
+ * @typedef {'character' | 'author' | 'illustrator' | 'series'} HomeEntityHubKind
+ */
+
+/**
+ * @typedef {Object} HomeEntityHubItem
+ * @property {string} id
+ * @property {HomeEntityHubKind} kind
+ * @property {string} name
+ * @property {string[]} aliases
+ * @property {string[]} matchTerms
+ * @property {string[]} roles
+ * @property {string | null} imageUrl
+ * @property {string[]} fallbackCoverUrls
+ * @property {string | null} note
+ * @property {string[]} tags
+ * @property {string[]} creatorIds
+ * @property {string[]} bookKeys
+ * @property {number} totalCount
+ * @property {number} ageMatchedCount
+ * @property {number} ownedCount
+ * @property {number} discoveryCount
+ * @property {boolean} isCurated
  */
 
 /**
@@ -513,14 +607,10 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {boolean} autoSaveQueriedAsSuggestions - Persist queried discovery/search candidates under Suggestions
  * @property {DiscoveryRecencyPreference} recencyPreference - Modern recency vs classic catalog balance
  * @property {number} [refreshIntervalHours] - Minimum hours between automatic Home discovery queries per profile (24 daily default, 12, 6, 0 always, -1 manual only)
+ * @property {boolean} [filterHomeHubsByAge] - When true, filter Home character/author/illustrator/series hubs to those with >1 book fitting active reader target age
+ * @property {HomeHubClickScope} [homeHubClickScope] - Whether clicking a Home hub opens all matching books or defaults to target age books
  * @property {string[]} pinnedShelfKeys - Home discovery shelf keys pinned near the top
  * @property {string[]} disabledShelfKeys - Home discovery shelf keys hidden by the user
- * @property {boolean} [useCuratedCanon] - Prioritize entries from the built-in or GitHub-hosted Curated Discovery Canon (default: true)
- * @property {string} [discoveryCanonUrl] - Optional GitHub raw/blob URL or HTTPS JSON link to sync a shared discovery canon
- * @property {string} [canonSourceLabel] - Human-readable label for the active canon source
- * @property {string} [canonLastSyncedAt] - ISO-8601 timestamp of last remote canon sync
- * @property {boolean} [canonCurationMode] - Maintainer mode adding 1-tap + Canon actions across Library & Search
- * @property {CanonBookEntry[]} [canonEntries] - Custom/synced discovery canon draft overriding bundled seed when present
  */
 
 /**
@@ -549,12 +639,13 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {ThemeMode} theme - UI color mode preference
  * @property {ThemePresetId} [themePreset] - Selected centralized theme preset
  * @property {BookDetailStyle} [bookDetailStyle] - Preferred Book Detail view ('compact' | 'editorial')
+ * @property {'standard' | 'large'} [bookDetailCoverMode] - Cover size & scroll-shrink behavior in Book Details ('standard' | 'large')
  * @property {boolean} [showBookDescription] - Show the About This Book synopsis section expanded in Book Details (default: true)
  * @property {BookViewMode} [bookViewMode] - Default shelf & catalog view ('grid' | 'list')
  * @property {BookCardSize} [bookCardSize] - Grid card density ('compact' | 'regular' | 'large' | 'custom')
  * @property {number} [bookCardCustomWidth] - Custom book card target width in pixels (88..260, default 136)
  * @property {BookCardInfoPlacement} [bookCardInfoPlacement] - Where metadata sits on cover cards ('below' | 'overlay' | 'cover-only')
- * @property {BookCardFrame} [bookCardFrame] - Card outer frame style ('framed' with border/bg or 'borderless' with shadow on cover only)
+ * @property {BookCardFrame} [bookCardFrame] - Card outer frame style ('framed' with margin, 'full-bleed' edge-to-edge top cover, or 'borderless' with shadow on cover only)
  * @property {boolean} [showBookCoverOverlays] - Show corner badges, loved hearts, and owner monograms on covers (default: true)
  * @property {BookCardMetaField[]} [bookCardFields] - Ordered list of metadata fields displayed on book cards
  * @property {Partial<Record<BookCardSectionKey, BookCardDisplayConfig>>} [bookCardSectionOverrides] - Optional per-view card display overrides
@@ -611,6 +702,9 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {MatchingWeightsConfig} [matchingWeights] - Customizable recommendation, similarity, and rotation scoring weights
  * @property {TaggingRulesConfig} [taggingRules] - Customizable local rule-tagging overrides, extra keywords, and custom rules
  * @property {DiscoverySettings} [discoverySettings] - External discovery pool, embedding engine, recency, and shelf curation preferences
+ * @property {string} [syncEndpointUrl] - Configurable HTTPS/localhost target endpoint URL for pushing books, overrides, and events
+ * @property {boolean} [syncAutoPush] - Debounced push-on-change for explicit book additions, overrides, and interactions (default: true)
+ * @property {boolean} [sync24hCatchUp] - Automatic bulk push when 24h has elapsed since last push (default: true)
  */
 
 /**
@@ -800,7 +894,141 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} updatedAt - Last state persistence ISO timestamp
  */
 
-export const CURRENT_SCHEMA_VERSION = 3;
+/**
+ * Optional precomputed similar book neighbor entry for catalog items.
+ * @typedef {Object} SimilarBookNeighbor
+ * @property {string} [book_key] - Neighbor book_key / ISBN-13
+ * @property {string} [id] - Neighbor canonical ID
+ * @property {number} [score] - Precomputed similarity score (0..1 or weighted)
+ * @property {string} [reason] - Concise similarity explanation
+ */
+
+/**
+ * Canonical catalog book record aligned with `bunko-metadata` v2 stored in `catalog_books`.
+ * @typedef {Object} CatalogBookRecord
+ * @property {string} book_key - Primary lookup key (normalized ISBN-13 or canonical fallback key)
+ * @property {string} id - Stable internal or canonical ID
+ * @property {string} [canonical_id] - Upstream canonical ID if present
+ * @property {string} [isbn_13] - 13-digit ISBN
+ * @property {string} [isbn_10] - 10-digit ISBN
+ * @property {string} title - Book title
+ * @property {string} [subtitle] - Optional subtitle
+ * @property {string[]} authors - Primary author names
+ * @property {Array<{ name: string, role?: string }>} [contributors] - Full contributor list
+ * @property {number} [published_year] - Publication year
+ * @property {string} [publisher] - Publisher name
+ * @property {string} [language] - Normalized language tag
+ * @property {number} [page_count] - Page count
+ * @property {BookFormat} [format] - Normalized binding format
+ * @property {string} [edition] - Edition label
+ * @property {string} [dimensions] - Physical dimensions label (e.g. '280 x 220 x 3 mm')
+ * @property {number} [weight_grams] - Weight in grams
+ * @property {number} [average_rating] - External community rating average
+ * @property {number} [ratings_count] - External ratings count
+ * @property {string} [rating_source] - External rating provider label
+ * @property {string} [description] - Concise synopsis
+ * @property {string[]} [subjects] - Normalized categories/subjects
+ * @property {string[]} [tags] - Normalized tag slugs
+ * @property {string} [series_name] - Optional series name
+ * @property {number | string} [series_number] - Optional series installment number
+ * @property {number} [age_min] - Minimum target age in years
+ * @property {number} [age_max] - Maximum target age in years
+ * @property {ReadingStage} [reading_stage] - Target reading stage
+ * @property {string} [cover_url] - Cover image URL
+ * @property {string} [source_url] - Upstream source URL
+ * @property {SimilarBookNeighbor[]} [neighbors] - Optional precomputed similar book neighbors
+ * @property {Record<string, any> | null} [curation_override] - Optional upstream curation override patch
+ * @property {'canonical_catalog' | 'staged' | 'external'} source - Record origin
+ * @property {number} [schema_version] - Upstream catalog schema version
+ * @property {string} [updated_at] - ISO-8601 timestamp
+ */
+
+/**
+ * @typedef {'pending' | 'synced' | 'approved' | 'rejected'} OverrideStatus
+ */
+
+/**
+ * Field-level user edit override stored in IndexedDB `overrides`.
+ * @typedef {Object} BookOverrideRecord
+ * @property {string} id - Unique override record ID
+ * @property {string} book_id - Local Book ID
+ * @property {string} book_key - Canonical lookup key (ISBN-13 or fallback ID)
+ * @property {string} field_name - Edited field name
+ * @property {any} old_value - Value before edit
+ * @property {any} new_value - Edited value
+ * @property {OverrideStatus} status - Sync/reconciliation review status
+ * @property {string} [profile_id] - Active reader profile ID when edited
+ * @property {string} [device_id] - Persistent device identifier
+ * @property {string} updated_at - ISO-8601 edit timestamp
+ */
+
+/**
+ * @typedef {'heart' | 'wishlist' | 'rating' | 'book_open' | 'audio_save' | 'book_added' | 'reading_status' | 'note_added' | 'override_submitted'} UserEventType
+ */
+
+/**
+ * @typedef {'explicit' | 'implicit'} UserEventSignalKind
+ */
+
+/**
+ * Append-only user interaction/action record stored in IndexedDB `events`.
+ * @typedef {Object} UserEventRecord
+ * @property {string} id - Unique event ID
+ * @property {UserEventType} event_type - Normalized action identifier
+ * @property {UserEventSignalKind} signal_kind - Whether the signal is explicit user intent or implicit engagement
+ * @property {string} [book_id] - Local Book ID
+ * @property {string} [book_key] - Canonical lookup key (ISBN-13 or fallback ID)
+ * @property {string} [profile_id] - Reader profile ID
+ * @property {string} [device_id] - Persistent device identifier
+ * @property {Record<string, any>} [payload] - Structured action metadata
+ * @property {string} created_at - ISO-8601 timestamp
+ */
+
+/**
+ * @typedef {'book' | 'override' | 'event'} SyncEntityType
+ */
+
+/**
+ * @typedef {'create' | 'update' | 'upsert' | 'append'} SyncActionType
+ */
+
+/**
+ * @typedef {'pending' | 'pushing' | 'failed' | 'synced'} SyncQueueStatus
+ */
+
+/**
+ * Outbox queue item persisted in IndexedDB `sync_queue`.
+ * @typedef {Object} SyncQueueItem
+ * @property {string} id - Unique outbox entry ID
+ * @property {SyncEntityType} entity_type - Payload entity category
+ * @property {string} entity_id - Referenced local entity ID
+ * @property {SyncActionType} action - Mutation verb
+ * @property {Record<string, any>} payload - Serializable payload to push for bunko-metadata reconciliation
+ * @property {SyncQueueStatus} status - Delivery lifecycle state
+ * @property {number} attempts - Number of failed push attempts
+ * @property {string} [last_error] - Most recent error summary
+ * @property {string} created_at - ISO-8601 timestamp when queued
+ * @property {string} [next_retry_at] - ISO-8601 earliest next retry timestamp
+ */
+
+/**
+ * Persistent sync state persisted in IndexedDB `sync_meta`.
+ * @typedef {Object} SyncMetaState
+ * @property {string} id - Singleton record key ('primary')
+ * @property {string} deviceId - Stable client device identifier
+ * @property {string} targetUrl - Configured webhook/Worker push endpoint URL
+ * @property {string} [lastPushedAt] - ISO-8601 timestamp of last successful push
+ * @property {string} [lastAttemptedAt] - ISO-8601 timestamp of most recent push attempt
+ * @property {string} [lastError] - Last push failure summary if any
+ * @property {number} [lastPushCount] - Number of items pushed in most recent successful batch
+ * @property {string} [catalogVersion] - Cached canonical catalog version or exported_at
+ * @property {string} [catalogLoadedAt] - ISO-8601 timestamp when catalog.json was cached locally
+ * @property {number} [catalogCount] - Number of cached catalog records
+ * @property {number} [catalogMappingVersion] - Catalog mapper revision used to populate cache
+ * @property {string} updatedAt - ISO-8601 timestamp
+ */
+
+export const CURRENT_SCHEMA_VERSION = 5;
 
 /**
  * Escapes unsafe characters before interpolating into HTML templates.
@@ -1290,7 +1518,7 @@ export function inferLanguageTagFromIsbn(isbn13) {
 
 /**
  * Formats ReadingStage into concise human prose.
- * @param {ReadingStage} stage
+ * @param {ReadingStage | undefined | null | ''} stage
  * @returns {string}
  */
 export function formatReadingStage(stage) {
@@ -1310,7 +1538,7 @@ export function formatReadingStage(stage) {
     case 'adult':
       return 'Adult Reader';
     default:
-      return 'Picture Book';
+      return '';
   }
 }
 
@@ -1341,7 +1569,7 @@ export function formatBookAgeLabel(ageMin, ageMax, options = {}) {
 
 /**
  * Formats BookFormat into concise human prose.
- * @param {BookFormat} format
+ * @param {BookFormat | undefined | null | ''} format
  * @returns {string}
  */
 export function formatBookBinding(format) {
@@ -1353,7 +1581,7 @@ export function formatBookBinding(format) {
     case 'paperback':
       return 'Paperback';
     default:
-      return 'Hardcover';
+      return '';
   }
 }
 
@@ -1533,25 +1761,17 @@ export function resolveBookOwnerBadges(book, profiles = []) {
 }
 
 /**
- * Returns the 1..5 star rating for a specific reader profile, falling back to legacy `book.userRating`
- * only when the book has not yet recorded per-reader `userRatings`.
+ * Returns the 1..5 star rating for a specific reader profile from `book.userRatings`.
  *
- * @param {Pick<Book, 'userRating' | 'userRatings'> | null | undefined} book
+ * @param {Pick<Book, 'userRatings'> | null | undefined} book
  * @param {string | null | undefined} profileId
  * @returns {number}
  */
 export function getBookUserRating(book, profileId) {
-  if (!book) return 0;
-  if (book.userRatings && typeof book.userRatings === 'object') {
-    if (profileId && typeof book.userRatings[profileId] === 'number') {
-      const val = Math.trunc(book.userRatings[profileId]);
-      return val >= 1 && val <= 5 ? val : 0;
-    }
-    return 0;
-  }
-  if (typeof book.userRating === 'number') {
-    const legacy = Math.trunc(book.userRating);
-    return legacy >= 1 && legacy <= 5 ? legacy : 0;
+  if (!book || !book.userRatings || typeof book.userRatings !== 'object') return 0;
+  if (profileId && typeof book.userRatings[profileId] === 'number') {
+    const val = Math.trunc(book.userRatings[profileId]);
+    return val >= 1 && val <= 5 ? val : 0;
   }
   return 0;
 }
@@ -1645,7 +1865,7 @@ export function normalizeBookTagSource(rawSource) {
   if (val === 'wikipedia') return 'wikipedia';
   if (val === 'wikidata') return 'wikidata';
   if (val === 'gemini' || val === 'ai' || val.startsWith('ai:')) return 'gemini';
-  if (val === 'curated' || val === 'canon' || val === 'curated-canon') return 'curated';
+  if (val === 'curated') return 'curated';
   if (val === 'manual') return 'manual';
   return 'rule';
 }
@@ -2074,12 +2294,12 @@ export function resolveBookTagSource(book, slug) {
   const providers = new Set(
     sources.map((s) => String(s?.provider || '').trim().toLowerCase()).filter(Boolean)
   );
-  if (providers.has('curated-canon') || providers.has('curated')) return 'curated';
+  if (providers.has('curated')) return 'curated';
   if (providers.has('open-library')) return 'openlibrary';
   if (providers.has('wikidata')) return 'wikidata';
   if (providers.has('wikipedia')) return 'wikipedia';
   if (Array.from(providers).some((p) => p === 'gemini' || p.startsWith('ai:'))) return 'gemini';
-  if (providers.has('manual') && !providers.has('seed')) return 'manual';
+  if (providers.has('manual')) return 'manual';
   return 'rule';
 }
 

@@ -6,7 +6,14 @@ import { createPwaManager } from '../features/pwa/pwa-manager.js';
 import { createCatalogService } from '../features/catalog/catalog-service.js';
 import { createScannerController } from '../features/scan/scanner-controller.js';
 import { t } from '../config/i18n.js';
-import type { AppState, ChildProfile, RotationShelf, RouteId } from '../types/models.js';
+import type {
+  AppState,
+  CatalogBookRecord,
+  ChildProfile,
+  ClientConfig,
+  RotationShelf,
+  RouteId,
+} from '../types/models.js';
 
 export interface ManualAddPrefill {
   title?: string;
@@ -15,7 +22,7 @@ export interface ManualAddPrefill {
 }
 
 // Singleton instances — browser boots into clean onboarding on brand-new visits
-export const storageAdapter = createStorageAdapter({ seedOnEmpty: false });
+export const storageAdapter = createStorageAdapter();
 export const store = createAppStore(storageAdapter);
 export const router = createRouter();
 export const pwaManager = createPwaManager();
@@ -23,6 +30,8 @@ export const catalogService = createCatalogService();
 
 export interface AppContextType {
   state: AppState;
+  catalogBooks: CatalogBookRecord[];
+  clientConfig: ClientConfig;
   store: ReturnType<typeof createAppStore>;
   currentRoute: RouteId;
   routeParams: URLSearchParams;
@@ -50,8 +59,6 @@ export interface AppContextType {
   // Global modals and drawers
   inspectedBookId: string | null;
   setInspectedBookId: (id: string | null) => void;
-  inspectedCanonId: string | null;
-  setInspectedCanonId: (id: string | null) => void;
   isProfileSwitcherOpen: boolean;
   setIsProfileSwitcherOpen: (open: boolean) => void;
   isProfileFormOpen: boolean;
@@ -107,6 +114,10 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [appState, setAppState] = useState<AppState>(() => store.getState());
+  const [catalogBooks, setCatalogBooks] = useState<CatalogBookRecord[]>(() =>
+    store.getCanonicalCatalogCache()
+  );
+  const [clientConfig, setClientConfig] = useState<ClientConfig>(() => store.getClientConfig());
   const [isReady, setIsReady] = useState(false);
   const [routeInfo, setRouteInfo] = useState(() => router.getCurrent());
   const [toast, setToast] = useState(() => store.getToast());
@@ -117,7 +128,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Modal states
   const [inspectedBookId, setInspectedBookId] = useState<string | null>(null);
-  const [inspectedCanonId, setInspectedCanonId] = useState<string | null>(null);
   const [isProfileSwitcherOpen, setIsProfileSwitcherOpen] = useState(false);
   const [isProfileFormOpen, setIsProfileFormOpen] = useState(false);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
@@ -201,6 +211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await store.init();
       if (!unmounted) {
         setAppState(store.getState());
+        setCatalogBooks(store.getCanonicalCatalogCache());
         setIsReady(true);
       }
     }
@@ -211,6 +222,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubStore = store.subscribe(() => {
       setAppState(store.getState());
       setToast(store.getToast());
+    });
+
+    const unsubCatalog = store.subscribeCatalog(() => {
+      setCatalogBooks(store.getCanonicalCatalogCache());
+    });
+
+    const unsubClientConfig = store.subscribeClientConfig(() => {
+      setClientConfig(store.getClientConfig());
     });
 
     const unsubRouter = router.subscribe((current) => {
@@ -235,6 +254,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unmounted = true;
       unsubStore();
+      unsubCatalog();
+      unsubClientConfig();
       unsubRouter();
       window.removeEventListener('online', handlePwaUpdate);
       window.removeEventListener('offline', handlePwaUpdate);
@@ -274,12 +295,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeProfileTasteCount,
   ]);
 
-  // Auto-download latest Curated Discovery Canon and seed Discovery starting picks when ready/online
+  // Warm canonical catalog (public/data/catalog.json), client_config.json, & run 24h catch-up sync check
   useEffect(() => {
     if (!isReady) return;
-    if (appState.settings?.discoverySettings?.useCuratedCanon === false) return;
-    void store.syncDiscoveryCanonOnStartup();
+    void store.warmCanonicalCatalog();
+    void store.warmClientConfig();
+    if (pwaStatus.isOnline) {
+      void store.getSyncService().runStartupCheck();
+    }
   }, [isReady, pwaStatus.isOnline]);
+
+  useEffect(() => {
+    if (!isReady || typeof document === 'undefined') return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void store.getSyncService().runStartupCheck();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [isReady]);
+
+  useEffect(() => {
+    if (!isReady || !inspectedBookId) return;
+    void store.recordBookOpen(inspectedBookId);
+  }, [isReady, inspectedBookId]);
 
   const navigate = useCallback((route: RouteId, query?: Record<string, string>) => {
     router.navigate(route, query);
@@ -338,6 +378,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const contextValue: AppContextType = {
     state: appState,
+    catalogBooks,
+    clientConfig,
     store,
     currentRoute: routeInfo.route,
     routeParams: routeInfo.params,
@@ -357,8 +399,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     submitGlobalSearch,
     inspectedBookId,
     setInspectedBookId,
-    inspectedCanonId,
-    setInspectedCanonId,
     isProfileSwitcherOpen,
     setIsProfileSwitcherOpen,
     isProfileFormOpen,

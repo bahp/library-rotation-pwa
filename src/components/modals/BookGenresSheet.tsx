@@ -48,7 +48,7 @@ const TAG_SOURCE_META: Record<
   curated: {
     icon: 'bookmark',
     label: 'Curated',
-    badgeTitle: 'Curated in Discovery Canon',
+    badgeTitle: 'Curated catalog tag',
     badgeClass: 'bg-primary/12 border-primary/35 text-primary',
   },
   manual: {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { Icon } from '../common/Icon.js';
@@ -17,7 +17,18 @@ import {
 } from '../common/BookCoverCard.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
-import type { BookCondition } from '../../types/models.js';
+import type { Book, BookCondition, CatalogBookRecord, HomeEntityHubKind } from '../../types/models.js';
+import {
+  catalogBookRecordToBook,
+  catalogBookRecordToCandidate,
+} from '../../features/catalog/catalog-loader.js';
+import {
+  bookMatchesEntityHub,
+  doesBookMatchProfileAge,
+  slugifyEntityName,
+} from '../../features/catalog/book-entity-index.js';
+import { EntityHubCircleAvatar } from '../home/EntityHubCarousel.js';
+import { resolveCanonicalBookKey } from '../../core/db/schema.js';
 import {
   computeOwnerInitials,
   formatBookBinding,
@@ -37,10 +48,8 @@ import {
 } from '../../types/models.js';
 import {
   AVATAR_TONES,
-  createDefaultDiscoverySettings,
   resolveBookCardDisplayConfig,
 } from '../../config/index.js';
-import { getEffectiveCanonEntries } from '../../features/catalog/canon-engine.js';
 import { computeBookUsageSummary } from '../../features/rotations/usage-insights.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
 import {
@@ -62,6 +71,8 @@ import {
 export const LibraryView: React.FC = () => {
   const {
     state,
+    catalogBooks,
+    clientConfig,
     store,
     catalogService,
     activeProfile,
@@ -104,6 +115,21 @@ export const LibraryView: React.FC = () => {
   const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
   const [showDiscardedSuggestions, setShowDiscardedSuggestions] = useState(false);
   const [isQuickMarkMode, setIsQuickMarkMode] = useState(false);
+  const [visibleBookLimit, setVisibleBookLimit] = useState(72);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  const routeHubKind = routeParams.get('hubKind') as HomeEntityHubKind | null;
+  const routeHubId = routeParams.get('hubId') || '';
+  const routeHubName = routeParams.get('hubName') || '';
+  const routeHubAgeOnly = routeParams.get('hubAgeOnly') === '1';
+
+  const [hubScope, setHubScope] = useState<'all' | 'library' | 'discovery'>('all');
+  const [hubAgeOnly, setHubAgeOnly] = useState<boolean>(routeHubAgeOnly);
+
+  React.useEffect(() => {
+    setHubScope('all');
+    setHubAgeOnly(routeHubAgeOnly);
+  }, [routeHubKind, routeHubId, routeHubName, routeHubAgeOnly]);
 
   React.useEffect(() => {
     setSearchQuery(globalSearchQuery);
@@ -112,32 +138,6 @@ export const LibraryView: React.FC = () => {
   const handleSearchChange = (next: string) => {
     setSearchQuery(next);
     setGlobalSearchQuery(next);
-  };
-
-  const showCanonModeToggle = Boolean(
-    state.settings.devModeUnlocked || (import.meta as any).env?.DEV
-  );
-  const isCanonMode = Boolean(
-    showCanonModeToggle && state.settings?.discoverySettings?.canonCurationMode
-  );
-
-  const canonMatchLookup = useMemo(() => {
-    const byIsbn = new Map<string, string>();
-    const byTitle = new Map<string, string>();
-    if (!showCanonModeToggle) return { byIsbn, byTitle };
-    for (const entry of getEffectiveCanonEntries(state.settings)) {
-      if (entry.isbn13) byIsbn.set(entry.isbn13, entry.id);
-      const t = entry.title.trim().toLowerCase();
-      if (t) byTitle.set(t, entry.id);
-    }
-    return { byIsbn, byTitle };
-  }, [showCanonModeToggle, state.settings]);
-
-  const findMatchedCanonId = (book: { isbn13?: string; title: string }) => {
-    if (book.isbn13 && canonMatchLookup.byIsbn.has(book.isbn13)) {
-      return canonMatchLookup.byIsbn.get(book.isbn13) || null;
-    }
-    return canonMatchLookup.byTitle.get(book.title.trim().toLowerCase()) || null;
   };
 
   const libraryCardConfig = resolveBookCardDisplayConfig(state.settings, 'library');
@@ -182,6 +182,211 @@ export const LibraryView: React.FC = () => {
     referenceDate,
   ]);
 
+  // Discovery merges saved unowned suggestions (`interested`) with unowned canonical `catalogBooks`,
+  // deduplicating against all books in `state.books` (owned, library, wishlist, interested, discarded).
+  const { discoveryPoolBooks, catalogRecordByVirtualId } = useMemo(() => {
+    const existingKeys = new Set<string>();
+    const normalizeTitleAuthorKey = (title: string, authors: string[]) => {
+      const t = String(title || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ');
+      const a = String(authors?.[0] || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ');
+      return t ? `${t}::${a}` : '';
+    };
+
+    const registerKeys = (b: {
+      book_key?: string;
+      isbn13?: string;
+      isbn10?: string;
+      title: string;
+      authors: string[];
+    }) => {
+      const k = resolveCanonicalBookKey(b);
+      if (k) existingKeys.add(k);
+      if (b.isbn13) existingKeys.add(b.isbn13);
+      if (b.isbn10) existingKeys.add(b.isbn10);
+      const ta = normalizeTitleAuthorKey(b.title, b.authors);
+      if (ta) existingKeys.add(ta);
+    };
+
+    const savedSuggestions: Book[] = [];
+    for (const b of state.books) {
+      registerKeys(b);
+      if (normalizeCollectionStatus(b.collectionStatus) === 'interested') {
+        savedSuggestions.push(b);
+      }
+    }
+
+    const recordMap = new Map<string, CatalogBookRecord>();
+    const virtualCatalogBooks: Book[] = [];
+
+    for (const rec of catalogBooks) {
+      const k = resolveCanonicalBookKey(rec);
+      const ta = normalizeTitleAuthorKey(rec.title, rec.authors);
+      if (
+        (k && existingKeys.has(k)) ||
+        (rec.isbn_13 && existingKeys.has(rec.isbn_13)) ||
+        (rec.isbn_10 && existingKeys.has(rec.isbn_10)) ||
+        (ta && existingKeys.has(ta))
+      ) {
+        continue;
+      }
+      const mapped = catalogBookRecordToBook(rec);
+      recordMap.set(mapped.id, rec);
+      virtualCatalogBooks.push(mapped);
+    }
+
+    return {
+      discoveryPoolBooks: [...savedSuggestions, ...virtualCatalogBooks],
+      catalogRecordByVirtualId: recordMap,
+    };
+  }, [state.books, catalogBooks]);
+
+  // Unified deduplicated catalog + household pool used when viewing a Character/Author/Illustrator/Series hub
+  const unifiedHubPool = useMemo(() => {
+    const ownedAndWishlist = state.books.filter(
+      (b) => normalizeCollectionStatus(b.collectionStatus) !== 'interested'
+    );
+    return [...ownedAndWishlist, ...discoveryPoolBooks];
+  }, [state.books, discoveryPoolBooks]);
+
+  const activeHubFilter = useMemo(() => {
+    if (
+      !routeHubKind ||
+      (routeHubKind !== 'character' &&
+        routeHubKind !== 'author' &&
+        routeHubKind !== 'illustrator' &&
+        routeHubKind !== 'series')
+    ) {
+      return null;
+    }
+    const cleanName = routeHubName.trim();
+    const cleanId = routeHubId.trim();
+    if (!cleanName && !cleanId) return null;
+
+    let curatedMeta: {
+      id?: string;
+      name?: string;
+      aliases?: string[];
+      matchTerms?: string[];
+      bookKeys?: string[];
+      imageUrl?: string | null;
+      note?: string | null;
+    } | null = null;
+
+    if (routeHubKind === 'character') {
+      const found = clientConfig.featured_characters.find(
+        (c) =>
+          c.id === cleanId ||
+          slugifyEntityName(c.name) === slugifyEntityName(cleanName)
+      );
+      if (found) {
+        curatedMeta = {
+          id: found.id,
+          name: found.name,
+          aliases: found.aliases,
+          matchTerms: found.match_terms,
+          imageUrl: found.image_url,
+          note: found.note,
+        };
+      }
+    } else if (routeHubKind === 'author' || routeHubKind === 'illustrator') {
+      const found = clientConfig.featured_creators.find(
+        (c) =>
+          c.id === cleanId ||
+          slugifyEntityName(c.name) === slugifyEntityName(cleanName)
+      );
+      if (found) {
+        curatedMeta = {
+          id: found.id,
+          name: found.name,
+          aliases: found.aliases,
+          imageUrl: found.image_url,
+          note: found.note,
+        };
+      }
+    } else if (routeHubKind === 'series') {
+      const found = clientConfig.series.find(
+        (s) =>
+          s.id === cleanId ||
+          slugifyEntityName(s.name) === slugifyEntityName(cleanName)
+      );
+      if (found) {
+        curatedMeta = {
+          id: found.id,
+          name: found.name,
+          aliases: found.aliases,
+          matchTerms: found.match_terms,
+          bookKeys: found.book_keys,
+          imageUrl: found.image_url,
+          note: found.note,
+        };
+      }
+    }
+
+    const displayName = curatedMeta?.name || cleanName || cleanId;
+    return {
+      kind: routeHubKind,
+      id: curatedMeta?.id || cleanId || slugifyEntityName(displayName),
+      name: displayName,
+      aliases: curatedMeta?.aliases || [],
+      matchTerms: curatedMeta?.matchTerms || [displayName],
+      bookKeys: curatedMeta?.bookKeys || [],
+      imageUrl: curatedMeta?.imageUrl || null,
+      note: curatedMeta?.note || null,
+    };
+  }, [routeHubKind, routeHubId, routeHubName, clientConfig]);
+
+  const hubStats = useMemo(() => {
+    if (!activeHubFilter) return null;
+    const allMatches = unifiedHubPool.filter((b) => {
+      if (isBookDiscardedForProfile(b, activeProfile?.id)) return false;
+      return bookMatchesEntityHub(b, activeHubFilter);
+    });
+    let libraryCount = 0;
+    let discoveryCount = 0;
+    let ageMatchCount = 0;
+    const fallbackCoverUrls: string[] = [];
+
+    for (const b of allMatches) {
+      const st = normalizeCollectionStatus(b.collectionStatus);
+      if (st === 'interested') discoveryCount += 1;
+      else libraryCount += 1;
+      if (activeProfile && doesBookMatchProfileAge(b, activeProfile)) {
+        ageMatchCount += 1;
+      }
+      if (b.coverUrl && fallbackCoverUrls.length < 4 && !fallbackCoverUrls.includes(b.coverUrl)) {
+        fallbackCoverUrls.push(b.coverUrl);
+      }
+    }
+
+    return {
+      totalCount: allMatches.length,
+      libraryCount,
+      discoveryCount,
+      ageMatchCount,
+      fallbackCoverUrls,
+    };
+  }, [activeHubFilter, unifiedHubPool, activeProfile]);
+
+  const ownedLibraryCount = useMemo(
+    () =>
+      state.books.filter((b) => {
+        const status = normalizeCollectionStatus(b.collectionStatus);
+        return (
+          (status === 'owned' || status === 'library') &&
+          !isBookDiscardedForProfile(b, activeProfile?.id)
+        );
+      }).length,
+    [state.books, activeProfile?.id]
+  );
+
   const wishlistCount = useMemo(
     () =>
       state.books.filter(
@@ -192,12 +397,10 @@ export const LibraryView: React.FC = () => {
 
   const suggestionsCount = useMemo(
     () =>
-      state.books.filter(
-        (b) =>
-          normalizeCollectionStatus(b.collectionStatus) === 'interested' &&
-          !isBookDiscardedForProfile(b, activeProfile?.id)
+      discoveryPoolBooks.filter(
+        (b) => !isBookDiscardedForProfile(b, activeProfile?.id)
       ).length,
-    [state.books, activeProfile?.id]
+    [discoveryPoolBooks, activeProfile?.id]
   );
 
   const discardedSuggestionsCount = useMemo(
@@ -229,14 +432,15 @@ export const LibraryView: React.FC = () => {
     return [];
   }, [selectedOwners, ownerFilter, activeProfile]);
 
-  // Available themes, languages & custom owners
+  // Available themes, languages & custom owners (includes Discovery catalog when browsing Discovery)
   const { availableThemes, availableLanguages, ownerChoices } = useMemo(() => {
     const themeCounts = new Map<string, number>();
     const languageCounts = new Map<string, number>();
     const customOwnerMap = new Map<string, string>();
     const profileIdsLower = new Set(state.profiles.map((p) => p.id.toLowerCase()));
+    const facetSourceBooks = catalogFilter === 'interested' ? discoveryPoolBooks : state.books;
 
-    for (const book of state.books) {
+    for (const book of facetSourceBooks) {
       const langs = normalizeBookLanguageList(book.language);
       const effectiveLangs = langs.length > 0 ? langs : ['english'];
       for (const langCode of effectiveLangs) {
@@ -249,8 +453,7 @@ export const LibraryView: React.FC = () => {
           customOwnerMap.set(lower, rawOwner);
         }
       }
-      for (const rawTag of book.tags || []) {
-        const tag = String(rawTag || '').trim().toLowerCase();
+      for (const tag of getBookTagSlugs(book)) {
         if (!tag) continue;
         themeCounts.set(tag, (themeCounts.get(tag) || 0) + 1);
       }
@@ -286,49 +489,66 @@ export const LibraryView: React.FC = () => {
     ];
 
     return { availableThemes: themes, availableLanguages: languages, ownerChoices: owners };
-  }, [state.books, state.profiles]);
+  }, [state.books, discoveryPoolBooks, catalogFilter, state.profiles]);
 
   // Filter books
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const effectiveOwnersLower = new Set(effectiveOwners.map((o) => o.toLowerCase()));
     const selectedThemesLower = new Set(selectedThemes.map((t) => t.toLowerCase()));
+    const candidatePool = activeHubFilter
+      ? unifiedHubPool
+      : catalogFilter === 'interested'
+        ? discoveryPoolBooks
+        : state.books;
 
-    const result = state.books.filter((book) => {
+    const result = candidatePool.filter((book) => {
       const status = normalizeCollectionStatus(book.collectionStatus);
       const condition = normalizeBookCondition(book.condition);
 
       const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
 
-      switch (catalogFilter) {
-        case 'owned':
-          if (status !== 'owned' || isDiscarded) return false;
-          break;
-        case 'wishlist':
-          if (status !== 'wishlist' || isDiscarded) return false;
-          break;
-        case 'interested':
-          if (status !== 'interested') return false;
-          if (!showDiscardedSuggestions && isDiscarded) return false;
-          break;
-        case 'loved':
-          if (!book.loved || isDiscarded) return false;
-          break;
-        case 'hardcover':
-        case 'board-book':
-        case 'paperback':
-          if (book.format !== catalogFilter || status === 'interested' || isDiscarded) return false;
-          break;
-        case 'needs-care':
-          if (condition === 'good' || status === 'interested' || isDiscarded) return false;
-          break;
-        case 'all':
-        default:
-          if (status === 'interested' || isDiscarded) return false;
-          break;
+      if (activeHubFilter) {
+        if (!bookMatchesEntityHub(book, activeHubFilter)) return false;
+        if (hubScope === 'library' && status === 'interested') return false;
+        if (hubScope === 'discovery' && status !== 'interested') return false;
+        if (isDiscarded && !(hubScope === 'discovery' && showDiscardedSuggestions)) return false;
+        if (hubAgeOnly && activeProfile && !doesBookMatchProfileAge(book, activeProfile)) {
+          return false;
+        }
+        if (catalogFilter === 'wishlist' && status !== 'wishlist') return false;
+        if (catalogFilter === 'loved' && !book.loved) return false;
+      } else {
+        switch (catalogFilter) {
+          case 'owned':
+            if (status !== 'owned' || isDiscarded) return false;
+            break;
+          case 'wishlist':
+            if (status !== 'wishlist' || isDiscarded) return false;
+            break;
+          case 'interested':
+            if (status !== 'interested') return false;
+            if (!showDiscardedSuggestions && isDiscarded) return false;
+            break;
+          case 'loved':
+            if (!book.loved || isDiscarded) return false;
+            break;
+          case 'hardcover':
+          case 'board-book':
+          case 'paperback':
+            if (book.format !== catalogFilter || status === 'interested' || isDiscarded) return false;
+            break;
+          case 'needs-care':
+            if (condition === 'good' || status === 'interested' || isDiscarded) return false;
+            break;
+          case 'all':
+          default:
+            if ((status !== 'owned' && status !== 'library') || isDiscarded) return false;
+            break;
+        }
       }
 
-      if (selectedFormats.length > 0 && !selectedFormats.includes(book.format)) {
+      if (selectedFormats.length > 0 && (!book.format || !selectedFormats.includes(book.format))) {
         return false;
       }
 
@@ -368,7 +588,7 @@ export const LibraryView: React.FC = () => {
         }
       }
 
-      if (selectedStages.length > 0 && !selectedStages.includes(book.readingStage)) {
+      if (selectedStages.length > 0 && (!book.readingStage || !selectedStages.includes(book.readingStage))) {
         return false;
       }
 
@@ -410,7 +630,7 @@ export const LibraryView: React.FC = () => {
       }
 
       if (selectedThemesLower.size > 0) {
-        const bookTagsLower = (book.tags || []).map((t) => String(t).toLowerCase());
+        const bookTagsLower = getBookTagSlugs(book);
         const matchesAnyTheme = bookTagsLower.some((t) => selectedThemesLower.has(t));
         if (!matchesAnyTheme) return false;
       }
@@ -455,15 +675,16 @@ export const LibraryView: React.FC = () => {
 
       if (!q) return true;
       const noteTexts = (book.bookNotes || []).map((n) => n.text || '').join(' ');
+      const contributorNames = (book.contributors || []).map((c) => c.name || '').join(' ');
       const haystack = [
         book.title,
         book.authors.join(' '),
+        contributorNames,
         book.isbn13 || '',
         getBookSeriesName(book) || '',
         getBookTagSlugs(book).join(' '),
         getBookSubjects(book).join(' '),
         book.readingLevelHint || '',
-        book.notes || '',
         noteTexts,
         formatCollectionStatus(status),
         formatBookCondition(condition),
@@ -520,6 +741,7 @@ export const LibraryView: React.FC = () => {
     return result;
   }, [
     state.books,
+    discoveryPoolBooks,
     searchQuery,
     catalogFilter,
     showDiscardedSuggestions,
@@ -539,7 +761,59 @@ export const LibraryView: React.FC = () => {
     freshnessFilter,
     sortBy,
     usageByBookId,
+    activeHubFilter,
+    unifiedHubPool,
+    hubScope,
+    hubAgeOnly,
+    activeProfile,
   ]);
+
+  useEffect(() => {
+    setVisibleBookLimit(72);
+  }, [
+    catalogFilter,
+    searchQuery,
+    showDiscardedSuggestions,
+    selectedFormats,
+    selectedInteractive,
+    selectedMediaFilters,
+    descriptionFilter,
+    minStars,
+    ratingSource,
+    selectedStages,
+    selectedLanguages,
+    selectedHighlights,
+    selectedThemes,
+    conditionFilter,
+    ownerFilter,
+    selectedOwners,
+    freshnessFilter,
+    sortBy,
+    activeHubFilter,
+    hubScope,
+    hubAgeOnly,
+  ]);
+
+  const displayedBooks = useMemo(
+    () => filteredBooks.slice(0, visibleBookLimit),
+    [filteredBooks, visibleBookLimit]
+  );
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || filteredBooks.length <= visibleBookLimit) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleBookLimit((prev) => Math.min(filteredBooks.length, prev + 72));
+        }
+      },
+      { rootMargin: '320px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [filteredBooks.length, visibleBookLimit]);
 
   const isForActiveReader =
     ownerFilter === 'active-reader' && selectedOwners.length === 0;
@@ -550,6 +824,7 @@ export const LibraryView: React.FC = () => {
     : AVATAR_TONES.teal;
 
   const activeFilterCount =
+    (activeHubFilter ? 1 : 0) +
     (selectedFormats.length > 0 ? 1 : 0) +
     (selectedInteractive.length > 0 ? 1 : 0) +
     (selectedMediaFilters.length > 0 ? 1 : 0) +
@@ -564,6 +839,12 @@ export const LibraryView: React.FC = () => {
     (sortBy !== 'default' ? 1 : 0) +
     (isCustomOwnerScope ? 1 : 0) +
     (catalogFilter !== 'all' && catalogFilter !== 'wishlist' && catalogFilter !== 'loved' ? 1 : 0);
+
+  const clearHubFilter = () => {
+    setHubScope('all');
+    setHubAgeOnly(false);
+    navigate('library');
+  };
 
   const resetAllFilters = () => {
     setCatalogFilter('all');
@@ -584,6 +865,9 @@ export const LibraryView: React.FC = () => {
     setSortBy('default');
     setSearchQuery('');
     setGlobalSearchQuery('');
+    if (activeHubFilter) {
+      clearHubFilter();
+    }
   };
 
   const profileNameMap = useMemo(
@@ -646,7 +930,7 @@ export const LibraryView: React.FC = () => {
 
   const bookTypePillLabel = useMemo(() => {
     const labels = [
-      ...selectedFormats.map((fmt) => formatBookBinding(fmt as any)),
+      ...selectedFormats.map((fmt) => formatBookBinding(fmt as any) || fmt),
       ...selectedInteractive.map(
         (id) => INTERACTIVE_BOOK_CATEGORIES.find((c) => c.id === id)?.shortLabel || id
       ),
@@ -682,6 +966,12 @@ export const LibraryView: React.FC = () => {
     );
 
     try {
+      const catalogMatches = await store.lookupCanonicalCatalog(isbn13, { limit: 1 });
+      if (catalogMatches[0]) {
+        setFoundCandidate(catalogMatches[0]);
+        return;
+      }
+
       const res = await catalogService.lookupByIsbn(isbn13, {
         retainRaw: state.settings?.retainRawProviderPayloads,
         enabledProviderIds: state.settings?.enabledMetadataProviders,
@@ -694,7 +984,7 @@ export const LibraryView: React.FC = () => {
         setInspectedBookId(localMatch.id);
         return;
       }
-      store.notify(`ISBN ${isbn13} not found online — add manually.`, 'info');
+      store.notify(`ISBN ${isbn13} not found in catalog — add manually.`, 'info');
       openManualAddModal({ isbn: isbn13 });
     } catch (err) {
       if (localMatch) {
@@ -709,6 +999,12 @@ export const LibraryView: React.FC = () => {
     setIsQuickScannerOpen(false);
     setPrewarmedStreamPromise(null);
     try {
+      const catalogMatches = await store.lookupCanonicalCatalog(titleQuery, { limit: 5 });
+      if (catalogMatches[0]) {
+        setFoundCandidate(catalogMatches[0]);
+        return;
+      }
+
       const res = await catalogService.searchBooks(
         { query: titleQuery },
         {
@@ -726,7 +1022,7 @@ export const LibraryView: React.FC = () => {
       if (res.candidates[0]) {
         setFoundCandidate(res.candidates[0]);
       } else {
-        store.notify(`No online match for "${titleQuery}".`, 'info');
+        store.notify(`No catalog match for "${titleQuery}".`, 'info');
       }
     } catch (err) {
       store.notify(err instanceof Error ? err.message : String(err), 'error');
@@ -954,14 +1250,16 @@ export const LibraryView: React.FC = () => {
                 data-action="set-catalog-filter"
                 data-filter="all"
                 aria-pressed={catalogFilter === 'all' ? 'true' : 'false'}
+                aria-label={`Library, ${ownedLibraryCount} ${ownedLibraryCount === 1 ? 'book' : 'books'}`}
                 onClick={() => setCatalogFilter('all')}
-                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   catalogFilter === 'all'
                     ? 'bg-primary text-primary-fg shadow-2xs'
                     : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                All
+                <span>All</span>
+                <span className="font-mono-tabular text-[11px] opacity-85">{ownedLibraryCount}</span>
               </button>
 
               <button
@@ -1041,31 +1339,6 @@ export const LibraryView: React.FC = () => {
                 <Icon name="checklist" className="w-3.5 h-3.5" />
                 <span>Quick Mark</span>
               </button>
-
-              {showCanonModeToggle && (
-                <button
-                  type="button"
-                  data-action="toggle-canon-curation-mode"
-                  aria-pressed={isCanonMode ? 'true' : 'false'}
-                  onClick={() =>
-                    void store.updateSettings({
-                      discoverySettings: {
-                        ...createDefaultDiscoverySettings(),
-                        ...(state.settings.discoverySettings || {}),
-                        canonCurationMode: !isCanonMode,
-                      },
-                    })
-                  }
-                  className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isCanonMode
-                      ? 'bg-primary text-primary-fg shadow-2xs'
-                      : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
-                  }`}
-                >
-                  <Icon name="bookmark" className="w-3.5 h-3.5" />
-                  <span>Canon Mode</span>
-                </button>
-              )}
 
               {/* Unified Multi-Select Book Type & Interactive Slide-Up Trigger Pill */}
               <button
@@ -1148,7 +1421,7 @@ export const LibraryView: React.FC = () => {
                     onClick={() => setSelectedFormats((prev) => prev.filter((f) => f !== fmt))}
                     className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
                   >
-                    <span>{formatBookBinding(fmt as any)}</span>
+                    <span>{formatBookBinding(fmt as any) || fmt}</span>
                     <span aria-hidden="true">×</span>
                   </button>
                 ))}
@@ -1243,7 +1516,7 @@ export const LibraryView: React.FC = () => {
                     }
                     className="min-h-[28px] px-2.5 py-0.5 rounded-md bg-surface-elevated border border-primary/35 text-primary text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-surface-subtle transition-colors cursor-pointer"
                   >
-                    <span>{formatReadingStage(stageId as any)}</span>
+                    <span>{formatReadingStage(stageId as any) || stageId}</span>
                     <span aria-hidden="true">×</span>
                   </button>
                 ))}
@@ -1381,6 +1654,113 @@ export const LibraryView: React.FC = () => {
             data-library-books-scroll="true"
             className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain -mx-4 sm:-mx-6 lg:-mx-3 px-4 sm:px-6 lg:px-3 pt-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pb-8"
           >
+            {activeHubFilter && hubStats && (
+              <div
+                data-active-hub-banner="true"
+                className="mb-3.5 rounded-2xl bg-surface border border-edge p-3.5 sm:p-4 lr-card space-y-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <EntityHubCircleAvatar
+                      item={{
+                        name: activeHubFilter.name,
+                        kind: activeHubFilter.kind,
+                        imageUrl: activeHubFilter.imageUrl,
+                        fallbackCoverUrls: hubStats.fallbackCoverUrls,
+                      }}
+                      sizeClass="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                        {activeHubFilter.kind === 'character'
+                          ? 'Character'
+                          : activeHubFilter.kind === 'author'
+                            ? 'Author'
+                            : activeHubFilter.kind === 'illustrator'
+                              ? 'Illustrator'
+                              : 'Series'}
+                      </p>
+                      <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight truncate">
+                        {activeHubFilter.name}
+                      </h2>
+                      {activeHubFilter.note && (
+                        <p className="text-xs text-ink-secondary line-clamp-2 mt-0.5">
+                          {activeHubFilter.note}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-action="clear-active-hub"
+                    onClick={clearHubFilter}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink-secondary hover:text-ink transition-colors shrink-0 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-edge-subtle">
+                  <button
+                    type="button"
+                    data-hub-scope="all"
+                    aria-pressed={hubScope === 'all'}
+                    onClick={() => setHubScope('all')}
+                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      hubScope === 'all'
+                        ? 'bg-primary text-primary-fg border-primary'
+                        : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
+                    }`}
+                  >
+                    All Books <span className="font-mono-tabular opacity-85">({hubStats.totalCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-hub-scope="library"
+                    aria-pressed={hubScope === 'library'}
+                    onClick={() => setHubScope('library')}
+                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      hubScope === 'library'
+                        ? 'bg-primary text-primary-fg border-primary'
+                        : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
+                    }`}
+                  >
+                    In Library <span className="font-mono-tabular opacity-85">({hubStats.libraryCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-hub-scope="discovery"
+                    aria-pressed={hubScope === 'discovery'}
+                    onClick={() => setHubScope('discovery')}
+                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      hubScope === 'discovery'
+                        ? 'bg-primary text-primary-fg border-primary'
+                        : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
+                    }`}
+                  >
+                    Discovery <span className="font-mono-tabular opacity-85">({hubStats.discoveryCount})</span>
+                  </button>
+
+                  {activeProfile && (
+                    <button
+                      type="button"
+                      data-action="toggle-hub-age-only"
+                      aria-pressed={hubAgeOnly}
+                      onClick={() => setHubAgeOnly((prev) => !prev)}
+                      className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border ml-auto transition-colors cursor-pointer ${
+                        hubAgeOnly
+                          ? 'bg-accent text-accent-fg border-accent'
+                          : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
+                      }`}
+                    >
+                      Age {activeProfile.age}y Fit{' '}
+                      <span className="font-mono-tabular opacity-85">({hubStats.ageMatchCount})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {isQuickMarkMode && (
               <div
                 data-quick-mark-banner="true"
@@ -1400,45 +1780,10 @@ export const LibraryView: React.FC = () => {
               </div>
             )}
 
-            {isCanonMode && (
-              <div
-                data-canon-mode-banner="true"
-                className="mb-3 rounded-xl bg-primary/8 border border-primary/25 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <span className="text-ink">
-                  <strong>Canon Mode active</strong> — tap <strong>+ Canon</strong> on any book to add or remove it from your Discovery Canon.
-                </span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => navigate('settings', { section: 'discovery' })}
-                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-                  >
-                    Open Canon Studio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void store.updateSettings({
-                        discoverySettings: {
-                          ...createDefaultDiscoverySettings(),
-                          ...(state.settings.discoverySettings || {}),
-                          canonCurationMode: false,
-                        },
-                      })
-                    }
-                    className="text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            )}
-
             {catalogFilter === 'interested' && (
               <div className="mb-3 rounded-xl bg-surface-subtle border border-edge px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-ink-secondary">
-                  Queried books from Home discovery &amp; catalog searches live here outside your Owned shelves.
+                  Bunko catalog ({catalogBooks.length.toLocaleString()} curated titles) &amp; Home discovery suggestions outside your personal library.
                 </span>
                 {discardedSuggestionsCount > 0 && (
                   <button
@@ -1461,15 +1806,16 @@ export const LibraryView: React.FC = () => {
             )}
 
             {filteredBooks.length > 0 ? (
-              viewMode === 'list' ? (
+              <>
+              {viewMode === 'list' ? (
                 <BookCoverList className="relative z-0">
-                  {filteredBooks.map((book) => {
+                  {displayedBooks.map((book) => {
+                    const catalogRec = catalogRecordByVirtualId.get(book.id);
                     const isSuggestion =
                       normalizeCollectionStatus(book.collectionStatus) === 'interested';
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
-                    const matchedCanonId = isCanonMode ? findMatchedCanonId(book) : null;
                     return (
                       <BookCoverCard
                         key={book.id}
@@ -1490,29 +1836,7 @@ export const LibraryView: React.FC = () => {
                         hideBookCoverInternalBadges
                         onInspect={(b) => setInspectedBookId(b.id)}
                         listTrailingAction={
-                          isCanonMode ? (
-                            <button
-                              type="button"
-                              data-action="canon-card-toggle"
-                              aria-pressed={Boolean(matchedCanonId)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (matchedCanonId) {
-                                  void store.removeDiscoveryCanonEntry(matchedCanonId);
-                                } else {
-                                  void store.addBooksToDiscoveryCanon([book.id]);
-                                }
-                              }}
-                              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
-                                matchedCanonId
-                                  ? 'bg-primary text-primary-fg border-primary'
-                                  : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
-                              }`}
-                            >
-                              <Icon name={matchedCanonId ? 'check' : 'plus'} className="w-3.5 h-3.5" />
-                              <span>{matchedCanonId ? 'In Canon' : 'Canon'}</span>
-                            </button>
-                          ) : isDiscarded ? (
+                          isDiscarded ? (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1529,7 +1853,17 @@ export const LibraryView: React.FC = () => {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  void store.updateBook(book.id, { collectionStatus: 'owned' });
+                                  if (catalogRec) {
+                                    void store.addBookFromCandidate(
+                                      catalogBookRecordToCandidate(catalogRec),
+                                      {
+                                        collectionStatus: 'owned',
+                                        owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
+                                      }
+                                    );
+                                  } else {
+                                    void store.updateBook(book.id, { collectionStatus: 'owned' });
+                                  }
                                 }}
                                 aria-label={`Move ${book.title} to Library`}
                                 className="min-h-[36px] px-2.5 py-1 rounded-lg bg-primary text-primary-fg text-xs font-semibold cursor-pointer"
@@ -1540,7 +1874,10 @@ export const LibraryView: React.FC = () => {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  void store.discardSuggestedBook(book, activeProfile?.id);
+                                  void store.discardSuggestedBook(
+                                    catalogRec ? catalogBookRecordToCandidate(catalogRec) : book,
+                                    activeProfile?.id
+                                  );
                                 }}
                                 aria-label={`Hide ${book.title}`}
                                 className="min-h-[36px] min-w-[36px] rounded-lg bg-surface-subtle hover:bg-danger-solid hover:text-danger-solid-fg border border-edge text-ink-secondary flex items-center justify-center cursor-pointer"
@@ -1616,7 +1953,8 @@ export const LibraryView: React.FC = () => {
                   infoPlacement={libraryCardConfig.infoPlacement}
                   className="relative z-0"
                 >
-                  {filteredBooks.map((book) => {
+                  {displayedBooks.map((book) => {
+                    const catalogRec = catalogRecordByVirtualId.get(book.id);
                     const isSuggestion =
                       normalizeCollectionStatus(book.collectionStatus) === 'interested';
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
@@ -1641,7 +1979,10 @@ export const LibraryView: React.FC = () => {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void store.discardSuggestedBook(book, activeProfile?.id);
+                          void store.discardSuggestedBook(
+                            catalogRec ? catalogBookRecordToCandidate(catalogRec) : book,
+                            activeProfile?.id
+                          );
                         }}
                         aria-label={`Hide ${book.title} from Discovery`}
                         title="Not interested"
@@ -1682,50 +2023,22 @@ export const LibraryView: React.FC = () => {
                         </span>
                       </button>
                     ) : undefined;
-                    const matchedCanonId = isCanonMode ? findMatchedCanonId(book) : null;
-                    const bottomRightAction = isCanonMode ? (
-                      <button
-                        type="button"
-                        data-action="canon-card-toggle"
-                        aria-pressed={Boolean(matchedCanonId)}
-                        aria-label={
-                          matchedCanonId
-                            ? `Remove ${book.title} from Discovery Canon`
-                            : `Add ${book.title} to Discovery Canon`
-                        }
-                        title={matchedCanonId ? 'In Discovery Canon (tap to remove)' : 'Add to Discovery Canon'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (matchedCanonId) {
-                            void store.removeDiscoveryCanonEntry(matchedCanonId);
-                          } else {
-                            void store.addBooksToDiscoveryCanon([book.id]);
-                          }
-                        }}
-                        className="absolute bottom-1 right-1 z-30 min-h-[32px] px-2 py-0.5 rounded-full border shadow-sm text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        style={
-                          matchedCanonId
-                            ? {
-                                backgroundColor: 'var(--primary)',
-                                color: 'var(--primary-foreground)',
-                                borderColor: 'var(--primary)',
-                              }
-                            : {
-                                backgroundColor: 'var(--surface)',
-                                color: 'var(--foreground)',
-                                borderColor: 'var(--border)',
-                              }
-                        }
-                      >
-                        <Icon name={matchedCanonId ? 'check' : 'plus'} className="w-3 h-3" />
-                        <span>{matchedCanonId ? 'Canon' : 'Canon'}</span>
-                      </button>
-                    ) : isSuggestion && !isDiscarded ? (
+                    const bottomRightAction = isSuggestion && !isDiscarded ? (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void store.updateBook(book.id, { collectionStatus: 'owned' });
+                            if (catalogRec) {
+                              void store.addBookFromCandidate(
+                                catalogBookRecordToCandidate(catalogRec),
+                                {
+                                  collectionStatus: 'owned',
+                                  owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
+                                }
+                              );
+                            } else {
+                              void store.updateBook(book.id, { collectionStatus: 'owned' });
+                            }
                           }}
                           aria-label={`Add ${book.title} to Library`}
                           title="Add to Library"
@@ -1795,7 +2108,28 @@ export const LibraryView: React.FC = () => {
                     );
                   })}
                 </BookCoverGrid>
-              )
+              )}
+              {filteredBooks.length > displayedBooks.length && (
+                <div
+                  ref={loadMoreRef}
+                  className="pt-5 pb-2 flex flex-col items-center justify-center gap-2 text-center"
+                >
+                  <p className="text-[11px] font-mono-tabular text-ink-muted">
+                    Showing {displayedBooks.length.toLocaleString()} of{' '}
+                    {filteredBooks.length.toLocaleString()} books
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVisibleBookLimit((prev) => Math.min(filteredBooks.length, prev + 72))
+                    }
+                    className="min-h-[38px] px-4 py-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink transition-colors cursor-pointer"
+                  >
+                    Show More
+                  </button>
+                </div>
+              )}
+              </>
             ) : (
               <div className="rounded-xl bg-surface border border-edge p-8 text-center space-y-3 lr-card">
                 <BotanicalIllustration variant="empty-library" className="w-40 h-auto mx-auto" />

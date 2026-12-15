@@ -213,7 +213,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
   showCoverOverlays = true,
   showUsageAdorno = true,
   showRotationHistory = true,
-  fields = ['title', 'author', 'ageFormat', 'usage'],
+  fields = ['title', 'author', 'age', 'format', 'usage'],
   usage = null,
   customMetaLine = null,
   customStatusText = null,
@@ -256,13 +256,14 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
             : null;
 
   const ageLabel = formatBookAgeLabel(book.ageMin, book.ageMax);
+  const showAgeField = fieldSet.has('age');
+  const showFormatField = fieldSet.has('format');
   const inlineSpecs: string[] = [];
   if (fieldSet.has('year') && yearLabel) inlineSpecs.push(yearLabel);
   if (fieldSet.has('pages') && pagesLabel) inlineSpecs.push(pagesLabel);
-  if (fieldSet.has('ageFormat')) {
-    if (ageLabel) inlineSpecs.push(ageLabel);
-    inlineSpecs.push(formatBookBinding(book.format));
-  }
+  if (showAgeField && ageLabel) inlineSpecs.push(ageLabel);
+  const bindingLabel = formatBookBinding(book.format);
+  if (showFormatField && bindingLabel) inlineSpecs.push(bindingLabel);
 
   const resolvedUsageText =
     customStatusText ||
@@ -278,6 +279,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
   if (layout === 'list') {
     const listTitleVisible = infoPlacement !== 'cover-only' || fieldSet.has('title');
     const isListBorderless = cardFrame === 'borderless';
+    const isListFullBleed = cardFrame === 'full-bleed';
     return (
       <article
         data-book-card={dataBookCard ?? book.id}
@@ -289,11 +291,17 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
                   ? 'border-primary/45'
                   : 'border-edge-subtle hover:border-primary/45'
               } px-0.5 py-2 flex items-center justify-between gap-2.5 transition-all ${className}`
-            : `group isolate min-w-0 rounded-[var(--radius-card)] bg-surface border ${
-                highlightState === 'read' || highlightState === 'picked'
-                  ? 'border-primary/45'
-                  : 'border-edge hover:border-primary/45'
-              } p-2 sm:p-2.5 lr-card flex items-center justify-between gap-2.5 transition-all ${className}`
+            : isListFullBleed
+              ? `group isolate min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border ${
+                  highlightState === 'read' || highlightState === 'picked'
+                    ? 'border-primary/45'
+                    : 'border-edge hover:border-primary/45'
+                } p-0 pr-2 sm:pr-2.5 lr-card flex items-center justify-between gap-2.5 transition-all ${className}`
+              : `group isolate min-w-0 rounded-[var(--radius-card)] bg-surface border ${
+                  highlightState === 'read' || highlightState === 'picked'
+                    ? 'border-primary/45'
+                    : 'border-edge hover:border-primary/45'
+                } p-2 sm:p-2.5 lr-card flex items-center justify-between gap-2.5 transition-all ${className}`
         }
       >
         <button
@@ -302,12 +310,14 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
           data-book-id={book.id}
           onClick={() => onInspect(book)}
           aria-label={`Inspect ${book.title} by ${primaryAuthor}`}
-          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
+          className={`flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer ${
+            isListFullBleed ? 'rounded-none' : 'rounded-lg'
+          } focus-visible:outline-2 focus-visible:outline-primary`}
         >
           <div
-            className={`shrink-0 rounded-[var(--radius-cover)] overflow-hidden bg-surface-subtle ${
-              isListBorderless ? 'lr-cover-shadow' : ''
-            }`}
+            className={`shrink-0 ${
+              isListFullBleed ? 'rounded-none' : 'rounded-[var(--radius-cover)]'
+            } overflow-hidden bg-surface-subtle ${isListBorderless ? 'lr-cover-shadow' : ''}`}
           >
             <BookCover
               book={book}
@@ -320,7 +330,8 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
               isOnActiveShelf={isOnShelf}
               isReadOnActiveShelf={isRead}
               isPickedInRotation={isPicked}
-              noShadow={isListBorderless}
+              noShadow={isListBorderless || isListFullBleed}
+              flush={isListFullBleed}
             />
           </div>
 
@@ -433,6 +444,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
   const isCoverOnly = infoPlacement === 'cover-only';
   const isOverlay = infoPlacement === 'overlay';
   const isBorderless = cardFrame === 'borderless' || isCoverOnly;
+  const isFullBleed = !isCoverOnly && !isOverlay && cardFrame === 'full-bleed';
 
   const carouselWidthClass = isCarousel ? 'lr-book-slide-card' : '';
 
@@ -454,17 +466,23 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
           } lr-card transition-all ${carouselWidthClass}`
       : isBorderless
         ? `group isolate flex flex-col justify-between min-w-0 transition-transform ${carouselWidthClass}`
-        : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border ${
-            highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
-              ? 'border-primary/50'
-              : 'border-edge hover:border-secondary'
-          } ${
-            sizeTier === 'compact'
-              ? 'p-1.5 sm:p-2'
-              : sizeTier === 'large'
-                ? 'p-3 sm:p-3.5'
-                : 'p-2 sm:p-2.5'
-          } lr-card transition-all ${carouselWidthClass}`;
+        : isFullBleed
+          ? `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border ${
+              highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
+                ? 'border-primary/50'
+                : 'border-edge hover:border-secondary'
+            } p-0 lr-card transition-all ${carouselWidthClass}`
+          : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border ${
+              highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
+                ? 'border-primary/50'
+                : 'border-edge hover:border-secondary'
+            } ${
+              sizeTier === 'compact'
+                ? 'p-1.5 sm:p-2'
+                : sizeTier === 'large'
+                  ? 'p-3 sm:p-3.5'
+                  : 'p-2 sm:p-2.5'
+            } lr-card transition-all ${carouselWidthClass}`;
 
   const coverHighlightRing =
     isBorderless &&
@@ -544,7 +562,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
   return (
     <article
       data-book-card={dataBookCard ?? book.id}
-      data-card-frame={isBorderless ? 'borderless' : 'framed'}
+      data-card-frame={isBorderless ? 'borderless' : isFullBleed ? 'full-bleed' : 'framed'}
       style={
         isCarousel
           ? ({
@@ -562,7 +580,9 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
           data-book-id={book.id}
           onClick={() => onInspect(book)}
           aria-label={`Inspect ${book.title} by ${primaryAuthor}`}
-          className={`block w-full rounded-[var(--radius-cover)] overflow-hidden bg-surface-subtle transition-transform active:scale-[0.98] cursor-pointer ${
+          className={`block w-full ${
+            isFullBleed ? 'rounded-none' : 'rounded-[var(--radius-cover)]'
+          } overflow-hidden bg-surface-subtle transition-transform active:scale-[0.98] cursor-pointer ${
             isBorderless && !isOverlay ? 'lr-cover-shadow' : ''
           } ${coverHighlightRing}`}
         >
@@ -577,7 +597,8 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
             isOnActiveShelf={isOnShelf}
             isReadOnActiveShelf={isRead}
             isPickedInRotation={isPicked}
-            noShadow={isBorderless}
+            noShadow={isBorderless || isFullBleed}
+            flush={isFullBleed}
           />
         </button>
 
@@ -714,9 +735,19 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
             data-action="inspect-book"
             data-book-id={book.id}
             onClick={() => onInspect(book)}
-            className={`mt-1.5 ${
-              isBorderless ? 'px-0 pb-0' : 'px-0.5 pb-0.5'
-            } text-left min-w-0 flex-1 flex flex-col justify-between rounded cursor-pointer`}
+            className={`${
+              isFullBleed
+                ? `border-t border-edge-subtle/60 ${
+                    sizeTier === 'compact'
+                      ? 'px-2 pt-1.5 pb-2'
+                      : sizeTier === 'large'
+                        ? 'px-3 pt-2.5 pb-3'
+                        : 'px-2.5 pt-2 pb-2.5'
+                  }`
+                : `mt-1.5 ${isBorderless ? 'px-0 pb-0' : 'px-0.5 pb-0.5'}`
+            } text-left min-w-0 flex-1 flex flex-col justify-between ${
+              isFullBleed ? 'rounded-none' : 'rounded'
+            } cursor-pointer`}
           >
             <div className="min-w-0 w-full">
               {fieldSet.has('title') && (
