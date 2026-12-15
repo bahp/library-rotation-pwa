@@ -1,0 +1,283 @@
+{
+  "featured_creators": [
+    {
+      "aliases": [],
+      "id": "julia-donaldson",
+      "name": "Julia Donaldson",
+      "note": "Rhyming read-aloud classics and recurring woodland characters",
+      "roles": [
+        "author"
+      ],
+      "tags": [
+        "narrative:rhyming-verse",
+        "experience:repeat-reading-appeal"
+      ]
+    },
+    {
+      "aliases": [],
+      "id": "axel-scheffler",
+      "name": "Axel Scheffler",
+      "note": "Warm, expressive ink-and-watercolour illustrations packed with visual details",
+      "roles": [
+        "illustrator"
+      ],
+      "tags": []
+    },
+    {
+      "aliases": [],
+      "id": "judith-kerr",
+      "name": "Judith Kerr",
+      "note": "Timeless domestic humour and gentle storytelling",
+      "roles": [
+        "author",
+        "illustrator"
+      ],
+      "tags": []
+    }
+  ],
+  "hidden_tags": [],
+  "schema_version": 1,
+  "series": [
+    {
+      "book_keys": [],
+      "id": "pete-the-cat",
+      "match_terms": [
+        "Pete the Cat"
+      ],
+      "name": "Pete the Cat",
+      "note": null
+    },
+    {
+      "book_keys": [],
+      "id": "goodnight-series",
+      "match_terms": [
+        "Goodnight"
+      ],
+      "name": "Carme Saldaña Goodnight Series",
+      "note": null
+    }
+  ],
+  "shelves": [
+    {
+      "age_max_months": null,
+      "age_min_months": null,
+      "badge": null,
+      "categories_any": [],
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 40,
+      "exclude_tags": [
+        "tone:chaotic-energetic"
+      ],
+      "id": "wind-down-bedtime-owned",
+      "include_tags_all": [],
+      "include_tags_any": [
+        "tone:calming",
+        "tone:gentle",
+        "theme:bedtime-and-sleep",
+        "category:bedtime-stories"
+      ],
+      "kind": "filter",
+      "languages": [],
+      "max_items": 12,
+      "ownership": "owned",
+      "schedule": {
+        "active_window": {
+          "end": "07:00",
+          "start": "18:30"
+        },
+        "hide_outside_window": false,
+        "priority_boost": 100
+      },
+      "sort_by": "random_daily",
+      "subtitle": "Automatically rises in priority after 6:30 PM",
+      "title": "Wind-Down & Bedtime (Owned)"
+    },
+    {
+      "age_max_months": null,
+      "age_min_months": null,
+      "badge": null,
+      "categories_any": [],
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 35,
+      "exclude_tags": [],
+      "id": "discover-calm-bedtime",
+      "include_tags_all": [],
+      "include_tags_any": [
+        "tone:calming",
+        "tone:gentle",
+        "theme:bedtime-and-sleep"
+      ],
+      "kind": "filter",
+      "languages": [],
+      "max_items": 12,
+      "ownership": "unowned",
+      "schedule": {
+        "active_window": {
+          "end": "07:00",
+          "start": "18:30"
+        },
+        "hide_outside_window": true,
+        "priority_boost": 85
+      },
+      "sort_by": "random_daily",
+      "subtitle": "External bedtime picks shown at night or when pinned",
+      "title": "Discover Calm Bedtime Books"
+    },
+    {
+      "badge": null,
+      "book_keys": [
+        "9781406383997",
+        "9781406378368"
+      ],
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 70,
+      "id": "acclaimed-modern-storybooks",
+      "kind": "curated",
+      "max_items": 12,
+      "ownership": "any",
+      "schedule": null,
+      "subtitle": "Award winners & recent illustrated standouts",
+      "title": "Acclaimed Modern Storybooks"
+    },
+    {
+      "badge": null,
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 65,
+      "id": "ready-for-reread",
+      "kind": "user_state",
+      "max_items": 12,
+      "max_read_count": null,
+      "min_days_since_last_read": 30,
+      "ownership": "owned",
+      "require_favorite": true,
+      "schedule": null,
+      "sort_by": "least_recently_read",
+      "subtitle": "Loved favorites rested for 30+ days",
+      "title": "Ready for a Re-Read"
+    },
+    {
+      "badge": null,
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 60,
+      "id": "dusty-gems-owned",
+      "kind": "user_state",
+      "max_items": 12,
+      "max_read_count": 0,
+      "min_days_since_last_read": null,
+      "ownership": "owned",
+      "require_favorite": false,
+      "schedule": null,
+      "sort_by": "random_daily",
+      "subtitle": "Owned books waiting for a rotation turn",
+      "title": "Dusty Gems on Your Shelf"
+    },
+    {
+      "badge": null,
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 55,
+      "id": "from-your-wishlist",
+      "kind": "user_state",
+      "max_items": 12,
+      "max_read_count": null,
+      "min_days_since_last_read": null,
+      "ownership": "wishlist",
+      "require_favorite": false,
+      "schedule": null,
+      "sort_by": "added_desc",
+      "subtitle": "Books saved to borrow or buy next",
+      "title": "From Your Wishlist"
+    },
+    {
+      "badge": null,
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 68,
+      "fallback_seed_book_keys": [
+        "9788484645641"
+      ],
+      "id": "because-you-loved-fav",
+      "kind": "because_you_loved",
+      "max_items": 12,
+      "ownership": "any",
+      "schedule": null,
+      "seed_source": "favorite_owned",
+      "similarity_preset": "balanced_hybrid",
+      "subtitle": "Similar themes, mood, and reading experience",
+      "title": "Because You Loved…",
+      "title_template": "Because You Loved “{seed_title}”"
+    },
+    {
+      "badge": null,
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 50,
+      "id": "spotlight-author",
+      "kind": "creator_spotlight",
+      "max_items": 12,
+      "ownership": "any",
+      "pinned_creator_id": null,
+      "role": "author",
+      "schedule": null,
+      "selection_mode": "rotate_weekly",
+      "subtitle": null,
+      "title": "Featured Author",
+      "title_template": "More by {creator_name}"
+    },
+    {
+      "badge": null,
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 48,
+      "id": "spotlight-illustrator",
+      "kind": "creator_spotlight",
+      "max_items": 12,
+      "ownership": "any",
+      "pinned_creator_id": null,
+      "role": "illustrator",
+      "schedule": null,
+      "selection_mode": "rotate_weekly",
+      "subtitle": null,
+      "title": "Featured Illustrator",
+      "title_template": "Illustrated by {creator_name}"
+    },
+    {
+      "badge": null,
+      "default_hidden": false,
+      "default_pinned": false,
+      "default_priority": 52,
+      "id": "series-spotlight",
+      "kind": "series",
+      "max_items": 12,
+      "ownership": "any",
+      "pinned_series_id": null,
+      "schedule": null,
+      "selection_mode": "owned_series_first",
+      "subtitle": null,
+      "title": "Series Spotlight",
+      "title_template": "More from {series_name}"
+    }
+  ],
+  "similarity_presets": [
+    {
+      "description": "Blends tags, age range, format, and semantic summary similarity",
+      "id": "balanced_hybrid",
+      "label": "Balanced Match"
+    },
+    {
+      "description": "Prioritizes matching themes, tone, and storytelling devices",
+      "id": "tags_first",
+      "label": "Same Themes & Mood"
+    },
+    {
+      "description": "Deterministic metadata and tag overlap",
+      "id": "overlap_only",
+      "label": "Age & Format Fit"
+    }
+  ]
+}
