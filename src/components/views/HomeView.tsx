@@ -448,7 +448,11 @@ export const HomeView: React.FC = () => {
       discoverySettings: state.settings?.discoverySettings,
     }) as DiscoveryShelfDescriptor[];
   }, [
-    state,
+    state.books,
+    state.rotations,
+    state.customPresets,
+    state.presetOverrides,
+    state.settings?.discoverySettings,
     activeProfile,
     primaryActiveRotation,
     rotationSuggestions,

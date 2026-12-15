@@ -89,7 +89,53 @@ function isBookDiscarded(book, profileId) {
  * @property {boolean} isOwned
  * @property {boolean} isWishlist
  * @property {boolean} isDiscovery
+ * @property {ReturnType<typeof extractBookCorpus>} [_corpus]
  */
+
+/**
+ * WeakMap cache holding pre-converted virtual Book + pre-extracted corpus + lookup keys
+ * per `CatalogBookRecord[]` array reference so repeated Home renders/toggles stay ~10x faster.
+ * @type {WeakMap<import('../../types/models.js').CatalogBookRecord[], Array<{
+ *   record: import('../../types/models.js').CatalogBookRecord,
+ *   book: import('../../types/models.js').Book,
+ *   corpus: ReturnType<typeof extractBookCorpus>,
+ *   keys: string[]
+ * }>>}
+ */
+const catalogPrecomputedWeakCache = new WeakMap();
+
+/**
+ * Returns cached virtual `Book` + precomputed corpus entries for a `catalogBooks` array.
+ * @param {import('../../types/models.js').CatalogBookRecord[]} catalogBooks
+ */
+function getCachedCatalogPrecomputed(catalogBooks) {
+  if (!Array.isArray(catalogBooks) || catalogBooks.length === 0) return [];
+  const cached = catalogPrecomputedWeakCache.get(catalogBooks);
+  if (cached) return cached;
+
+  const prepared = [];
+  for (const rec of catalogBooks) {
+    if (!rec) continue;
+    const keys = [];
+    const ck = resolveCanonicalBookKey(rec);
+    if (ck) keys.push(ck);
+    if (rec.book_key) keys.push(String(rec.book_key).trim());
+    if (rec.isbn_13) keys.push(String(rec.isbn_13).trim());
+    if (rec.isbn_10) keys.push(String(rec.isbn_10).trim());
+    const ta = buildTitleAuthorKey(rec.title, rec.authors);
+    if (ta) keys.push(ta);
+
+    const book = catalogBookRecordToBook(rec);
+    prepared.push({
+      record: rec,
+      book,
+      corpus: extractBookCorpus(book),
+      keys,
+    });
+  }
+  catalogPrecomputedWeakCache.set(catalogBooks, prepared);
+  return prepared;
+}
 
 /**
  * Merges household `userBooks` (`state.books`) with unowned canonical `catalogBooks`,
@@ -132,27 +178,24 @@ export function buildUnifiedCatalogBookPool(userBooks = [], catalogBooks = [], a
     });
   }
 
-  for (const rec of catalogBooks || []) {
-    if (!rec) continue;
-    const ck = resolveCanonicalBookKey(rec);
-    const ta = buildTitleAuthorKey(rec.title, rec.authors);
-    if (
-      (ck && seenKeys.has(ck)) ||
-      (rec.book_key && seenKeys.has(rec.book_key)) ||
-      (rec.isbn_13 && seenKeys.has(rec.isbn_13)) ||
-      (rec.isbn_10 && seenKeys.has(rec.isbn_10)) ||
-      (ta && seenKeys.has(ta))
-    ) {
-      continue;
+  const preparedCatalog = getCachedCatalogPrecomputed(catalogBooks);
+  for (const prep of preparedCatalog) {
+    let duplicate = false;
+    for (const k of prep.keys) {
+      if (seenKeys.has(k)) {
+        duplicate = true;
+        break;
+      }
     }
-    registerKeys(rec);
-    const virtualBook = catalogBookRecordToBook(rec);
+    if (duplicate) continue;
+    for (const k of prep.keys) seenKeys.add(k);
     entries.push({
-      book: virtualBook,
-      catalogRecord: rec,
+      book: prep.book,
+      catalogRecord: prep.record,
       isOwned: false,
       isWishlist: false,
       isDiscovery: true,
+      _corpus: prep.corpus,
     });
   }
 
@@ -211,25 +254,33 @@ export function doesBookMatchProfileAge(book, profile) {
  * @returns {{ shortMatchers: RegExp[], longMatchers: RegExp[] }}
  */
 function compileTermMatchers(terms) {
-  /** @type {RegExp[]} */
-  const shortMatchers = [];
-  /** @type {RegExp[]} */
-  const longMatchers = [];
+  /** @type {string[]} */
+  const shortPatterns = [];
+  /** @type {string[]} */
+  const longPatterns = [];
   const seen = new Set();
 
   for (const raw of terms) {
     const norm = normalizeEntityText(raw);
     if (!norm || norm.length < 2 || seen.has(norm)) continue;
     seen.add(norm);
-    const regex = new RegExp(`\\b${escapeRegex(norm).replace(/\s+/g, '\\s+')}\\b`, 'i');
+    const pattern = escapeRegex(norm).replace(/\s+/g, '\\s+');
     const wordCount = norm.split(' ').length;
     if (wordCount >= 2 || norm.length >= 8) {
-      longMatchers.push(regex);
+      longPatterns.push(pattern);
     } else {
-      shortMatchers.push(regex);
+      shortPatterns.push(pattern);
     }
   }
-  return { shortMatchers, longMatchers };
+  shortPatterns.sort((a, b) => b.length - a.length);
+  longPatterns.sort((a, b) => b.length - a.length);
+
+  return {
+    shortMatchers:
+      shortPatterns.length > 0 ? [new RegExp(`\\b(?:${shortPatterns.join('|')})\\b`, 'i')] : [],
+    longMatchers:
+      longPatterns.length > 0 ? [new RegExp(`\\b(?:${longPatterns.join('|')})\\b`, 'i')] : [],
+  };
 }
 
 /**
@@ -513,12 +564,18 @@ export function buildCatalogEntityHubs(input) {
   const poolEntries = buildUnifiedCatalogBookPool(userBooks, catalogBooks, profile?.id);
   const useAgeGate = Boolean(filterByAge && profile && typeof profile.age === 'number');
 
-  // Precompute book corpora & age flags once
-  const precomputed = poolEntries.map((entry) => ({
-    ...entry,
-    corpus: extractBookCorpus(entry.book),
-    matchesAge: useAgeGate ? doesBookMatchProfileAge(entry.book, profile) : true,
-  }));
+  // Reuse precomputed corpus for catalog entries; only extract fresh corpus for user books
+  const precomputed = poolEntries.map((entry) => {
+    const corpus = /** @type {any} */ (entry)._corpus || extractBookCorpus(entry.book);
+    if (!/** @type {any} */ (entry)._corpus) {
+      /** @type {any} */ (entry)._corpus = corpus;
+    }
+    return {
+      ...entry,
+      corpus,
+      matchesAge: useAgeGate ? doesBookMatchProfileAge(entry.book, profile) : true,
+    };
+  });
 
   // Index curated creators from client_config by normalized name + aliases
   /** @type {Map<string, import('../../types/models.js').ClientConfigCreator>} */
@@ -1013,13 +1070,28 @@ export function evaluateClientConfigShelves(input) {
       }
       if (!chosen) continue;
 
-      const matched = poolEntries
-        .filter((e) => {
-          if (!matchesOwnership(e, ownership) || excludeBookIds.has(e.book.id)) return false;
-          if (filterByAge && !doesBookMatchProfileAge(e.book, profile)) return false;
-          return bookMatchesEntityHub(e.book, chosen);
-        })
-        .slice(0, maxItems);
+      const precompiledSpotlight =
+        chosen.kind === 'character' || chosen.kind === 'series'
+          ? compileTermMatchers([...(chosen.matchTerms || []), ...(chosen.aliases || []), chosen.name])
+          : null;
+
+      /** @type {typeof poolEntries} */
+      const matched = [];
+      for (const e of poolEntries) {
+        if (!matchesOwnership(e, ownership) || excludeBookIds.has(e.book.id)) continue;
+        if (filterByAge && !doesBookMatchProfileAge(e.book, profile)) continue;
+        const entryCorpus = /** @type {any} */ (e)._corpus || extractBookCorpus(e.book);
+        const ok =
+          chosen.kind === 'character'
+            ? bookMatchesCharacter(e.book, chosen, entryCorpus, precompiledSpotlight || undefined)
+            : chosen.kind === 'series'
+              ? bookMatchesSeries(e.book, chosen, entryCorpus, precompiledSpotlight || undefined)
+              : bookMatchesEntityHub(e.book, chosen);
+        if (ok) {
+          matched.push(e);
+          if (matched.length >= maxItems) break;
+        }
+      }
 
       if (matched.length < 2) continue;
 

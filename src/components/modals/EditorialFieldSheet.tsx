@@ -136,13 +136,13 @@ const COLLECTION_STATUS_OPTIONS: Array<{ id: CollectionStatus; label: string; de
 
 export function formatBookDimensionsLabel(dimensions: Book['dimensions']): string {
   if (!dimensions) return '';
-  if (typeof dimensions === 'string') return dimensions.trim();
+  if (typeof dimensions === 'string') return dimensions.replace(/\s+/g, '');
   if (typeof dimensions === 'object') {
     const d = dimensions as Record<string, unknown>;
     const parts = [d.height, d.width, d.thickness]
       .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
-      .map((v) => String(v).trim());
-    if (parts.length > 0) return parts.join(' × ');
+      .map((v) => String(v).replace(/\s+/g, ''));
+    if (parts.length > 0) return parts.join('×');
   }
   return '';
 }

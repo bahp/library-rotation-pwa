@@ -56,7 +56,7 @@ export interface EntityHubCircleAvatarProps {
  */
 export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   item,
-  sizeClass = 'w-16 h-16 sm:w-20 sm:h-20',
+  sizeClass = 'w-20 h-20 sm:w-24 sm:h-24',
   className = '',
 }) => {
   const candidateUrls = useMemo(() => {
@@ -92,6 +92,7 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
           src={activeUrl}
           alt=""
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setAttemptIdx((prev) => prev + 1)}
           className="w-full h-full object-cover object-center"
@@ -99,7 +100,7 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
       ) : (
         <span
           aria-hidden="true"
-          className={`w-full h-full flex items-center justify-center font-display text-base sm:text-lg font-semibold tracking-tight ${toneClass}`}
+          className={`w-full h-full flex items-center justify-center font-display text-lg sm:text-xl font-semibold tracking-tight ${toneClass}`}
         >
           {initials}
         </span>
@@ -135,20 +136,20 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
       aria-label={`${item.name} (${formatHubKindSingular(item.kind)}, ${countLabel})`}
       className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-2xl p-1 transition-colors hover:bg-surface-subtle/60 ${
         variant === 'carousel'
-          ? 'min-w-[84px] max-w-[88px] sm:min-w-[96px] sm:max-w-[100px] shrink-0'
+          ? 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] shrink-0'
           : 'w-full'
       }`}
     >
       <div className="relative">
         <EntityHubCircleAvatar
           item={item}
-          sizeClass="w-16 h-16 sm:w-20 sm:h-20 shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
+          sizeClass="w-20 h-20 sm:w-24 sm:h-24 shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
         />
         {item.ownedCount > 0 && (
           <span
             aria-hidden="true"
             title={`${item.ownedCount} in your library`}
-            className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-primary ring-2 ring-surface"
+            className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface"
           />
         )}
       </div>
@@ -184,7 +185,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   subtitle,
   items,
   filterByAge,
-  maxInline = 24,
+  maxInline = 12,
   onSelectEntity,
   onOpenDirectory,
 }) => {
@@ -246,10 +247,10 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
             data-hub-kind={hubKind}
             onClick={() => onOpenDirectory(hubKind, title, items)}
             aria-label={`Browse all ${items.length} in ${title}`}
-            className="group min-w-[84px] max-w-[88px] sm:min-w-[96px] sm:max-w-[100px] min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer"
+            className="group min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer"
           >
-            <span className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors">
-              <Icon name="chevronRight" className="w-5 h-5" />
+            <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors">
+              <Icon name="chevronRight" className="w-6 h-6" />
             </span>
             <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
               Browse all
