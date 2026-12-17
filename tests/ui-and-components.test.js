@@ -36,7 +36,10 @@ import {
   resolveBookCommunityRatingProvider,
   resolveSortableBookRating,
 } from '../src/features/catalog/library-filters.js';
-import { createPwaInstallController } from '../src/features/pwa/pwa-install-banner.js';
+import {
+  createPwaInstallController,
+  warmAppShellRuntimeCache,
+} from '../src/features/pwa/pwa-install-banner.js';
 
 describe('UI & Components Suite', () => {
   it('Query parser & help copy utilities handle ISBN vs text queries cleanly', () => {
@@ -615,6 +618,56 @@ describe('UI & Components Suite', () => {
         delete /** @type {any} */ (globalThis).window;
       }
     }
+  });
+
+  it('warmAppShellRuntimeCache populates uncached same-origin modules and manifest while skipping API and SW scripts', async () => {
+    /** @type {Map<string, any>} */
+    const stored = new Map([
+      ['https://example.test/icon.svg', { ok: true, cloned: true }],
+    ]);
+    /** @type {string[]} */
+    const fetchedUrls = [];
+    const mockCacheStorage = {
+      match: async (/** @type {string} */ url) => stored.get(url) || undefined,
+      open: async () => ({
+        put: async (/** @type {string} */ url, /** @type {any} */ res) => {
+          stored.set(url, res);
+        },
+      }),
+    };
+    const mockFetch = async (/** @type {string} */ url) => {
+      fetchedUrls.push(url);
+      return {
+        ok: true,
+        clone() {
+          return { ok: true, url };
+        },
+      };
+    };
+
+    const count = await warmAppShellRuntimeCache({
+      cacheStorage: /** @type {any} */ (mockCacheStorage),
+      fetcher: /** @type {any} */ (mockFetch),
+      origin: 'https://example.test',
+      baseHref: 'https://example.test/',
+      resourceUrls: [
+        'https://example.test/src/main.tsx',
+        'https://example.test/node_modules/.vite/deps/react.js?v=123',
+        'https://example.test/api/books/volumes?q=moon',
+        'https://example.test/dev-sw.js?dev-sw',
+        'https://example.test/sw.js',
+        'https://example.test/workbox-abc.js',
+        'https://fonts.googleapis.com/css2?family=Fraunces',
+      ],
+    });
+
+    assert.ok(count >= 7);
+    assert.ok(fetchedUrls.includes('https://example.test/src/main.tsx'));
+    assert.ok(fetchedUrls.includes('https://example.test/node_modules/.vite/deps/react.js?v=123'));
+    assert.ok(fetchedUrls.includes('https://example.test/manifest.webmanifest'));
+    assert.ok(!fetchedUrls.includes('https://example.test/icon.svg'));
+    assert.ok(!fetchedUrls.some((u) => u.includes('/api/') || u.includes('sw.js') || u.includes('workbox-') || u.includes('fonts.googleapis.com')));
+    assert.ok(stored.has('https://example.test/src/main.tsx'));
   });
 });
 

@@ -59,7 +59,7 @@ export function createSuppressDisabledHmrWebSocketPlugin(enableHmr: boolean): Pl
 }
 
 export default defineConfig(() => {
-  const base = process.env.BASE_URL || './';
+  const base = process.env.BASE_URL || '/';
   const enableHmr = process.env.ENABLE_HMR === 'true';
   const localeYamlBundle = loadLocaleYamlBundle();
 
@@ -117,6 +117,9 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}', 'data/*.json'],
+          globIgnores: ['**/assets/illustrations/**', '**/assets/aistudio/**'],
+          cleanupOutdatedCaches: true,
+          navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /\/docs\/.*/],
           runtimeCaching: [
             {
@@ -179,12 +182,37 @@ export default defineConfig(() => {
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
+            {
+              urlPattern: ({ url, request, sameOrigin }) =>
+                sameOrigin &&
+                request.method === 'GET' &&
+                request.mode !== 'navigate' &&
+                !url.pathname.includes('/api/') &&
+                !url.pathname.endsWith('/sw.js') &&
+                !url.pathname.endsWith('/dev-sw.js') &&
+                !url.pathname.includes('/workbox-') &&
+                !url.pathname.endsWith('/registerSW.js'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'app-shell-runtime',
+                networkTimeoutSeconds: 3,
+                matchOptions: {
+                  ignoreVary: true,
+                },
+                expiration: {
+                  maxEntries: 600,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
           ],
         },
         devOptions: {
           enabled: true,
-          type: 'module',
+          type: 'classic',
           navigateFallback: 'index.html',
+          navigateFallbackAllowlist: [/^\/(?!api\/|docs\/).*$/],
         },
       }),
     ],

@@ -43,6 +43,119 @@ export function savePwaBannerDismissed(dismissed = true) {
 }
 
 /**
+ * Populates the `'app-shell-runtime'` CacheStorage with already-loaded same-origin
+ * scripts, styles, manifest, and icons when the Service Worker activates.
+ * Ensures assets loaded prior to first-visit SW `clientsClaim()` (especially in Vite
+ * dev mode) remain available if the user closes and reopens the app offline.
+ *
+ * @param {{
+ *   cacheStorage?: CacheStorage,
+ *   fetcher?: typeof fetch,
+ *   origin?: string,
+ *   baseHref?: string,
+ *   resourceUrls?: string[],
+ * }} [deps]
+ * @returns {Promise<number>}
+ */
+export async function warmAppShellRuntimeCache(deps = {}) {
+  const cacheApi =
+    deps.cacheStorage ?? (typeof caches !== 'undefined' ? caches : undefined);
+  const fetchImpl =
+    deps.fetcher ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : undefined);
+  const origin =
+    deps.origin ??
+    (typeof window !== 'undefined' && window.location ? window.location.origin : '');
+  const baseHref =
+    deps.baseHref ??
+    (typeof document !== 'undefined' && document.baseURI
+      ? document.baseURI
+      : typeof window !== 'undefined' && window.location
+        ? window.location.href
+        : '');
+
+  if (!cacheApi || !fetchImpl || !origin) return 0;
+
+  /** @type {Set<string>} */
+  const candidates = new Set();
+
+  const shouldCacheUrl = (/** @type {string} */ rawUrl) => {
+    try {
+      const parsed = new URL(rawUrl, baseHref || origin);
+      if (parsed.origin !== origin) return null;
+      const p = parsed.pathname;
+      if (
+        p.includes('/api/') ||
+        p.endsWith('/sw.js') ||
+        p.endsWith('/dev-sw.js') ||
+        p.includes('/workbox-') ||
+        p.endsWith('/registerSW.js')
+      ) {
+        return null;
+      }
+      return parsed.href;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  const loadedUrls = Array.isArray(deps.resourceUrls)
+    ? deps.resourceUrls
+    : typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
+      ? performance
+          .getEntriesByType('resource')
+          .map((entry) => String(entry?.name || ''))
+          .filter(Boolean)
+      : [];
+
+  for (const raw of loadedUrls) {
+    const clean = shouldCacheUrl(raw);
+    if (clean) candidates.add(clean);
+  }
+
+  for (const rel of [
+    'manifest.webmanifest',
+    'icon.svg',
+    'apple-touch-icon.png',
+    'pwa-192x192.png',
+    'pwa-512x512.png',
+    'pwa-maskable-512x512.png',
+  ]) {
+    const clean = shouldCacheUrl(rel);
+    if (clean) candidates.add(clean);
+  }
+
+  if (candidates.size === 0) return 0;
+
+  let cachedCount = 0;
+  try {
+    const runtimeCache = await cacheApi.open('app-shell-runtime');
+    const urls = Array.from(candidates);
+    const BATCH_SIZE = 6;
+    for (let i = 0; i < urls.length; i += BATCH_SIZE) {
+      const batch = urls.slice(i, i + BATCH_SIZE);
+      await Promise.all(
+        batch.map(async (url) => {
+          try {
+            const existing = await cacheApi.match(url, { ignoreVary: true });
+            if (existing) return;
+            const res = await fetchImpl(url, { credentials: 'same-origin' });
+            if (res && res.ok) {
+              await runtimeCache.put(url, res.clone());
+              cachedCount += 1;
+            }
+          } catch (_) {
+            // Skip transient errors cleanly without disrupting app boot
+          }
+        })
+      );
+    }
+  } catch (_) {
+    return cachedCount;
+  }
+  return cachedCount;
+}
+
+/**
  * Creates a testable PWA install & connectivity controller.
  * @param {{
  *   registerSWFn?: ((opts: { immediate?: boolean, onOfflineReady?: () => void, onRegistered?: () => void }) => unknown) | null,
@@ -60,6 +173,8 @@ export function createPwaInstallController(options = {}) {
   let swReady = false;
   let showIosInstructions = false;
   let promptReady = false;
+  let shellCacheWarmed = false;
+  let shellCacheWarming = false;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let engagementTimer = null;
 
@@ -72,6 +187,20 @@ export function createPwaInstallController(options = {}) {
     for (const cb of listeners) {
       cb();
     }
+  }
+
+  function triggerShellCacheWarmup() {
+    if (shellCacheWarmed || shellCacheWarming || !isOnline || !swReady) return;
+    if (typeof caches === 'undefined' || typeof fetch !== 'function') return;
+    shellCacheWarming = true;
+    void warmAppShellRuntimeCache()
+      .then(() => {
+        shellCacheWarmed = true;
+      })
+      .catch(() => {})
+      .finally(() => {
+        shellCacheWarming = false;
+      });
   }
 
   function init() {
@@ -113,6 +242,7 @@ export function createPwaInstallController(options = {}) {
     window.addEventListener('online', () => {
       isOnline = true;
       emit();
+      triggerShellCacheWarmup();
     });
 
     window.addEventListener('offline', () => {
@@ -140,6 +270,7 @@ export function createPwaInstallController(options = {}) {
     if (nav?.serviceWorker) {
       if (nav.serviceWorker.controller) {
         swReady = true;
+        triggerShellCacheWarmup();
       } else if (typeof nav.serviceWorker.getRegistration === 'function') {
         nav.serviceWorker
           .getRegistration()
@@ -147,9 +278,20 @@ export function createPwaInstallController(options = {}) {
             if (reg?.active && !swReady) {
               swReady = true;
               emit();
+              triggerShellCacheWarmup();
             }
           })
           .catch(() => {});
+      }
+
+      if (typeof nav.serviceWorker.addEventListener === 'function') {
+        nav.serviceWorker.addEventListener('controllerchange', () => {
+          if (!swReady) {
+            swReady = true;
+            emit();
+          }
+          triggerShellCacheWarmup();
+        });
       }
     }
 
@@ -160,10 +302,12 @@ export function createPwaInstallController(options = {}) {
           onOfflineReady() {
             swReady = true;
             emit();
+            triggerShellCacheWarmup();
           },
           onRegistered() {
             swReady = true;
             emit();
+            triggerShellCacheWarmup();
           },
         });
       } catch (_) {
