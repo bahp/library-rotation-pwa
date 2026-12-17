@@ -116,7 +116,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}', 'data/*.json'],
           navigateFallbackDenylist: [/^\/api\//, /\/docs\/.*/],
           runtimeCaching: [
             {
@@ -124,6 +124,18 @@ export default defineConfig(() => {
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'canonical-catalog-json',
+                expiration: {
+                  maxEntries: 2,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /\/data\/client_config\.json(?:\?.*)?$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'client-config-json',
                 expiration: {
                   maxEntries: 2,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
@@ -170,8 +182,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: enableHmr,
+          enabled: true,
           type: 'module',
+          navigateFallback: 'index.html',
         },
       }),
     ],

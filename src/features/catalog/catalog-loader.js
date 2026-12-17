@@ -537,9 +537,11 @@ export async function loadCanonicalCatalog({
   const fetchImpl = fetcher || (typeof fetch === 'function' ? fetch : null);
   const targetUrl = url || getDefaultCatalogJsonPath();
 
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
   if (
     !forceRefresh &&
-    !fetchImpl &&
+    (!fetchImpl || isBrowserOffline) &&
     cachedCount > 0 &&
     meta.catalogLoadedAt &&
     meta.catalogMappingVersion === CATALOG_MAPPING_VERSION

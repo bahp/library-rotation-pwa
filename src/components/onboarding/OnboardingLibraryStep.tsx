@@ -32,8 +32,10 @@ interface OnboardingLibraryStepProps {
 export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   primaryProfileId,
 }) => {
-  const { state, catalogBooks, store, catalogService, activeProfile, setInspectedBookId } =
+  const { state, catalogBooks, store, catalogService, pwaStatus, activeProfile, setInspectedBookId } =
     useApp();
+
+  const isOffline = !pwaStatus.isOnline;
 
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>('none');
   const [isNativeScannerOpen, setIsNativeScannerOpen] = useState(false);
@@ -134,6 +136,14 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         return;
       }
 
+      if (isOffline) {
+        setNotFoundIsbn(isbn);
+        setSearchError(
+          `No internet connection — ISBN ${isbn} was not found in your offline catalog and external providers are unavailable. You can add it manually.`
+        );
+        return;
+      }
+
       const res = await catalogService.lookupByIsbn(isbn, {
         retainRaw: state.settings?.retainRawProviderPayloads,
         enabledProviderIds: state.settings?.enabledMetadataProviders,
@@ -174,8 +184,16 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
 
     const localQuery = [parsed.query, parsed.author].filter(Boolean).join(' ').trim();
     const localCatalogHits = await store.lookupCanonicalCatalog(localQuery, { limit: 8 });
-    if (localCatalogHits.length > 0) {
-      setSearchCandidates(localCatalogHits);
+    setSearchCandidates(localCatalogHits);
+
+    if (isOffline) {
+      setIsSearching(false);
+      if (localCatalogHits.length === 0) {
+        setSearchError(
+          'No internet connection — no matches in your offline Bunko catalog, and external providers are unavailable.'
+        );
+      }
+      return;
     }
 
     try {
@@ -767,6 +785,15 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                   </button>
                 </div>
               </form>
+
+              {isOffline && (
+                <div className="rounded-xl border border-edge bg-surface-subtle p-3 flex items-start gap-2.5 text-xs text-ink-secondary">
+                  <Icon name="info" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                  <span>
+                    Offline mode — searching your saved Bunko catalog. External providers (Google Books &amp; Open Library) require an internet connection.
+                  </span>
+                </div>
+              )}
 
               {searchError && (
                 <p className="text-xs font-medium text-danger">{searchError}</p>

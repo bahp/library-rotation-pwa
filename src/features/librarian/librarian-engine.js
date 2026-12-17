@@ -34,6 +34,10 @@ import {
   embedTextsLocal,
 } from '../tagging/vector-store.js';
 import { extractSeriesNameFromTitle } from '../catalog/normalizer.js';
+import {
+  catalogBookRecordToCandidate,
+  searchCatalogRecords,
+} from '../catalog/catalog-loader.js';
 import { queryLibrarianCompanionWithLlm } from '../llm/llm-client.js';
 
 const STAGE_ORDER = [
@@ -1180,7 +1184,7 @@ function canAttemptExternalLlm(settings, isOnline, llmAgentStatus) {
  */
 function buildHonestAgentNotice({ isOnline, reason }) {
   if (!isOnline) {
-    return 'You are offline right now, so Bunko is answering from your local household library.';
+    return 'You are offline right now, so Bunko is answering from your local household library and saved Bunko catalog.';
   }
   if (reason === 'no-agent') {
     return 'No external AI agent is connected yet, so Bunko is using local shelf analysis rather than live Gemini reasoning. Connect Gemini in Settings > AI Companion for open-ended conversation.';
@@ -1202,6 +1206,7 @@ function buildHonestAgentNotice({ isOnline, reason }) {
  *   author?: string,
  *   seedBook?: import('../../types/models.js').Book | null,
  *   catalogService?: any,
+ *   catalogBooks?: import('../../types/models.js').CatalogBookRecord[],
  *   isOnline: boolean,
  *   llmAgentStatus?: { connected?: boolean, providerLabel?: string } | null,
  *   conversationHistory?: Array<{ role: string, text: string }>,
@@ -1224,6 +1229,7 @@ async function fetchExternalSuggestions({
   author = '',
   seedBook = null,
   catalogService,
+  catalogBooks = [],
   isOnline,
   llmAgentStatus = null,
   conversationHistory = [],
@@ -1320,6 +1326,99 @@ async function fetchExternalSuggestions({
     }
   }
 
+  if (
+    !homeOnlyRule &&
+    allowCatalogFallback &&
+    externalPicks.length < limit &&
+    !isOnline &&
+    Array.isArray(catalogBooks) &&
+    catalogBooks.length > 0
+  ) {
+    const ownedIsbnSet = new Set(
+      existingBooks.flatMap((b) => [b.isbn13, b.isbn10]).filter(Boolean)
+    );
+    const queryCandidates = [seriesName, author, topic, searchQuery]
+      .map((q) => String(q || '').trim())
+      .filter(Boolean);
+    const stopWords = new Set([
+      'book',
+      'books',
+      'children',
+      'child',
+      'kids',
+      'kid',
+      'picture',
+      'story',
+      'stories',
+      'series',
+      'award',
+      'winning',
+      'illustrated',
+      'diverse',
+      'perspective',
+    ]);
+    /** @type {import('../../types/models.js').CatalogBookRecord[]} */
+    const matchedRecords = [];
+    const seenKeys = new Set();
+
+    const addRecords = (/** @type {import('../../types/models.js').CatalogBookRecord[]} */ recs) => {
+      for (const rec of recs) {
+        if (!rec?.title || seenKeys.has(rec.book_key)) continue;
+        if (ownedTitleSet.has(rec.title.trim().toLowerCase())) continue;
+        if (rec.isbn_13 && ownedIsbnSet.has(rec.isbn_13)) continue;
+        if (externalPicks.some((p) => p.title.toLowerCase() === rec.title.trim().toLowerCase())) continue;
+        seenKeys.add(rec.book_key);
+        matchedRecords.push(rec);
+        if (matchedRecords.length >= limit) break;
+      }
+    };
+
+    for (const q of queryCandidates) {
+      if (matchedRecords.length >= limit) break;
+      addRecords(searchCatalogRecords(catalogBooks, q, { limit: limit + 6 }));
+    }
+
+    if (matchedRecords.length < limit && searchQuery) {
+      const meaningfulTokens = String(searchQuery)
+        .toLowerCase()
+        .split(/\s+/)
+        .map((tok) => tok.replace(/[^a-z0-9-]/g, ''))
+        .filter((tok) => tok.length >= 3 && !stopWords.has(tok));
+      for (const tok of meaningfulTokens) {
+        if (matchedRecords.length >= limit) break;
+        addRecords(searchCatalogRecords(catalogBooks, tok, { limit: limit + 4 }));
+      }
+    }
+
+    if (matchedRecords.length < limit && (promptMode === 'wishlist' || promptMode === 'taste')) {
+      const targetStage = profile?.readingStage || seedBook?.readingStage || '';
+      const stagePool = targetStage
+        ? catalogBooks.filter((r) => r.reading_stage === targetStage)
+        : catalogBooks;
+      addRecords((stagePool.length > 0 ? stagePool : catalogBooks).slice(0, limit + 8));
+    }
+
+    if (matchedRecords.length > 0) {
+      onStep?.({
+        phase: 'catalog',
+        label: 'Searching offline Bunko catalog…',
+        sourceKind: 'catalog',
+        detail: queryCandidates[0] || `${matchedRecords.length} catalog matches`,
+      });
+      for (let i = 0; i < matchedRecords.length; i++) {
+        const cand = catalogBookRecordToCandidate(matchedRecords[i]);
+        externalPicks.push(
+          candidateToLibrarianPick(
+            cand,
+            'From your saved offline Bunko catalog.',
+            `cat_offline_${i}`
+          )
+        );
+        if (externalPicks.length >= limit) break;
+      }
+    }
+  }
+
   return {
     llmRes,
     externalPicks: externalPicks.slice(0, limit),
@@ -1347,6 +1446,7 @@ async function fetchExternalSuggestions({
  *   memory?: import('../../types/models.js').LibrarianProfileMemory | null,
  *   settings?: import('../../types/models.js').AppSettings,
  *   catalogService?: any,
+ *   catalogBooks?: import('../../types/models.js').CatalogBookRecord[],
  *   isOnline?: boolean,
  *   llmAgentStatus?: { connected?: boolean, providerLabel?: string } | null,
  *   discoveriesSalt?: string | number,
@@ -1370,6 +1470,7 @@ export async function runLibrarianTurn({
   memory = null,
   settings,
   catalogService = null,
+  catalogBooks = [],
   isOnline = true,
   llmAgentStatus = null,
   discoveriesSalt = '',
@@ -1380,9 +1481,28 @@ export async function runLibrarianTurn({
   const profile =
     profiles.find((p) => p.id === activeProfileId) || profiles[0] || null;
   const cleanQuery = String(query || '').trim();
-  const classified = intentOverride
+  const initialClassified = intentOverride
     ? { intent: intentOverride, category: categoryHint || 'Librarian' }
     : classifyLibrarianIntent(cleanQuery);
+
+  const lastBunkoMsg = [...(conversationMessages || [])]
+    .reverse()
+    .find((m) => m.role === 'bunko');
+  const pendingClarifyAction =
+    lastBunkoMsg?.disambiguation?.targetAction &&
+    (lastBunkoMsg.styleTag === 'clarify-author' ||
+      lastBunkoMsg.styleTag === 'clarify-mood' ||
+      lastBunkoMsg.styleTag === 'clarify-search')
+      ? lastBunkoMsg.disambiguation.targetAction
+      : null;
+
+  const classified =
+    !intentOverride &&
+    initialClassified.intent === 'open-question' &&
+    pendingClarifyAction &&
+    cleanQuery
+      ? { intent: pendingClarifyAction, category: 'Find Books' }
+      : initialClassified;
 
   const intent = classified.intent;
   /** @type {Array<{ phase: string, label: string, sourceKind: 'local' | 'gemini' | 'catalog', detail?: string }>} */
@@ -1696,6 +1816,7 @@ export async function runLibrarianTurn({
       profile,
       seedBook: resolvedSeed,
       catalogService,
+      catalogBooks,
       isOnline,
       llmAgentStatus,
       conversationHistory,
@@ -2156,8 +2277,15 @@ export async function runLibrarianTurn({
       promptMode: 'discover',
       anonymizedContext: sanitized,
       settings,
+      profile,
+      topic: getBookTagSlugs(seedBook)[0] || '',
+      seedBook,
       catalogService,
+      catalogBooks,
       isOnline,
+      llmAgentStatus,
+      conversationHistory,
+      onStep: emitStep,
       existingBooks: books,
       limit: 3,
     });
@@ -2299,7 +2427,9 @@ export async function runLibrarianTurn({
       promptMode: 'taste',
       anonymizedContext: sanitized,
       settings,
+      profile,
       catalogService,
+      catalogBooks,
       isOnline,
       llmAgentStatus,
       conversationHistory,
@@ -2424,6 +2554,65 @@ export async function runLibrarianTurn({
 
   // 13. Discover: Mood / Atmosphere (A & B) — checks OWNED / HOME shelves first!
   if (intent === 'discover-mood' || intent === 'find-mood') {
+    const isGenericMoodPrompt =
+      !topicHint &&
+      (!cleanQuery ||
+        /^(?:search|find|browse|discover|explore|show)(?:\s+books?)?\s+(?:by\s+)?(?:mood|atmosphere|setting|vibe|feeling)(?:\s+or\s+setting)?\s*\??$/i.test(
+          cleanQuery
+        ) ||
+        /^(?:what|pick|choose)\s+(?:a\s+)?mood(?:\s+or\s+setting)?\s*\??$/i.test(cleanQuery));
+
+    if (isGenericMoodPrompt) {
+      return makeReply({
+        styleTag: 'clarify-mood',
+        text: `What kind of mood or setting are you in the mood for? Tell me how you want the story to feel, or tap one of these:`,
+        disambiguation: {
+          prompt: 'Pick a mood or setting:',
+          query: '',
+          targetAction: 'find-mood',
+          options: [
+            {
+              id: 'mood:cozy calm bedtime',
+              label: 'Cozy & Bedtime',
+              sublabel: 'Warm wind-down stories',
+              kind: 'genre',
+            },
+            {
+              id: 'mood:funny silly humor',
+              label: 'Silly & Funny',
+              sublabel: 'Giggles & playful twists',
+              kind: 'genre',
+            },
+            {
+              id: 'mood:nature forest gentle calm',
+              label: 'Calm Nature',
+              sublabel: 'Woods, animals & seasons',
+              kind: 'genre',
+            },
+            {
+              id: 'mood:adventure brave journey',
+              label: 'Brave Adventure',
+              sublabel: 'Quests & discoveries',
+              kind: 'genre',
+            },
+            {
+              id: 'mood:curious science space stem',
+              label: 'Curious & Wonder',
+              sublabel: 'Space, STEM & big questions',
+              kind: 'genre',
+            },
+            {
+              id: 'mood:feelings kindness empathy',
+              label: 'Feelings & Kindness',
+              sublabel: 'Gentle emotions & friendship',
+              kind: 'genre',
+            },
+          ],
+        },
+        followUpSuggestions: ['Cozy bedtime reads', 'Silly & funny', 'Brave adventure'],
+      });
+    }
+
     const moodQuery = topicHint || cleanQuery || 'cozy calm bedtime';
     const matches = searchBooksLocally(moodQuery, books, profile, memory, {
       statusFilter: 'owned',
@@ -2446,7 +2635,10 @@ export async function runLibrarianTurn({
       promptMode: 'discover',
       anonymizedContext: sanitized,
       settings,
+      profile,
+      topic: moodQuery,
       catalogService,
+      catalogBooks,
       isOnline,
       llmAgentStatus,
       conversationHistory,
@@ -2531,6 +2723,7 @@ export async function runLibrarianTurn({
       topic: topicHint || analysis.topThemes[0]?.tag || '',
       seriesName: seriesTarget,
       catalogService,
+      catalogBooks,
       isOnline,
       llmAgentStatus,
       conversationHistory,
@@ -2571,23 +2764,56 @@ export async function runLibrarianTurn({
 
   // 15. Find Books by Author (A)
   if (intent === 'find-author') {
-    const authorName = (
-      topicHint ||
-      cleanQuery.replace(/.*?\b(by|author)\b\s*/i, '').trim()
-    );
+    const isGenericAuthorPrompt =
+      !topicHint &&
+      (/^(?:find\s+|show\s+|explore\s+|search\s+)?(?:other\s+|more\s+)?books\s+by\s+(?:an?\s+)?author(?:\s+in\s+(?:my|the)\s+library)?\s*\??$/i.test(
+        cleanQuery
+      ) ||
+        /^(?:which|pick|choose|other|find|explore)\s+(?:an?\s+)?author(?:\s+in\s+(?:my|the)\s+library)?\s*\??$/i.test(
+          cleanQuery
+        ));
+
+    const extractedAuthor = topicHint
+      ? String(topicHint).trim()
+      : isGenericAuthorPrompt
+        ? ''
+        : cleanQuery
+            .replace(/^(?:find|show|explore|search|look\s+for)\s+/i, '')
+            .replace(/^(?:other|more)\s+books\s+/i, '')
+            .replace(/^(?:written\s+)?by\s+/i, '')
+            .replace(/^(?:author|writer)\s*:?\s*/i, '')
+            .replace(/\s+in\s+(?:my|the)\s+library$/i, '')
+            .trim();
+
+    const authorName = /^(?:an?\s+)?author$/i.test(extractedAuthor) ? '' : extractedAuthor;
+
     if (!authorName) {
-      const topAuth = analysis.topAuthors.slice(0, 5);
+      const topAuth = analysis.topAuthors.slice(0, 8);
       if (topAuth.length === 0) {
         return makeReply({
-          text: `Type an author's name and I'll check both your shelves and new titles by them.`,
-          isZeroMatchState: true,
+          styleTag: 'clarify-author',
+          text: `Which author would you like to explore? Type any author's name below, or try one of these favourites:`,
+          disambiguation: {
+            prompt: 'Popular authors to explore:',
+            query: '',
+            targetAction: 'find-author',
+            options: ['Julia Donaldson', 'Oliver Jeffers', 'Eric Carle', 'Jon Klassen'].map(
+              (name) => ({
+                id: `auth:${name}`,
+                label: name,
+                kind: 'author',
+              })
+            ),
+          },
+          followUpSuggestions: ['Books by Julia Donaldson', 'Books by Oliver Jeffers'],
         });
       }
       return makeReply({
-        text: `Which author would you like to explore? Here are authors already on your shelves:`,
+        styleTag: 'clarify-author',
+        text: `Which author would you like to explore? Type any author's name below, or tap one already on your shelves:`,
         disambiguation: {
-          prompt: 'Choose an author:',
-          query: cleanQuery,
+          prompt: 'Authors in your library:',
+          query: '',
           targetAction: 'find-author',
           options: topAuth.map((a) => ({
             id: `auth:${a.author}`,
@@ -2596,6 +2822,7 @@ export async function runLibrarianTurn({
             kind: 'author',
           })),
         },
+        followUpSuggestions: topAuth.slice(0, 3).map((a) => `Books by ${a.author}`),
       });
     }
 
@@ -2610,7 +2837,10 @@ export async function runLibrarianTurn({
       promptMode: 'discover',
       anonymizedContext: sanitized,
       settings,
+      profile,
+      author: authorName,
       catalogService,
+      catalogBooks,
       isOnline,
       llmAgentStatus,
       conversationHistory,
@@ -2661,26 +2891,106 @@ export async function runLibrarianTurn({
   }
 
   // 17. Default Find Search & Open-Ended Companion Question (A + Hybrid LLM)
-  const ownedMatches = cleanQuery
-    ? searchBooksLocally(cleanQuery, books, profile, memory, { statusFilter: 'owned', limit: 6 })
+  const strippedSearchTerm = topicHint
+    ? String(topicHint).trim()
+    : cleanQuery
+        .replace(/^(?:search|find|look\s+for|browse)\s+/i, '')
+        .replace(/^(?:books?\s+)?(?:in\s+(?:my|the)\s+library|on\s+(?:my|the)\s+shelves?)\s*/i, '')
+        .replace(/^(?:by\s+)?title,?\s*author\s*(?:or|and)\s*subject\s*\??$/i, '')
+        .replace(/^(?:a\s+)?books?\s*$/i, '')
+        .trim();
+
+  const isGenericSearchPrompt =
+    intent === 'find-search' &&
+    !topicHint &&
+    (!strippedSearchTerm ||
+      /^(?:by\s+)?title,?\s*author(?:\s*(?:or|and)\s*subject)?$/i.test(strippedSearchTerm) ||
+      /^(?:my|the)\s+(?:library|books|collection|shelves)$/i.test(strippedSearchTerm) ||
+      /^books?\s+in\s+(?:my|the)\s+library$/i.test(strippedSearchTerm));
+
+  if (isGenericSearchPrompt) {
+    const themeOptions = analysis.topThemes.slice(0, 5).map((t) => ({
+      id: `theme:${t.tag}`,
+      label: humanizeTag(t.tag),
+      sublabel: `${t.count} ${t.count === 1 ? 'book' : 'books'}`,
+      kind: /** @type {'genre'} */ ('genre'),
+    }));
+    const authorOptions = analysis.topAuthors.slice(0, 2).map((a) => ({
+      id: `auth:${a.author}`,
+      label: a.author,
+      sublabel: `${a.count} ${a.count === 1 ? 'book' : 'books'}`,
+      kind: /** @type {'author'} */ ('author'),
+    }));
+    const starterTopics =
+      themeOptions.length > 0
+        ? [...themeOptions, ...authorOptions].slice(0, 6)
+        : ['Animals', 'Bedtime', 'Nature', 'Vehicles', 'Space', 'Feelings'].map((topic) => ({
+            id: `topic:${topic.toLowerCase()}`,
+            label: topic,
+            kind: /** @type {'genre'} */ ('genre'),
+          }));
+
+    return makeReply({
+      styleTag: 'clarify-search',
+      text: `What title, author, or subject would you like to search for? Type anything below, or pick a topic to start:`,
+      disambiguation: {
+        prompt: themeOptions.length > 0 ? 'Quick topics & authors on your shelves:' : 'Try searching a topic:',
+        query: '',
+        targetAction: 'find-search',
+        options: starterTopics,
+      },
+      followUpSuggestions: starterTopics.slice(0, 3).map((o) => o.label),
+    });
+  }
+
+  const searchLookupText = topicHint || strippedSearchTerm || cleanQuery;
+  const ownedMatches = searchLookupText
+    ? searchBooksLocally(searchLookupText, books, profile, memory, { statusFilter: 'owned', limit: 6 })
     : [];
   const allMatches =
-    ownedMatches.length > 0 || !cleanQuery
+    ownedMatches.length > 0 || !searchLookupText
       ? ownedMatches
-      : searchBooksLocally(cleanQuery, books, profile, memory, { statusFilter: 'all', limit: 6 });
+      : searchBooksLocally(searchLookupText, books, profile, memory, { statusFilter: 'all', limit: 6 });
 
   if (intent === 'find-search') {
     if (allMatches.length > 0) {
       return makeReply({
         styleTag: 'catalog-search',
-        text: `I found ${allMatches.length} matching ${allMatches.length === 1 ? 'book' : 'books'} in your collection:`,
+        text: `I found ${allMatches.length} matching ${allMatches.length === 1 ? 'book' : 'books'} in your collection for "${searchLookupText}":`,
         bookCards: allMatches.map((m) => bookToLibrarianPick(m.book, m.why, memory)),
         followUpSuggestions: ['Find similar reads', 'Create a rotation from these'],
       });
     }
+    if (searchLookupText && Array.isArray(catalogBooks) && catalogBooks.length > 0) {
+      emitStep({
+        phase: 'catalog',
+        label: 'Searching offline Bunko catalog…',
+        sourceKind: 'catalog',
+        detail: searchLookupText,
+      });
+      const catRecords = searchCatalogRecords(catalogBooks, searchLookupText, { limit: 6 });
+      if (catRecords.length > 0) {
+        const catPicks = catRecords.map((rec, i) =>
+          candidateToLibrarianPick(
+            catalogBookRecordToCandidate(rec),
+            'From your saved offline Bunko catalog.',
+            `find_cat_${i}`
+          )
+        );
+        return makeReply({
+          styleTag: 'catalog-search',
+          responseSource: 'catalog',
+          text: `Nothing matched "${searchLookupText}" on your personal shelves yet, so I pulled ${catPicks.length} matching ${catPicks.length === 1 ? 'title' : 'titles'} from your saved Bunko catalog:`,
+          bookCards: catPicks,
+          offlineNotice: !isOnline ? buildHonestAgentNotice({ isOnline, reason: 'offline' }) : undefined,
+          followUpSuggestions: ['Find wishlist ideas', 'Show unread books'],
+        });
+      }
+    }
     return makeReply({
-      text: `I searched your ${books.length} saved books for "${cleanQuery}" and didn't find a direct match. Try another keyword, mood, or ask me to search new titles for your wishlist.`,
+      text: `I searched your ${books.length} saved books for "${searchLookupText}" and didn't find a direct match. Try another keyword, mood, or ask me to search new titles for your wishlist.`,
       isZeroMatchState: true,
+      offlineNotice: !isOnline ? buildHonestAgentNotice({ isOnline, reason: 'offline' }) : undefined,
       followUpSuggestions: ['Find wishlist ideas', 'Show unread books', 'Surprise me'],
     });
   }
@@ -2693,7 +3003,9 @@ export async function runLibrarianTurn({
     promptMode: 'chat',
     anonymizedContext: sanitized,
     settings,
+    profile,
     catalogService,
+    catalogBooks,
     isOnline,
     llmAgentStatus,
     conversationHistory,

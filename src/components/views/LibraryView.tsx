@@ -75,6 +75,7 @@ export const LibraryView: React.FC = () => {
     clientConfig,
     store,
     catalogService,
+    pwaStatus,
     activeProfile,
     routeParams,
     globalSearchQuery,
@@ -972,6 +973,19 @@ export const LibraryView: React.FC = () => {
         return;
       }
 
+      if (!pwaStatus.isOnline) {
+        if (localMatch) {
+          setInspectedBookId(localMatch.id);
+          return;
+        }
+        store.notify(
+          `Offline — ISBN ${isbn13} was not found in your offline catalog; add manually.`,
+          'info'
+        );
+        openManualAddModal({ isbn: isbn13 });
+        return;
+      }
+
       const res = await catalogService.lookupByIsbn(isbn13, {
         retainRaw: state.settings?.retainRawProviderPayloads,
         enabledProviderIds: state.settings?.enabledMetadataProviders,
@@ -1002,6 +1016,15 @@ export const LibraryView: React.FC = () => {
       const catalogMatches = await store.lookupCanonicalCatalog(titleQuery, { limit: 5 });
       if (catalogMatches[0]) {
         setFoundCandidate(catalogMatches[0]);
+        return;
+      }
+
+      if (!pwaStatus.isOnline) {
+        store.notify(
+          `Offline — no offline catalog match for "${titleQuery}"; add manually.`,
+          'info'
+        );
+        openManualAddModal({ title: titleQuery });
         return;
       }
 

@@ -694,4 +694,145 @@ describe('Bunko Personal Librarian Suite', () => {
     assert.equal(similarTurn.styleTag, 'similar-books');
     assert.ok((similarTurn.bookCards || []).length > 0);
   });
+
+  it('runLibrarianTurn asks clarifying questions with author/mood/topic pills and understands direct follow-up replies', async () => {
+    const books = makeFixtureBooks();
+    const profile = makeFixtureProfile();
+
+    // 1. Generic "Other books by an author" asks which author with shelf author pills
+    const askAuthor = await runLibrarianTurn({
+      query: 'Other books by an author',
+      intentOverride: 'find-author',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(askAuthor.styleTag, 'clarify-author');
+    assert.ok(askAuthor.disambiguation?.options.some((o) => o.label === 'Sora Takahashi'));
+
+    // Direct short follow-up typing author name resolves to find-author
+    const authorReply = await runLibrarianTurn({
+      query: 'Sora Takahashi',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+      conversationMessages: [askAuthor],
+    });
+    assert.equal(authorReply.styleTag, 'author-search');
+    assert.ok(authorReply.bookCards?.some((c) => c.authors.includes('Sora Takahashi')));
+
+    // 2. Generic "Search by mood or setting" asks what mood with default mood pills
+    const askMood = await runLibrarianTurn({
+      query: 'Search by mood or setting',
+      intentOverride: 'find-mood',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(askMood.styleTag, 'clarify-mood');
+    assert.ok((askMood.disambiguation?.options.length || 0) >= 5);
+
+    // 3. Generic "Search by title, author or subject" asks what to search with shelf topic pills
+    const askSearch = await runLibrarianTurn({
+      query: 'Search by title, author or subject',
+      intentOverride: 'find-search',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(askSearch.styleTag, 'clarify-search');
+    assert.ok((askSearch.disambiguation?.options.length || 0) >= 2);
+
+    // Direct short follow-up typing subject resolves to find-search
+    const searchReply = await runLibrarianTurn({
+      query: 'foxes',
+      books,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+      conversationMessages: [askSearch],
+    });
+    assert.equal(searchReply.styleTag, 'catalog-search');
+    assert.ok(searchReply.bookCards?.some((c) => c.bookId === 'b1'));
+  });
+
+  it('runLibrarianTurn searches saved offline catalogBooks for search and wishlist queries when offline', async () => {
+    const books = makeFixtureBooks();
+    const profile = makeFixtureProfile();
+    /** @type {import('../src/types/models.js').CatalogBookRecord[]} */
+    const offlineCatalog = [
+      {
+        id: 'cat_9780140500325',
+        book_key: '9780140500325',
+        isbn_13: '9780140500325',
+        title: 'The Snowy Day',
+        authors: ['Ezra Jack Keats'],
+        format: 'hardcover',
+        reading_stage: 'picture-book',
+        age_min: 2,
+        age_max: 5,
+        tags: ['seasons', 'snow', 'bedtime'],
+        subjects: ['Winter'],
+        source: 'canonical_catalog',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'cat_9780064431781',
+        book_key: '9780064431781',
+        isbn_13: '9780064431781',
+        title: 'Goodnight Moon',
+        authors: ['Margaret Wise Brown'],
+        format: 'board-book',
+        reading_stage: 'board-toddler',
+        age_min: 0,
+        age_max: 3,
+        tags: ['bedtime', 'sleep'],
+        subjects: ['Bedtime'],
+        source: 'canonical_catalog',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const offlineSearch = await runLibrarianTurn({
+      query: 'Find Snowy Day',
+      intentOverride: 'find-search',
+      books,
+      catalogBooks: offlineCatalog,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(offlineSearch.styleTag, 'catalog-search');
+    assert.equal(offlineSearch.responseSource, 'catalog');
+    assert.ok(offlineSearch.bookCards?.some((c) => c.title === 'The Snowy Day'));
+    assert.ok(offlineSearch.offlineNotice?.toLowerCase().includes('offline'));
+
+    const offlineWishlist = await runLibrarianTurn({
+      query: 'Find bedtime ideas for my wishlist',
+      intentOverride: 'wishlist-ideas',
+      topicHint: 'bedtime',
+      books,
+      catalogBooks: offlineCatalog,
+      rotations: [],
+      profiles: [profile],
+      activeProfileId: profile.id,
+      isOnline: false,
+    });
+    assert.equal(offlineWishlist.styleTag, 'wishlist-proposal');
+    assert.ok(
+      (offlineWishlist.wishlistProposal?.books || []).some((c) => c.title === 'Goodnight Moon' || c.title === 'The Snowy Day')
+    );
+    assert.ok(offlineWishlist.offlineNotice?.toLowerCase().includes('offline'));
+  });
 });
+

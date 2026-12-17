@@ -762,35 +762,61 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
           </section>
         )}
 
-        {/* Disambiguation Picker */}
+        {/* Disambiguation Picker (Pills for authors/moods/topics, List for books) */}
         {message.disambiguation && (
-          <section className="rounded-2xl bg-surface border border-edge p-3.5 space-y-2 shadow-2xs">
+          <section className="rounded-2xl bg-surface border border-edge p-3.5 space-y-2.5 shadow-2xs">
             <p className="text-xs font-semibold text-ink-secondary">
               {message.disambiguation.prompt}
             </p>
-            <div className="divide-y divide-edge-subtle rounded-xl border border-edge-subtle overflow-hidden">
-              {message.disambiguation.options.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() =>
-                    onSelectDisambiguationOption({
-                      ...opt,
-                      targetAction: message.disambiguation!.targetAction,
-                    })
-                  }
-                  className="w-full min-h-[44px] px-3.5 py-2 bg-surface hover:bg-surface-elevated flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink truncate">{opt.label}</p>
-                    {opt.sublabel && (
-                      <p className="text-[11px] text-ink-secondary truncate">{opt.sublabel}</p>
+            {message.disambiguation.options.every((opt) => opt.kind !== 'book') ? (
+              <div className="flex flex-wrap gap-1.5">
+                {message.disambiguation.options.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      onSelectDisambiguationOption({
+                        ...opt,
+                        targetAction: message.disambiguation!.targetAction,
+                      })
+                    }
+                    title={opt.sublabel || opt.label}
+                    className="min-h-[34px] px-3 py-1.5 rounded-full bg-surface-subtle hover:bg-primary/10 border border-edge hover:border-primary/40 text-xs font-medium text-ink hover:text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>{opt.label}</span>
+                    {opt.sublabel && /^\d+/.test(opt.sublabel.trim()) && (
+                      <span className="text-[10px] text-ink-muted font-mono-tabular">
+                        {opt.sublabel.trim().match(/^\d+/)?.[0]}
+                      </span>
                     )}
-                  </div>
-                  <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                </button>
-              ))}
-            </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="divide-y divide-edge-subtle rounded-xl border border-edge-subtle overflow-hidden">
+                {message.disambiguation.options.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      onSelectDisambiguationOption({
+                        ...opt,
+                        targetAction: message.disambiguation!.targetAction,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2 bg-surface hover:bg-surface-elevated flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-ink truncate">{opt.label}</p>
+                      {opt.sublabel && (
+                        <p className="text-[11px] text-ink-secondary truncate">{opt.sublabel}</p>
+                      )}
+                    </div>
+                    <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
         )}
 

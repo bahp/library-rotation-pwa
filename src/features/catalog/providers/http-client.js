@@ -220,6 +220,20 @@ export function createHttpClient(config = {}) {
       if (hit) memoryCache.delete(url);
     }
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      try {
+        queryLogger?.recordQuery?.({
+          service,
+          endpoint: endpointLabel,
+          status: 0,
+          statusText: 'Offline',
+          latencyMs: 0,
+          error: 'No internet connection',
+        });
+      } catch (_) {}
+      throw new Error('No internet connection — external metadata providers cannot be reached offline.');
+    }
+
     if (typeof fetchFn !== 'function') {
       throw new Error('Network fetch API is unavailable in this environment.');
     }

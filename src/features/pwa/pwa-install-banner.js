@@ -66,6 +66,8 @@ export function createPwaInstallController(options = {}) {
   /** @type {Set<() => void>} */
   const listeners = new Set();
 
+  let initialized = false;
+
   function emit() {
     for (const cb of listeners) {
       cb();
@@ -76,6 +78,14 @@ export function createPwaInstallController(options = {}) {
     if (typeof window === 'undefined') return;
 
     const nav = /** @type {Navigator & { standalone?: boolean }} */ (window.navigator);
+    isOnline = nav?.onLine !== false;
+
+    if (initialized) {
+      emit();
+      return;
+    }
+    initialized = true;
+
     isInstalled =
       (typeof window.matchMedia === 'function' &&
         window.matchMedia('(display-mode: standalone)').matches) ||
@@ -84,7 +94,6 @@ export function createPwaInstallController(options = {}) {
     const ua = String(nav?.userAgent || '').toLowerCase();
     const isIpadDesktopMode = /macintosh/.test(ua) && Number(nav?.maxTouchPoints) > 1;
     isIOS = /iphone|ipad|ipod/.test(ua) || isIpadDesktopMode;
-    isOnline = nav?.onLine !== false;
 
     window.addEventListener('beforeinstallprompt', (event) => {
       event.preventDefault();
@@ -128,6 +137,22 @@ export function createPwaInstallController(options = {}) {
       window.addEventListener('keydown', markEngaged, { passive: true, once: true });
     }
 
+    if (nav?.serviceWorker) {
+      if (nav.serviceWorker.controller) {
+        swReady = true;
+      } else if (typeof nav.serviceWorker.getRegistration === 'function') {
+        nav.serviceWorker
+          .getRegistration()
+          .then((reg) => {
+            if (reg?.active && !swReady) {
+              swReady = true;
+              emit();
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
     if (typeof registerSWFn === 'function') {
       try {
         registerSWFn({
@@ -145,6 +170,8 @@ export function createPwaInstallController(options = {}) {
         // Service worker registration skipped in unsupported environments
       }
     }
+
+    emit();
   }
 
   async function triggerInstall() {

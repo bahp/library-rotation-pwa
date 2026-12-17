@@ -248,8 +248,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const handlePwaUpdate = () => {
       setPwaStatus(pwaManager.getStatus());
     };
-    window.addEventListener('online', handlePwaUpdate);
-    window.addEventListener('offline', handlePwaUpdate);
+    const unsubPwa = pwaManager.subscribe(handlePwaUpdate);
+    pwaManager.init();
+    handlePwaUpdate();
 
     return () => {
       unmounted = true;
@@ -257,8 +258,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubCatalog();
       unsubClientConfig();
       unsubRouter();
-      window.removeEventListener('online', handlePwaUpdate);
-      window.removeEventListener('offline', handlePwaUpdate);
+      unsubPwa();
     };
   }, []);
 
@@ -295,14 +295,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeProfileTasteCount,
   ]);
 
-  // Warm canonical catalog (public/data/catalog.json), client_config.json, & run 24h catch-up sync check
+  // Warm canonical catalog (public/data/catalog.json) & client_config.json on startup
   useEffect(() => {
     if (!isReady) return;
     void store.warmCanonicalCatalog();
     void store.warmClientConfig();
-    if (pwaStatus.isOnline) {
-      void store.getSyncService().runStartupCheck();
-    }
+  }, [isReady]);
+
+  // Run 24h catch-up sync check only when online
+  useEffect(() => {
+    if (!isReady || !pwaStatus.isOnline) return;
+    void store.getSyncService().runStartupCheck();
   }, [isReady, pwaStatus.isOnline]);
 
   useEffect(() => {

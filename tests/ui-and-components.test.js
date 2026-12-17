@@ -36,6 +36,7 @@ import {
   resolveBookCommunityRatingProvider,
   resolveSortableBookRating,
 } from '../src/features/catalog/library-filters.js';
+import { createPwaInstallController } from '../src/features/pwa/pwa-install-banner.js';
 
 describe('UI & Components Suite', () => {
   it('Query parser & help copy utilities handle ISBN vs text queries cleanly', () => {
@@ -543,4 +544,77 @@ describe('UI & Components Suite', () => {
       .notifications?.find((n) => n.kind === 'taste-calibration' && n.profileId === secondProfile.id);
     assert.equal(samAlert?.dismissed, true);
   });
+
+  it('createPwaInstallController tracks online/offline transitions, swReady, and keeps init idempotent', () => {
+    const prevWindowDesc = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    /** @type {Record<string, Array<(...args: any[]) => void>>} */
+    const windowListeners = {};
+    const mockNav = {
+      onLine: true,
+      userAgent: 'Mozilla/5.0',
+      maxTouchPoints: 0,
+      serviceWorker: {
+        controller: null,
+        getRegistration: async () => null,
+      },
+    };
+    const mockWindow = {
+      navigator: mockNav,
+      matchMedia: () => ({ matches: false }),
+      addEventListener: (/** @type {string} */ evt, /** @type {(...args: any[]) => void} */ cb) => {
+        windowListeners[evt] = windowListeners[evt] || [];
+        windowListeners[evt].push(cb);
+      },
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: mockWindow,
+    });
+
+    try {
+      let registerCalls = 0;
+      /** @type {any} */
+      let registerOpts = null;
+      const controller = createPwaInstallController({
+        registerSWFn: (opts) => {
+          registerCalls += 1;
+          registerOpts = opts;
+        },
+        engagementDelayMs: 60_000,
+      });
+
+      let notifications = 0;
+      const unsub = controller.subscribe(() => {
+        notifications += 1;
+      });
+
+      controller.init();
+      controller.init();
+      assert.equal(registerCalls, 1);
+      assert.equal(controller.getStatus().isOnline, true);
+      assert.equal(controller.getStatus().swReady, false);
+
+      registerOpts?.onOfflineReady?.();
+      assert.equal(controller.getStatus().swReady, true);
+
+      mockNav.onLine = false;
+      for (const cb of windowListeners.offline || []) cb();
+      assert.equal(controller.getStatus().isOnline, false);
+
+      mockNav.onLine = true;
+      for (const cb of windowListeners.online || []) cb();
+      assert.equal(controller.getStatus().isOnline, true);
+      assert.ok(notifications >= 4);
+      unsub();
+    } finally {
+      if (prevWindowDesc) {
+        Object.defineProperty(globalThis, 'window', prevWindowDesc);
+      } else {
+        delete /** @type {any} */ (globalThis).window;
+      }
+    }
+  });
 });
+

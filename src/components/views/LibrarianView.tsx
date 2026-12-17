@@ -78,7 +78,7 @@ const SUBMENU_CONFIG: Record<
         subtitle: 'Find books in your library on any topic.',
         icon: 'search',
         intent: 'find-search',
-        prompt: 'Find books in my library',
+        prompt: 'Search by title, author or subject',
       },
       {
         id: 'find-mood',
@@ -86,7 +86,7 @@ const SUBMENU_CONFIG: Record<
         subtitle: 'Cozy bedtime, curious nature, adventure, or calm.',
         icon: 'moon',
         intent: 'find-mood',
-        prompt: 'Find cozy calm books in my collection',
+        prompt: 'Search by mood or setting',
       },
       {
         id: 'find-author',
@@ -94,7 +94,7 @@ const SUBMENU_CONFIG: Record<
         subtitle: 'Explore titles by a writer already on your shelf.',
         icon: 'bookOpen',
         intent: 'find-author',
-        prompt: 'Find other books by an author in my library',
+        prompt: 'Other books by an author',
       },
       {
         id: 'find-compare',
@@ -419,6 +419,7 @@ export const LibrarianView: React.FC = () => {
     state,
     store,
     activeProfile,
+    catalogBooks,
     catalogService,
     pwaStatus,
     navigate,
@@ -468,6 +469,7 @@ export const LibrarianView: React.FC = () => {
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
 
   useEffect(() => {
+    if (!pwaStatus.isOnline) return;
     let cancelled = false;
     checkServerLlmStatus()
       .then((res) => {
@@ -500,6 +502,7 @@ export const LibrarianView: React.FC = () => {
       window.clearTimeout(suggestionsHoverTimeoutRef.current);
       suggestionsHoverTimeoutRef.current = null;
     }
+    setIsAttachmentMenuOpen(false);
     setShowSuggestionsBar(true);
   };
 
@@ -758,6 +761,7 @@ export const LibrarianView: React.FC = () => {
         memory: profileMemory,
         settings: state.settings,
         catalogService,
+        catalogBooks,
         isOnline: pwaStatus.isOnline,
         llmAgentStatus,
         discoveriesSalt: discoveriesSalt > 0 ? `refresh:${discoveriesSalt}` : '',
@@ -1032,9 +1036,20 @@ export const LibrarianView: React.FC = () => {
       });
       return;
     }
+    if (option.targetAction === 'find-mood') {
+      const moodKeywords = option.id.startsWith('mood:')
+        ? option.id.slice('mood:'.length).trim()
+        : option.label;
+      void executeTurn({
+        userText: `${option.label} books`,
+        intentOverride: 'find-mood',
+        topicHint: moodKeywords,
+      });
+      return;
+    }
     void executeTurn({
-      userText: `Show ${option.label} books in my library`,
-      intentOverride: 'find-search',
+      userText: option.label,
+      intentOverride: option.targetAction || 'find-search',
       topicHint: option.label,
     });
   };
@@ -1210,7 +1225,7 @@ export const LibrarianView: React.FC = () => {
                 <Icon name="info" className="w-3.5 h-3.5 text-accent shrink-0" />
                 <span className="truncate">
                   {!pwaStatus.isOnline
-                    ? 'Offline — Bunko is answering from your saved household shelves.'
+                    ? 'Offline — Bunko is answering from your saved shelves & offline catalog.'
                     : 'No AI agent connected — replies use deterministic local shelf logic.'}
                 </span>
               </div>
@@ -1600,8 +1615,8 @@ export const LibrarianView: React.FC = () => {
             )}
           </div>
 
-          {/* Sticky Bottom Composer + Side-to-Side Contextual Suggestions */}
-          <div className="shrink-0 pt-2 border-t border-edge-subtle/70 bg-transparent space-y-2">
+          {/* Sticky Bottom Composer */}
+          <div className="shrink-0 pt-2 bg-transparent space-y-2">
             {/* Focused Book Q&A Context Pill Bar */}
             {focusedBook && (
               <div
@@ -1630,35 +1645,65 @@ export const LibrarianView: React.FC = () => {
             )}
 
             {/* Adaptive Composer: Inline between + and Send while 1 line, expanding above to full width when multi-line */}
-            <div ref={attachmentMenuContainerRef} className="relative">
-              {/* Animated Quick Prompts Popover (only available when input is empty; zero space used when closed) */}
+            <div
+              ref={attachmentMenuContainerRef}
+              className={`relative ${!inputText && focusedBook ? 'mt-8' : ''}`}
+            >
+              {/* Subtle floating Lamp + AI silhouette on top-left of empty composer; opens pills to the right on hover */}
               {!inputText && (
-                <div
-                  onMouseEnter={openSuggestions}
-                  onMouseLeave={scheduleCloseSuggestions}
-                  aria-hidden={!showSuggestionsBar}
-                  className={`absolute bottom-full left-0 right-0 pb-2 z-20 transition-all duration-150 origin-bottom-right ${
-                    showSuggestionsBar
-                      ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
-                      : 'opacity-0 translate-y-1.5 scale-95 pointer-events-none'
-                  }`}
-                >
-                  <div className="flex items-center justify-end gap-1.5 overflow-x-auto no-scrollbar py-1 px-0.5">
-                    {contextualSuggestions.map((label) => (
-                      <button
-                        key={label}
-                        type="button"
-                        disabled={isThinking}
-                        tabIndex={showSuggestionsBar ? 0 : -1}
-                        onClick={() => {
-                          setShowSuggestionsBar(false);
-                          void executeTurn({ userText: label });
-                        }}
-                        className="min-h-[34px] px-3 py-1 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-md"
-                      >
-                        {label}
-                      </button>
-                    ))}
+                <div className="absolute bottom-full left-0 right-0 pb-1.5 z-20 flex items-center pointer-events-none">
+                  <button
+                    type="button"
+                    onMouseEnter={openSuggestions}
+                    onMouseLeave={scheduleCloseSuggestions}
+                    onClick={() => {
+                      setIsAttachmentMenuOpen(false);
+                      setShowSuggestionsBar((prev) => !prev);
+                    }}
+                    aria-expanded={showSuggestionsBar}
+                    aria-label={showSuggestionsBar ? 'Hide quick ideas' : 'Show quick ideas'}
+                    title="Quick ideas"
+                    className={`pointer-events-auto relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-opacity duration-150 cursor-pointer ${
+                      showSuggestionsBar
+                        ? 'text-primary/90 opacity-100'
+                        : 'text-ink-muted/65 opacity-75 hover:opacity-100 hover:text-ink-secondary'
+                    }`}
+                  >
+                    <Icon name="lightbulb" className="w-4 h-4 shrink-0" strokeWidth={1.65} />
+                    <Icon
+                      name="sparkles"
+                      className="w-2.5 h-2.5 text-primary/75 absolute top-0.5 right-0.5 pointer-events-none"
+                      strokeWidth={1.8}
+                    />
+                  </button>
+
+                  <div
+                    onMouseEnter={openSuggestions}
+                    onMouseLeave={scheduleCloseSuggestions}
+                    aria-hidden={!showSuggestionsBar}
+                    className={`flex-1 min-w-0 pl-1.5 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] transition-all duration-200 origin-left ${
+                      showSuggestionsBar
+                        ? 'opacity-100 translate-x-0 pointer-events-auto'
+                        : 'opacity-0 -translate-x-2 pointer-events-none'
+                    }`}
+                  >
+                    <div className="flex items-center justify-start gap-1.5 py-0.5 pr-6 w-max">
+                      {contextualSuggestions.map((label) => (
+                        <button
+                          key={label}
+                          type="button"
+                          disabled={isThinking}
+                          tabIndex={showSuggestionsBar ? 0 : -1}
+                          onClick={() => {
+                            setShowSuggestionsBar(false);
+                            void executeTurn({ userText: label });
+                          }}
+                          className="min-h-[32px] px-3 py-1 rounded-full bg-surface/95 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-sm"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1775,34 +1820,6 @@ export const LibrarianView: React.FC = () => {
                     isMultilineComposer ? 'row-start-2 col-start-3 justify-self-end' : 'row-start-1 col-start-3'
                   }`}
                 >
-                  {!inputText && (
-                    <button
-                      type="button"
-                      onMouseEnter={openSuggestions}
-                      onMouseLeave={scheduleCloseSuggestions}
-                      onClick={() => {
-                        setIsAttachmentMenuOpen(false);
-                        setShowSuggestionsBar((prev) => !prev);
-                      }}
-                      aria-expanded={showSuggestionsBar}
-                      aria-label={showSuggestionsBar ? 'Hide quick ideas' : 'Show quick ideas'}
-                      title="Quick ideas"
-                      className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                        showSuggestionsBar
-                          ? 'bg-primary/12 text-primary'
-                          : 'text-ink-secondary hover:text-ink hover:bg-surface-subtle'
-                      }`}
-                    >
-                      <span className="relative inline-flex items-center justify-center">
-                        <Icon name="lightbulb" className="w-4 h-4 shrink-0" />
-                        <Icon
-                          name="sparkles"
-                          className="w-2.5 h-2.5 text-primary absolute -top-1 -right-1.5 pointer-events-none"
-                        />
-                      </span>
-                    </button>
-                  )}
-
                   <button
                     type="submit"
                     disabled={!inputText.trim() || isThinking}

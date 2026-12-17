@@ -683,6 +683,51 @@ describe('Catalog & Metadata Providers Suite', () => {
     assert.equal(enriched.sources?.[0]?.workKey, '/works/OL555W');
     assert.ok(requested.some((u) => u.includes('/works/OL555W/ratings.json')));
   });
+
+  it('httpClient.getJson returns cached responses offline and fails fast without retries for uncached URLs', async () => {
+    const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    let onlineFlag = true;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      get() {
+        return { onLine: onlineFlag };
+      },
+    });
+
+    try {
+      let fetchCalls = 0;
+      const client = createHttpClient({
+        fetchImpl: async () => {
+          fetchCalls += 1;
+          return new Response(JSON.stringify({ ok: true, items: [1, 2] }), { status: 200 });
+        },
+        disablePersistentCache: true,
+        maxRetries: 2,
+      });
+
+      const warmRes = await client.getJson('https://example.test/cached.json');
+      assert.equal(warmRes.ok, true);
+      assert.equal(fetchCalls, 1);
+
+      onlineFlag = false;
+      const cachedOffline = await client.getJson('https://example.test/cached.json');
+      assert.equal(cachedOffline.ok, true);
+      assert.equal(fetchCalls, 1);
+
+      await assert.rejects(
+        () => client.getJson('https://example.test/uncached.json'),
+        /offline/i
+      );
+      assert.equal(fetchCalls, 1);
+    } finally {
+      if (prevNavDesc) {
+        Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+      } else {
+        delete /** @type {any} */ (globalThis).navigator;
+      }
+    }
+  });
 });
+
 
 

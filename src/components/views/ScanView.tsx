@@ -61,8 +61,18 @@ const SCAN_MODES: Record<
 };
 
 export const ScanView: React.FC = () => {
-  const { state, store, catalogService, scanner, activeProfile, routeParams, setInspectedBookId } =
-    useApp();
+  const {
+    state,
+    store,
+    catalogService,
+    pwaStatus,
+    scanner,
+    activeProfile,
+    routeParams,
+    setInspectedBookId,
+  } = useApp();
+
+  const isOffline = !pwaStatus.isOnline;
 
   const initialEntry = resolveScanEntryState(routeParams);
   const [activeTab, setActiveTab] = useState<'scanner' | 'search' | 'manual'>(
@@ -291,6 +301,15 @@ export const ScanView: React.FC = () => {
       }
     }
 
+    if (isOffline) {
+      setIsSearching(false);
+      setNotFoundIsbn(isbn);
+      setSearchError(
+        'No internet connection — external providers (Google Books & Open Library) are unavailable.'
+      );
+      return;
+    }
+
     setIsSearching(true);
     try {
       const res = await catalogService.lookupByIsbn(isbn, {
@@ -339,8 +358,16 @@ export const ScanView: React.FC = () => {
 
     const localQuery = [parsed.query, parsed.author].filter(Boolean).join(' ').trim();
     const localCatalogHits = await store.lookupCanonicalCatalog(localQuery, { limit: 8 });
-    if (localCatalogHits.length > 0) {
-      setSearchCandidates(localCatalogHits);
+    setSearchCandidates(localCatalogHits);
+
+    if (isOffline) {
+      setIsSearching(false);
+      if (localCatalogHits.length === 0) {
+        setSearchError(
+          'No internet connection — no matches found in your offline Bunko catalog, and external providers are unavailable.'
+        );
+      }
+      return;
     }
 
     try {
@@ -877,11 +904,13 @@ export const ScanView: React.FC = () => {
                 <div className="rounded-xl bg-surface-subtle border border-edge p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-ink">
-                      Scanned ISBN <span className="font-mono-tabular">{notFoundIsbn}</span> wasn’t in
-                      online catalogs
+                      Scanned ISBN <span className="font-mono-tabular">{notFoundIsbn}</span>{' '}
+                      {isOffline ? 'wasn’t in your offline catalog' : 'wasn’t in online catalogs'}
                     </p>
                     <p className="text-xs text-ink-secondary mt-0.5">
-                      Finish adding it manually with the ISBN pre-filled, or tap Re-scan.
+                      {isOffline
+                        ? 'No internet connection — external providers (Google Books & Open Library) are unavailable. Finish adding manually or tap Re-scan.'
+                        : 'Finish adding it manually with the ISBN pre-filled, or tap Re-scan.'}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -994,8 +1023,23 @@ export const ScanView: React.FC = () => {
                   className="w-full min-h-[44px] py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                 >
                   <Icon name="search" className="w-4 h-4" />
-                  <span>{isSearching ? 'Searching Providers…' : 'Find Book Online'}</span>
+                  <span>
+                    {isSearching
+                      ? 'Searching…'
+                      : isOffline
+                        ? 'Search Offline Catalog'
+                        : 'Find Book Online'}
+                  </span>
                 </button>
+
+                {isOffline && (
+                  <div className="rounded-lg border border-edge bg-surface-subtle p-2.5 flex items-start gap-2 text-xs text-ink-secondary">
+                    <Icon name="info" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    <span>
+                      Offline mode — searching your saved Bunko catalog. External providers (Google Books &amp; Open Library) require an internet connection.
+                    </span>
+                  </div>
+                )}
               </form>
 
               {!isSearching && localExistingBook && (
@@ -1367,9 +1411,18 @@ export const ScanView: React.FC = () => {
                       Matching Books ({searchCandidates.length})
                     </h2>
                     <span className="text-[11px] text-ink-secondary">
-                      Tap Add Book to customize
+                      {isOffline ? 'Offline Bunko catalog · Tap Add Book' : 'Tap Add Book to customize'}
                     </span>
                   </div>
+
+                  {isOffline && (
+                    <div className="rounded-lg border border-edge bg-surface-subtle p-2.5 flex items-start gap-2 text-xs text-ink-secondary">
+                      <Icon name="info" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                      <span>
+                        Showing results from your saved Bunko catalog while offline. External providers are unavailable.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="divide-y divide-edge-subtle max-h-[60vh] overflow-y-auto pr-1">
                     {searchCandidates.map((cand, i) => {

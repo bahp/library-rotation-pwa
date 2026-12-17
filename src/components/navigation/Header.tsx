@@ -46,6 +46,7 @@ export const Header: React.FC = () => {
     store,
     catalogBooks,
     catalogService,
+    pwaStatus,
     currentRoute,
     activeProfile,
     setIsProfileSwitcherOpen,
@@ -63,6 +64,8 @@ export const Header: React.FC = () => {
     sidebarCollapsed,
     t,
   } = useApp();
+
+  const isOffline = !pwaStatus.isOnline;
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const desktopSearchWrapperRef = useRef<HTMLDivElement>(null);
@@ -205,6 +208,19 @@ export const Header: React.FC = () => {
             return;
           }
 
+          if (isOffline) {
+            if (localMatch && options?.openFirstIsbnMatch) {
+              setDesktopFoundCandidate(bookToCandidatePreview(localMatch));
+            } else {
+              setOnlineCandidates([]);
+              setLastOnlineProviderIds([]);
+              setOnlineError(
+                'No internet connection — external providers (Google Books & Open Library) are unavailable.'
+              );
+            }
+            return;
+          }
+
           const res = await catalogService.lookupByIsbn(parsed.isbn13, {
             retainRaw: state.settings?.retainRawProviderPayloads,
             enabledProviderIds: targetProviderIds,
@@ -227,6 +243,15 @@ export const Header: React.FC = () => {
             setOnlineCandidates([]);
             setOnlineError(`No online catalog edition found for ISBN ${parsed.isbn13}.`);
           }
+          return;
+        }
+
+        if (isOffline) {
+          setOnlineCandidates([]);
+          setLastOnlineProviderIds([]);
+          setOnlineError(
+            'No internet connection — external providers (Google Books & Open Library) are unavailable.'
+          );
           return;
         }
 
@@ -263,6 +288,7 @@ export const Header: React.FC = () => {
       catalogService,
       configuredProviders,
       findLocalBookByIsbn,
+      isOffline,
       state.settings?.retainRawProviderPayloads,
       store,
     ]
@@ -273,7 +299,7 @@ export const Header: React.FC = () => {
   useEffect(() => {
     if (!isDesktopDropdownOpen) return;
     const trimmed = globalSearchQuery.trim();
-    if (!trimmed) {
+    if (!trimmed || isOffline) {
       searchNonceRef.current += 1;
       setOnlineCandidates([]);
       setOnlineError('');
@@ -303,6 +329,7 @@ export const Header: React.FC = () => {
   }, [
     globalSearchQuery,
     isDesktopDropdownOpen,
+    isOffline,
     isOpenLibraryEnabled,
     configuredProviders,
     runOnlineSearch,
@@ -400,6 +427,17 @@ export const Header: React.FC = () => {
         const catCand = catalogHits[0];
         setDesktopFoundCandidate(catCand);
         setOnlineCandidates([catCand]);
+        setHasSearchedOnline(true);
+        return;
+      }
+      if (isOffline) {
+        if (localMatch) {
+          setDesktopFoundCandidate(bookToCandidatePreview(localMatch));
+          return;
+        }
+        setOnlineError(
+          `No internet connection — ISBN ${isbn13} was not found in your offline catalog and external providers are unavailable.`
+        );
         setHasSearchedOnline(true);
         return;
       }
@@ -851,14 +889,20 @@ export const Header: React.FC = () => {
                         <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
                           Online Catalog
                         </h2>
-                        {hasSearchedOnline &&
+                        {isOffline ? (
+                          <span className="text-[10px] font-medium text-accent truncate">
+                            · Offline
+                          </span>
+                        ) : (
+                          hasSearchedOnline &&
                           !isSearchingOnline &&
                           isGoogleBooksEnabled &&
                           !lastOnlineProviderIds.includes('google-books') && (
                             <span className="text-[10px] font-medium text-ink-muted truncate">
                               · Open Library live
                             </span>
-                          )}
+                          )
+                        )}
                         {hiddenOwnedCount > 0 && (
                           <span className="text-[10px] font-medium text-ink-muted truncate">
                             · {hiddenOwnedCount} in library hidden
@@ -880,30 +924,60 @@ export const Header: React.FC = () => {
                             {hideOwnedOnline ? 'Showing new only' : 'Hide in library'}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void runOnlineSearch(trimmedDesktopQuery, {
-                              providerIds: configuredProviders,
-                            })
-                          }
-                          disabled={isSearchingOnline}
-                          className="text-xs font-semibold text-primary hover:underline disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                        >
-                          {isSearchingOnline
-                            ? 'Searching…'
-                            : isGoogleBooksEnabled &&
-                                hasSearchedOnline &&
-                                !lastOnlineProviderIds.includes('google-books')
-                              ? 'Include Google Books'
-                              : 'Search online'}
-                        </button>
+                        {!isOffline && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void runOnlineSearch(trimmedDesktopQuery, {
+                                providerIds: configuredProviders,
+                              })
+                            }
+                            disabled={isSearchingOnline}
+                            className="text-xs font-semibold text-primary hover:underline disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                          >
+                            {isSearchingOnline
+                              ? 'Searching…'
+                              : isGoogleBooksEnabled &&
+                                  hasSearchedOnline &&
+                                  !lastOnlineProviderIds.includes('google-books')
+                                ? 'Include Google Books'
+                                : 'Search online'}
+                          </button>
+                        )}
                       </div>
                     </div>
 
                     {isSearchingOnline ? (
                       <div className="rounded-xl border border-edge bg-surface-subtle/40 p-3">
                         <SearchResultsSkeleton rows={3} />
+                      </div>
+                    ) : isOffline && visibleOnlineEntries.length === 0 ? (
+                      <div
+                        data-offline-provider-notice="true"
+                        className="rounded-xl border border-edge bg-surface-subtle/60 p-3 space-y-2.5"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <Icon name="info" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                          <div className="space-y-1 min-w-0">
+                            <p className="text-xs font-semibold text-ink">
+                              No internet connection — external providers unavailable
+                            </p>
+                            <p className="text-xs text-ink-secondary leading-relaxed">
+                              Google Books and Open Library cannot be reached offline. Matches above come from your saved library and offline Bunko catalog.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsDesktopDropdownOpen(false);
+                            openManualAddModal({ title: trimmedDesktopQuery });
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Icon name="edit" className="w-3.5 h-3.5" />
+                          <span>Type details manually</span>
+                        </button>
                       </div>
                     ) : visibleOnlineEntries.length > 0 ? (
                       <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle px-3">
