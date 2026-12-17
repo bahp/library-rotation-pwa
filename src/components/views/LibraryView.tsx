@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { Icon } from '../common/Icon.js';
@@ -136,10 +136,19 @@ export const LibraryView: React.FC = () => {
     setSearchQuery(globalSearchQuery);
   }, [globalSearchQuery]);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const handleSearchChange = (next: string) => {
     setSearchQuery(next);
     setGlobalSearchQuery(next);
   };
+
+  const handleInspectBook = useCallback(
+    (book: Book) => {
+      setInspectedBookId(book.id);
+    },
+    [setInspectedBookId]
+  );
 
   const libraryCardConfig = resolveBookCardDisplayConfig(state.settings, 'library');
   const viewMode = state.settings?.bookViewMode || 'grid';
@@ -494,7 +503,7 @@ export const LibraryView: React.FC = () => {
 
   // Filter books
   const filteredBooks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const effectiveOwnersLower = new Set(effectiveOwners.map((o) => o.toLowerCase()));
     const selectedThemesLower = new Set(selectedThemes.map((t) => t.toLowerCase()));
     const candidatePool = activeHubFilter
@@ -743,7 +752,7 @@ export const LibraryView: React.FC = () => {
   }, [
     state.books,
     discoveryPoolBooks,
-    searchQuery,
+    deferredSearchQuery,
     catalogFilter,
     showDiscardedSuggestions,
     activeProfile?.id,
@@ -773,7 +782,7 @@ export const LibraryView: React.FC = () => {
     setVisibleBookLimit(72);
   }, [
     catalogFilter,
-    searchQuery,
+    deferredSearchQuery,
     showDiscardedSuggestions,
     selectedFormats,
     selectedInteractive,
@@ -1857,7 +1866,7 @@ export const LibraryView: React.FC = () => {
                         fields={libraryCardConfig.fields}
                         usage={bookUsage}
                         hideBookCoverInternalBadges
-                        onInspect={(b) => setInspectedBookId(b.id)}
+                        onInspect={handleInspectBook}
                         listTrailingAction={
                           isDiscarded ? (
                             <button
@@ -2124,7 +2133,7 @@ export const LibraryView: React.FC = () => {
                         fields={libraryCardConfig.fields}
                         usage={bookUsage}
                         hideBookCoverInternalBadges
-                        onInspect={(b) => setInspectedBookId(b.id)}
+                        onInspect={handleInspectBook}
                         topRightCoverAction={topRightAction}
                         bottomRightCoverAction={bottomRightAction}
                       />

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import {
@@ -316,19 +316,23 @@ export const HomeView: React.FC = () => {
     });
   }, [state.books, activeProfile, state.rotations]);
 
+  const allPresets = useMemo(
+    () => getAllRotationPresets(state),
+    [state.customPresets, state.presetOverrides]
+  );
+
   // 7. Seasonal / Holiday Preset Picks
   const seasonalShelf = useMemo(() => {
     if (!activeProfile) return null;
-    const presets = getAllRotationPresets(state);
     return getSeasonalPresetShelf({
       books: state.books,
       profile: activeProfile,
       rotations: state.rotations,
-      presets,
+      presets: allPresets,
       limit: 18,
       minItems: 2,
     });
-  }, [state, activeProfile]);
+  }, [state.books, activeProfile, state.rotations, allPresets]);
 
   // 8. Dusty Gems on Your Shelf (unrotated 3+ months)
   const dustyGemsShelf = useMemo(() => {
@@ -425,12 +429,19 @@ export const HomeView: React.FC = () => {
     navigate('library', query);
   };
 
+  const handleInspectBook = useCallback(
+    (book: Book) => {
+      setInspectedBookId(book.id);
+    },
+    [setInspectedBookId]
+  );
+
   const discoveryShelves = useMemo<DiscoveryShelfDescriptor[]>(() => {
     return planHomeDiscoveryShelves({
       books: state.books,
       profile: activeProfile,
       rotations: state.rotations,
-      presets: getAllRotationPresets(state),
+      presets: allPresets,
       primaryActiveRotation,
       rotationSuggestions,
       recommendations,
@@ -450,8 +461,7 @@ export const HomeView: React.FC = () => {
   }, [
     state.books,
     state.rotations,
-    state.customPresets,
-    state.presetOverrides,
+    allPresets,
     state.settings?.discoverySettings,
     activeProfile,
     primaryActiveRotation,
@@ -1032,7 +1042,7 @@ export const HomeView: React.FC = () => {
         isRead={isRead}
         isPicked={isPicked}
         highlightState={isRead ? 'read' : isPicked ? 'picked' : 'none'}
-        onInspect={(b) => setInspectedBookId(b.id)}
+        onInspect={handleInspectBook}
         bottomLeftCoverAction={pickedButton}
       />
     );
@@ -1121,7 +1131,7 @@ export const HomeView: React.FC = () => {
         fields={suggestedCardConfig.fields}
         rankNumber={rankNumber}
         customMetaLine={recMetaLine}
-        onInspect={(b) => setInspectedBookId(b.id)}
+        onInspect={handleInspectBook}
         topRightCoverAction={discardButton}
         bottomRightCoverAction={addAction}
       />
@@ -1244,13 +1254,13 @@ export const HomeView: React.FC = () => {
       ? 'group isolate relative min-w-0 transition-transform lr-book-slide-card'
       : isOverlay
         ? isBorderless
-          ? 'group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden lr-cover-shadow transition-all lr-book-slide-card'
-          : 'group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden bg-surface-subtle border border-edge hover:border-secondary lr-card transition-all lr-book-slide-card'
+          ? 'group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden lr-cover-shadow transition-shadow lr-book-slide-card'
+          : 'group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden bg-surface-subtle border border-edge hover:border-secondary lr-card transition-[border-color,box-shadow] lr-book-slide-card'
         : isBorderless
           ? 'group isolate flex flex-col justify-between min-w-0 transition-transform lr-book-slide-card'
           : isFullBleed
-            ? 'group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border border-edge hover:border-secondary p-0 lr-card transition-all lr-book-slide-card'
-            : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border border-edge hover:border-secondary ${cardPaddingClass} lr-card transition-all lr-book-slide-card`;
+            ? 'group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border border-edge hover:border-secondary p-0 lr-card transition-[border-color,box-shadow] lr-book-slide-card'
+            : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border border-edge hover:border-secondary ${cardPaddingClass} lr-card transition-[border-color,box-shadow] lr-book-slide-card`;
     const ctaTitle = isLoadingMore
       ? 'Querying...'
       : hasLoadedBefore || shelf.kind === 'external-discovery'

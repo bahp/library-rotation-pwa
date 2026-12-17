@@ -410,4 +410,29 @@ describe('Canonical Catalog Loader & Optional Similarity Neighbors', () => {
     assert.equal(savedBook.ageMax, undefined);
     assert.equal(savedBook.readingStage, undefined);
   });
+
+  it('catalogBookRecordToCandidate & catalogBookRecordToBook memoize per record object', () => {
+    const rec = mapBunkoMetadataItemToCatalogRecord({
+      book_key: '9781406310000',
+      title: 'Owl Babies',
+      contributors: [{ name: 'Martin Waddell', role: 'author' }],
+      identifiers: { isbn13: '9781406310000' },
+      tags: ['animals', 'bedtime'],
+    });
+    assert.ok(rec);
+    const candA = catalogBookRecordToCandidate(rec);
+    const candB = catalogBookRecordToCandidate(rec);
+    assert.strictEqual(candA, candB);
+
+    const bookA = catalogBookRecordToBook(rec);
+    const bookB = catalogBookRecordToBook(rec);
+    assert.strictEqual(bookA, bookB);
+
+    // Merged/overridden copy receives fresh conversion
+    const updatedRec = { ...rec, title: 'Owl Babies (Board Book)' };
+    const updatedBook = catalogBookRecordToBook(updatedRec);
+    assert.notStrictEqual(updatedBook, bookA);
+    assert.equal(updatedBook.title, 'Owl Babies (Board Book)');
+  });
 });
+

@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { BOOK_SPINE_PALETTES_BY_KEY, COVER_CATALOG_BADGE_STYLES, COVER_ROTATION_ADORNO_STYLES, AVATAR_TONES } from '../../config/index.js';
 import { Icon } from './Icon.js';
 import type { Book, ChildProfile, CoverAspectRatio } from '../../types/models.js';
+
+const EMPTY_PROFILES: ChildProfile[] = [];
 
 interface BookCoverProps {
   book: Book;
@@ -19,17 +21,18 @@ interface BookCoverProps {
   staleShelfDays?: number;
   noShadow?: boolean;
   flush?: boolean;
+  priority?: boolean;
   className?: string;
   onClick?: () => void;
 }
 
-export const BookCover: React.FC<BookCoverProps> = ({
+const BookCoverBase: React.FC<BookCoverProps> = ({
   book,
   size = 'md',
   aspectRatio = 'square',
   showBadges = false,
   activeProfile = null,
-  profiles = [],
+  profiles = EMPTY_PROFILES,
   isReadOnActiveShelf = false,
   isPickedInRotation = false,
   isOnActiveShelf = false,
@@ -39,10 +42,15 @@ export const BookCover: React.FC<BookCoverProps> = ({
   staleShelfDays = 0,
   noShadow = false,
   flush = false,
+  priority = false,
   className = '',
   onClick,
 }) => {
   const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    setImageError(false);
+  }, [book.coverUrl]);
 
   const spineKey = book.spineColor || 'teal';
   const palette =
@@ -195,6 +203,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
           width={180}
           height={isSquare ? 180 : 240}
           referrerPolicy="no-referrer"
+          loading={priority ? 'eager' : 'lazy'}
           decoding="async"
           className="relative z-10 w-full h-full object-cover"
           onError={() => setImageError(true)}
@@ -205,7 +214,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
       {catalogBadge && (
         <div className="pointer-events-none absolute top-1.5 left-1.5 z-20">
           <span
-            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow-xs backdrop-blur-xs ${catalogBadge.styleClass}`}
+            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow-xs ${catalogBadge.styleClass}`}
           >
             {book.collectionStatus === 'wishlist' && (
               <Icon name="wishlist" className="w-2.5 h-2.5 shrink-0" />
@@ -261,4 +270,6 @@ export const BookCover: React.FC<BookCoverProps> = ({
     </div>
   );
 };
+
+export const BookCover = memo(BookCoverBase);
 

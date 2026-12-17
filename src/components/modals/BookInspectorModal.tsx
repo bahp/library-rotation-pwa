@@ -515,18 +515,58 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     store,
   ]);
 
+  const activeRot = useMemo(
+    () =>
+      state.rotations.find(
+        (r) => r.profileId === activeProfile?.id && r.status === 'active'
+      ) || null,
+    [state.rotations, activeProfile?.id]
+  );
+
+  const effectiveReader = useMemo(
+    () =>
+      activeProfile ||
+      (activeRot
+        ? state.profiles.find((p) => p.id === activeRot.profileId) || state.profiles[0] || null
+        : state.profiles[0] || null),
+    [activeProfile, activeRot, state.profiles]
+  );
+
+  const relatedLookupPool = useMemo(() => {
+    if (!book) return [];
+    if (!isCatalogPreview && catalogBooks.length === 0) return state.books;
+    const seenKeys = new Set<string>();
+    const pool = [...state.books];
+    for (const b of state.books) {
+      const k = resolveCanonicalBookKey(b);
+      if (k) seenKeys.add(k);
+      if (b.isbn13) seenKeys.add(b.isbn13);
+      if (b.isbn10) seenKeys.add(b.isbn10);
+    }
+    for (const rec of catalogBooks) {
+      const k = resolveCanonicalBookKey(rec);
+      if (
+        (k && seenKeys.has(k)) ||
+        (rec.isbn_13 && seenKeys.has(rec.isbn_13)) ||
+        (rec.isbn_10 && seenKeys.has(rec.isbn_10))
+      ) {
+        continue;
+      }
+      pool.push(catalogBookRecordToBook(rec));
+    }
+    return pool;
+  }, [book, state.books, catalogBooks, isCatalogPreview]);
+
+  const seriesAndSimilar = useMemo(() => {
+    if (!book) {
+      return { seriesName: '', seriesBooks: [], similarBooks: [] };
+    }
+    return getSeriesAndSimilarBooksForBook(book, relatedLookupPool, effectiveReader, 8);
+  }, [book, relatedLookupPool, effectiveReader]);
+
   useBodyScrollLock(Boolean(book));
 
   if (!book) return null;
-
-  const activeRot = state.rotations.find(
-    (r) => r.profileId === activeProfile?.id && r.status === 'active'
-  );
-  const effectiveReader =
-    activeProfile ||
-    (activeRot
-      ? state.profiles.find((p) => p.id === activeRot.profileId) || state.profiles[0] || null
-      : state.profiles[0] || null);
 
   const handleRatingChange = async (rating: number, targetProfileId?: string) => {
     await store.setUserRating(book.id, rating, targetProfileId || effectiveReader?.id);
@@ -1540,30 +1580,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const inspectedTag = inspectedTagSlug
     ? structuredTags.find((t) => t.slug === inspectedTagSlug) || null
     : null;
-  const relatedLookupPool = (() => {
-    if (!isCatalogPreview && catalogBooks.length === 0) return state.books;
-    const seenKeys = new Set<string>();
-    const pool = [...state.books];
-    for (const b of state.books) {
-      const k = resolveCanonicalBookKey(b);
-      if (k) seenKeys.add(k);
-      if (b.isbn13) seenKeys.add(b.isbn13);
-      if (b.isbn10) seenKeys.add(b.isbn10);
-    }
-    for (const rec of catalogBooks) {
-      const k = resolveCanonicalBookKey(rec);
-      if (
-        (k && seenKeys.has(k)) ||
-        (rec.isbn_13 && seenKeys.has(rec.isbn_13)) ||
-        (rec.isbn_10 && seenKeys.has(rec.isbn_10))
-      ) {
-        continue;
-      }
-      pool.push(catalogBookRecordToBook(rec));
-    }
-    return pool;
-  })();
-  const seriesAndSimilar = getSeriesAndSimilarBooksForBook(book, relatedLookupPool, effectiveReader, 8);
 
   const genresAndTopicsSection = (
     <section
@@ -2129,6 +2145,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     book={book}
                     size={useLargeDetailCover ? 'xl' : 'lg'}
                     aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                    priority
                   />
                   <span
                     className="absolute top-2 right-2 w-7 h-7 rounded-full bg-canvas/85 backdrop-blur-xs border border-edge/70 text-ink flex items-center justify-center shadow-sm opacity-90 group-hover:opacity-100 transition-opacity"
@@ -3085,6 +3102,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     book={book}
                     size="md"
                     aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                    priority
                   />
                 </span>
                 {useLargeDetailCover && (
@@ -3093,6 +3111,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       book={book}
                       size="lg"
                       aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                      priority
                     />
                   </span>
                 )}

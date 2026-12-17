@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { BookCover } from './BookCover.js';
 import { HorizontalBookCarousel } from './HorizontalBookCarousel.js';
 import { Icon } from './Icon.js';
@@ -200,10 +200,19 @@ export interface BookCoverCardProps {
   className?: string;
 }
 
-export const BookCoverCard: React.FC<BookCoverCardProps> = ({
+const EMPTY_PROFILES: ChildProfile[] = [];
+const DEFAULT_BOOK_CARD_FIELDS: readonly BookCardMetaField[] = [
+  'title',
+  'author',
+  'age',
+  'format',
+  'usage',
+];
+
+const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   book,
   activeProfile = null,
-  profiles = [],
+  profiles = EMPTY_PROFILES,
   layout = 'grid',
   size = 'compact',
   customWidth,
@@ -213,7 +222,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
   showCoverOverlays = true,
   showUsageAdorno = true,
   showRotationHistory = true,
-  fields = ['title', 'author', 'age', 'format', 'usage'],
+  fields = DEFAULT_BOOK_CARD_FIELDS,
   usage = null,
   customMetaLine = null,
   customStatusText = null,
@@ -290,18 +299,18 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
                 highlightState === 'read' || highlightState === 'picked'
                   ? 'border-primary/45'
                   : 'border-edge-subtle hover:border-primary/45'
-              } px-0.5 py-2 flex items-center justify-between gap-2.5 transition-all ${className}`
+              } px-0.5 py-2 flex items-center justify-between gap-2.5 transition-colors ${className}`
             : isListFullBleed
               ? `group isolate min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border ${
                   highlightState === 'read' || highlightState === 'picked'
                     ? 'border-primary/45'
                     : 'border-edge hover:border-primary/45'
-                } p-0 pr-2 sm:pr-2.5 lr-card flex items-center justify-between gap-2.5 transition-all ${className}`
+                } p-0 pr-2 sm:pr-2.5 lr-card flex items-center justify-between gap-2.5 transition-[border-color,box-shadow] ${className}`
               : `group isolate min-w-0 rounded-[var(--radius-card)] bg-surface border ${
                   highlightState === 'read' || highlightState === 'picked'
                     ? 'border-primary/45'
                     : 'border-edge hover:border-primary/45'
-                } p-2 sm:p-2.5 lr-card flex items-center justify-between gap-2.5 transition-all ${className}`
+                } p-2 sm:p-2.5 lr-card flex items-center justify-between gap-2.5 transition-[border-color,box-shadow] ${className}`
         }
       >
         <button
@@ -452,7 +461,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
     ? `group isolate relative min-w-0 transition-transform ${carouselWidthClass}`
     : isOverlay
       ? isBorderless
-        ? `group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden lr-cover-shadow transition-all ${
+        ? `group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden lr-cover-shadow transition-shadow ${
             highlightState === 'picked'
               ? 'ring-2 ring-primary ring-offset-2 ring-offset-canvas'
               : highlightState === 'read' || highlightState === 'selected'
@@ -463,7 +472,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
             highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
               ? 'border-primary/60 ring-2 ring-primary/25'
               : 'border-edge hover:border-secondary'
-          } lr-card transition-all ${carouselWidthClass}`
+          } lr-card transition-[border-color,box-shadow] ${carouselWidthClass}`
       : isBorderless
         ? `group isolate flex flex-col justify-between min-w-0 transition-transform ${carouselWidthClass}`
         : isFullBleed
@@ -471,7 +480,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
               highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
                 ? 'border-primary/50'
                 : 'border-edge hover:border-secondary'
-            } p-0 lr-card transition-all ${carouselWidthClass}`
+            } p-0 lr-card transition-[border-color,box-shadow] ${carouselWidthClass}`
           : `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] bg-surface border ${
               highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
                 ? 'border-primary/50'
@@ -482,7 +491,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
                 : sizeTier === 'large'
                   ? 'p-3 sm:p-3.5'
                   : 'p-2 sm:p-2.5'
-            } lr-card transition-all ${carouselWidthClass}`;
+            } lr-card transition-[border-color,box-shadow] ${carouselWidthClass}`;
 
   const coverHighlightRing =
     isBorderless &&
@@ -607,7 +616,7 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
           <span
             data-cover-rank={rankNumber}
             aria-label={`Rank #${rankNumber}`}
-            className="pointer-events-none absolute top-1.5 left-1.5 z-30 min-w-[24px] h-6 px-1.5 rounded-md bg-ink/88 text-canvas border border-canvas/20 font-display text-xs font-bold font-mono-tabular flex items-center justify-center shadow-md backdrop-blur-xs"
+            className="pointer-events-none absolute top-1.5 left-1.5 z-30 min-w-[24px] h-6 px-1.5 rounded-md bg-ink/95 text-canvas border border-canvas/20 font-display text-xs font-bold font-mono-tabular flex items-center justify-center shadow-md"
           >
             {rankNumber}
           </span>
@@ -804,3 +813,6 @@ export const BookCoverCard: React.FC<BookCoverCardProps> = ({
     </article>
   );
 };
+
+export const BookCoverCard = memo(BookCoverCardBase);
+

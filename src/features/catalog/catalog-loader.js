@@ -630,11 +630,26 @@ function pickSpineColor(key) {
 }
 
 /**
+ * WeakMap caches keyed by `CatalogBookRecord` object reference so repeated conversions across
+ * Home, Library, Search, and BookInspectorModal are O(1) without recomputing tags or age ranges.
+ * @type {WeakMap<import('../../types/models.js').CatalogBookRecord, import('./normalizer.js').BookCandidate>}
+ */
+const catalogCandidateWeakCache = new WeakMap();
+
+/** @type {WeakMap<import('../../types/models.js').CatalogBookRecord, import('../../types/models.js').Book>} */
+const catalogBookWeakCache = new WeakMap();
+
+/**
  * Converts a `CatalogBookRecord` (optionally already merged with overrides) into a `BookCandidate`.
  * @param {import('../../types/models.js').CatalogBookRecord} record
  * @returns {import('./normalizer.js').BookCandidate}
  */
 export function catalogBookRecordToCandidate(record) {
+  if (record && typeof record === 'object') {
+    const cached = catalogCandidateWeakCache.get(record);
+    if (cached) return cached;
+  }
+
   const ageSynced = syncTargetAgeRange(
     undefined,
     record.age_min,
@@ -662,7 +677,8 @@ export function catalogBookRecordToCandidate(record) {
         ? 'open-library'
         : undefined;
 
-  return {
+  /** @type {import('./normalizer.js').BookCandidate} */
+  const candidate = {
     candidateKey: `catalog:${record.book_key}`,
     book_key: record.book_key,
     isbn13: record.isbn_13 || '',
@@ -712,6 +728,11 @@ export function catalogBookRecordToCandidate(record) {
       },
     ],
   };
+
+  if (record && typeof record === 'object') {
+    catalogCandidateWeakCache.set(record, candidate);
+  }
+  return candidate;
 }
 
 /**
@@ -721,13 +742,22 @@ export function catalogBookRecordToCandidate(record) {
  * @returns {import('../../types/models.js').Book}
  */
 export function catalogBookRecordToBook(record) {
+  if (record && typeof record === 'object') {
+    const cached = catalogBookWeakCache.get(record);
+    if (cached) return cached;
+  }
   const candidate = catalogBookRecordToCandidate(record);
-  return {
+  /** @type {import('../../types/models.js').Book} */
+  const book = {
     ...candidate,
     id: record.id || `cat_${record.book_key}`,
     collectionStatus: 'interested',
-    addedAt: record.updated_at || new Date().toISOString(),
+    addedAt: record.updated_at || candidate.sources?.[0]?.fetchedAt || new Date().toISOString(),
   };
+  if (record && typeof record === 'object') {
+    catalogBookWeakCache.set(record, book);
+  }
+  return book;
 }
 
 /**

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
@@ -406,17 +406,19 @@ export const SearchModal: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [query, isSearchOpen, isOffline, isOpenLibraryEnabled, configuredProviders, runOnlineSearch]);
 
+  const deferredQuery = useDeferredValue(query);
+
   // Live filter matching books in the user's personal library (excluding Discovery suggestions)
   const libraryMatches = useMemo(() => {
-    return filterPersonalLibraryMatches(state.books, query, {
+    return filterPersonalLibraryMatches(state.books, deferredQuery, {
       activeProfileId: activeProfile?.id,
       limit: 6,
     });
-  }, [query, state.books, activeProfile?.id]);
+  }, [deferredQuery, state.books, activeProfile?.id]);
 
   // Instant local matches from the bundled Bunko Catalog (`public/data/catalog.json`)
   const catalogMatchEntries = useMemo(() => {
-    const trimmed = query.trim();
+    const trimmed = deferredQuery.trim();
     if (!trimmed || catalogBooks.length === 0) return [];
     const libKeys = new Set(
       libraryMatches
@@ -446,7 +448,7 @@ export const SearchModal: React.FC = () => {
         matchOnlineCatalogEntry(catalogBookRecordToCandidate(rec), state.books, activeProfile?.id)
       )
       .filter((entry) => !hideOwnedOnline || !entry.isInPersonalLibrary);
-  }, [catalogBooks, query, libraryMatches, state.books, activeProfile?.id, hideOwnedOnline]);
+  }, [catalogBooks, deferredQuery, libraryMatches, state.books, activeProfile?.id, hideOwnedOnline]);
 
   const onlineMatchEntries = useMemo(() => {
     const catalogIsbns = new Set(
