@@ -530,6 +530,8 @@ export const HomeView: React.FC = () => {
       Math.min(discoveryShelves.length, visibleShelfCount + 1)
     );
 
+    const batchUpdates: Record<string, ExternalFeedState> = {};
+
     for (const shelf of windowSlice) {
       if (shelf.kind !== 'external-discovery') continue;
       const current = externalFeeds[shelf.key];
@@ -579,21 +581,15 @@ export const HomeView: React.FC = () => {
           if (mergedLocalItems.length >= 12) break;
         }
 
-        setExternalFeeds((prev) => {
-          if (prev[shelf.key]?.loading || prev[shelf.key]?.loaded) return prev;
-          return {
-            ...prev,
-            [shelf.key]: {
-              loading: false,
-              loadingMore: false,
-              loaded: true,
-              page: 0,
-              hasMore: true,
-              engineUsed: catalogFallback.length > 0 ? 'canonical-catalog' : 'local-stored',
-              items: mergedLocalItems,
-            },
-          };
-        });
+        batchUpdates[shelf.key] = {
+          loading: false,
+          loadingMore: false,
+          loaded: true,
+          page: 0,
+          hasMore: true,
+          engineUsed: catalogFallback.length > 0 ? 'canonical-catalog' : 'local-stored',
+          items: mergedLocalItems,
+        };
         continue;
       }
 
@@ -602,20 +598,14 @@ export const HomeView: React.FC = () => {
         void store.markProfileDiscoveryQueried(activeProfile.id);
       }
 
-      setExternalFeeds((prev) => {
-        if (prev[shelf.key]?.loading || prev[shelf.key]?.loaded) return prev;
-        return {
-          ...prev,
-          [shelf.key]: {
-            loading: true,
-            loadingMore: false,
-            loaded: false,
-            page: 1,
-            hasMore: true,
-            items: prev[shelf.key]?.items || [],
-          },
-        };
-      });
+      batchUpdates[shelf.key] = {
+        loading: true,
+        loadingMore: false,
+        loaded: false,
+        page: 1,
+        hasMore: true,
+        items: current?.items || [],
+      };
 
       void store
         .runHomeDiscoveryShelfQuery({
@@ -679,6 +669,20 @@ export const HomeView: React.FC = () => {
             },
           }));
         });
+    }
+
+    const batchKeys = Object.keys(batchUpdates);
+    if (batchKeys.length > 0) {
+      setExternalFeeds((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const k of batchKeys) {
+          if (prev[k]?.loading || prev[k]?.loaded) continue;
+          next[k] = batchUpdates[k];
+          changed = true;
+        }
+        return changed ? next : prev;
+      });
     }
   }, [
     discoveryShelves,

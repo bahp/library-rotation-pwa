@@ -434,5 +434,110 @@ describe('Canonical Catalog Loader & Optional Similarity Neighbors', () => {
     assert.notStrictEqual(updatedBook, bookA);
     assert.equal(updatedBook.title, 'Owl Babies (Board Book)');
   });
+
+  it('skips re-parsing and DB rewrites when ETag, 304, or payload content hash matches remote catalog.json', async () => {
+    const storage = createStorageAdapter({ forceMemory: true });
+    const store = createAppStore(storage);
+    await store.init();
+    const repos = store.getRepositories();
+
+    const jsonBody = JSON.stringify({
+      schema_version: 2,
+      exported_at: '2026-12-15T14:59:40Z',
+      items: [
+        {
+          book_key: '9780006647553',
+          title: 'Mog’s Bad Thing',
+          contributors: [{ name: 'Judith Kerr', role: 'author' }],
+          identifiers: { isbn13: '9780006647553' },
+        },
+      ],
+    });
+
+    // 1. Initial load persists catalogHash and ETag
+    const first = await loadCanonicalCatalog({
+      repositories: repos,
+      fetcher: async () =>
+        new Response(jsonBody, {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: '"cat-v1"' },
+        }),
+    });
+    assert.equal(first.source, 'fetched');
+    const meta1 = await repos.syncMeta.get();
+    assert.equal(meta1.catalogEtag, '"cat-v1"');
+    assert.ok(meta1.catalogHash?.startsWith('fnv2-'));
+
+    // 2. Conditional 304 Not Modified sends If-None-Match and avoids body download/parse
+    let sentIfNoneMatch = '';
+    const res304 = await loadCanonicalCatalog({
+      repositories: repos,
+      fetcher: async (_url, init) => {
+        sentIfNoneMatch = /** @type {Record<string, string>} */ (init?.headers || {})['If-None-Match'] || '';
+        return new Response(null, { status: 304 });
+      },
+    });
+    assert.equal(sentIfNoneMatch, '"cat-v1"');
+    assert.equal(res304.source, 'cache');
+    assert.equal(res304.unchanged, true);
+    assert.equal(res304.count, 1);
+
+    // 3. Same ETag header returns cache without needing JSON body parse
+    const resEtag = await loadCanonicalCatalog({
+      repositories: repos,
+      fetcher: async () =>
+        new Response('NOT_EVEN_READ', {
+          status: 200,
+          headers: { ETag: '"cat-v1"' },
+        }),
+    });
+    assert.equal(resEtag.source, 'cache');
+    assert.equal(resEtag.unchanged, true);
+
+    // 4. Different/missing ETag but identical payload content hits catalogHash fast-path
+    const resHash = await loadCanonicalCatalog({
+      repositories: repos,
+      fetcher: async () =>
+        new Response(jsonBody, {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+    assert.equal(resHash.source, 'cache');
+    assert.equal(resHash.unchanged, true);
+
+    // 5. Changed payload content detects diff, parses, and updates cache
+    const updatedJsonBody = JSON.stringify({
+      schema_version: 2,
+      exported_at: '2026-12-16T10:00:00Z',
+      items: [
+        {
+          book_key: '9780006647553',
+          title: 'Mog’s Bad Thing',
+          contributors: [{ name: 'Judith Kerr', role: 'author' }],
+          identifiers: { isbn13: '9780006647553' },
+        },
+        {
+          book_key: '9780064430173',
+          title: 'Goodnight Moon',
+          contributors: [{ name: 'Margaret Wise Brown', role: 'author' }],
+          identifiers: { isbn13: '9780064430173' },
+        },
+      ],
+    });
+    const resUpdated = await loadCanonicalCatalog({
+      repositories: repos,
+      fetcher: async () =>
+        new Response(updatedJsonBody, {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: '"cat-v2"' },
+        }),
+    });
+    assert.equal(resUpdated.source, 'fetched');
+    assert.equal(resUpdated.count, 2);
+    const meta2 = await repos.syncMeta.get();
+    assert.equal(meta2.catalogEtag, '"cat-v2"');
+    assert.notEqual(meta2.catalogHash, meta1.catalogHash);
+  });
 });
 

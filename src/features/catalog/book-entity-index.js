@@ -22,13 +22,23 @@ import { resolveCanonicalBookKey } from '../../core/db/schema.js';
 import { catalogBookRecordToBook } from './catalog-loader.js';
 import { extractSeriesNameFromTitle } from './normalizer.js';
 
+const NORM_TEXT_CACHE = new Map();
+const SLUG_CACHE = new Map();
+const MAX_ENTITY_TEXT_CACHE = 4096;
+
 /**
  * Strips diacritics and normalizes text for clean, deterministic entity comparisons.
  * @param {unknown} raw
  * @returns {string}
  */
 export function normalizeEntityText(raw) {
-  return String(raw || '')
+  const str = String(raw || '');
+  if (!str) return '';
+  if (str.length <= 160) {
+    const hit = NORM_TEXT_CACHE.get(str);
+    if (hit !== undefined) return hit;
+  }
+  const normalized = str
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
@@ -36,6 +46,13 @@ export function normalizeEntityText(raw) {
     .replace(/['’`]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+  if (str.length <= 160) {
+    if (NORM_TEXT_CACHE.size >= MAX_ENTITY_TEXT_CACHE) {
+      NORM_TEXT_CACHE.clear();
+    }
+    NORM_TEXT_CACHE.set(str, normalized);
+  }
+  return normalized;
 }
 
 /**
@@ -44,7 +61,20 @@ export function normalizeEntityText(raw) {
  * @returns {string}
  */
 export function slugifyEntityName(raw) {
-  return normalizeEntityText(raw).replace(/\s+/g, '-');
+  const str = String(raw || '');
+  if (!str) return '';
+  if (str.length <= 160) {
+    const hit = SLUG_CACHE.get(str);
+    if (hit !== undefined) return hit;
+  }
+  const slug = normalizeEntityText(str).replace(/\s+/g, '-');
+  if (str.length <= 160) {
+    if (SLUG_CACHE.size >= MAX_ENTITY_TEXT_CACHE) {
+      SLUG_CACHE.clear();
+    }
+    SLUG_CACHE.set(str, slug);
+  }
+  return slug;
 }
 
 /**
@@ -90,7 +120,27 @@ function isBookDiscarded(book, profileId) {
  * @property {boolean} isWishlist
  * @property {boolean} isDiscovery
  * @property {ReturnType<typeof extractBookCorpus>} [_corpus]
+ * @property {Set<string>} [_tagTokenSet]
+ * @property {string} [_langLower]
+ * @property {number} [_catalogIndex]
  */
+
+/**
+ * Builds normalized tag token Set for fast filter-shelf evaluation.
+ * @param {import('../../types/models.js').Book} book
+ * @returns {Set<string>}
+ */
+function buildBookTagTokenSet(book) {
+  const tokenSet = new Set();
+  for (const slug of getBookTagSlugs(book)) {
+    const stripped = slug.replace(/^(theme|tone|narrative|experience|age|category):/i, '');
+    const normSlug = normalizeEntityText(slug);
+    const normStripped = normalizeEntityText(stripped);
+    if (normSlug) tokenSet.add(normSlug);
+    if (normStripped) tokenSet.add(normStripped);
+  }
+  return tokenSet;
+}
 
 /**
  * WeakMap cache holding pre-converted virtual Book + pre-extracted corpus + lookup keys
@@ -99,7 +149,10 @@ function isBookDiscarded(book, profileId) {
  *   record: import('../../types/models.js').CatalogBookRecord,
  *   book: import('../../types/models.js').Book,
  *   corpus: ReturnType<typeof extractBookCorpus>,
- *   keys: string[]
+ *   tagTokenSet: Set<string>,
+ *   langLower: string,
+ *   keys: string[],
+ *   catalogIndex: number
  * }>>}
  */
 const catalogPrecomputedWeakCache = new WeakMap();
@@ -114,7 +167,8 @@ function getCachedCatalogPrecomputed(catalogBooks) {
   if (cached) return cached;
 
   const prepared = [];
-  for (const rec of catalogBooks) {
+  for (let i = 0; i < catalogBooks.length; i++) {
+    const rec = catalogBooks[i];
     if (!rec) continue;
     const keys = [];
     const ck = resolveCanonicalBookKey(rec);
@@ -130,7 +184,10 @@ function getCachedCatalogPrecomputed(catalogBooks) {
       record: rec,
       book,
       corpus: extractBookCorpus(book),
+      tagTokenSet: buildBookTagTokenSet(book),
+      langLower: String(book.language || '').trim().toLowerCase(),
       keys,
+      catalogIndex: prepared.length,
     });
   }
   catalogPrecomputedWeakCache.set(catalogBooks, prepared);
@@ -175,6 +232,7 @@ export function buildUnifiedCatalogBookPool(userBooks = [], catalogBooks = [], a
       isOwned: status === 'owned' || status === 'library',
       isWishlist: status === 'wishlist',
       isDiscovery: status === 'interested',
+      _catalogIndex: -1,
     });
   }
 
@@ -196,6 +254,9 @@ export function buildUnifiedCatalogBookPool(userBooks = [], catalogBooks = [], a
       isWishlist: false,
       isDiscovery: true,
       _corpus: prep.corpus,
+      _tagTokenSet: prep.tagTokenSet,
+      _langLower: prep.langLower,
+      _catalogIndex: prep.catalogIndex,
     });
   }
 
@@ -379,20 +440,52 @@ export function bookMatchesCreator(book, creatorDef, roleFilter = 'any') {
 }
 
 /**
+ * Precompiles series match data (key Set, normalized alias Set, and regex matchers) once per series.
+ * @param {{ id?: string, name: string, aliases?: string[], matchTerms?: string[], match_terms?: string[], bookKeys?: string[], book_keys?: string[] }} seriesDef
+ */
+function compileSeriesMatchers(seriesDef) {
+  const matchTerms = [
+    ...(seriesDef.matchTerms || seriesDef.match_terms || []),
+    ...(seriesDef.aliases || []),
+    seriesDef.name || '',
+  ].filter(Boolean);
+  const compiled = compileTermMatchers(matchTerms);
+  const bookKeys = seriesDef.bookKeys || seriesDef.book_keys || [];
+  const bookKeySet = bookKeys.length > 0 ? new Set(bookKeys.map((k) => String(k || '').trim())) : null;
+  const candidateNames = new Set(
+    [seriesDef.name, ...(seriesDef.aliases || []), ...(seriesDef.matchTerms || seriesDef.match_terms || [])]
+      .map((n) => normalizeEntityText(n))
+      .filter(Boolean)
+  );
+  return {
+    ...compiled,
+    bookKeySet,
+    candidateNames,
+  };
+}
+
+/**
  * Checks whether a book belongs to a series definition (`bookKeys`, `series.name`, `matchTerms`, `aliases`).
  *
  * @param {import('../../types/models.js').Book} book
  * @param {{ id?: string, name: string, aliases?: string[], matchTerms?: string[], match_terms?: string[], bookKeys?: string[], book_keys?: string[] }} seriesDef
  * @param {ReturnType<typeof extractBookCorpus>} [precomputedCorpus]
- * @param {ReturnType<typeof compileTermMatchers>} [precompiledMatchers]
+ * @param {ReturnType<typeof compileSeriesMatchers> | ReturnType<typeof compileTermMatchers>} [precompiledMatchers]
  * @returns {boolean}
  */
 export function bookMatchesSeries(book, seriesDef, precomputedCorpus, precompiledMatchers) {
   if (!book || !seriesDef) return false;
 
-  const bookKeys = seriesDef.bookKeys || seriesDef.book_keys || [];
-  if (bookKeys.length > 0) {
-    const keySet = new Set(bookKeys.map((k) => String(k || '').trim()));
+  const pm = /** @type {any} */ (precompiledMatchers);
+  const keySet =
+    pm && 'bookKeySet' in pm
+      ? pm.bookKeySet
+      : (() => {
+          const bookKeys = seriesDef.bookKeys || seriesDef.book_keys || [];
+          return bookKeys.length > 0 ? new Set(bookKeys.map((k) => String(k || '').trim())) : null;
+        })();
+
+  if (keySet) {
     if (
       (book.book_key && keySet.has(book.book_key)) ||
       (book.isbn13 && keySet.has(book.isbn13)) ||
@@ -403,11 +496,14 @@ export function bookMatchesSeries(book, seriesDef, precomputedCorpus, precompile
   }
 
   const corpus = precomputedCorpus || extractBookCorpus(book);
-  const candidateNames = new Set(
-    [seriesDef.name, ...(seriesDef.aliases || []), ...(seriesDef.matchTerms || seriesDef.match_terms || [])]
-      .map((n) => normalizeEntityText(n))
-      .filter(Boolean)
-  );
+  const candidateNames =
+    pm && pm.candidateNames instanceof Set
+      ? pm.candidateNames
+      : new Set(
+          [seriesDef.name, ...(seriesDef.aliases || []), ...(seriesDef.matchTerms || seriesDef.match_terms || [])]
+            .map((n) => normalizeEntityText(n))
+            .filter(Boolean)
+        );
   if (corpus.seriesNorm && candidateNames.has(corpus.seriesNorm)) {
     return true;
   }
@@ -522,6 +618,261 @@ function cleanCreatorDisplayName(rawName) {
   return trimmed;
 }
 
+const NULL_CLIENT_CONFIG_KEY = {};
+/** @type {import('../../types/models.js').CatalogBookRecord[]} */
+const EMPTY_CATALOG_ARRAY_KEY = [];
+
+/**
+ * @typedef {{ canonicalNorm: string, canonicalDisplay: string, meta: Record<string, any> }} CreatorRefMeta
+ * @typedef {{
+ *   configCreatorByNormName: Map<string, CreatorRefMeta>,
+ *   characterDefs: Array<{ def: import('../../types/models.js').ClientConfigCharacter, matchTerms: string[], compiled: ReturnType<typeof compileTermMatchers> }>,
+ *   curatedSeriesDefs: Array<{ def: import('../../types/models.js').ClientConfigSeries, normKey: string, matchTerms: string[], compiled: ReturnType<typeof compileSeriesMatchers>, meta: Record<string, any> }>
+ * }} CompiledClientConfigDefs
+ */
+
+/**
+ * WeakMap<CatalogBookRecord[], WeakMap<object, { defs: CompiledClientConfigDefs, items: any[] }>>
+ * Caches all static entity matches (authors, illustrators, characters, series) for a `(catalogBooks, clientConfig)` pair
+ * so navigating back to Home, toggling age filtering, switching profiles, or editing a library book skips
+ * ~100k regex/text checks across the canonical catalog.
+ */
+const staticCatalogEntityIndexCache = new WeakMap();
+
+/**
+ * Builds curated character, creator, and series metadata descriptors once per `clientConfig`.
+ * @type {WeakMap<object, CompiledClientConfigDefs>}
+ */
+const compiledClientConfigDefsCache = new WeakMap();
+
+/**
+ * @param {Partial<import('../../types/models.js').ClientConfig> | null | undefined} clientConfig
+ * @returns {CompiledClientConfigDefs}
+ */
+function getCompiledClientConfigDefs(clientConfig) {
+  const cfgKey = clientConfig && typeof clientConfig === 'object' ? clientConfig : NULL_CLIENT_CONFIG_KEY;
+  const hit = compiledClientConfigDefsCache.get(cfgKey);
+  if (hit) return hit;
+
+  /** @type {Map<string, CreatorRefMeta>} */
+  const configCreatorByNormName = new Map();
+  for (const creator of clientConfig?.featured_creators || []) {
+    const canonicalNorm = normalizeEntityText(creator.name);
+    if (!canonicalNorm) continue;
+    const baseMeta = {
+      id: creator.id || slugifyEntityName(creator.name),
+      aliases: creator.aliases || [],
+      matchTerms: [creator.name, ...(creator.aliases || [])],
+      roles: creator.roles?.length ? creator.roles : ['author'],
+      imageUrl: creator.image_url || null,
+      note: creator.note || null,
+      tags: creator.tags || [],
+      isCurated: true,
+    };
+    const entry = { canonicalNorm, canonicalDisplay: creator.name, meta: baseMeta };
+    for (const candidateName of [creator.name, ...(creator.aliases || [])]) {
+      const norm = normalizeEntityText(candidateName);
+      if (norm && !configCreatorByNormName.has(norm)) {
+        configCreatorByNormName.set(norm, entry);
+      }
+    }
+  }
+
+  const characterDefs = (clientConfig?.featured_characters || []).map(
+    (/** @type {import('../../types/models.js').ClientConfigCharacter} */ ch) => {
+      const matchTerms = [...(ch.match_terms || []), ...(ch.aliases || []), ch.name].filter(Boolean);
+      return {
+        def: ch,
+        matchTerms,
+        compiled: compileTermMatchers(matchTerms),
+      };
+    }
+  );
+
+  const curatedSeriesDefs = (clientConfig?.series || []).map(
+    (/** @type {import('../../types/models.js').ClientConfigSeries} */ s) => {
+      const matchTerms = [...(s.match_terms || []), ...(s.aliases || []), s.name].filter(Boolean);
+      return {
+        def: s,
+        normKey: normalizeEntityText(s.name),
+        matchTerms,
+        compiled: compileSeriesMatchers(s),
+        meta: {
+          id: s.id,
+          aliases: s.aliases || [],
+          matchTerms,
+          bookKeys: s.book_keys || [],
+          imageUrl: s.image_url || null,
+          note: s.note || null,
+          isCurated: true,
+        },
+      };
+    }
+  );
+
+  const built = { configCreatorByNormName, characterDefs, curatedSeriesDefs };
+  compiledClientConfigDefsCache.set(cfgKey, built);
+  return built;
+}
+
+/**
+ * Extracts normalized author/illustrator matches for a single book using cached creator descriptors.
+ * @param {import('../../types/models.js').Book} book
+ * @param {Map<string, CreatorRefMeta>} configCreatorByNormName
+ */
+function extractBookCreatorRefs(book, configCreatorByNormName) {
+  /** @type {Set<string>} */
+  const seenAuthorKeys = new Set();
+  /** @type {Set<string>} */
+  const seenIllustratorKeys = new Set();
+  /** @type {Array<{ rawKey: string, displayName: string, meta: Record<string, any> }>} */
+  const authors = [];
+  /** @type {Array<{ rawKey: string, displayName: string, meta: Record<string, any> }>} */
+  const illustrators = [];
+
+  /**
+   * @param {string} rawName
+   * @param {'author' | 'illustrator'} role
+   */
+  const register = (rawName, role) => {
+    const cleanName = cleanCreatorDisplayName(rawName);
+    if (!cleanName) return;
+    const normName = normalizeEntityText(cleanName);
+    if (!normName) return;
+    const curated = configCreatorByNormName.get(normName);
+    const canonicalNorm = curated ? curated.canonicalNorm : normName;
+    const canonicalDisplay = curated ? curated.canonicalDisplay : cleanName;
+
+    const targetSet = role === 'illustrator' ? seenIllustratorKeys : seenAuthorKeys;
+    if (targetSet.has(canonicalNorm)) return;
+    targetSet.add(canonicalNorm);
+
+    const ref = curated
+      ? {
+          rawKey: canonicalNorm,
+          displayName: canonicalDisplay,
+          meta: curated.meta,
+        }
+      : {
+          rawKey: canonicalNorm,
+          displayName: canonicalDisplay,
+          meta: {
+            id: slugifyEntityName(canonicalDisplay),
+            aliases: [],
+            matchTerms: [canonicalDisplay],
+            roles: [role],
+            imageUrl: null,
+            note: null,
+            tags: [],
+            isCurated: false,
+          },
+        };
+
+    if (role === 'illustrator') {
+      illustrators.push(ref);
+    } else {
+      authors.push(ref);
+    }
+  };
+
+  if (Array.isArray(book.contributors) && book.contributors.length > 0) {
+    for (const c of book.contributors) {
+      if (!c || !c.name) continue;
+      const rLower = String(c.role || 'author').trim().toLowerCase();
+      if (rLower.includes('illustrator')) {
+        register(c.name, 'illustrator');
+      }
+      if (!rLower || rLower === 'author' || rLower.includes('author')) {
+        register(c.name, 'author');
+      }
+    }
+  }
+  for (const a of book.authors || []) {
+    register(a, 'author');
+  }
+
+  return { authors, illustrators };
+}
+
+/**
+ * Computes and caches entity hits (authors, illustrators, characters, series) for every item
+ * in `catalogBooks` paired with `clientConfig`.
+ * @param {import('../../types/models.js').CatalogBookRecord[]} catalogBooks
+ * @param {Partial<import('../../types/models.js').ClientConfig> | null | undefined} clientConfig
+ */
+function getStaticCatalogEntityIndex(catalogBooks, clientConfig) {
+  const catKey = Array.isArray(catalogBooks) && catalogBooks.length > 0 ? catalogBooks : EMPTY_CATALOG_ARRAY_KEY;
+  const cfgKey = clientConfig && typeof clientConfig === 'object' ? clientConfig : NULL_CLIENT_CONFIG_KEY;
+
+  let byConfigMap = staticCatalogEntityIndexCache.get(catKey);
+  if (!byConfigMap) {
+    byConfigMap = new WeakMap();
+    staticCatalogEntityIndexCache.set(catKey, byConfigMap);
+  }
+  const cached = byConfigMap.get(cfgKey);
+  if (cached) return cached;
+
+  const defs = getCompiledClientConfigDefs(clientConfig);
+  const preparedCatalog = getCachedCatalogPrecomputed(catalogBooks);
+
+  /** @type {Array<{
+   *   authors: Array<{ rawKey: string, displayName: string, meta: Record<string, any> }>,
+   *   illustrators: Array<{ rawKey: string, displayName: string, meta: Record<string, any> }>,
+   *   charIndices: number[],
+   *   series: Array<{ rawKey: string, displayName: string, meta: Record<string, any> }>
+   * }>} */
+  const items = new Array(preparedCatalog.length);
+
+  for (let i = 0; i < preparedCatalog.length; i++) {
+    const prep = preparedCatalog[i];
+    const { authors, illustrators } = extractBookCreatorRefs(prep.book, defs.configCreatorByNormName);
+
+    /** @type {number[]} */
+    const charIndices = [];
+    for (let c = 0; c < defs.characterDefs.length; c++) {
+      const cd = defs.characterDefs[c];
+      if (bookMatchesCharacter(prep.book, cd.def, prep.corpus, cd.compiled)) {
+        charIndices.push(c);
+      }
+    }
+
+    /** @type {Array<{ rawKey: string, displayName: string, meta: Record<string, any> }>} */
+    const series = [];
+    /** @type {Set<string>} */
+    const seenSeriesKeys = new Set();
+
+    for (const cs of defs.curatedSeriesDefs) {
+      if (!bookMatchesSeries(prep.book, cs.def, prep.corpus, cs.compiled)) continue;
+      if (seenSeriesKeys.has(cs.normKey)) continue;
+      seenSeriesKeys.add(cs.normKey);
+      series.push({ rawKey: cs.normKey, displayName: cs.def.name, meta: cs.meta });
+    }
+
+    const explicitSeries = getBookSeriesName(prep.book);
+    if (explicitSeries) {
+      const norm = normalizeEntityText(explicitSeries);
+      if (norm && !seenSeriesKeys.has(norm)) {
+        seenSeriesKeys.add(norm);
+        series.push({
+          rawKey: norm,
+          displayName: explicitSeries,
+          meta: {
+            id: slugifyEntityName(explicitSeries),
+            matchTerms: [explicitSeries],
+            isCurated: false,
+          },
+        });
+      }
+    }
+
+    items[i] = { authors, illustrators, charIndices, series };
+  }
+
+  const indexResult = { defs, items };
+  byConfigMap.set(cfgKey, indexResult);
+  return indexResult;
+}
+
 /**
  * Builds filtered, deduplicated, count-verified entity hub lists (`characters`, `authors`, `illustrators`, `series`)
  * by evaluating BOTH `client_config.json` and ALL real entities discovered in `userBooks` + `catalogBooks`.
@@ -563,31 +914,8 @@ export function buildCatalogEntityHubs(input) {
 
   const poolEntries = buildUnifiedCatalogBookPool(userBooks, catalogBooks, profile?.id);
   const useAgeGate = Boolean(filterByAge && profile && typeof profile.age === 'number');
-
-  // Reuse precomputed corpus for catalog entries; only extract fresh corpus for user books
-  const precomputed = poolEntries.map((entry) => {
-    const corpus = /** @type {any} */ (entry)._corpus || extractBookCorpus(entry.book);
-    if (!/** @type {any} */ (entry)._corpus) {
-      /** @type {any} */ (entry)._corpus = corpus;
-    }
-    return {
-      ...entry,
-      corpus,
-      matchesAge: useAgeGate ? doesBookMatchProfileAge(entry.book, profile) : true,
-    };
-  });
-
-  // Index curated creators from client_config by normalized name + aliases
-  /** @type {Map<string, import('../../types/models.js').ClientConfigCreator>} */
-  const configCreatorByNormName = new Map();
-  for (const creator of clientConfig?.featured_creators || []) {
-    for (const candidateName of [creator.name, ...(creator.aliases || [])]) {
-      const norm = normalizeEntityText(candidateName);
-      if (norm && !configCreatorByNormName.has(norm)) {
-        configCreatorByNormName.set(norm, creator);
-      }
-    }
-  }
+  const staticIndex = getStaticCatalogEntityIndex(catalogBooks, clientConfig);
+  const { configCreatorByNormName, characterDefs, curatedSeriesDefs } = staticIndex.defs;
 
   /**
    * Accumulator helper for creators & series discovered across catalog + config.
@@ -601,7 +929,8 @@ export function buildCatalogEntityHubs(input) {
       recordMatch(
         /** @type {string} */ rawKey,
         /** @type {string} */ displayName,
-        /** @type {(typeof precomputed)[number]} */ item,
+        /** @type {UnifiedPoolEntry} */ item,
+        /** @type {boolean} */ matchesAge,
         /** @type {Partial<import('../../types/models.js').HomeEntityHubItem>} */ meta = {}
       ) {
         if (!rawKey) return;
@@ -635,7 +964,7 @@ export function buildCatalogEntityHubs(input) {
         bucket._seenBookKeys.add(dedupBookId);
 
         bucket.totalCount += 1;
-        if (item.matchesAge) {
+        if (matchesAge) {
           bucket.ageMatchedCount += 1;
         }
         if (item.isOwned) {
@@ -643,149 +972,109 @@ export function buildCatalogEntityHubs(input) {
         } else if (item.isDiscovery) {
           bucket.discoveryCount += 1;
         }
-        if (!useAgeGate || item.matchesAge) {
+        if (!useAgeGate || matchesAge) {
           pushFallbackCover(bucket.fallbackCoverUrls, item.book.coverUrl, item.isOwned);
         }
       },
     };
   };
 
-  // 1. Authors & Illustrators (merged from ALL books + enriched by client_config.json)
   const authorAcc = createAccumulatorMap('author');
   const illustratorAcc = createAccumulatorMap('illustrator');
-
-  for (const item of precomputed) {
-    const book = item.book;
-    /** @type {Set<string>} */
-    const seenAuthorKeysForBook = new Set();
-    /** @type {Set<string>} */
-    const seenIllustratorKeysForBook = new Set();
-
-    const registerCreatorForBook = (/** @type {string} */ rawName, /** @type {'author' | 'illustrator'} */ role) => {
-      const cleanName = cleanCreatorDisplayName(rawName);
-      if (!cleanName) return;
-      const normName = normalizeEntityText(cleanName);
-      if (!normName) return;
-      const curated = configCreatorByNormName.get(normName);
-      const canonicalNorm = curated ? normalizeEntityText(curated.name) : normName;
-      const canonicalDisplay = curated ? curated.name : cleanName;
-
-      const targetSet = role === 'illustrator' ? seenIllustratorKeysForBook : seenAuthorKeysForBook;
-      if (targetSet.has(canonicalNorm)) return;
-      targetSet.add(canonicalNorm);
-
-      const acc = role === 'illustrator' ? illustratorAcc : authorAcc;
-      acc.recordMatch(canonicalNorm, canonicalDisplay, item, {
-        id: curated?.id || slugifyEntityName(canonicalDisplay),
-        aliases: curated?.aliases || [],
-        matchTerms: [canonicalDisplay, ...(curated?.aliases || [])],
-        roles: curated?.roles?.length ? curated.roles : [role],
-        imageUrl: curated?.image_url || null,
-        note: curated?.note || null,
-        tags: curated?.tags || [],
-        isCurated: Boolean(curated),
-      });
-    };
-
-    if (Array.isArray(book.contributors) && book.contributors.length > 0) {
-      for (const c of book.contributors) {
-        if (!c || !c.name) continue;
-        const rLower = String(c.role || 'author').trim().toLowerCase();
-        if (rLower.includes('illustrator')) {
-          registerCreatorForBook(c.name, 'illustrator');
-        }
-        if (!rLower || rLower === 'author' || rLower.includes('author')) {
-          registerCreatorForBook(c.name, 'author');
-        }
-      }
-    }
-    for (const a of book.authors || []) {
-      registerCreatorForBook(a, 'author');
-    }
-  }
-
-  // 2. Characters (from client_config.featured_characters evaluated cleanly against pool)
-  /** @type {import('../../types/models.js').HomeEntityHubItem[]} */
-  const characters = [];
-  for (const ch of clientConfig?.featured_characters || []) {
-    const matchTerms = [...(ch.match_terms || []), ...(ch.aliases || []), ch.name].filter(Boolean);
-    const compiled = compileTermMatchers(matchTerms);
-    let totalCount = 0;
-    let ageMatchedCount = 0;
-    let ownedCount = 0;
-    let discoveryCount = 0;
-    /** @type {string[]} */
-    const fallbackCoverUrls = [];
-
-    for (const item of precomputed) {
-      if (!bookMatchesCharacter(item.book, ch, item.corpus, compiled)) continue;
-      totalCount += 1;
-      if (item.matchesAge) ageMatchedCount += 1;
-      if (item.isOwned) ownedCount += 1;
-      else if (item.isDiscovery) discoveryCount += 1;
-      if (!useAgeGate || item.matchesAge) {
-        pushFallbackCover(fallbackCoverUrls, item.book.coverUrl, item.isOwned);
-      }
-    }
-
-    const activeCount = useAgeGate ? ageMatchedCount : totalCount;
-    if (activeCount < minBooks) continue;
-
-    characters.push({
-      id: ch.id,
-      kind: 'character',
-      name: ch.name,
-      aliases: ch.aliases || [],
-      matchTerms,
-      roles: [],
-      imageUrl: ch.image_url || null,
-      fallbackCoverUrls,
-      note: ch.note || null,
-      tags: ch.tags || [],
-      creatorIds: ch.creator_ids || [],
-      bookKeys: [],
-      totalCount,
-      ageMatchedCount,
-      ownedCount,
-      discoveryCount,
-      isCurated: true,
-    });
-  }
-
-  // 3. Series (from client_config.series + any book.series.name discovered in catalog/library)
   const seriesAcc = createAccumulatorMap('series');
-  const curatedSeriesDefs = (clientConfig?.series || []).map((s) => ({
-    def: s,
-    normKey: normalizeEntityText(s.name),
-    matchTerms: [...(s.match_terms || []), ...(s.aliases || []), s.name].filter(Boolean),
-    compiled: compileTermMatchers([...(s.match_terms || []), ...(s.aliases || []), s.name]),
+
+  // Direct per-character accumulators initialized once, updated in single pass over poolEntries
+  const charAccumulators = characterDefs.map(
+    (/** @type {CompiledClientConfigDefs['characterDefs'][number]} */ cd) => ({
+    id: cd.def.id,
+    kind: /** @type {const} */ ('character'),
+    name: cd.def.name,
+    aliases: cd.def.aliases || [],
+    matchTerms: cd.matchTerms,
+    roles: /** @type {string[]} */ ([]),
+    imageUrl: cd.def.image_url || null,
+    fallbackCoverUrls: /** @type {string[]} */ ([]),
+    note: cd.def.note || null,
+    tags: cd.def.tags || [],
+    creatorIds: cd.def.creator_ids || [],
+    bookKeys: /** @type {string[]} */ ([]),
+    totalCount: 0,
+    ageMatchedCount: 0,
+    ownedCount: 0,
+    discoveryCount: 0,
+    isCurated: true,
   }));
 
-  for (const item of precomputed) {
-    /** @type {Set<string>} */
-    const matchedNormSeriesForBook = new Set();
+  for (const item of poolEntries) {
+    const matchesAge = useAgeGate ? doesBookMatchProfileAge(item.book, profile) : true;
+    const catIdx = typeof item._catalogIndex === 'number' ? item._catalogIndex : -1;
 
-    for (const cs of curatedSeriesDefs) {
-      if (!bookMatchesSeries(item.book, cs.def, item.corpus, cs.compiled)) continue;
-      if (matchedNormSeriesForBook.has(cs.normKey)) continue;
-      matchedNormSeriesForBook.add(cs.normKey);
-      seriesAcc.recordMatch(cs.normKey, cs.def.name, item, {
-        id: cs.def.id,
-        aliases: cs.def.aliases || [],
-        matchTerms: cs.matchTerms,
-        bookKeys: cs.def.book_keys || [],
-        imageUrl: cs.def.image_url || null,
-        note: cs.def.note || null,
-        isCurated: true,
-      });
+    if (catIdx >= 0 && staticIndex.items[catIdx]) {
+      // Fast path: reuse static catalog entity matches without running any regex/normalization
+      const catMatches = staticIndex.items[catIdx];
+
+      for (const a of catMatches.authors) {
+        authorAcc.recordMatch(a.rawKey, a.displayName, item, matchesAge, a.meta);
+      }
+      for (const il of catMatches.illustrators) {
+        illustratorAcc.recordMatch(il.rawKey, il.displayName, item, matchesAge, il.meta);
+      }
+      for (const chIdx of catMatches.charIndices) {
+        const chBucket = charAccumulators[chIdx];
+        if (!chBucket) continue;
+        chBucket.totalCount += 1;
+        if (matchesAge) chBucket.ageMatchedCount += 1;
+        if (item.isOwned) chBucket.ownedCount += 1;
+        else if (item.isDiscovery) chBucket.discoveryCount += 1;
+        if (!useAgeGate || matchesAge) {
+          pushFallbackCover(chBucket.fallbackCoverUrls, item.book.coverUrl, item.isOwned);
+        }
+      }
+      for (const sr of catMatches.series) {
+        seriesAcc.recordMatch(sr.rawKey, sr.displayName, item, matchesAge, sr.meta);
+      }
+      continue;
     }
 
+    // Dynamic userBook path
+    const corpus = item._corpus || extractBookCorpus(item.book);
+    item._corpus = corpus;
+
+    const creatorRefs = extractBookCreatorRefs(item.book, configCreatorByNormName);
+    for (const a of creatorRefs.authors) {
+      authorAcc.recordMatch(a.rawKey, a.displayName, item, matchesAge, a.meta);
+    }
+    for (const il of creatorRefs.illustrators) {
+      illustratorAcc.recordMatch(il.rawKey, il.displayName, item, matchesAge, il.meta);
+    }
+
+    for (let c = 0; c < characterDefs.length; c++) {
+      const cd = characterDefs[c];
+      if (!bookMatchesCharacter(item.book, cd.def, corpus, cd.compiled)) continue;
+      const chBucket = charAccumulators[c];
+      chBucket.totalCount += 1;
+      if (matchesAge) chBucket.ageMatchedCount += 1;
+      if (item.isOwned) chBucket.ownedCount += 1;
+      else if (item.isDiscovery) chBucket.discoveryCount += 1;
+      if (!useAgeGate || matchesAge) {
+        pushFallbackCover(chBucket.fallbackCoverUrls, item.book.coverUrl, item.isOwned);
+      }
+    }
+
+    /** @type {Set<string>} */
+    const matchedNormSeriesForBook = new Set();
+    for (const cs of curatedSeriesDefs) {
+      if (!bookMatchesSeries(item.book, cs.def, corpus, cs.compiled)) continue;
+      if (matchedNormSeriesForBook.has(cs.normKey)) continue;
+      matchedNormSeriesForBook.add(cs.normKey);
+      seriesAcc.recordMatch(cs.normKey, cs.def.name, item, matchesAge, cs.meta);
+    }
     const explicitSeries = getBookSeriesName(item.book);
     if (explicitSeries) {
       const norm = normalizeEntityText(explicitSeries);
       if (norm && !matchedNormSeriesForBook.has(norm)) {
         matchedNormSeriesForBook.add(norm);
-        seriesAcc.recordMatch(norm, explicitSeries, item, {
+        seriesAcc.recordMatch(norm, explicitSeries, item, matchesAge, {
           id: slugifyEntityName(explicitSeries),
           matchTerms: [explicitSeries],
           isCurated: false,
@@ -824,7 +1113,7 @@ export function buildCatalogEntityHubs(input) {
         return a.name.localeCompare(b.name);
       });
 
-  const finalCharacters = finalizeList(characters);
+  const finalCharacters = finalizeList(charAccumulators);
   const finalAuthors = finalizeList(Array.from(authorAcc.map.values()));
   const finalIllustrators = finalizeList(Array.from(illustratorAcc.map.values()));
   const finalSeries = finalizeList(Array.from(seriesAcc.map.values()));
@@ -1002,29 +1291,35 @@ export function evaluateClientConfigShelves(input) {
       const exclTags = new Set((def.exclude_tags || []).map((t) => normalizeEntityText(t)));
       const langSet = new Set((def.languages || []).map((l) => String(l).trim().toLowerCase()));
 
-      const matched = poolEntries.filter((e) => {
-        if (!matchesOwnership(e, ownership) || excludeBookIds.has(e.book.id)) return false;
-        if (filterByAge && !doesBookMatchProfileAge(e.book, profile)) return false;
+      const matched = [];
+      for (const e of poolEntries) {
+        if (!matchesOwnership(e, ownership) || excludeBookIds.has(e.book.id)) continue;
+        if (filterByAge && !doesBookMatchProfileAge(e.book, profile)) continue;
 
         if (langSet.size > 0) {
-          const bLang = String(e.book.language || '').trim().toLowerCase();
-          if (!bLang || !langSet.has(bLang)) return false;
+          const bLang = e._langLower ?? String(e.book.language || '').trim().toLowerCase();
+          if (!bLang || !langSet.has(bLang)) continue;
         }
 
-        const slugTokens = new Set(
-          getBookTagSlugs(e.book).flatMap((slug) => {
-            const stripped = slug.replace(/^(theme|tone|narrative|experience|age|category):/i, '');
-            return [normalizeEntityText(slug), normalizeEntityText(stripped)];
-          })
-        );
+        let slugTokens = e._tagTokenSet;
+        if (!slugTokens) {
+          slugTokens = buildBookTagTokenSet(e.book);
+          e._tagTokenSet = slugTokens;
+        }
 
+        let rejected = false;
         for (const bad of exclTags) {
-          if (slugTokens.has(bad)) return false;
+          if (slugTokens.has(bad)) {
+            rejected = true;
+            break;
+          }
         }
-        if (allTags.length > 0 && !allTags.every((t) => slugTokens.has(t))) return false;
-        if (anyTags.length > 0 && !anyTags.some((t) => slugTokens.has(t))) return false;
-        return true;
-      });
+        if (rejected) continue;
+        if (allTags.length > 0 && !allTags.every((t) => slugTokens.has(t))) continue;
+        if (anyTags.length > 0 && !anyTags.some((t) => slugTokens.has(t))) continue;
+        matched.push(e);
+        if (matched.length >= maxItems) break;
+      }
 
       if (matched.length < 2) continue;
       results.push({
@@ -1034,7 +1329,7 @@ export function evaluateClientConfigShelves(input) {
         subtitle: def.subtitle || undefined,
         badgeText: def.badge || (inWindow ? 'Tonight' : undefined),
         size: inWindow ? 'large' : 'regular',
-        items: matched.slice(0, maxItems).map((e) => ({
+        items: matched.map((e) => ({
           book: e.book,
           matchReasons: [def.subtitle || def.title],
         })),
@@ -1071,9 +1366,11 @@ export function evaluateClientConfigShelves(input) {
       if (!chosen) continue;
 
       const precompiledSpotlight =
-        chosen.kind === 'character' || chosen.kind === 'series'
+        chosen.kind === 'character'
           ? compileTermMatchers([...(chosen.matchTerms || []), ...(chosen.aliases || []), chosen.name])
-          : null;
+          : chosen.kind === 'series'
+            ? compileSeriesMatchers(chosen)
+            : null;
 
       /** @type {typeof poolEntries} */
       const matched = [];

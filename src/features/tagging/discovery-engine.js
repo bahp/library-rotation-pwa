@@ -962,9 +962,64 @@ export async function runTwoStageDiscoveryPipeline({
   };
 }
 
+const BEDTIME_MATCH_REGEX = /\b(bedtime|sleep|goodnight|moon|lullaby|nap|night)\b/i;
+
 /**
- * Ranks unowned canonical `CatalogBookRecord[]` items (`public/data/catalog.json`) locally
- * for Home discovery shelves and offline/instant similarity fallback without hitting external APIs.
+ * WeakMap caching normalized per-record metadata for `rankCatalogRecordsForShelf` so scoring
+ * multiple Home discovery shelves across 1,790+ catalog items avoids repeated regex/string work.
+ * @type {WeakMap<import('../../types/models.js').CatalogBookRecord, {
+ *   isNoise: boolean,
+ *   normT: string,
+ *   normA: string,
+ *   langs: string[],
+ *   seriesLower: string,
+ *   titleLower: string,
+ *   authorsLower: string[],
+ *   subjectBlob: string,
+ *   bedtimeTextMatch: boolean
+ * }>}
+ */
+const discoveryRecordPrepCache = new WeakMap();
+
+/**
+ * @param {import('../../types/models.js').CatalogBookRecord} rec
+ */
+function getPreppedDiscoveryRecord(rec) {
+  let cached = discoveryRecordPrepCache.get(rec);
+  if (cached) return cached;
+
+  const isNoise = NON_CHILDREN_NOISE_REGEX.test(
+    `${rec.title} ${(rec.subjects || []).join(' ')} ${rec.description || ''}`
+  );
+  const titleLower = rec.title.toLowerCase();
+  const normT = titleLower.replace(/[^a-z0-9]/g, '');
+  const normA = String(rec.authors?.[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const langs = normalizeBookLanguageList(rec.language);
+  const seriesLower = String(rec.series_name || extractSeriesNameFromTitle(rec.title) || '')
+    .trim()
+    .toLowerCase();
+  const authorsLower = (rec.authors || []).map((a) => String(a || '').trim().toLowerCase());
+  const subjectBlob = `${titleLower} ${(rec.subjects || []).join(' ').toLowerCase()} ${(rec.tags || []).join(' ')}`;
+  const bedtimeTextMatch = BEDTIME_MATCH_REGEX.test(`${rec.title} ${rec.description || ''}`);
+
+  cached = {
+    isNoise,
+    normT,
+    normA,
+    langs,
+    seriesLower,
+    titleLower,
+    authorsLower,
+    subjectBlob,
+    bedtimeTextMatch,
+  };
+  discoveryRecordPrepCache.set(rec, cached);
+  return cached;
+}
+
+/**
+ * Ranks unowned canonical `catalog_books` records directly for a Home discovery shelf
+ * so offline / zero-API / fast Home loads stay populated and tailored to the active reader.
  *
  * @param {{
  *   catalogRecords?: import('../../types/models.js').CatalogBookRecord[],
@@ -1075,24 +1130,19 @@ export function rankCatalogRecordsForShelf({
     ) {
       continue;
     }
-    const normT = String(rec.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const normA = String(rec.authors?.[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (normT && blockedKeys.has(`ta:${normT}|${normA}`)) continue;
 
-    if (NON_CHILDREN_NOISE_REGEX.test(`${rec.title} ${(rec.subjects || []).join(' ')} ${rec.description || ''}`)) {
-      continue;
-    }
+    const prep = getPreppedDiscoveryRecord(rec);
+    if (prep.isNoise) continue;
+    if (prep.normT && blockedKeys.has(`ta:${prep.normT}|${prep.normA}`)) continue;
 
-    const recLangs = normalizeBookLanguageList(rec.language);
+    const recLangs = prep.langs;
     if (targetLang && targetLang !== 'english' && !recLangs.includes(targetLang)) {
       continue;
     }
 
-    const recSeriesLower = String(rec.series_name || extractSeriesNameFromTitle(rec.title) || '')
-      .trim()
-      .toLowerCase();
-    const recTitleLower = rec.title.toLowerCase();
-    const recAuthorsLower = (rec.authors || []).map((a) => String(a || '').trim().toLowerCase());
+    const recSeriesLower = prep.seriesLower;
+    const recTitleLower = prep.titleLower;
+    const recAuthorsLower = prep.authorsLower;
 
     if (intent === 'series' && targetSeriesLower) {
       if (recSeriesLower !== targetSeriesLower && !recTitleLower.includes(targetSeriesLower)) {
@@ -1147,9 +1197,7 @@ export function rankCatalogRecordsForShelf({
     if (intent === 'bedtime') {
       const bedtimeMatch =
         (rec.tags || []).some((t) => t === 'bedtime' || t === 'sleep' || t === 'calm') ||
-        /\b(bedtime|sleep|goodnight|moon|lullaby|nap|night)\b/i.test(
-          `${rec.title} ${rec.description || ''}`
-        );
+        prep.bedtimeTextMatch;
       if (!bedtimeMatch) continue;
       score += 26;
       reasons.push('Bedtime pick');
@@ -1177,7 +1225,7 @@ export function rankCatalogRecordsForShelf({
     }
 
     const recTags = rec.tags || [];
-    const subjectBlob = `${recTitleLower} ${(rec.subjects || []).join(' ').toLowerCase()} ${recTags.join(' ')}`;
+    const subjectBlob = prep.subjectBlob;
     let matchedTopics = 0;
     let seedOverlap = 0;
     for (const tag of recTags) {

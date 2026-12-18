@@ -6418,8 +6418,19 @@ export function createAppStore(storage, deps = {}) {
       url: options.url,
       catalogData: options.catalogData,
       includeLocalOverrides: true,
+      existingRawRecords: options.forceRefresh ? undefined : catalogRawRecords,
     });
-    catalogRawRecords = await storage.repositories.catalogBooks.getAll();
+    if (
+      res.unchanged &&
+      catalogCacheRecords.length > 0 &&
+      catalogCacheRecords.length === res.records.length
+    ) {
+      return res;
+    }
+    catalogRawRecords =
+      Array.isArray(res.rawRecords) && res.rawRecords.length > 0
+        ? res.rawRecords
+        : await storage.repositories.catalogBooks.getAll();
     catalogCacheRecords = res.records;
     emitCatalog();
     return res;

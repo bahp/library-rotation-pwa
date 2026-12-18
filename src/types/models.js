@@ -1022,6 +1022,9 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {string} [lastError] - Last push failure summary if any
  * @property {number} [lastPushCount] - Number of items pushed in most recent successful batch
  * @property {string} [catalogVersion] - Cached canonical catalog version or exported_at
+ * @property {string} [catalogHash] - Fast content hash of cached canonical catalog payload
+ * @property {string} [catalogEtag] - HTTP ETag from last canonical catalog response
+ * @property {string} [catalogLastModified] - HTTP Last-Modified header from last canonical catalog response
  * @property {string} [catalogLoadedAt] - ISO-8601 timestamp when catalog.json was cached locally
  * @property {number} [catalogCount] - Number of cached catalog records
  * @property {number} [catalogMappingVersion] - Catalog mapper revision used to populate cache

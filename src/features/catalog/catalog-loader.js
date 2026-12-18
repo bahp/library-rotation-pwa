@@ -478,8 +478,31 @@ export function parseCatalogJsonPayload(rawPayload) {
 }
 
 /**
+ * Fast deterministic 64-bit dual FNV-1a + length fingerprint for `catalog.json` text payloads.
+ * Runs synchronously in ~2 ms on 2 MB strings without needing WebCrypto async overhead.
+ * @param {string} text
+ * @returns {string}
+ */
+export function computeCatalogPayloadHash(text) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `fnv2-${len}-${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}`;
+}
+
+/**
  * Loads `public/data/catalog.json` (or cached `catalog_books` table), caches canonical items
  * in IndexedDB/localStorage/memory via `repositories`, and optionally applies local read-time overrides.
+ *
+ * Checks HTTP 304 / ETag / Last-Modified and fast payload content hash before running the heavy
+ * 1,790-item catalog normalization so unchanged startups skip both parsing and DB rewrites.
  *
  * @param {{
  *   repositories: ReturnType<typeof import('../../core/db/repositories.js').createDatabaseRepositories>,
@@ -487,11 +510,14 @@ export function parseCatalogJsonPayload(rawPayload) {
  *   forceRefresh?: boolean,
  *   includeLocalOverrides?: boolean,
  *   fetcher?: typeof fetch,
- *   catalogData?: string | Record<string, any>
+ *   catalogData?: string | Record<string, any>,
+ *   existingRawRecords?: import('../../types/models.js').CatalogBookRecord[]
  * }} params
  * @returns {Promise<{
  *   records: import('../../types/models.js').CatalogBookRecord[],
+ *   rawRecords?: import('../../types/models.js').CatalogBookRecord[],
  *   source: 'cache' | 'fetched' | 'offline-cache' | 'empty',
+ *   unchanged?: boolean,
  *   exportedAt: string,
  *   count: number
  * }>}
@@ -503,9 +529,13 @@ export async function loadCanonicalCatalog({
   includeLocalOverrides = true,
   fetcher,
   catalogData,
+  existingRawRecords,
 }) {
   const meta = await repositories.syncMeta.get();
-  const cachedCount = await repositories.catalogBooks.count();
+  const cachedCount =
+    Array.isArray(existingRawRecords) && existingRawRecords.length > 0
+      ? existingRawRecords.length
+      : await repositories.catalogBooks.count();
 
   /**
    * @param {import('../../types/models.js').CatalogBookRecord[]} list
@@ -516,18 +546,32 @@ export async function loadCanonicalCatalog({
     return mergeCatalogWithOverrides(list, allOverrides);
   };
 
+  /**
+   * @returns {Promise<import('../../types/models.js').CatalogBookRecord[]>}
+   */
+  const loadCachedRawRecords = async () => {
+    if (Array.isArray(existingRawRecords) && existingRawRecords.length === cachedCount && cachedCount > 0) {
+      return existingRawRecords;
+    }
+    return repositories.catalogBooks.getAll();
+  };
+
   if (catalogData !== undefined) {
+    const rawText = typeof catalogData === 'string' ? catalogData : '';
+    const catalogHash = rawText ? computeCatalogPayloadHash(rawText) : undefined;
     const parsed = parseCatalogJsonPayload(catalogData);
     await repositories.catalogBooks.clear();
     await repositories.catalogBooks.bulkUpsert(parsed.records);
     await repositories.syncMeta.update({
       catalogVersion: parsed.exportedAt || `v${parsed.schemaVersion}`,
+      ...(catalogHash ? { catalogHash } : {}),
       catalogLoadedAt: new Date().toISOString(),
       catalogCount: parsed.records.length,
       catalogMappingVersion: CATALOG_MAPPING_VERSION,
     });
     return {
       records: await maybeMergeOverrides(parsed.records),
+      rawRecords: parsed.records,
       source: 'fetched',
       exportedAt: parsed.exportedAt,
       count: parsed.records.length,
@@ -538,19 +582,20 @@ export async function loadCanonicalCatalog({
   const targetUrl = url || getDefaultCatalogJsonPath();
 
   const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-
-  if (
+  const canUseCacheFastPath =
     !forceRefresh &&
-    (!fetchImpl || isBrowserOffline) &&
     cachedCount > 0 &&
-    meta.catalogLoadedAt &&
-    meta.catalogMappingVersion === CATALOG_MAPPING_VERSION
-  ) {
-    const cached = await repositories.catalogBooks.getAll();
+    Boolean(meta.catalogLoadedAt) &&
+    meta.catalogMappingVersion === CATALOG_MAPPING_VERSION;
+
+  if (canUseCacheFastPath && (!fetchImpl || isBrowserOffline)) {
+    const cached = await loadCachedRawRecords();
     if (cached.length > 0) {
       return {
         records: await maybeMergeOverrides(cached),
+        rawRecords: cached,
         source: 'cache',
+        unchanged: true,
         exportedAt: meta.catalogVersion || '',
         count: cached.length,
       };
@@ -559,19 +604,137 @@ export async function loadCanonicalCatalog({
 
   if (fetchImpl) {
     try {
+      /** @type {Record<string, string>} */
+      const reqHeaders = { Accept: 'application/json' };
+      if (canUseCacheFastPath) {
+        if (meta.catalogEtag) reqHeaders['If-None-Match'] = meta.catalogEtag;
+        if (meta.catalogLastModified) reqHeaders['If-Modified-Since'] = meta.catalogLastModified;
+      }
+
       const response = await fetchImpl(targetUrl, {
-        headers: { Accept: 'application/json' },
+        headers: reqHeaders,
       });
+
+      if (response.status === 304 && canUseCacheFastPath) {
+        const cached = await loadCachedRawRecords();
+        if (cached.length > 0) {
+          return {
+            records: await maybeMergeOverrides(cached),
+            rawRecords: cached,
+            source: 'cache',
+            unchanged: true,
+            exportedAt: meta.catalogVersion || '',
+            count: cached.length,
+          };
+        }
+      }
+
       if (!response.ok) {
         throw new Error(`HTTP ${response.status} loading canonical catalog`);
       }
-      const payload = await response.json();
+
+      const responseEtag = response.headers?.get?.('etag') || '';
+      const responseLastMod = response.headers?.get?.('last-modified') || '';
+
+      if (
+        canUseCacheFastPath &&
+        ((responseEtag && meta.catalogEtag && responseEtag === meta.catalogEtag) ||
+          (responseLastMod && meta.catalogLastModified && responseLastMod === meta.catalogLastModified))
+      ) {
+        try {
+          await response.body?.cancel?.();
+        } catch (_) {}
+        const cached = await loadCachedRawRecords();
+        if (cached.length > 0) {
+          return {
+            records: await maybeMergeOverrides(cached),
+            rawRecords: cached,
+            source: 'cache',
+            unchanged: true,
+            exportedAt: meta.catalogVersion || '',
+            count: cached.length,
+          };
+        }
+      }
+
+      /** @type {any} */
+      let payload;
+      /** @type {string | undefined} */
+      let payloadHash;
+
+      if (typeof response.text === 'function') {
+        const rawText = await response.text();
+        payloadHash = computeCatalogPayloadHash(rawText);
+        if (canUseCacheFastPath && meta.catalogHash && meta.catalogHash === payloadHash) {
+          if (
+            (responseEtag && responseEtag !== meta.catalogEtag) ||
+            (responseLastMod && responseLastMod !== meta.catalogLastModified)
+          ) {
+            await repositories.syncMeta.update({
+              ...(responseEtag ? { catalogEtag: responseEtag } : {}),
+              ...(responseLastMod ? { catalogLastModified: responseLastMod } : {}),
+            });
+          }
+          const cached = await loadCachedRawRecords();
+          if (cached.length > 0) {
+            return {
+              records: await maybeMergeOverrides(cached),
+              rawRecords: cached,
+              source: 'cache',
+              unchanged: true,
+              exportedAt: meta.catalogVersion || '',
+              count: cached.length,
+            };
+          }
+        }
+        payload = JSON.parse(rawText);
+      } else {
+        payload = await response.json();
+      }
+
+      // Check envelope exported_at + item count BEFORE mapping all 1,790 records
+      if (canUseCacheFastPath && payload && typeof payload === 'object') {
+        const rawItems = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload.items)
+            ? payload.items
+            : Array.isArray(payload.books)
+              ? payload.books
+              : [];
+        const envExportedAt =
+          !Array.isArray(payload) && typeof payload.exported_at === 'string'
+            ? payload.exported_at
+            : '';
+        if (
+          rawItems.length > 0 &&
+          rawItems.length === cachedCount &&
+          envExportedAt &&
+          meta.catalogVersion === envExportedAt
+        ) {
+          await repositories.syncMeta.update({
+            ...(payloadHash ? { catalogHash: payloadHash } : {}),
+            ...(responseEtag ? { catalogEtag: responseEtag } : {}),
+            ...(responseLastMod ? { catalogLastModified: responseLastMod } : {}),
+          });
+          const cached = await loadCachedRawRecords();
+          if (cached.length > 0) {
+            return {
+              records: await maybeMergeOverrides(cached),
+              rawRecords: cached,
+              source: 'cache',
+              unchanged: true,
+              exportedAt: envExportedAt,
+              count: cached.length,
+            };
+          }
+        }
+      }
+
       const parsed = parseCatalogJsonPayload(payload);
 
       if (parsed.records.length > 0) {
         const alreadySameVersion =
-          !forceRefresh &&
-          meta.catalogMappingVersion === CATALOG_MAPPING_VERSION &&
+          canUseCacheFastPath &&
           cachedCount === parsed.records.length &&
           Boolean(parsed.exportedAt && meta.catalogVersion === parsed.exportedAt);
 
@@ -580,15 +743,25 @@ export async function loadCanonicalCatalog({
           await repositories.catalogBooks.bulkUpsert(parsed.records);
           await repositories.syncMeta.update({
             catalogVersion: parsed.exportedAt || `v${parsed.schemaVersion}`,
+            ...(payloadHash ? { catalogHash: payloadHash } : {}),
+            ...(responseEtag ? { catalogEtag: responseEtag } : {}),
+            ...(responseLastMod ? { catalogLastModified: responseLastMod } : {}),
             catalogLoadedAt: new Date().toISOString(),
             catalogCount: parsed.records.length,
             catalogMappingVersion: CATALOG_MAPPING_VERSION,
+          });
+        } else if (payloadHash || responseEtag || responseLastMod) {
+          await repositories.syncMeta.update({
+            ...(payloadHash ? { catalogHash: payloadHash } : {}),
+            ...(responseEtag ? { catalogEtag: responseEtag } : {}),
+            ...(responseLastMod ? { catalogLastModified: responseLastMod } : {}),
           });
         }
       }
 
       return {
         records: await maybeMergeOverrides(parsed.records),
+        rawRecords: parsed.records,
         source: 'fetched',
         exportedAt: parsed.exportedAt,
         count: parsed.records.length,
@@ -598,11 +771,13 @@ export async function loadCanonicalCatalog({
     }
   }
 
-  const offlineCached = await repositories.catalogBooks.getAll();
+  const offlineCached = await loadCachedRawRecords();
   if (offlineCached.length > 0) {
     return {
       records: await maybeMergeOverrides(offlineCached),
+      rawRecords: offlineCached,
       source: 'offline-cache',
+      unchanged: true,
       exportedAt: meta.catalogVersion || '',
       count: offlineCached.length,
     };
@@ -610,6 +785,7 @@ export async function loadCanonicalCatalog({
 
   return {
     records: [],
+    rawRecords: [],
     source: 'empty',
     exportedAt: '',
     count: 0,
