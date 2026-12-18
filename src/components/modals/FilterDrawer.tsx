@@ -11,6 +11,7 @@ import {
   MIN_STAR_OPTIONS,
   RATING_SOURCE_OPTIONS,
 } from '../../features/catalog/library-filters.js';
+import type { HomeEntityHubKind } from '../../types/models.js';
 
 export type DescriptionFilterMode = 'all' | 'has-description' | 'missing-description';
 export type RatingSourceFilterMode = 'any' | 'yours' | 'google-books' | 'open-library';
@@ -52,6 +53,9 @@ export interface LibraryFilterControlsProps {
   availableLanguages: Array<{ code: string; label: string; count: number }>;
   ownerChoices: Array<{ key: string; label: string; initial: string; tone: string }>;
   effectiveOwners: string[];
+  activeHubSummary?: { kind: HomeEntityHubKind; name: string } | null;
+  hubKindCounts?: Record<HomeEntityHubKind, number>;
+  onOpenEntityDirectory?: (kind: HomeEntityHubKind) => void;
 }
 
 export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
@@ -91,6 +95,9 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   availableLanguages,
   ownerChoices,
   effectiveOwners,
+  activeHubSummary,
+  hubKindCounts,
+  onOpenEntityDirectory,
 }) => {
   const { state, activeProfile } = useApp();
 
@@ -237,6 +244,63 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
           })}
         </div>
       </section>
+
+      {/* Group 1b: Characters, Authors, Illustrators & Series */}
+      {onOpenEntityDirectory && (
+        <section
+          aria-labelledby="filter-group-entities"
+          className="pt-4 border-t border-edge-subtle space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              id="filter-group-entities"
+              className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+            >
+              Characters &amp; Creators
+            </h3>
+            {activeHubSummary && (
+              <span className="text-[11px] font-semibold text-primary truncate max-w-[140px]">
+                {activeHubSummary.name}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { kind: 'character' as const, label: 'Characters' },
+                { kind: 'author' as const, label: 'Authors' },
+                { kind: 'illustrator' as const, label: 'Illustrators' },
+                { kind: 'series' as const, label: 'Series' },
+              ]
+            ).map((entry) => {
+              const count = hubKindCounts?.[entry.kind] ?? 0;
+              const isActive = activeHubSummary?.kind === entry.kind;
+              return (
+                <button
+                  key={entry.kind}
+                  type="button"
+                  data-action="open-library-entity-directory"
+                  data-hub-kind={entry.kind}
+                  disabled={count === 0}
+                  onClick={() => onOpenEntityDirectory(entry.kind)}
+                  className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    isActive
+                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
+                  }`}
+                >
+                  <span className="truncate">{entry.label}</span>
+                  {count > 0 && (
+                    <span className="font-mono-tabular text-[10px] opacity-80 shrink-0">
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Group 2: Format / Binding (Multi-select) */}
       <section

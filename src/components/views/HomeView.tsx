@@ -175,6 +175,8 @@ export const HomeView: React.FC = () => {
     navigate,
     getSavedRouteScroll,
     homeVisibleShelfCountRef,
+    homeCarouselScrollRef,
+    homeScrollAnchorRef,
     setInspectedBookId,
     setAiRecsModal,
     setIsSearchOpen,
@@ -213,15 +215,40 @@ export const HomeView: React.FC = () => {
     if (restoredHomeScrollRef.current) return;
     restoredHomeScrollRef.current = true;
     const savedY = getSavedRouteScroll('home');
-    if (savedY > 0 && typeof window !== 'undefined') {
-      window.scrollTo({ top: savedY, behavior: 'auto' });
-      window.requestAnimationFrame(() => {
-        if (Math.abs(window.scrollY - savedY) > 12) {
-          window.scrollTo({ top: savedY, behavior: 'auto' });
-        }
-      });
+    if (savedY <= 0) {
+      homeScrollAnchorRef.current = null;
+      return;
     }
-  }, [getSavedRouteScroll]);
+    if (typeof window === 'undefined') return;
+
+    const anchor = homeScrollAnchorRef.current;
+    const scrollToTarget = () => {
+      if (anchor?.shelfKey) {
+        const shelfEl = document.querySelector(
+          `[data-discovery-shelf="${anchor.shelfKey}"]`
+        ) as HTMLElement | null;
+        if (shelfEl) {
+          const targetTop = Math.max(
+            0,
+            shelfEl.getBoundingClientRect().top + window.scrollY - anchor.offsetTop
+          );
+          window.scrollTo({ top: targetTop, behavior: 'auto' });
+          return true;
+        }
+      }
+      window.scrollTo({ top: savedY, behavior: 'auto' });
+      return false;
+    };
+
+    scrollToTarget();
+    window.requestAnimationFrame(() => {
+      scrollToTarget();
+      window.requestAnimationFrame(() => {
+        scrollToTarget();
+        homeScrollAnchorRef.current = null;
+      });
+    });
+  }, [getSavedRouteScroll, homeScrollAnchorRef]);
 
   const bookMap = useMemo(() => {
     return new Map(state.books.map((b: Book) => [b.id, b]));
@@ -440,8 +467,22 @@ export const HomeView: React.FC = () => {
     });
   }, [poolEntries, hubs, clientConfig, activeProfile, state.settings?.discoverySettings]);
 
-  const handleSelectEntityHub = (item: HomeEntityHubItem) => {
+  const handleSelectEntityHub = (item: HomeEntityHubItem, shelfKey?: string) => {
     homeVisibleShelfCountRef.current = Math.max(5, visibleShelfCount);
+    if (shelfKey && typeof document !== 'undefined') {
+      const shelfEl = document.querySelector(`[data-discovery-shelf="${shelfKey}"]`);
+      if (shelfEl) {
+        const rect = shelfEl.getBoundingClientRect();
+        homeScrollAnchorRef.current = {
+          shelfKey,
+          offsetTop: Math.max(16, Math.min(240, rect.top)),
+        };
+      } else {
+        homeScrollAnchorRef.current = null;
+      }
+    } else {
+      homeScrollAnchorRef.current = null;
+    }
     const query: Record<string, string> = {
       hubKind: item.kind,
       hubId: item.id,
@@ -1673,7 +1714,11 @@ export const HomeView: React.FC = () => {
               subtitle={shelf.subtitle}
               items={shelf.items}
               filterByAge={filterHomeHubsByAge && Boolean(activeProfile)}
-              onSelectEntity={handleSelectEntityHub}
+              initialScrollLeft={homeCarouselScrollRef.current[shelf.key] || 0}
+              onScrollPositionChange={(left) => {
+                homeCarouselScrollRef.current[shelf.key] = left;
+              }}
+              onSelectEntity={(item) => handleSelectEntityHub(item, shelf.key)}
               onOpenDirectory={(hubKind, title, items) =>
                 setDirectoryModal({ isOpen: true, hubKind, title, items })
               }
@@ -2169,7 +2214,14 @@ export const HomeView: React.FC = () => {
         title={directoryModal.title}
         items={directoryModal.items}
         filterByAge={filterHomeHubsByAge && Boolean(activeProfile)}
-        onSelectEntity={handleSelectEntityHub}
+        onSelectEntity={(selected) => {
+          const derivedShelfKey = directoryModal.hubKind
+            ? directoryModal.hubKind === 'series'
+              ? 'hub-series'
+              : `hub-${directoryModal.hubKind}s`
+            : undefined;
+          handleSelectEntityHub(selected, derivedShelfKey);
+        }}
         onClose={() =>
           setDirectoryModal({ isOpen: false, hubKind: null, title: '', items: [] })
         }

@@ -44,6 +44,8 @@ export interface AppContextType {
   goBackOrNavigate: (fallbackRoute?: RouteId, fallbackQuery?: Record<string, string>) => void;
   getSavedRouteScroll: (route: RouteId) => number;
   homeVisibleShelfCountRef: React.MutableRefObject<number>;
+  homeCarouselScrollRef: React.MutableRefObject<Record<string, number>>;
+  homeScrollAnchorRef: React.MutableRefObject<{ shelfKey: string; offsetTop: number } | null>;
   toast: {
     id: string;
     message: string;
@@ -143,6 +145,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return router.getCurrent().params.get('q') || '';
   });
   const homeVisibleShelfCountRef = useRef<number>(5);
+  const homeCarouselScrollRef = useRef<Record<string, number>>({});
+  const homeScrollAnchorRef = useRef<{ shelfKey: string; offsetTop: number } | null>(null);
 
   // Book inspection stack + browser history sync
   const [inspectedBookStack, setInspectedBookStack] = useState<string[]>([]);
@@ -523,6 +527,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     goBackOrNavigate,
     getSavedRouteScroll,
     homeVisibleShelfCountRef,
+    homeCarouselScrollRef,
+    homeScrollAnchorRef,
     toast,
     pwaStatus,
     scanner,

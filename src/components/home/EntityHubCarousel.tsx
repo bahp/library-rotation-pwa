@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
@@ -171,6 +171,8 @@ export interface EntityHubCarouselProps {
   items: HomeEntityHubItem[];
   filterByAge: boolean;
   maxInline?: number;
+  initialScrollLeft?: number;
+  onScrollPositionChange?: (scrollLeft: number) => void;
   onSelectEntity: (item: HomeEntityHubItem) => void;
   onOpenDirectory: (hubKind: HomeEntityHubKind, title: string, items: HomeEntityHubItem[]) => void;
 }
@@ -186,9 +188,27 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   items,
   filterByAge,
   maxInline = 12,
+  initialScrollLeft = 0,
+  onScrollPositionChange,
   onSelectEntity,
   onOpenDirectory,
 }) => {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    if (initialScrollLeft > 0 && scrollerRef.current) {
+      scrollerRef.current.scrollLeft = initialScrollLeft;
+      window.requestAnimationFrame(() => {
+        if (scrollerRef.current && Math.abs(scrollerRef.current.scrollLeft - initialScrollLeft) > 4) {
+          scrollerRef.current.scrollLeft = initialScrollLeft;
+        }
+      });
+    }
+  }, [initialScrollLeft]);
+
   if (!items || items.length === 0) return null;
   const inlineItems = items.slice(0, maxInline);
   const hasMore = items.length > maxInline;
@@ -226,8 +246,10 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
       </div>
 
       <div
+        ref={scrollerRef}
         role="region"
         aria-label={title}
+        onScroll={(e) => onScrollPositionChange?.(e.currentTarget.scrollLeft)}
         className="-mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 flex items-start gap-2.5 sm:gap-3.5 overflow-x-auto pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {inlineItems.map((item) => (

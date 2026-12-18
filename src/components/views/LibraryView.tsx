@@ -34,7 +34,10 @@ import {
   doesBookMatchProfileAge,
   slugifyEntityName,
 } from '../../features/catalog/book-entity-index.js';
-import { EntityHubCircleAvatar } from '../home/EntityHubCarousel.js';
+import {
+  EntityHubCircleAvatar,
+  EntityHubDirectoryModal,
+} from '../home/EntityHubCarousel.js';
 import { resolveCanonicalBookKey } from '../../core/db/schema.js';
 import {
   computeOwnerInitials,
@@ -135,9 +138,11 @@ export const LibraryView: React.FC = () => {
 
   const [hubScope, setHubScope] = useState<'all' | 'library' | 'discovery'>('all');
   const [hubAgeOnly, setHubAgeOnly] = useState<boolean>(routeHubAgeOnly);
+  const [entityDirectoryKind, setEntityDirectoryKind] = useState<HomeEntityHubKind | null>(null);
 
   React.useEffect(() => {
     setHubScope('all');
+    setCatalogFilter('all');
     setHubAgeOnly(routeHubAgeOnly);
   }, [routeHubKind, routeHubId, routeHubName, routeHubAgeOnly]);
 
@@ -394,24 +399,43 @@ export const LibraryView: React.FC = () => {
     };
   }, [activeHubFilter, unifiedHubPool, activeProfile]);
 
-  const siblingHubs = useMemo<HomeEntityHubItem[]>(() => {
-    if (!activeHubFilter) return [];
-    const built = buildCatalogEntityHubs({
+  const builtEntityHubs = useMemo(() => {
+    return buildCatalogEntityHubs({
       userBooks: state.books,
       catalogBooks,
       clientConfig,
       profile: activeProfile,
       filterByAge: Boolean(state.settings?.discoverySettings?.filterHomeHubsByAge),
       minBooks: 2,
-    });
+    }).hubs;
+  }, [
+    state.books,
+    catalogBooks,
+    clientConfig,
+    activeProfile,
+    state.settings?.discoverySettings?.filterHomeHubsByAge,
+  ]);
+
+  const hubKindCounts = useMemo<Record<HomeEntityHubKind, number>>(
+    () => ({
+      character: builtEntityHubs.characters.length,
+      author: builtEntityHubs.authors.length,
+      illustrator: builtEntityHubs.illustrators.length,
+      series: builtEntityHubs.series.length,
+    }),
+    [builtEntityHubs]
+  );
+
+  const siblingHubs = useMemo<HomeEntityHubItem[]>(() => {
+    if (!activeHubFilter) return [];
     const list: HomeEntityHubItem[] =
       activeHubFilter.kind === 'character'
-        ? built.hubs.characters
+        ? builtEntityHubs.characters
         : activeHubFilter.kind === 'author'
-          ? built.hubs.authors
+          ? builtEntityHubs.authors
           : activeHubFilter.kind === 'illustrator'
-            ? built.hubs.illustrators
-            : built.hubs.series;
+            ? builtEntityHubs.illustrators
+            : builtEntityHubs.series;
     const activeSlug = slugifyEntityName(activeHubFilter.name);
     const hasActive = list.some(
       (item) =>
@@ -438,15 +462,7 @@ export const LibraryView: React.FC = () => {
       isCurated: true,
     };
     return [fallbackItem, ...list];
-  }, [
-    activeHubFilter,
-    hubStats,
-    state.books,
-    catalogBooks,
-    clientConfig,
-    activeProfile,
-    state.settings?.discoverySettings?.filterHomeHubsByAge,
-  ]);
+  }, [activeHubFilter, hubStats, builtEntityHubs]);
 
   const ownedLibraryCount = useMemo(
     () =>
@@ -583,14 +599,23 @@ export const LibraryView: React.FC = () => {
 
       if (activeHubFilter) {
         if (!bookMatchesEntityHub(book, activeHubFilter)) return false;
-        if (hubScope === 'library' && status === 'interested') return false;
-        if (hubScope === 'discovery' && status !== 'interested') return false;
-        if (isDiscarded && !(hubScope === 'discovery' && showDiscardedSuggestions)) return false;
+        if (catalogFilter === 'owned') {
+          if (status !== 'owned' || isDiscarded) return false;
+        } else if (catalogFilter === 'wishlist') {
+          if (status !== 'wishlist' || isDiscarded) return false;
+        } else if (catalogFilter === 'interested') {
+          if (status !== 'interested') return false;
+          if (!showDiscardedSuggestions && isDiscarded) return false;
+        } else if (catalogFilter === 'loved') {
+          if (!book.loved || isDiscarded) return false;
+        } else {
+          if (hubScope === 'library' && status === 'interested') return false;
+          if (hubScope === 'discovery' && status !== 'interested') return false;
+          if (isDiscarded && !(hubScope === 'discovery' && showDiscardedSuggestions)) return false;
+        }
         if (hubAgeOnly && activeProfile && !doesBookMatchProfileAge(book, activeProfile)) {
           return false;
         }
-        if (catalogFilter === 'wishlist' && status !== 'wishlist') return false;
-        if (catalogFilter === 'loved' && !book.loved) return false;
       } else {
         switch (catalogFilter) {
           case 'owned':
@@ -932,11 +957,16 @@ export const LibraryView: React.FC = () => {
         hubName: item.name,
         ...(hubAgeOnly ? { hubAgeOnly: '1' } : {}),
       },
-      { replace: true }
+      { replace: Boolean(activeHubFilter) }
     );
     if (libraryScrollRef.current) {
       libraryScrollRef.current.scrollTop = 0;
     }
+  };
+
+  const openEntityDirectoryFromLibrary = (kind: HomeEntityHubKind) => {
+    setIsFilterDrawerOpen(false);
+    setEntityDirectoryKind(kind);
   };
 
   const resetAllFilters = () => {
@@ -1222,6 +1252,11 @@ export const LibraryView: React.FC = () => {
     availableLanguages,
     ownerChoices,
     effectiveOwners,
+    activeHubSummary: activeHubFilter
+      ? { kind: activeHubFilter.kind, name: activeHubFilter.name }
+      : null,
+    hubKindCounts,
+    onOpenEntityDirectory: openEntityDirectoryFromLibrary,
   };
 
   return (
@@ -1470,6 +1505,40 @@ export const LibraryView: React.FC = () => {
                 <span>{bookTypePillLabel}</span>
                 <Icon name="chevronDown" className="w-3.5 h-3.5 opacity-80" />
               </button>
+
+              {(
+                [
+                  { kind: 'character' as const, label: 'Characters', activePrefix: 'Character' },
+                  { kind: 'author' as const, label: 'Authors', activePrefix: 'Author' },
+                  { kind: 'illustrator' as const, label: 'Illustrators', activePrefix: 'Illustrator' },
+                  { kind: 'series' as const, label: 'Series', activePrefix: 'Series' },
+                ]
+              ).map((hubOption) => {
+                if (hubKindCounts[hubOption.kind] === 0) return null;
+                const isActive = activeHubFilter?.kind === hubOption.kind;
+                return (
+                  <button
+                    key={hubOption.kind}
+                    type="button"
+                    data-action="open-library-entity-pill"
+                    data-hub-kind={hubOption.kind}
+                    aria-pressed={isActive ? 'true' : 'false'}
+                    onClick={() => openEntityDirectoryFromLibrary(hubOption.kind)}
+                    className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'bg-primary text-primary-fg shadow-2xs'
+                        : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
+                    }`}
+                  >
+                    <span className="truncate max-w-[140px]">
+                      {isActive && activeHubFilter
+                        ? `${hubOption.activePrefix}: ${activeHubFilter.name}`
+                        : hubOption.label}
+                    </span>
+                    <Icon name="chevronDown" className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                  </button>
+                );
+              })}
 
               <div
                 role="group"
@@ -1773,10 +1842,10 @@ export const LibraryView: React.FC = () => {
             {activeHubFilter && hubStats && (
               <div
                 data-active-hub-banner="true"
-                className="mb-3.5 rounded-2xl bg-surface border border-edge p-3.5 sm:p-4 lr-card space-y-3"
+                className="mb-3 rounded-2xl bg-surface border border-edge p-3 sm:p-3.5 lr-card space-y-2"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <EntityHubCircleAvatar
                       item={{
                         name: activeHubFilter.name,
@@ -1784,10 +1853,10 @@ export const LibraryView: React.FC = () => {
                         imageUrl: activeHubFilter.imageUrl,
                         fallbackCoverUrls: hubStats.fallbackCoverUrls,
                       }}
-                      sizeClass="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
+                      sizeClass="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
                     />
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted leading-none">
                         {activeHubFilter.kind === 'character'
                           ? 'Character'
                           : activeHubFilter.kind === 'author'
@@ -1796,14 +1865,9 @@ export const LibraryView: React.FC = () => {
                               ? 'Illustrator'
                               : 'Series'}
                       </p>
-                      <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight truncate">
+                      <h2 className="font-display text-base sm:text-lg font-semibold text-ink leading-tight truncate mt-0.5">
                         {activeHubFilter.name}
                       </h2>
-                      {activeHubFilter.note && (
-                        <p className="text-xs text-ink-secondary line-clamp-2 mt-0.5">
-                          {activeHubFilter.note}
-                        </p>
-                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1811,7 +1875,7 @@ export const LibraryView: React.FC = () => {
                       type="button"
                       data-action="back-to-home-from-hub"
                       onClick={() => goBackOrNavigate('home')}
-                      className="min-h-[36px] px-3 py-1.5 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink inline-flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Icon name="arrowLeft" className="w-3.5 h-3.5" />
                       <span>Home</span>
@@ -1820,18 +1884,26 @@ export const LibraryView: React.FC = () => {
                       type="button"
                       data-action="clear-active-hub"
                       onClick={clearHubFilter}
-                      className="min-h-[36px] px-3 py-1.5 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+                      aria-label="Clear filter and show all Library books"
+                      title="Remove filter and stay in Library"
+                      className="min-h-[34px] min-w-[34px] rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink flex items-center justify-center transition-colors cursor-pointer"
                     >
-                      Clear
+                      <Icon name="close" className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
+
+                {activeHubFilter.note && (
+                  <p className="text-xs text-ink-secondary leading-relaxed">
+                    {activeHubFilter.note}
+                  </p>
+                )}
 
                 {siblingHubs.length > 1 && (
                   <div
                     data-hub-sibling-switcher="true"
                     aria-label={`Switch ${activeHubFilter.kind}`}
-                    className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-2 border-t border-edge-subtle pb-0.5"
+                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-edge-subtle pb-0.5"
                   >
                     {siblingHubs.slice(0, 24).map((sibling) => {
                       const isCurrent =
@@ -1850,7 +1922,7 @@ export const LibraryView: React.FC = () => {
                           onClick={() => {
                             if (!isCurrent) handleSelectSiblingHub(sibling);
                           }}
-                          className={`min-h-[36px] pl-1.5 pr-2.5 py-1 rounded-xl border inline-flex items-center gap-2 shrink-0 text-xs font-semibold transition-colors cursor-pointer ${
+                          className={`h-8 pl-1.5 pr-2 rounded-lg border inline-flex items-center gap-1.5 shrink-0 text-[11px] font-semibold transition-colors cursor-pointer ${
                             isCurrent
                               ? 'bg-primary text-primary-fg border-primary shadow-xs'
                               : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink border-edge'
@@ -1858,11 +1930,11 @@ export const LibraryView: React.FC = () => {
                         >
                           <EntityHubCircleAvatar
                             item={sibling}
-                            sizeClass="w-6 h-6 shrink-0"
+                            sizeClass="w-5 h-5 shrink-0"
                           />
                           <span className="whitespace-nowrap">{sibling.name}</span>
                           <span
-                            className={`text-[11px] font-mono-tabular ${
+                            className={`text-[10px] font-mono-tabular ${
                               isCurrent ? 'opacity-90' : 'text-ink-muted'
                             }`}
                           >
@@ -1874,46 +1946,52 @@ export const LibraryView: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-edge-subtle">
-                  <button
-                    type="button"
-                    data-hub-scope="all"
-                    aria-pressed={hubScope === 'all'}
-                    onClick={() => setHubScope('all')}
-                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                      hubScope === 'all'
-                        ? 'bg-primary text-primary-fg border-primary'
-                        : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
-                    }`}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-edge-subtle">
+                  <div
+                    role="group"
+                    aria-label="Hub scope"
+                    className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge-subtle"
                   >
-                    All Books <span className="font-mono-tabular opacity-85">({hubStats.totalCount})</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-hub-scope="library"
-                    aria-pressed={hubScope === 'library'}
-                    onClick={() => setHubScope('library')}
-                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                      hubScope === 'library'
-                        ? 'bg-primary text-primary-fg border-primary'
-                        : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
-                    }`}
-                  >
-                    In Library <span className="font-mono-tabular opacity-85">({hubStats.libraryCount})</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-hub-scope="discovery"
-                    aria-pressed={hubScope === 'discovery'}
-                    onClick={() => setHubScope('discovery')}
-                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                      hubScope === 'discovery'
-                        ? 'bg-primary text-primary-fg border-primary'
-                        : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
-                    }`}
-                  >
-                    Discovery <span className="font-mono-tabular opacity-85">({hubStats.discoveryCount})</span>
-                  </button>
+                    {(
+                      [
+                        { id: 'all' as const, label: 'All', count: hubStats.totalCount },
+                        { id: 'library' as const, label: 'Library', count: hubStats.libraryCount },
+                        { id: 'discovery' as const, label: 'Discovery', count: hubStats.discoveryCount },
+                      ]
+                    ).map((opt) => {
+                      const isScopeSelected =
+                        catalogFilter === 'interested'
+                          ? opt.id === 'discovery'
+                          : catalogFilter === 'all' && hubScope === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-hub-scope={opt.id}
+                          aria-pressed={isScopeSelected}
+                          onClick={() => {
+                            setHubScope(opt.id);
+                            if (
+                              catalogFilter === 'owned' ||
+                              catalogFilter === 'wishlist' ||
+                              catalogFilter === 'interested' ||
+                              catalogFilter === 'loved'
+                            ) {
+                              setCatalogFilter('all');
+                            }
+                          }}
+                          className={`h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+                            isScopeSelected
+                              ? 'bg-primary text-primary-fg shadow-2xs'
+                              : 'text-ink-secondary hover:text-ink'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          <span className="font-mono-tabular opacity-80">{opt.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
                   {activeProfile && (
                     <button
@@ -1921,14 +1999,14 @@ export const LibraryView: React.FC = () => {
                       data-action="toggle-hub-age-only"
                       aria-pressed={hubAgeOnly}
                       onClick={() => setHubAgeOnly((prev) => !prev)}
-                      className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border ml-auto transition-colors cursor-pointer ${
+                      className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
                         hubAgeOnly
                           ? 'bg-accent text-accent-fg border-accent'
                           : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
                       }`}
                     >
-                      Age {activeProfile.age}y Fit{' '}
-                      <span className="font-mono-tabular opacity-85">({hubStats.ageMatchCount})</span>
+                      <span>Age {activeProfile.age}y</span>
+                      <span className="font-mono-tabular opacity-80">{hubStats.ageMatchCount}</span>
                     </button>
                   )}
                 </div>
@@ -2437,6 +2515,38 @@ export const LibraryView: React.FC = () => {
           });
         }}
         onClose={() => setFoundCandidate(null)}
+      />
+
+      {/* Searchable Characters / Authors / Illustrators / Series Directory Modal */}
+      <EntityHubDirectoryModal
+        isOpen={Boolean(entityDirectoryKind)}
+        hubKind={entityDirectoryKind}
+        title={
+          entityDirectoryKind === 'character'
+            ? 'Featured Characters'
+            : entityDirectoryKind === 'author'
+              ? 'Authors'
+              : entityDirectoryKind === 'illustrator'
+                ? 'Illustrators'
+                : 'Series'
+        }
+        items={
+          entityDirectoryKind === 'character'
+            ? builtEntityHubs.characters
+            : entityDirectoryKind === 'author'
+              ? builtEntityHubs.authors
+              : entityDirectoryKind === 'illustrator'
+                ? builtEntityHubs.illustrators
+                : entityDirectoryKind === 'series'
+                  ? builtEntityHubs.series
+                  : []
+        }
+        filterByAge={Boolean(state.settings?.discoverySettings?.filterHomeHubsByAge && activeProfile)}
+        onSelectEntity={(selected) => {
+          setEntityDirectoryKind(null);
+          handleSelectSiblingHub(selected);
+        }}
+        onClose={() => setEntityDirectoryKind(null)}
       />
     </div>
   );

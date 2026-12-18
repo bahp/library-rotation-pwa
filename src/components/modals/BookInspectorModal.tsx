@@ -623,6 +623,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const handleToggleLoved = async () => {
+    if (isCatalogPreview && matchedCatalogRecord) {
+      try {
+        const candidate = catalogBookRecordToCandidate(matchedCatalogRecord);
+        const added = await store.addBookFromCandidate(candidate, {
+          collectionStatus: 'interested',
+          loved: true,
+          owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
+        });
+        if (added?.id) {
+          replaceInspectedBookId(added.id);
+        }
+      } catch (err) {
+        store.notify(err instanceof Error ? err.message : String(err), 'error');
+      }
+      return;
+    }
     await store.toggleBookLoved(book.id);
   };
 
@@ -2113,75 +2129,82 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 />
               )}
 
-              {/* Sticky Floating Top Controls: Back / Close (left), Drag Handle (mobile), & Love / Close All (right) */}
-              <div className="sticky top-0 z-30 px-5 pt-4 pb-1 flex items-center justify-between gap-2 pointer-events-none shrink-0">
-                <button
-                  type="button"
-                  data-action="close-inspect-book"
-                  onClick={() => (onBack ? onBack() : inspectedBookStack.length > 0 ? popInspectedBook() : onClose())}
-                  aria-label={
-                    isNestedBook
-                      ? previousBookTitle
-                        ? `Back to ${previousBookTitle}`
-                        : 'Back to previous book'
-                      : 'Close book details'
-                  }
-                  title={
-                    isNestedBook
-                      ? previousBookTitle
-                        ? `Back to ${previousBookTitle}`
-                        : 'Back to previous book'
-                      : 'Close book details (Esc)'
-                  }
-                  className={`pointer-events-auto h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
-                    isNestedBook ? 'px-3.5 gap-1.5 max-w-[180px] sm:max-w-[240px]' : 'w-10'
-                  }`}
-                >
-                  <Icon name="arrowLeft" className="w-4 h-4 shrink-0" />
-                  {isNestedBook && (
-                    <span className="text-xs font-semibold truncate">
-                      {previousBookTitle || 'Back'}
-                    </span>
-                  )}
-                </button>
-
+              {/* Sticky Floating Top Controls: Close (depth 1) or Back + Close (depth 2+) on left, Heart on right */}
+              <div className="sticky top-0 z-30 px-5 pt-2.5 sm:pt-4 pb-1 flex flex-col gap-1.5 pointer-events-none shrink-0">
                 <div
-                  className="pointer-events-auto self-start mt-1 w-10 h-1 rounded-full bg-ink/25 mx-auto sm:hidden shrink-0"
+                  className="pointer-events-auto w-10 h-1 rounded-full bg-ink/25 mx-auto sm:hidden shrink-0"
                   aria-hidden="true"
                 />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {isNestedBook ? (
+                      <>
+                        <button
+                          type="button"
+                          data-action="close-inspect-book"
+                          onClick={() =>
+                            onBack
+                              ? onBack()
+                              : inspectedBookStack.length > 0
+                                ? popInspectedBook()
+                                : onClose()
+                          }
+                          aria-label={
+                            previousBookTitle
+                              ? `Back to ${previousBookTitle}`
+                              : 'Back to previous book'
+                          }
+                          title={
+                            previousBookTitle
+                              ? `Back to ${previousBookTitle}`
+                              : 'Back to previous book'
+                          }
+                          className="pointer-events-auto h-10 px-3.5 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center gap-1.5 max-w-[165px] sm:max-w-[220px] transition-transform active:scale-95 cursor-pointer"
+                        >
+                          <Icon name="arrowLeft" className="w-4 h-4 shrink-0" />
+                          <span className="text-xs font-semibold truncate">
+                            {previousBookTitle || 'Back'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-action="close-all-inspect-book"
+                          onClick={onClose}
+                          aria-label="Close all book details"
+                          title="Close all (Esc)"
+                          className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                        >
+                          <Icon name="close" className="w-4 h-4" />
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        data-action="close-inspect-book"
+                        onClick={onClose}
+                        aria-label="Close book details"
+                        title="Close book details (Esc)"
+                        className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                      >
+                        <Icon name="close" className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {!isNonLibraryInspection && (
-                    <button
-                      type="button"
-                      data-action="toggle-book-loved"
-                      onClick={handleToggleLoved}
-                      aria-pressed={book.loved ? 'true' : 'false'}
-                      aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-                      className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                        book.loved
-                          ? 'bg-loved border-loved text-loved-fg'
-                          : 'bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
-                      }`}
-                    >
-                      <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
-                    </button>
-                  )}
-
-                  {isNestedBook ? (
-                    <button
-                      type="button"
-                      data-action="close-all-inspect-book"
-                      onClick={onClose}
-                      aria-label="Close all book details"
-                      title="Close all (Esc)"
-                      className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink-secondary hover:text-ink flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
-                    >
-                      <Icon name="close" className="w-4 h-4" />
-                    </button>
-                  ) : (
-                    isNonLibraryInspection && <span className="w-10" aria-hidden="true" />
-                  )}
+                  <button
+                    type="button"
+                    data-action="toggle-book-loved"
+                    onClick={handleToggleLoved}
+                    aria-pressed={book.loved ? 'true' : 'false'}
+                    aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+                    className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer ${
+                      book.loved
+                        ? 'bg-loved border-loved text-loved-fg'
+                        : 'bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
@@ -3150,23 +3173,21 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {!isNonLibraryInspection && (
-              <button
-                type="button"
-                data-action="toggle-book-loved"
-                onClick={handleToggleLoved}
-                aria-pressed={book.loved ? 'true' : 'false'}
-                aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                  book.loved
-                    ? 'bg-loved text-loved-fg'
-                    : 'bg-surface-subtle hover:bg-surface-elevated border border-edge-subtle text-ink'
-                }`}
-              >
-                <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
-                <span>{book.loved ? 'Loved' : 'Love'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              data-action="toggle-book-loved"
+              onClick={handleToggleLoved}
+              aria-pressed={book.loved ? 'true' : 'false'}
+              aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                book.loved
+                  ? 'bg-loved text-loved-fg'
+                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge-subtle text-ink'
+              }`}
+            >
+              <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+              <span>{book.loved ? 'Loved' : 'Love'}</span>
+            </button>
 
             <button
               type="button"
