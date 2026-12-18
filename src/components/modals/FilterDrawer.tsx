@@ -360,21 +360,21 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
     if (id === 'wishlist') {
       return active
         ? 'bg-accent text-accent-fg border border-accent shadow-2xs'
-        : 'bg-accent/10 border border-accent/25 text-accent hover:bg-accent/15';
+        : 'bg-surface border border-edge text-accent hover:bg-surface-subtle';
     }
     if (id === 'loved') {
       return active
         ? 'bg-loved text-loved-fg border border-loved shadow-2xs'
-        : 'bg-danger/10 border border-danger/25 text-danger hover:bg-danger/15';
+        : 'bg-surface border border-edge text-danger hover:bg-surface-subtle';
     }
     if (id === 'interested') {
       return active
         ? 'bg-ink-secondary text-surface border border-ink-secondary shadow-2xs'
-        : 'bg-surface-elevated/75 border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated';
+        : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle';
     }
     return active
       ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-      : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated';
+      : 'bg-surface border border-edge text-ink hover:bg-surface-subtle';
   };
 
   return (
@@ -413,8 +413,13 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   opt.spanFull ? 'col-span-2' : ''
                 } ${getShelfButtonClass(opt.id, active)}`}
               >
-                <Icon name={iconName} className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{opt.label}</span>
+                <Icon
+                  name={iconName}
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    !active && opt.id === 'owned' ? 'text-success' : ''
+                  }`}
+                />
+                <span>{opt.label}</span>
               </button>
             );
           })}
@@ -432,7 +437,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
             title="Characters & Creators"
             rightSlot={
               activeHubSummary ? (
-                <span className="text-[11px] font-semibold text-primary truncate max-w-[110px] inline-block align-bottom">
+                <span className="text-[11px] font-semibold text-primary truncate max-w-[130px] inline-block align-bottom">
                   {activeHubSummary.name}
                 </span>
               ) : undefined
@@ -460,7 +465,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   className={`min-h-[38px] lg:min-h-[35px] px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     isActive
                       ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                      : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
+                      : 'bg-surface border border-edge text-ink hover:bg-surface-subtle'
                   }`}
                 >
                   <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -468,7 +473,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                       name={entry.icon}
                       className={`w-3.5 h-3.5 shrink-0 ${isActive ? '' : 'text-ink-muted'}`}
                     />
-                    <span className="truncate">{entry.label}</span>
+                    <span>{entry.label}</span>
                   </span>
                   {count > 0 && (
                     <span className="font-mono-tabular text-[10px] opacity-80 shrink-0">
@@ -508,7 +513,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 className={`flex-1 min-w-[104px] min-h-[38px] lg:min-h-[35px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink hover:bg-surface-subtle'
                 }`}
               >
                 <Icon
@@ -554,14 +559,14 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
                 <Icon
                   name={uiMeta.icon}
                   className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-primary/80'}`}
                 />
-                <span className="truncate">{uiMeta.shortLabel}</span>
+                <span>{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -601,14 +606,14 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 className={`min-h-[38px] lg:min-h-[35px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
                 <Icon
                   name={uiMeta.icon}
                   className={`w-3.5 h-3.5 shrink-0 ${active ? '' : uiMeta.idleIconClass}`}
                 />
-                <span className="truncate">{uiMeta.shortLabel}</span>
+                <span>{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -654,7 +659,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 className={`min-h-[36px] lg:min-h-[34px] px-1.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
                 {opt.value > 0 && (
@@ -687,17 +692,17 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   aria-label={src.label}
                   title={src.label}
                   onClick={() => setRatingSource(src.id)}
-                  className={`min-h-[34px] lg:min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[34px] lg:min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                      : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                   }`}
                 >
                   <Icon
                     name={uiMeta.icon}
                     className={`w-3 h-3 shrink-0 ${active ? '' : 'text-ink-muted'}`}
                   />
-                  <span className="truncate">{uiMeta.shortLabel}</span>
+                  <span>{uiMeta.shortLabel}</span>
                 </button>
               );
             })}
@@ -742,7 +747,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 className={`min-h-[36px] lg:min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
                 {uiMeta.icon && (
@@ -751,7 +756,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                     className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
                   />
                 )}
-                <span className="truncate">{uiMeta.shortLabel}</span>
+                <span>{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -801,7 +806,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink hover:bg-surface-subtle'
                 }`}
               >
                 <span
@@ -848,10 +853,10 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 } ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
-                <span className="truncate">{STAGE_SHORT_LABELS[st.id] || st.label}</span>
+                <span>{STAGE_SHORT_LABELS[st.id] || st.label}</span>
               </button>
             );
           })}
@@ -885,7 +890,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                      : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                   }`}
                 >
                   <Icon
@@ -937,14 +942,14 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 } ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
                 <Icon
                   name={uiMeta.icon}
                   className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
                 />
-                <span className="truncate">{uiMeta.shortLabel}</span>
+                <span>{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -980,7 +985,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                      : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                   }`}
                 >
                   <span>{item.tag}</span>
@@ -1030,7 +1035,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                      : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                   }`}
                 >
                   {uiMeta.icon && (
@@ -1039,7 +1044,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                       className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
                     />
                   )}
-                  <span className="truncate">{uiMeta.shortLabel}</span>
+                  <span>{uiMeta.shortLabel}</span>
                 </button>
               );
             })}
@@ -1083,10 +1088,10 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-between gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
-                <span className="truncate">{SORT_SHORT_LABELS[opt.id] || opt.label}</span>
+                <span>{SORT_SHORT_LABELS[opt.id] || opt.label}</span>
                 {active && <Icon name="check" className="w-3 h-3 shrink-0 opacity-90" />}
               </button>
             );
@@ -1114,7 +1119,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
             ) : undefined
           }
         />
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="flex items-center gap-1.5">
           {conditionOptions.map((cond) => {
             const active = conditionFilter === cond.id;
             return (
@@ -1127,14 +1132,16 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 aria-label={cond.label}
                 title={cond.label}
                 onClick={() => setConditionFilter(cond.id)}
-                className={`min-h-[36px] lg:min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  cond.id === 'needs-care' ? 'flex-1' : 'shrink-0'
+                } ${
                   active
                     ? cond.id === 'needs-care'
                       ? 'bg-warning text-warning-fg border border-warning shadow-2xs'
                       : 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : cond.id === 'needs-care'
-                      ? 'bg-warning/10 border border-warning/25 text-warning hover:bg-warning/15'
-                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                      ? 'bg-surface border border-edge text-warning hover:bg-surface-subtle'
+                      : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                 }`}
               >
                 {cond.icon && (
@@ -1149,7 +1156,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                     }`}
                   />
                 )}
-                <span className="truncate">{cond.shortLabel}</span>
+                <span>{cond.shortLabel}</span>
               </button>
             );
           })}
