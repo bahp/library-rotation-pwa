@@ -58,6 +58,114 @@ export interface LibraryFilterControlsProps {
   onOpenEntityDirectory?: (kind: HomeEntityHubKind) => void;
 }
 
+interface FilterSectionHeaderProps {
+  id: string;
+  title: string;
+  activeCount?: number;
+  onClear?: () => void;
+  multiSelect?: boolean;
+  rightSlot?: React.ReactNode;
+}
+
+const FilterSectionHeader: React.FC<FilterSectionHeaderProps> = ({
+  id,
+  title,
+  activeCount = 0,
+  onClear,
+  multiSelect = false,
+  rightSlot,
+}) => (
+  <div className="flex items-center justify-between gap-2 min-w-0">
+    <h3
+      id={id}
+      className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted whitespace-nowrap truncate min-w-0"
+    >
+      {title}
+    </h3>
+    {rightSlot ? (
+      <div className="shrink-0 whitespace-nowrap">{rightSlot}</div>
+    ) : activeCount > 0 && onClear ? (
+      <button
+        type="button"
+        onClick={onClear}
+        className="text-[11px] font-semibold text-primary hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+      >
+        Clear ({activeCount})
+      </button>
+    ) : multiSelect ? (
+      <span className="text-[10px] font-medium text-ink-muted/80 whitespace-nowrap shrink-0">
+        Multi
+      </span>
+    ) : null}
+  </div>
+);
+
+const INTERACTIVE_UI_META: Record<string, { shortLabel: string; icon: string }> = {
+  'any-interactive': { shortLabel: 'All Interactive', icon: 'sparkles' },
+  'sound-music-book': { shortLabel: 'Sound', icon: 'volume2' },
+  'lift-the-flap': { shortLabel: 'Lift-the-Flap', icon: 'flip' },
+  'slide-and-see': { shortLabel: 'Sliders', icon: 'sliders' },
+  'touch-and-feel': { shortLabel: 'Touch & Feel', icon: 'hand' },
+  'search-and-find': { shortLabel: 'Peek-Through', icon: 'eye' },
+  'pop-up': { shortLabel: 'Pop-Up', icon: 'wand' },
+  'puppet-tabbed': { shortLabel: 'Puppet & Bath', icon: 'smile' },
+};
+
+const MEDIA_UI_META: Record<string, { shortLabel: string; icon: string; idleIconClass: string }> = {
+  comments: { shortLabel: 'Notes', icon: 'messageCircle', idleIconClass: 'text-info' },
+  voice: { shortLabel: 'Voice', icon: 'mic', idleIconClass: 'text-accent' },
+  images: { shortLabel: 'Photos', icon: 'photo', idleIconClass: 'text-success' },
+};
+
+const HIGHLIGHT_UI_META: Record<string, { shortLabel: string; icon: string }> = {
+  'in-series': { shortLabel: 'In Series', icon: 'layers' },
+  'family-memories': { shortLabel: 'Has Memories', icon: 'heart' },
+  'has-cover': { shortLabel: 'Has Cover', icon: 'photo' },
+  'missing-cover': { shortLabel: 'No Cover', icon: 'eyeOff' },
+  'unrated-by-us': { shortLabel: 'Unrated', icon: 'star' },
+};
+
+const RATING_SOURCE_UI_META: Record<string, { shortLabel: string; icon: string }> = {
+  any: { shortLabel: 'Any Source', icon: 'star' },
+  yours: { shortLabel: 'Family Stars', icon: 'profiles' },
+  'google-books': { shortLabel: 'Google Books', icon: 'globe' },
+  'open-library': { shortLabel: 'Open Library', icon: 'bookOpen' },
+};
+
+const DESCRIPTION_UI_META: Record<string, { shortLabel: string; icon?: string }> = {
+  all: { shortLabel: 'Any' },
+  'has-description': { shortLabel: 'Has Info', icon: 'fileText' },
+  'missing-description': { shortLabel: 'Missing', icon: 'info' },
+};
+
+const STAGE_SHORT_LABELS: Record<string, string> = {
+  'board-toddler': 'Board (0–3)',
+  'picture-book': 'Picture (3–6)',
+  'early-reader': 'Early (5–8)',
+  'chapter-book': 'Chapter (7–12)',
+  'middle-grade': 'Middle Grade',
+  'teen-ya': 'Teen / YA',
+  adult: 'Adult',
+};
+
+const FRESHNESS_SHORT_LABELS: Record<string, { shortLabel: string; icon?: string }> = {
+  all: { shortLabel: 'Any History' },
+  'long-unseen': { shortLabel: 'Long Unseen', icon: 'clock' },
+  'never-rotated': { shortLabel: 'Never Rotated', icon: 'sparkles' },
+  ready: { shortLabel: 'Ready Now', icon: 'checkCircle' },
+  'in-cooldown': { shortLabel: 'In Cooldown', icon: 'pause' },
+  unread: { shortLabel: 'Unread', icon: 'book' },
+};
+
+const SORT_SHORT_LABELS: Record<string, string> = {
+  default: 'Default',
+  'highest-rated': 'Highest Rated',
+  'recently-added': 'Recently Added',
+  'longest-off-shelf': 'Longest Unseen',
+  'recently-rotated': 'Recently Rotated',
+  title: 'Title (A–Z)',
+};
+
 export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   catalogFilter,
   setCatalogFilter,
@@ -104,17 +212,49 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   const showRotationHistory = state.settings?.enableRotationHistoryInsights !== false;
 
   const shelfOptions = [
-    { id: 'all', label: 'My Library' },
-    { id: 'owned', label: 'Owned Only' },
-    { id: 'wishlist', label: 'Wishlist' },
-    { id: 'interested', label: 'Discovery Catalog' },
-    { id: 'loved', label: 'Loved' },
+    {
+      id: 'all',
+      label: 'My Library',
+      title: 'All books in your library (owned and on loan)',
+      icon: 'library',
+      spanFull: true,
+    },
+    {
+      id: 'owned',
+      label: 'Owned Only',
+      title: 'Only books you own',
+      icon: 'book',
+      spanFull: false,
+    },
+    {
+      id: 'loved',
+      label: 'Loved',
+      title: 'Loved favorites',
+      icon: 'heart',
+      activeIcon: 'heartFilled',
+      spanFull: false,
+    },
+    {
+      id: 'wishlist',
+      label: 'Wishlist',
+      title: 'Books on your wishlist',
+      icon: 'wishlist',
+      spanFull: false,
+    },
+    {
+      id: 'interested',
+      label: 'Discovery',
+      title: 'Discovery Catalog',
+      icon: 'bookmark',
+      activeIcon: 'bookmarkFilled',
+      spanFull: false,
+    },
   ];
 
   const formatOptions = [
-    { id: 'board-book', label: 'Board Book' },
-    { id: 'paperback', label: 'Paperback' },
-    { id: 'hardcover', label: 'Hardcover' },
+    { id: 'board-book', label: 'Board Book', icon: 'layers' },
+    { id: 'paperback', label: 'Paperback', icon: 'bookOpen' },
+    { id: 'hardcover', label: 'Hardcover', icon: 'book' },
   ];
 
   const stageOptions = [
@@ -150,9 +290,14 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   ];
 
   const conditionOptions = [
-    { id: 'all', label: 'Any Condition' },
-    { id: 'good', label: 'Good Only' },
-    { id: 'needs-care', label: 'Needs Care (Torn / Broken / Retired)' },
+    { id: 'all', label: 'Any Condition', shortLabel: 'Any', icon: '' },
+    { id: 'good', label: 'Good Only', shortLabel: 'Good', icon: 'checkCircle' },
+    {
+      id: 'needs-care',
+      label: 'Needs Care (Torn / Broken / Retired)',
+      shortLabel: 'Needs Care',
+      icon: 'shield',
+    },
   ];
 
   const toggleItem = (
@@ -211,19 +356,50 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
     setSelectedOwners(nextList);
   };
 
+  const getShelfButtonClass = (id: string, active: boolean) => {
+    if (id === 'wishlist') {
+      return active
+        ? 'bg-accent text-accent-fg border border-accent shadow-2xs'
+        : 'bg-accent/10 border border-accent/25 text-accent hover:bg-accent/15';
+    }
+    if (id === 'loved') {
+      return active
+        ? 'bg-loved text-loved-fg border border-loved shadow-2xs'
+        : 'bg-danger/10 border border-danger/25 text-danger hover:bg-danger/15';
+    }
+    if (id === 'interested') {
+      return active
+        ? 'bg-ink-secondary text-surface border border-ink-secondary shadow-2xs'
+        : 'bg-surface-elevated/75 border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated';
+    }
+    return active
+      ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
+      : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated';
+  };
+
   return (
-    <div className="space-y-5 text-left">
+    <div className="space-y-4 text-left">
       {/* Group 1: Shelf */}
       <section aria-labelledby="filter-group-shelf" className="space-y-2">
-        <h3
+        <FilterSectionHeader
           id="filter-group-shelf"
-          className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-        >
-          Shelf
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
+          title="Shelf"
+          rightSlot={
+            catalogFilter !== 'all' ? (
+              <button
+                type="button"
+                onClick={() => setCatalogFilter('all')}
+                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            ) : undefined
+          }
+        />
+        <div className="grid grid-cols-2 gap-1.5">
           {shelfOptions.map((opt) => {
             const active = catalogFilter === opt.id;
+            const iconName = active && opt.activeIcon ? opt.activeIcon : opt.icon;
             return (
               <button
                 key={opt.id}
@@ -231,14 +407,14 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="set-catalog-filter"
                 data-filter={opt.id}
                 aria-pressed={active ? 'true' : 'false'}
+                title={opt.title}
                 onClick={() => setCatalogFilter(opt.id)}
-                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
-                }`}
+                className={`min-h-[38px] lg:min-h-[35px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  opt.spanFull ? 'col-span-2' : ''
+                } ${getShelfButtonClass(opt.id, active)}`}
               >
-                {opt.label}
+                <Icon name={iconName} className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{opt.label}</span>
               </button>
             );
           })}
@@ -249,28 +425,26 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {onOpenEntityDirectory && (
         <section
           aria-labelledby="filter-group-entities"
-          className="pt-4 border-t border-edge-subtle space-y-2"
+          className="pt-3.5 border-t border-edge-subtle space-y-2"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h3
-              id="filter-group-entities"
-              className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-            >
-              Characters &amp; Creators
-            </h3>
-            {activeHubSummary && (
-              <span className="text-[11px] font-semibold text-primary truncate max-w-[140px]">
-                {activeHubSummary.name}
-              </span>
-            )}
-          </div>
+          <FilterSectionHeader
+            id="filter-group-entities"
+            title="Characters & Creators"
+            rightSlot={
+              activeHubSummary ? (
+                <span className="text-[11px] font-semibold text-primary truncate max-w-[110px] inline-block align-bottom">
+                  {activeHubSummary.name}
+                </span>
+              ) : undefined
+            }
+          />
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                { kind: 'character' as const, label: 'Characters' },
-                { kind: 'author' as const, label: 'Authors' },
-                { kind: 'illustrator' as const, label: 'Illustrators' },
-                { kind: 'series' as const, label: 'Series' },
+                { kind: 'character' as const, label: 'Characters', icon: 'profiles' },
+                { kind: 'author' as const, label: 'Authors', icon: 'edit' },
+                { kind: 'illustrator' as const, label: 'Illustrators', icon: 'palette' },
+                { kind: 'series' as const, label: 'Series', icon: 'layers' },
               ]
             ).map((entry) => {
               const count = hubKindCounts?.[entry.kind] ?? 0;
@@ -283,13 +457,19 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   data-hub-kind={entry.kind}
                   disabled={count === 0}
                   onClick={() => onOpenEntityDirectory(entry.kind)}
-                  className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`min-h-[38px] lg:min-h-[35px] px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     isActive
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                       : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
                   }`}
                 >
-                  <span className="truncate">{entry.label}</span>
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <Icon
+                      name={entry.icon}
+                      className={`w-3.5 h-3.5 shrink-0 ${isActive ? '' : 'text-ink-muted'}`}
+                    />
+                    <span className="truncate">{entry.label}</span>
+                  </span>
                   {count > 0 && (
                     <span className="font-mono-tabular text-[10px] opacity-80 shrink-0">
                       {count}
@@ -305,17 +485,15 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 2: Format / Binding (Multi-select) */}
       <section
         aria-labelledby="filter-group-format"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="filter-group-format"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Book Type
-          </h3>
-          <span className="text-[11px] text-ink-muted">Multi-select</span>
-        </div>
+        <FilterSectionHeader
+          id="filter-group-format"
+          title="Book Type"
+          multiSelect
+          activeCount={selectedFormats.length}
+          onClear={() => setSelectedFormats([])}
+        />
         <div className="flex flex-wrap gap-1.5">
           {formatOptions.map((fmt) => {
             const active = selectedFormats.includes(fmt.id);
@@ -327,13 +505,17 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-format={fmt.id}
                 aria-pressed={active ? 'true' : 'false'}
                 onClick={() => toggleItem(setSelectedFormats, fmt.id)}
-                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`flex-1 min-w-[104px] min-h-[38px] lg:min-h-[35px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {fmt.label}
+                <Icon
+                  name={fmt.icon}
+                  className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
+                />
+                <span>{fmt.label}</span>
               </button>
             );
           })}
@@ -343,20 +525,22 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 3: Interactive & Sensory Features */}
       <section
         aria-labelledby="filter-group-interactive"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="filter-group-interactive"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Interactive &amp; Sensory
-          </h3>
-          <span className="text-[11px] text-ink-muted">Multi-select</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
+        <FilterSectionHeader
+          id="filter-group-interactive"
+          title="Interactive & Sensory"
+          multiSelect
+          activeCount={selectedInteractive.length}
+          onClear={() => setSelectedInteractive([])}
+        />
+        <div className="grid grid-cols-2 gap-1.5">
           {INTERACTIVE_BOOK_CATEGORIES.map((feat) => {
             const active = selectedInteractive.includes(feat.id);
+            const uiMeta = INTERACTIVE_UI_META[feat.id] || {
+              shortLabel: feat.shortLabel || feat.label,
+              icon: 'sparkles',
+            };
             return (
               <button
                 key={feat.id}
@@ -364,14 +548,20 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="toggle-library-interactive"
                 data-interactive={feat.id}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={feat.label}
+                title={feat.label}
                 onClick={() => toggleItem(setSelectedInteractive, feat.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {feat.label}
+                <Icon
+                  name={uiMeta.icon}
+                  className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-primary/80'}`}
+                />
+                <span className="truncate">{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -381,20 +571,23 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 4: Family Memories & Media */}
       <section
         aria-labelledby="filter-group-media"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="filter-group-media"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Memories &amp; Media
-          </h3>
-          <span className="text-[11px] text-ink-muted">Multi-select</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
+        <FilterSectionHeader
+          id="filter-group-media"
+          title="Memories & Media"
+          multiSelect
+          activeCount={selectedMediaFilters.length}
+          onClear={() => setSelectedMediaFilters([])}
+        />
+        <div className="grid grid-cols-3 gap-1.5">
           {MEDIA_MEMORY_OPTIONS.map((opt) => {
             const active = selectedMediaFilters.includes(opt.id);
+            const uiMeta = MEDIA_UI_META[opt.id] || {
+              shortLabel: opt.label,
+              icon: 'stickyNote',
+              idleIconClass: 'text-ink-muted',
+            };
             return (
               <button
                 key={opt.id}
@@ -402,14 +595,20 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="toggle-library-media"
                 data-media={opt.id}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={opt.label}
+                title={opt.label}
                 onClick={() => toggleItem(setSelectedMediaFilters, opt.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] lg:min-h-[35px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {opt.label}
+                <Icon
+                  name={uiMeta.icon}
+                  className={`w-3.5 h-3.5 shrink-0 ${active ? '' : uiMeta.idleIconClass}`}
+                />
+                <span className="truncate">{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -419,31 +618,30 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 5: Star Ratings (Family vs Google Books / Open Library) */}
       <section
         aria-labelledby="filter-group-stars"
-        className="pt-4 border-t border-edge-subtle space-y-2.5"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="filter-group-stars"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Stars &amp; Ratings
-          </h3>
-          {(minStars > 0 || ratingSource !== 'any') && (
-            <button
-              type="button"
-              onClick={() => {
-                setMinStars(0);
-                setRatingSource('any');
-              }}
-              className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-            >
-              Reset
-            </button>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-1.5">
+        <FilterSectionHeader
+          id="filter-group-stars"
+          title="Stars & Ratings"
+          rightSlot={
+            minStars > 0 || ratingSource !== 'any' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMinStars(0);
+                  setRatingSource('any');
+                }}
+                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            ) : undefined
+          }
+        />
+        <div className="grid grid-cols-4 gap-1.5">
           {MIN_STAR_OPTIONS.map((opt) => {
             const active = minStars === opt.value;
+            const thresholdText = opt.value > 0 ? `${opt.value}+` : 'Any';
             return (
               <button
                 key={opt.value}
@@ -451,23 +649,34 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="set-library-min-stars"
                 data-stars={opt.value}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={opt.label}
                 onClick={() => setMinStars(opt.value)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-1.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {opt.label}
+                {opt.value > 0 && (
+                  <Icon
+                    name="starFilled"
+                    className={`w-3 h-3 shrink-0 ${active ? 'text-primary-fg' : 'text-accent'}`}
+                  />
+                )}
+                <span className="font-mono-tabular">{thresholdText}</span>
               </button>
             );
           })}
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5 pt-0.5">
           <p className="text-[10px] font-medium text-ink-muted">Rating Source</p>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             {RATING_SOURCE_OPTIONS.map((src) => {
               const active = ratingSource === src.id;
+              const uiMeta = RATING_SOURCE_UI_META[src.id] || {
+                shortLabel: src.label,
+                icon: 'star',
+              };
               return (
                 <button
                   key={src.id}
@@ -475,14 +684,20 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   data-action="set-library-rating-source"
                   data-rating-source={src.id}
                   aria-pressed={active ? 'true' : 'false'}
+                  aria-label={src.label}
+                  title={src.label}
                   onClick={() => setRatingSource(src.id)}
-                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[34px] lg:min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                       : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                   }`}
                 >
-                  {src.label}
+                  <Icon
+                    name={uiMeta.icon}
+                    className={`w-3 h-3 shrink-0 ${active ? '' : 'text-ink-muted'}`}
+                  />
+                  <span className="truncate">{uiMeta.shortLabel}</span>
                 </button>
               );
             })}
@@ -493,17 +708,27 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 6: Description & Catalog Details */}
       <section
         aria-labelledby="filter-group-description"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <h3
+        <FilterSectionHeader
           id="filter-group-description"
-          className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-        >
-          Description
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
+          title="Description"
+          rightSlot={
+            descriptionFilter !== 'all' ? (
+              <button
+                type="button"
+                onClick={() => setDescriptionFilter('all')}
+                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            ) : undefined
+          }
+        />
+        <div className="grid grid-cols-3 gap-1.5">
           {DESCRIPTION_FILTER_OPTIONS.map((opt) => {
             const active = descriptionFilter === opt.id;
+            const uiMeta = DESCRIPTION_UI_META[opt.id] || { shortLabel: opt.label };
             return (
               <button
                 key={opt.id}
@@ -511,14 +736,22 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="set-library-description-filter"
                 data-description-filter={opt.id}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={opt.label}
+                title={opt.label}
                 onClick={() => setDescriptionFilter(opt.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {opt.label}
+                {uiMeta.icon && (
+                  <Icon
+                    name={uiMeta.icon}
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
+                  />
+                )}
+                <span className="truncate">{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -528,32 +761,30 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 7: Owner / Reader */}
       <section
         aria-labelledby="filter-group-owner"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="filter-group-owner"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Owner / Reader
-          </h3>
-          {effectiveOwners.length > 0 ? (
-            <button
-              type="button"
-              data-action="set-owner-filter"
-              data-owner="all"
-              onClick={() => {
-                setOwnerFilter('all');
-                setSelectedOwners([]);
-              }}
-              className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-            >
-              Include All
-            </button>
-          ) : (
-            <span className="text-[11px] text-ink-muted">All included</span>
-          )}
-        </div>
+        <FilterSectionHeader
+          id="filter-group-owner"
+          title="Owner / Reader"
+          rightSlot={
+            effectiveOwners.length > 0 ? (
+              <button
+                type="button"
+                data-action="set-owner-filter"
+                data-owner="all"
+                onClick={() => {
+                  setOwnerFilter('all');
+                  setSelectedOwners([]);
+                }}
+                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Include All
+              </button>
+            ) : (
+              <span className="text-[10px] font-medium text-ink-muted/80">All included</span>
+            )
+          }
+        />
         <div className="flex flex-wrap gap-1.5">
           {ownerChoices.map((chip) => {
             const active = effectiveOwners.some(
@@ -569,7 +800,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 onClick={() => toggleOwner(chip.key)}
                 className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink hover:bg-surface-elevated'
                 }`}
               >
@@ -590,18 +821,16 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 8: Reading Stage */}
       <section
         aria-labelledby="filter-group-stage"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="filter-group-stage"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Reading Stage
-          </h3>
-          <span className="text-[11px] text-ink-muted">Multi-select</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
+        <FilterSectionHeader
+          id="filter-group-stage"
+          title="Reading Stage"
+          multiSelect
+          activeCount={selectedStages.length}
+          onClear={() => setSelectedStages([])}
+        />
+        <div className="grid grid-cols-2 gap-1.5">
           {stageOptions.map((st) => {
             const active = selectedStages.includes(st.id);
             return (
@@ -611,14 +840,18 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="toggle-library-stage"
                 data-stage={st.id}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={st.label}
+                title={st.label}
                 onClick={() => toggleItem(setSelectedStages, st.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap cursor-pointer ${
+                  st.id === 'adult' ? 'col-span-2' : ''
+                } ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {st.label}
+                <span className="truncate">{STAGE_SHORT_LABELS[st.id] || st.label}</span>
               </button>
             );
           })}
@@ -629,17 +862,15 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {availableLanguages.length > 1 && (
         <section
           aria-labelledby="filter-group-language"
-          className="pt-4 border-t border-edge-subtle space-y-2"
+          className="pt-3.5 border-t border-edge-subtle space-y-2"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h3
-              id="filter-group-language"
-              className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-            >
-              Language
-            </h3>
-            <span className="text-[11px] text-ink-muted">Multi-select</span>
-          </div>
+          <FilterSectionHeader
+            id="filter-group-language"
+            title="Language"
+            multiSelect
+            activeCount={selectedLanguages.length}
+            onClear={() => setSelectedLanguages([])}
+          />
           <div className="flex flex-wrap gap-1.5">
             {availableLanguages.map((lang) => {
               const active = selectedLanguages.includes(lang.code);
@@ -651,12 +882,16 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   data-language={lang.code}
                   aria-pressed={active ? 'true' : 'false'}
                   onClick={() => toggleItem(setSelectedLanguages, lang.code)}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                       : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                   }`}
                 >
+                  <Icon
+                    name="globe"
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
+                  />
                   <span>{lang.label}</span>
                   <span className="text-[10px] font-mono-tabular opacity-75">{lang.count}</span>
                 </button>
@@ -669,20 +904,24 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 10: Quick Library Highlights */}
       <section
         aria-labelledby="filter-group-highlights"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h3
-            id="filter-group-highlights"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Quick Highlights
-          </h3>
-          <span className="text-[11px] text-ink-muted">Multi-select</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {BOOK_HIGHLIGHT_OPTIONS.map((hl) => {
+        <FilterSectionHeader
+          id="filter-group-highlights"
+          title="Quick Highlights"
+          multiSelect
+          activeCount={selectedHighlights.length}
+          onClear={() => setSelectedHighlights([])}
+        />
+        <div className="grid grid-cols-2 gap-1.5">
+          {BOOK_HIGHLIGHT_OPTIONS.map((hl, idx) => {
             const active = selectedHighlights.includes(hl.id);
+            const uiMeta = HIGHLIGHT_UI_META[hl.id] || {
+              shortLabel: hl.label,
+              icon: 'sparkles',
+            };
+            const isLastOdd =
+              BOOK_HIGHLIGHT_OPTIONS.length % 2 === 1 && idx === BOOK_HIGHLIGHT_OPTIONS.length - 1;
             return (
               <button
                 key={hl.id}
@@ -690,14 +929,22 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="toggle-library-highlight"
                 data-highlight={hl.id}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={hl.label}
+                title={hl.label}
                 onClick={() => toggleItem(setSelectedHighlights, hl.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  isLastOdd ? 'col-span-2 justify-center' : ''
+                } ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {hl.label}
+                <Icon
+                  name={uiMeta.icon}
+                  className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
+                />
+                <span className="truncate">{uiMeta.shortLabel}</span>
               </button>
             );
           })}
@@ -708,17 +955,15 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {availableThemes.length > 0 && (
         <section
           aria-labelledby="filter-group-themes"
-          className="pt-4 border-t border-edge-subtle space-y-2"
+          className="pt-3.5 border-t border-edge-subtle space-y-2"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h3
-              id="filter-group-themes"
-              className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-            >
-              Themes &amp; Topics
-            </h3>
-            <span className="text-[11px] text-ink-muted">Multi-select</span>
-          </div>
+          <FilterSectionHeader
+            id="filter-group-themes"
+            title="Themes & Topics"
+            multiSelect
+            activeCount={selectedThemes.length}
+            onClear={() => setSelectedThemes([])}
+          />
           <div className="flex flex-wrap gap-1.5">
             {availableThemes.map((item) => {
               const active = selectedThemes.some(
@@ -734,7 +979,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   onClick={() => toggleItem(setSelectedThemes, item.tag, true)}
                   className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                       : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                   }`}
                 >
@@ -751,17 +996,27 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {showRotationHistory && (
         <section
           aria-labelledby="filter-group-freshness"
-          className="pt-4 border-t border-edge-subtle space-y-2"
+          className="pt-3.5 border-t border-edge-subtle space-y-2"
         >
-          <h3
+          <FilterSectionHeader
             id="filter-group-freshness"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-          >
-            Shelf Freshness
-          </h3>
-          <div className="flex flex-wrap gap-1.5">
+            title="Shelf Freshness"
+            rightSlot={
+              freshnessFilter !== 'all' ? (
+                <button
+                  type="button"
+                  onClick={() => setFreshnessFilter('all')}
+                  className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              ) : undefined
+            }
+          />
+          <div className="grid grid-cols-2 gap-1.5">
             {freshnessOptions.map((opt) => {
               const active = freshnessFilter === opt.id;
+              const uiMeta = FRESHNESS_SHORT_LABELS[opt.id] || { shortLabel: opt.label };
               return (
                 <button
                   key={opt.id}
@@ -769,14 +1024,22 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                   data-action="set-library-freshness"
                   data-freshness={opt.id}
                   aria-pressed={active ? 'true' : 'false'}
+                  aria-label={opt.label}
+                  title={opt.label}
                   onClick={() => setFreshnessFilter(opt.id)}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                       : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                   }`}
                 >
-                  {opt.label}
+                  {uiMeta.icon && (
+                    <Icon
+                      name={uiMeta.icon}
+                      className={`w-3.5 h-3.5 shrink-0 ${active ? '' : 'text-ink-muted'}`}
+                    />
+                  )}
+                  <span className="truncate">{uiMeta.shortLabel}</span>
                 </button>
               );
             })}
@@ -787,15 +1050,24 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 13: Sort Order */}
       <section
         aria-labelledby="filter-group-sort"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <h3
+        <FilterSectionHeader
           id="filter-group-sort"
-          className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-        >
-          Sort Order
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
+          title="Sort Order"
+          rightSlot={
+            sortBy !== 'default' ? (
+              <button
+                type="button"
+                onClick={() => setSortBy('default')}
+                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            ) : undefined
+          }
+        />
+        <div className="grid grid-cols-2 gap-1.5">
           {sortOptions.map((opt) => {
             const active = sortBy === opt.id;
             return (
@@ -805,14 +1077,17 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="set-library-sort"
                 data-sort={opt.id}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={opt.label}
+                title={opt.label}
                 onClick={() => setSortBy(opt.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-between gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'bg-primary text-primary-fg border border-primary shadow-2xs'
                     : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {opt.label}
+                <span className="truncate">{SORT_SHORT_LABELS[opt.id] || opt.label}</span>
+                {active && <Icon name="check" className="w-3 h-3 shrink-0 opacity-90" />}
               </button>
             );
           })}
@@ -822,15 +1097,24 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       {/* Group 14: Book Care / Condition */}
       <section
         aria-labelledby="filter-group-condition"
-        className="pt-4 border-t border-edge-subtle space-y-2"
+        className="pt-3.5 border-t border-edge-subtle space-y-2"
       >
-        <h3
+        <FilterSectionHeader
           id="filter-group-condition"
-          className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted"
-        >
-          Book Care
-        </h3>
-        <div className="flex flex-wrap gap-1.5">
+          title="Book Care"
+          rightSlot={
+            conditionFilter !== 'all' ? (
+              <button
+                type="button"
+                onClick={() => setConditionFilter('all')}
+                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Reset
+              </button>
+            ) : undefined
+          }
+        />
+        <div className="grid grid-cols-3 gap-1.5">
           {conditionOptions.map((cond) => {
             const active = conditionFilter === cond.id;
             return (
@@ -840,14 +1124,32 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                 data-action="set-library-condition"
                 data-condition-filter={cond.id}
                 aria-pressed={active ? 'true' : 'false'}
+                aria-label={cond.label}
+                title={cond.label}
                 onClick={() => setConditionFilter(cond.id)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] lg:min-h-[34px] px-2 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-primary text-primary-fg shadow-2xs'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+                    ? cond.id === 'needs-care'
+                      ? 'bg-warning text-warning-fg border border-warning shadow-2xs'
+                      : 'bg-primary text-primary-fg border border-primary shadow-2xs'
+                    : cond.id === 'needs-care'
+                      ? 'bg-warning/10 border border-warning/25 text-warning hover:bg-warning/15'
+                      : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                {cond.label}
+                {cond.icon && (
+                  <Icon
+                    name={cond.icon}
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      active
+                        ? ''
+                        : cond.id === 'good'
+                          ? 'text-success'
+                          : ''
+                    }`}
+                  />
+                )}
+                <span className="truncate">{cond.shortLabel}</span>
               </button>
             );
           })}

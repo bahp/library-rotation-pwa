@@ -94,7 +94,6 @@ export const LibraryView: React.FC = () => {
     setIsSearchOpen,
     openManualAddModal,
     navigate,
-    goBackOrNavigate,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState(
@@ -425,44 +424,6 @@ export const LibraryView: React.FC = () => {
     }),
     [builtEntityHubs]
   );
-
-  const siblingHubs = useMemo<HomeEntityHubItem[]>(() => {
-    if (!activeHubFilter) return [];
-    const list: HomeEntityHubItem[] =
-      activeHubFilter.kind === 'character'
-        ? builtEntityHubs.characters
-        : activeHubFilter.kind === 'author'
-          ? builtEntityHubs.authors
-          : activeHubFilter.kind === 'illustrator'
-            ? builtEntityHubs.illustrators
-            : builtEntityHubs.series;
-    const activeSlug = slugifyEntityName(activeHubFilter.name);
-    const hasActive = list.some(
-      (item) =>
-        item.id === activeHubFilter.id || slugifyEntityName(item.name) === activeSlug
-    );
-    if (hasActive || !hubStats) return list;
-    const fallbackItem: HomeEntityHubItem = {
-      kind: activeHubFilter.kind,
-      id: activeHubFilter.id,
-      name: activeHubFilter.name,
-      aliases: activeHubFilter.aliases,
-      matchTerms: activeHubFilter.matchTerms,
-      roles: [],
-      tags: [],
-      creatorIds: [],
-      bookKeys: activeHubFilter.bookKeys,
-      imageUrl: activeHubFilter.imageUrl,
-      note: activeHubFilter.note,
-      totalCount: hubStats.totalCount,
-      ownedCount: hubStats.libraryCount,
-      discoveryCount: hubStats.discoveryCount,
-      ageMatchedCount: hubStats.ageMatchCount,
-      fallbackCoverUrls: hubStats.fallbackCoverUrls,
-      isCurated: true,
-    };
-    return [fallbackItem, ...list];
-  }, [activeHubFilter, hubStats, builtEntityHubs]);
 
   const ownedLibraryCount = useMemo(
     () =>
@@ -1266,7 +1227,7 @@ export const LibraryView: React.FC = () => {
         {isDesktopSidebarOpen && (
           <aside
             aria-label="Library filters sidebar"
-            className="hidden lg:flex lg:flex-col lg:w-72 shrink-0 rounded-[var(--radius-card)] bg-surface border border-edge lr-card p-4 lg:mt-4 lg:mb-6 overflow-hidden"
+            className="hidden lg:flex lg:flex-col lg:w-[304px] shrink-0 rounded-[var(--radius-card)] bg-surface border border-edge lr-card p-4 lg:mt-4 lg:mb-6 overflow-hidden"
           >
             <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-edge-subtle shrink-0">
               <div className="flex items-center gap-2">
@@ -1844,107 +1805,51 @@ export const LibraryView: React.FC = () => {
                 data-active-hub-banner="true"
                 className="mb-3 rounded-2xl bg-surface border border-edge p-3 sm:p-3.5 lr-card space-y-2"
               >
-                <div className="flex items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <EntityHubCircleAvatar
-                      item={{
-                        name: activeHubFilter.name,
-                        kind: activeHubFilter.kind,
-                        imageUrl: activeHubFilter.imageUrl,
-                        fallbackCoverUrls: hubStats.fallbackCoverUrls,
-                      }}
-                      sizeClass="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted leading-none">
-                        {activeHubFilter.kind === 'character'
-                          ? 'Character'
-                          : activeHubFilter.kind === 'author'
-                            ? 'Author'
-                            : activeHubFilter.kind === 'illustrator'
-                              ? 'Illustrator'
-                              : 'Series'}
-                      </p>
-                      <h2 className="font-display text-base sm:text-lg font-semibold text-ink leading-tight truncate mt-0.5">
-                        {activeHubFilter.name}
-                      </h2>
+                <div className={`flex ${activeHubFilter.note ? 'items-start' : 'items-center'} gap-2.5`}>
+                  <EntityHubCircleAvatar
+                    item={{
+                      name: activeHubFilter.name,
+                      kind: activeHubFilter.kind,
+                      imageUrl: activeHubFilter.imageUrl,
+                      fallbackCoverUrls: hubStats.fallbackCoverUrls,
+                    }}
+                    sizeClass="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted leading-none">
+                          {activeHubFilter.kind === 'character'
+                            ? 'Character'
+                            : activeHubFilter.kind === 'author'
+                              ? 'Author'
+                              : activeHubFilter.kind === 'illustrator'
+                                ? 'Illustrator'
+                                : 'Series'}
+                        </p>
+                        <h2 className="font-display text-base sm:text-lg font-semibold text-ink leading-tight truncate mt-0.5">
+                          {activeHubFilter.name}
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        data-action="clear-active-hub"
+                        onClick={clearHubFilter}
+                        aria-label="Clear filter and show all Library books"
+                        title="Remove filter and stay in Library"
+                        className="min-h-[34px] min-w-[34px] shrink-0 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Icon name="close" className="w-4 h-4" />
+                      </button>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      data-action="back-to-home-from-hub"
-                      onClick={() => goBackOrNavigate('home')}
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Icon name="arrowLeft" className="w-3.5 h-3.5" />
-                      <span>Home</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-action="clear-active-hub"
-                      onClick={clearHubFilter}
-                      aria-label="Clear filter and show all Library books"
-                      title="Remove filter and stay in Library"
-                      className="min-h-[34px] min-w-[34px] rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      <Icon name="close" className="w-4 h-4" />
-                    </button>
+
+                    {activeHubFilter.note && (
+                      <p className="text-xs text-ink-secondary leading-relaxed mt-1">
+                        {activeHubFilter.note}
+                      </p>
+                    )}
                   </div>
                 </div>
-
-                {activeHubFilter.note && (
-                  <p className="text-xs text-ink-secondary leading-relaxed">
-                    {activeHubFilter.note}
-                  </p>
-                )}
-
-                {siblingHubs.length > 1 && (
-                  <div
-                    data-hub-sibling-switcher="true"
-                    aria-label={`Switch ${activeHubFilter.kind}`}
-                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-edge-subtle pb-0.5"
-                  >
-                    {siblingHubs.slice(0, 24).map((sibling) => {
-                      const isCurrent =
-                        sibling.id === activeHubFilter.id ||
-                        slugifyEntityName(sibling.name) ===
-                          slugifyEntityName(activeHubFilter.name);
-                      const siblingCount = hubAgeOnly
-                        ? sibling.ageMatchedCount
-                        : sibling.totalCount;
-                      return (
-                        <button
-                          key={`${sibling.kind}_${sibling.id}`}
-                          type="button"
-                          data-hub-sibling-id={sibling.id}
-                          aria-current={isCurrent ? 'true' : undefined}
-                          onClick={() => {
-                            if (!isCurrent) handleSelectSiblingHub(sibling);
-                          }}
-                          className={`h-8 pl-1.5 pr-2 rounded-lg border inline-flex items-center gap-1.5 shrink-0 text-[11px] font-semibold transition-colors cursor-pointer ${
-                            isCurrent
-                              ? 'bg-primary text-primary-fg border-primary shadow-xs'
-                              : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink border-edge'
-                          }`}
-                        >
-                          <EntityHubCircleAvatar
-                            item={sibling}
-                            sizeClass="w-5 h-5 shrink-0"
-                          />
-                          <span className="whitespace-nowrap">{sibling.name}</span>
-                          <span
-                            className={`text-[10px] font-mono-tabular ${
-                              isCurrent ? 'opacity-90' : 'text-ink-muted'
-                            }`}
-                          >
-                            {siblingCount}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-edge-subtle">
                   <div
