@@ -49,15 +49,30 @@ export function parseHashRoute(rawHash) {
 }
 
 /**
- * Creates a client-side hash router instance.
+ * Creates a client-side hash router instance with per-route scroll memory and replace/back support.
  */
 export function createRouter() {
-  /** @type {Set<(state: { route: import('../types/models.js').RouteId, params: URLSearchParams }) => void>} */
+  /** @typedef {'forward' | 'replace' | 'pop'} NavigationType */
+  /** @type {Set<(state: { route: import('../types/models.js').RouteId, params: URLSearchParams, navigationType: NavigationType }) => void>} */
   const listeners = new Set();
+
+  /** @type {Map<import('../types/models.js').RouteId, number>} */
+  const savedScrollByRoute = new Map();
+  /** @type {import('../types/models.js').RouteId} */
+  let currentRouteTracked = 'home';
+  /** @type {import('../types/models.js').RouteId | null} */
+  let lastOriginRoute = null;
+  let sessionHistoryDepth = 0;
+  /** @type {NavigationType | null} */
+  let pendingNavType = null;
+  let pendingPreserveScroll = false;
 
   function getCurrent() {
     if (typeof window === 'undefined') {
-      return { route: /** @type {import('../types/models.js').RouteId} */ ('home'), params: new URLSearchParams() };
+      return {
+        route: /** @type {import('../types/models.js').RouteId} */ ('home'),
+        params: new URLSearchParams(),
+      };
     }
     return parseHashRoute(window.location.hash);
   }
@@ -69,37 +84,111 @@ export function createRouter() {
     }
   }
 
+  /**
+   * @param {import('../types/models.js').RouteId} route
+   * @returns {number}
+   */
+  function getSavedScroll(route) {
+    return savedScrollByRoute.get(route) || 0;
+  }
+
+  /**
+   * @param {import('../types/models.js').RouteId} route
+   * @param {number} y
+   */
+  function saveScroll(route, y) {
+    if (typeof y === 'number' && Number.isFinite(y) && y >= 0) {
+      savedScrollByRoute.set(route, y);
+    }
+  }
+
   function handleHashChange() {
     syncDocumentTitle();
     const current = getCurrent();
+    const navType = pendingNavType || 'pop';
+    const preserveScroll = pendingPreserveScroll;
+    pendingNavType = null;
+    pendingPreserveScroll = false;
+
+    const prevRoute = currentRouteTracked;
+    if (prevRoute !== current.route && navType === 'forward') {
+      lastOriginRoute = prevRoute;
+      sessionHistoryDepth += 1;
+    } else if (navType === 'pop' && sessionHistoryDepth > 0) {
+      sessionHistoryDepth -= 1;
+    }
+
+    currentRouteTracked = current.route;
+
+    if (typeof window !== 'undefined' && navType === 'forward' && !preserveScroll) {
+      saveScroll(current.route, 0);
+    }
+
     for (const listener of listeners) {
-      listener(current);
+      listener({
+        ...current,
+        navigationType: navType,
+      });
+    }
+
+    if (typeof window !== 'undefined') {
+      if (navType === 'forward' && !preserveScroll) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
     }
   }
 
   /**
-   * Navigates to a route with optional query parameters.
+   * Navigates to a route with optional query parameters and history/scroll behavior.
    * @param {import('../types/models.js').RouteId} route
    * @param {Record<string, string>} [query]
+   * @param {{ replace?: boolean, preserveScroll?: boolean }} [options]
    */
-  function navigate(route, query) {
+  function navigate(route, query, options = {}) {
     const safeRoute = VALID_ROUTES.has(route) ? route : 'home';
     const search = query ? new URLSearchParams(query).toString() : '';
     const nextHash = search ? `#/${safeRoute}?${search}` : `#/${safeRoute}`;
 
     if (typeof window !== 'undefined') {
+      saveScroll(currentRouteTracked, window.scrollY);
+      const replace = Boolean(options.replace);
+      pendingNavType = replace ? 'replace' : 'forward';
+      pendingPreserveScroll = Boolean(options.preserveScroll);
+
       if (window.location.hash === nextHash) {
+        handleHashChange();
+      } else if (replace && window.history?.replaceState) {
+        window.history.replaceState(window.history.state, '', nextHash);
         handleHashChange();
       } else {
         window.location.hash = nextHash;
       }
-      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }
 
   /**
+   * Navigates back via browser history if we pushed the current route in-session,
+   * otherwise navigates to `fallbackRoute` while preserving its last scroll position.
+   * @param {import('../types/models.js').RouteId} [fallbackRoute='home']
+   * @param {Record<string, string>} [fallbackQuery]
+   */
+  function goBackOrNavigate(fallbackRoute = 'home', fallbackQuery) {
+    if (
+      typeof window !== 'undefined' &&
+      sessionHistoryDepth > 0 &&
+      lastOriginRoute === fallbackRoute &&
+      window.history &&
+      typeof window.history.back === 'function'
+    ) {
+      window.history.back();
+      return;
+    }
+    navigate(fallbackRoute, fallbackQuery, { preserveScroll: true });
+  }
+
+  /**
    * Subscribes to route transitions.
-   * @param {(state: { route: import('../types/models.js').RouteId, params: URLSearchParams }) => void} callback
+   * @param {(state: { route: import('../types/models.js').RouteId, params: URLSearchParams, navigationType: NavigationType }) => void} callback
    * @returns {() => void}
    */
   function subscribe(callback) {
@@ -112,13 +201,24 @@ export function createRouter() {
     if (!window.location.hash) {
       window.history.replaceState(null, '', '#/home');
     }
+    currentRouteTracked = getCurrent().route;
     syncDocumentTitle();
     window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener(
+      'scroll',
+      () => {
+        saveScroll(currentRouteTracked, window.scrollY);
+      },
+      { passive: true }
+    );
   }
 
   return {
     getCurrent,
     navigate,
+    goBackOrNavigate,
+    getSavedScroll,
+    saveScroll,
     subscribe,
     start,
   };

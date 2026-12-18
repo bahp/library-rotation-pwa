@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import {
@@ -173,6 +173,8 @@ export const HomeView: React.FC = () => {
     rotationEditor,
     setRotationEditor,
     navigate,
+    getSavedRouteScroll,
+    homeVisibleShelfCountRef,
     setInspectedBookId,
     setAiRecsModal,
     setIsSearchOpen,
@@ -185,7 +187,9 @@ export const HomeView: React.FC = () => {
   const [sheetRotationId, setSheetRotationId] = useState<string | null>(null);
   const [editingShelfId, setEditingShelfId] = useState<string | null>(null);
   const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
-  const [visibleShelfCount, setVisibleShelfCount] = useState(5);
+  const [visibleShelfCount, setVisibleShelfCount] = useState(() =>
+    Math.max(5, homeVisibleShelfCountRef.current || 5)
+  );
   const [externalFeeds, setExternalFeeds] = useState<Record<string, ExternalFeedState>>({});
   const [directoryModal, setDirectoryModal] = useState<{
     isOpen: boolean;
@@ -194,11 +198,30 @@ export const HomeView: React.FC = () => {
     items: HomeEntityHubItem[];
   }>({ isOpen: false, hubKind: null, title: '', items: [] });
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+  const restoredHomeScrollRef = useRef(false);
   const sessionRefreshDecisionRef = useRef<{
     key: string;
     withinCooldown: boolean;
     markedQueried: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    homeVisibleShelfCountRef.current = Math.max(5, visibleShelfCount);
+  }, [visibleShelfCount, homeVisibleShelfCountRef]);
+
+  useLayoutEffect(() => {
+    if (restoredHomeScrollRef.current) return;
+    restoredHomeScrollRef.current = true;
+    const savedY = getSavedRouteScroll('home');
+    if (savedY > 0 && typeof window !== 'undefined') {
+      window.scrollTo({ top: savedY, behavior: 'auto' });
+      window.requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - savedY) > 12) {
+          window.scrollTo({ top: savedY, behavior: 'auto' });
+        }
+      });
+    }
+  }, [getSavedRouteScroll]);
 
   const bookMap = useMemo(() => {
     return new Map(state.books.map((b: Book) => [b.id, b]));
@@ -418,6 +441,7 @@ export const HomeView: React.FC = () => {
   }, [poolEntries, hubs, clientConfig, activeProfile, state.settings?.discoverySettings]);
 
   const handleSelectEntityHub = (item: HomeEntityHubItem) => {
+    homeVisibleShelfCountRef.current = Math.max(5, visibleShelfCount);
     const query: Record<string, string> = {
       hubKind: item.kind,
       hubId: item.id,

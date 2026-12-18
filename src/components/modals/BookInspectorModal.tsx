@@ -134,12 +134,14 @@ const TAG_SOURCE_META: Record<
 interface BookInspectorModalProps {
   bookId: string | null;
   onClose: () => void;
+  onBack?: () => void;
   onOpenCoverStudio?: () => void;
 }
 
 export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   bookId,
   onClose,
+  onBack,
 }) => {
   const {
     state,
@@ -148,10 +150,31 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     catalogService,
     activeProfile,
     setAiTagModal,
+    inspectedBookStack,
+    previousInspectedBookId,
     setInspectedBookId,
+    replaceInspectedBookId,
+    popInspectedBook,
     setIsSearchOpen,
     navigate,
   } = useApp();
+
+  const isNestedBook = inspectedBookStack.length > 1;
+  const previousBookTitle = useMemo(() => {
+    if (!previousInspectedBookId) return '';
+    const libMatch = state.books.find((b) => b.id === previousInspectedBookId);
+    if (libMatch?.title) return libMatch.title;
+    const cleanKey = previousInspectedBookId.replace(/^cat_/, '');
+    const catMatch = catalogBooks.find(
+      (r) =>
+        r.id === previousInspectedBookId ||
+        r.book_key === previousInspectedBookId ||
+        r.book_key === cleanKey ||
+        r.canonical_id === previousInspectedBookId ||
+        r.canonical_id === cleanKey
+    );
+    return catMatch?.title || '';
+  }, [previousInspectedBookId, state.books, catalogBooks]);
 
   const libraryBook = useMemo(
     () => (bookId ? state.books.find((b) => b.id === bookId) : undefined),
@@ -185,6 +208,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const useLargeDetailCover = (state.settings?.bookDetailCoverMode || 'large') === 'large';
 
   const editorialScrollRef = useRef<HTMLDivElement | null>(null);
+  const compactScrollRef = useRef<HTMLDivElement | null>(null);
   const editorialScrollRafRef = useRef<number | null>(null);
 
   const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
@@ -257,7 +281,33 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       editorialScrollRef.current.scrollTop = 0;
       editorialScrollRef.current.style.setProperty('--hero-cover-scroll', '0');
     }
+    if (compactScrollRef.current) {
+      compactScrollRef.current.scrollTop = 0;
+    }
   }, [bookId]);
+
+  const hasOpenSubSheet =
+    isCoverPickerOpen ||
+    Boolean(activeEditorialField) ||
+    quoteSheetState.isOpen ||
+    isVoiceNoteSheetOpen ||
+    Boolean(editingRecording) ||
+    isOwnersSheetOpen ||
+    isGiftSheetOpen ||
+    isGenresSheetOpen ||
+    isRotationsSheetOpen;
+
+  useEffect(() => {
+    if (!bookId || hasOpenSubSheet) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [bookId, hasOpenSubSheet, onClose]);
 
   useEffect(() => {
     if (!useLargeDetailCover && editorialScrollRef.current) {
@@ -807,7 +857,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
       });
       if (added?.id) {
-        setInspectedBookId(added.id);
+        replaceInspectedBookId(added.id);
       }
     } catch (err) {
       store.notify(err instanceof Error ? err.message : String(err), 'error');
@@ -2063,17 +2113,36 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 />
               )}
 
-              {/* Sticky Floating Top Controls: Back (left), Drag Handle (mobile), & Love (right) */}
-              <div className="sticky top-0 z-30 px-5 pt-4 pb-1 flex items-center justify-between pointer-events-none shrink-0">
+              {/* Sticky Floating Top Controls: Back / Close (left), Drag Handle (mobile), & Love / Close All (right) */}
+              <div className="sticky top-0 z-30 px-5 pt-4 pb-1 flex items-center justify-between gap-2 pointer-events-none shrink-0">
                 <button
                   type="button"
                   data-action="close-inspect-book"
-                  onClick={onClose}
-                  aria-label="Close book details"
-                  title="Close book details (Esc)"
-                  className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+                  onClick={() => (onBack ? onBack() : inspectedBookStack.length > 0 ? popInspectedBook() : onClose())}
+                  aria-label={
+                    isNestedBook
+                      ? previousBookTitle
+                        ? `Back to ${previousBookTitle}`
+                        : 'Back to previous book'
+                      : 'Close book details'
+                  }
+                  title={
+                    isNestedBook
+                      ? previousBookTitle
+                        ? `Back to ${previousBookTitle}`
+                        : 'Back to previous book'
+                      : 'Close book details (Esc)'
+                  }
+                  className={`pointer-events-auto h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                    isNestedBook ? 'px-3.5 gap-1.5 max-w-[180px] sm:max-w-[240px]' : 'w-10'
+                  }`}
                 >
-                  <Icon name="arrowLeft" className="w-4 h-4" />
+                  <Icon name="arrowLeft" className="w-4 h-4 shrink-0" />
+                  {isNestedBook && (
+                    <span className="text-xs font-semibold truncate">
+                      {previousBookTitle || 'Back'}
+                    </span>
+                  )}
                 </button>
 
                 <div
@@ -2081,24 +2150,39 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   aria-hidden="true"
                 />
 
-                {!isNonLibraryInspection ? (
-                  <button
-                    type="button"
-                    data-action="toggle-book-loved"
-                    onClick={handleToggleLoved}
-                    aria-pressed={book.loved ? 'true' : 'false'}
-                    aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-                    className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                      book.loved
-                        ? 'bg-loved border-loved text-loved-fg'
-                        : 'bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <span className="w-10" aria-hidden="true" />
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {!isNonLibraryInspection && (
+                    <button
+                      type="button"
+                      data-action="toggle-book-loved"
+                      onClick={handleToggleLoved}
+                      aria-pressed={book.loved ? 'true' : 'false'}
+                      aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+                      className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                        book.loved
+                          ? 'bg-loved border-loved text-loved-fg'
+                          : 'bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
+                      }`}
+                    >
+                      <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  {isNestedBook ? (
+                    <button
+                      type="button"
+                      data-action="close-all-inspect-book"
+                      onClick={onClose}
+                      aria-label="Close all book details"
+                      title="Close all (Esc)"
+                      className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink-secondary hover:text-ink flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+                    >
+                      <Icon name="close" className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    isNonLibraryInspection && <span className="w-10" aria-hidden="true" />
+                  )}
+                </div>
               </div>
 
               {/* Responsive Shell: Single-Column Scroll on Mobile/Tablet -> Two-Column Split Studio on Desktop (lg+) */}
@@ -3009,7 +3093,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           />
         )}
 
-        <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar">
+        <div
+          ref={compactScrollRef}
+          className="relative z-10 flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar"
+        >
           <div className="relative flex-1 flex flex-col">
             {dynamicCoverTint && dynamicCoverTintBehavior === 'scroll' && (
               <div
@@ -3022,9 +3109,25 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             {/* Mobile Handle Pill */}
             <div className="relative z-10 w-10 h-1 bg-edge rounded-full mx-auto mt-3 sm:hidden shrink-0" aria-hidden="true" />
 
-            {/* Top Utility Header: Calm Status Context (left) + Love / Close (right) */}
+            {/* Top Utility Header: Optional Step-Back + Status Context (left) + Love / Close (right) */}
             <div className="relative z-10 px-5 pt-3 pb-2.5 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 truncate flex items-center gap-1.5 text-xs text-ink-secondary">
+            {isNestedBook && (
+              <>
+                <button
+                  type="button"
+                  data-action="step-back-inspect-book"
+                  onClick={() => (onBack ? onBack() : inspectedBookStack.length > 0 ? popInspectedBook() : onClose())}
+                  aria-label={previousBookTitle ? `Back to ${previousBookTitle}` : 'Back to previous book'}
+                  title={previousBookTitle ? `Back to ${previousBookTitle}` : 'Back to previous book'}
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge-subtle text-ink font-semibold inline-flex items-center gap-1 max-w-[150px] sm:max-w-[200px] shrink-0 cursor-pointer transition-colors"
+                >
+                  <Icon name="arrowLeft" className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{previousBookTitle || 'Back'}</span>
+                </button>
+                <span aria-hidden="true" className="opacity-40 shrink-0">|</span>
+              </>
+            )}
             {isCatalogPreview ? (
               <span className="font-semibold text-primary">Bunko Catalog · Discovery</span>
             ) : (

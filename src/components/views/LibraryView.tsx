@@ -17,13 +17,20 @@ import {
 } from '../common/BookCoverCard.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
-import type { Book, BookCondition, CatalogBookRecord, HomeEntityHubKind } from '../../types/models.js';
+import type {
+  Book,
+  BookCondition,
+  CatalogBookRecord,
+  HomeEntityHubItem,
+  HomeEntityHubKind,
+} from '../../types/models.js';
 import {
   catalogBookRecordToBook,
   catalogBookRecordToCandidate,
 } from '../../features/catalog/catalog-loader.js';
 import {
   bookMatchesEntityHub,
+  buildCatalogEntityHubs,
   doesBookMatchProfileAge,
   slugifyEntityName,
 } from '../../features/catalog/book-entity-index.js';
@@ -84,6 +91,7 @@ export const LibraryView: React.FC = () => {
     setIsSearchOpen,
     openManualAddModal,
     navigate,
+    goBackOrNavigate,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState(
@@ -118,6 +126,7 @@ export const LibraryView: React.FC = () => {
   const [isQuickMarkMode, setIsQuickMarkMode] = useState(false);
   const [visibleBookLimit, setVisibleBookLimit] = useState(72);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const libraryScrollRef = useRef<HTMLDivElement | null>(null);
 
   const routeHubKind = routeParams.get('hubKind') as HomeEntityHubKind | null;
   const routeHubId = routeParams.get('hubId') || '';
@@ -384,6 +393,60 @@ export const LibraryView: React.FC = () => {
       fallbackCoverUrls,
     };
   }, [activeHubFilter, unifiedHubPool, activeProfile]);
+
+  const siblingHubs = useMemo<HomeEntityHubItem[]>(() => {
+    if (!activeHubFilter) return [];
+    const built = buildCatalogEntityHubs({
+      userBooks: state.books,
+      catalogBooks,
+      clientConfig,
+      profile: activeProfile,
+      filterByAge: Boolean(state.settings?.discoverySettings?.filterHomeHubsByAge),
+      minBooks: 2,
+    });
+    const list: HomeEntityHubItem[] =
+      activeHubFilter.kind === 'character'
+        ? built.hubs.characters
+        : activeHubFilter.kind === 'author'
+          ? built.hubs.authors
+          : activeHubFilter.kind === 'illustrator'
+            ? built.hubs.illustrators
+            : built.hubs.series;
+    const activeSlug = slugifyEntityName(activeHubFilter.name);
+    const hasActive = list.some(
+      (item) =>
+        item.id === activeHubFilter.id || slugifyEntityName(item.name) === activeSlug
+    );
+    if (hasActive || !hubStats) return list;
+    const fallbackItem: HomeEntityHubItem = {
+      kind: activeHubFilter.kind,
+      id: activeHubFilter.id,
+      name: activeHubFilter.name,
+      aliases: activeHubFilter.aliases,
+      matchTerms: activeHubFilter.matchTerms,
+      roles: [],
+      tags: [],
+      creatorIds: [],
+      bookKeys: activeHubFilter.bookKeys,
+      imageUrl: activeHubFilter.imageUrl,
+      note: activeHubFilter.note,
+      totalCount: hubStats.totalCount,
+      ownedCount: hubStats.libraryCount,
+      discoveryCount: hubStats.discoveryCount,
+      ageMatchedCount: hubStats.ageMatchCount,
+      fallbackCoverUrls: hubStats.fallbackCoverUrls,
+      isCurated: true,
+    };
+    return [fallbackItem, ...list];
+  }, [
+    activeHubFilter,
+    hubStats,
+    state.books,
+    catalogBooks,
+    clientConfig,
+    activeProfile,
+    state.settings?.discoverySettings?.filterHomeHubsByAge,
+  ]);
 
   const ownedLibraryCount = useMemo(
     () =>
@@ -853,7 +916,27 @@ export const LibraryView: React.FC = () => {
   const clearHubFilter = () => {
     setHubScope('all');
     setHubAgeOnly(false);
-    navigate('library');
+    navigate('library', undefined, { replace: true });
+  };
+
+  const handleSelectSiblingHub = (item: {
+    kind: HomeEntityHubKind;
+    id: string;
+    name: string;
+  }) => {
+    navigate(
+      'library',
+      {
+        hubKind: item.kind,
+        hubId: item.id,
+        hubName: item.name,
+        ...(hubAgeOnly ? { hubAgeOnly: '1' } : {}),
+      },
+      { replace: true }
+    );
+    if (libraryScrollRef.current) {
+      libraryScrollRef.current.scrollTop = 0;
+    }
   };
 
   const resetAllFilters = () => {
@@ -1683,6 +1766,7 @@ export const LibraryView: React.FC = () => {
 
           {/* Independent Scrollable Books Section (overscroll/bounce stays inside here only) */}
           <div
+            ref={libraryScrollRef}
             data-library-books-scroll="true"
             className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain -mx-4 sm:-mx-6 lg:-mx-3 px-4 sm:px-6 lg:px-3 pt-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pb-8"
           >
@@ -1722,15 +1806,73 @@ export const LibraryView: React.FC = () => {
                       )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    data-action="clear-active-hub"
-                    onClick={clearHubFilter}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink-secondary hover:text-ink transition-colors shrink-0 cursor-pointer"
-                  >
-                    Clear
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      data-action="back-to-home-from-hub"
+                      onClick={() => goBackOrNavigate('home')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Icon name="arrowLeft" className="w-3.5 h-3.5" />
+                      <span>Home</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-action="clear-active-hub"
+                      onClick={clearHubFilter}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
                 </div>
+
+                {siblingHubs.length > 1 && (
+                  <div
+                    data-hub-sibling-switcher="true"
+                    aria-label={`Switch ${activeHubFilter.kind}`}
+                    className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-2 border-t border-edge-subtle pb-0.5"
+                  >
+                    {siblingHubs.slice(0, 24).map((sibling) => {
+                      const isCurrent =
+                        sibling.id === activeHubFilter.id ||
+                        slugifyEntityName(sibling.name) ===
+                          slugifyEntityName(activeHubFilter.name);
+                      const siblingCount = hubAgeOnly
+                        ? sibling.ageMatchedCount
+                        : sibling.totalCount;
+                      return (
+                        <button
+                          key={`${sibling.kind}_${sibling.id}`}
+                          type="button"
+                          data-hub-sibling-id={sibling.id}
+                          aria-current={isCurrent ? 'true' : undefined}
+                          onClick={() => {
+                            if (!isCurrent) handleSelectSiblingHub(sibling);
+                          }}
+                          className={`min-h-[36px] pl-1.5 pr-2.5 py-1 rounded-xl border inline-flex items-center gap-2 shrink-0 text-xs font-semibold transition-colors cursor-pointer ${
+                            isCurrent
+                              ? 'bg-primary text-primary-fg border-primary shadow-xs'
+                              : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink border-edge'
+                          }`}
+                        >
+                          <EntityHubCircleAvatar
+                            item={sibling}
+                            sizeClass="w-6 h-6 shrink-0"
+                          />
+                          <span className="whitespace-nowrap">{sibling.name}</span>
+                          <span
+                            className={`text-[11px] font-mono-tabular ${
+                              isCurrent ? 'opacity-90' : 'text-ink-muted'
+                            }`}
+                          >
+                            {siblingCount}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-edge-subtle">
                   <button

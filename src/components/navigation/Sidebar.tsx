@@ -189,6 +189,12 @@ export const Sidebar: React.FC = () => {
       <a
         key={item.id}
         href={`#/${item.id}`}
+        onClick={(e) => {
+          if (item.id === 'home' && currentRoute === 'home' && typeof window !== 'undefined') {
+            e.preventDefault();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }}
         aria-current={isActive ? 'page' : undefined}
         aria-label={item.label}
         title={sidebarCollapsed ? tipText : undefined}

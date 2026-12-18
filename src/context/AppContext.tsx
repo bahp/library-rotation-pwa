@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { createAppStore } from '../core/store.js';
 import { createStorageAdapter, hasQaUserSnapshot } from '../core/storage.js';
 import { createRouter } from '../core/router.js';
@@ -35,7 +35,15 @@ export interface AppContextType {
   store: ReturnType<typeof createAppStore>;
   currentRoute: RouteId;
   routeParams: URLSearchParams;
-  navigate: (route: RouteId, query?: Record<string, string>) => void;
+  routeNavigationType: 'forward' | 'replace' | 'pop';
+  navigate: (
+    route: RouteId,
+    query?: Record<string, string>,
+    options?: { replace?: boolean; preserveScroll?: boolean }
+  ) => void;
+  goBackOrNavigate: (fallbackRoute?: RouteId, fallbackQuery?: Record<string, string>) => void;
+  getSavedRouteScroll: (route: RouteId) => number;
+  homeVisibleShelfCountRef: React.MutableRefObject<number>;
   toast: {
     id: string;
     message: string;
@@ -57,8 +65,13 @@ export interface AppContextType {
   submitGlobalSearch: (query: string) => void;
 
   // Global modals and drawers
+  inspectedBookStack: string[];
   inspectedBookId: string | null;
+  previousInspectedBookId: string | null;
   setInspectedBookId: (id: string | null) => void;
+  replaceInspectedBookId: (id: string) => void;
+  popInspectedBook: () => void;
+  closeInspectedBook: () => void;
   isProfileSwitcherOpen: boolean;
   setIsProfileSwitcherOpen: (open: boolean) => void;
   isProfileFormOpen: boolean;
@@ -119,15 +132,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [clientConfig, setClientConfig] = useState<ClientConfig>(() => store.getClientConfig());
   const [isReady, setIsReady] = useState(false);
-  const [routeInfo, setRouteInfo] = useState(() => router.getCurrent());
+  const [routeInfo, setRouteInfo] = useState<{
+    route: RouteId;
+    params: URLSearchParams;
+    navigationType: 'forward' | 'replace' | 'pop';
+  }>(() => ({ ...router.getCurrent(), navigationType: 'pop' }));
   const [toast, setToast] = useState(() => store.getToast());
   const [pwaStatus, setPwaStatus] = useState(() => pwaManager.getStatus());
   const [globalSearchQuery, setGlobalSearchQuery] = useState(() => {
     return router.getCurrent().params.get('q') || '';
   });
+  const homeVisibleShelfCountRef = useRef<number>(5);
 
-  // Modal states
-  const [inspectedBookId, setInspectedBookId] = useState<string | null>(null);
+  // Book inspection stack + browser history sync
+  const [inspectedBookStack, setInspectedBookStack] = useState<string[]>([]);
+  const inspectedBookStackRef = useRef<string[]>([]);
+  const pushedBookHistoryCountRef = useRef<number>(0);
+  const suppressPopCountRef = useRef<number>(0);
+  const inspectedBookId =
+    inspectedBookStack.length > 0 ? inspectedBookStack[inspectedBookStack.length - 1] : null;
+  const previousInspectedBookId =
+    inspectedBookStack.length > 1 ? inspectedBookStack[inspectedBookStack.length - 2] : null;
   const [isProfileSwitcherOpen, setIsProfileSwitcherOpen] = useState(false);
   const [isProfileFormOpen, setIsProfileFormOpen] = useState(false);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
@@ -238,12 +263,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (qParam !== null) {
         setGlobalSearchQuery(qParam);
       }
-      // Close transient sheets on route change
+      // Close transient sheets & book stack cleanly when route changes
+      inspectedBookStackRef.current = [];
+      pushedBookHistoryCountRef.current = 0;
+      setInspectedBookStack([]);
       setIsFilterDrawerOpen(false);
       setIsProfileSwitcherOpen(false);
       setIsSearchOpen(false);
       setManualAddModal({ isOpen: false });
     });
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (suppressPopCountRef.current > 0) {
+        suppressPopCountRef.current -= 1;
+        return;
+      }
+      const nextStateStack = event.state?.__bunkoBookStack;
+      if (Array.isArray(nextStateStack) && nextStateStack.length > 0) {
+        const clean = nextStateStack.map((id) => String(id));
+        inspectedBookStackRef.current = clean;
+        pushedBookHistoryCountRef.current = Math.max(0, pushedBookHistoryCountRef.current - 1);
+        setInspectedBookStack(clean);
+      } else if (inspectedBookStackRef.current.length > 0) {
+        inspectedBookStackRef.current = [];
+        pushedBookHistoryCountRef.current = 0;
+        setInspectedBookStack([]);
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('popstate', handlePopState);
+    }
 
     const handlePwaUpdate = () => {
       setPwaStatus(pwaManager.getStatus());
@@ -259,6 +309,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubClientConfig();
       unsubRouter();
       unsubPwa();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('popstate', handlePopState);
+      }
     };
   }, []);
 
@@ -324,8 +377,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void store.recordBookOpen(inspectedBookId);
   }, [isReady, inspectedBookId]);
 
-  const navigate = useCallback((route: RouteId, query?: Record<string, string>) => {
-    router.navigate(route, query);
+  const closeInspectedBook = useCallback(() => {
+    const pushedCount = pushedBookHistoryCountRef.current;
+    inspectedBookStackRef.current = [];
+    pushedBookHistoryCountRef.current = 0;
+    setInspectedBookStack([]);
+    if (pushedCount > 0 && typeof window !== 'undefined' && window.history?.go) {
+      suppressPopCountRef.current += 1;
+      window.history.go(-pushedCount);
+    }
+  }, []);
+
+  const setInspectedBookId = useCallback(
+    (id: string | null) => {
+      if (!id) {
+        closeInspectedBook();
+        return;
+      }
+      const prev = inspectedBookStackRef.current;
+      if (prev[prev.length - 1] === id) return;
+      const next = [...prev, id];
+      inspectedBookStackRef.current = next;
+      setInspectedBookStack(next);
+      if (typeof window !== 'undefined' && window.history?.pushState) {
+        pushedBookHistoryCountRef.current += 1;
+        window.history.pushState(
+          { ...(window.history.state || {}), __bunkoBookStack: next },
+          '',
+          window.location.href
+        );
+      }
+    },
+    [closeInspectedBook]
+  );
+
+  const replaceInspectedBookId = useCallback((id: string) => {
+    if (!id) return;
+    const prev = inspectedBookStackRef.current;
+    const next = prev.length > 0 ? [...prev.slice(0, -1), id] : [id];
+    inspectedBookStackRef.current = next;
+    setInspectedBookStack(next);
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState(
+        { ...(window.history.state || {}), __bunkoBookStack: next },
+        '',
+        window.location.href
+      );
+    }
+  }, []);
+
+  const popInspectedBook = useCallback(() => {
+    const prev = inspectedBookStackRef.current;
+    if (prev.length === 0) return;
+    if (pushedBookHistoryCountRef.current > 0 && typeof window !== 'undefined' && window.history?.back) {
+      window.history.back();
+      return;
+    }
+    const next = prev.slice(0, -1);
+    inspectedBookStackRef.current = next;
+    setInspectedBookStack(next);
+  }, []);
+
+  const navigate = useCallback(
+    (
+      route: RouteId,
+      query?: Record<string, string>,
+      options?: { replace?: boolean; preserveScroll?: boolean }
+    ) => {
+      router.navigate(route, query, options);
+    },
+    []
+  );
+
+  const goBackOrNavigate = useCallback(
+    (fallbackRoute: RouteId = 'home', fallbackQuery?: Record<string, string>) => {
+      router.goBackOrNavigate(fallbackRoute, fallbackQuery);
+    },
+    []
+  );
+
+  const getSavedRouteScroll = useCallback((route: RouteId) => {
+    return router.getSavedScroll(route);
   }, []);
 
   const submitGlobalSearch = useCallback((rawQuery: string) => {
@@ -386,7 +518,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     store,
     currentRoute: routeInfo.route,
     routeParams: routeInfo.params,
+    routeNavigationType: routeInfo.navigationType,
     navigate,
+    goBackOrNavigate,
+    getSavedRouteScroll,
+    homeVisibleShelfCountRef,
     toast,
     pwaStatus,
     scanner,
@@ -400,8 +536,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     globalSearchQuery,
     setGlobalSearchQuery,
     submitGlobalSearch,
+    inspectedBookStack,
     inspectedBookId,
+    previousInspectedBookId,
     setInspectedBookId,
+    replaceInspectedBookId,
+    popInspectedBook,
+    closeInspectedBook,
     isProfileSwitcherOpen,
     setIsProfileSwitcherOpen,
     isProfileFormOpen,

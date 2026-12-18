@@ -137,6 +137,12 @@ export const BottomNav: React.FC = () => {
             <a
               key={item.id}
               href={`#/${item.id}`}
+              onClick={(e) => {
+                if (item.id === 'home' && currentRoute === 'home' && typeof window !== 'undefined') {
+                  e.preventDefault();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }}
               data-nav-scan={item.emphasize ? 'true' : undefined}
               aria-label={item.emphasize ? 'Scan or add books' : undefined}
               aria-current={isActive ? 'page' : undefined}

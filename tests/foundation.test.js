@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { normalizeIsbn, escapeHtml } from '../src/types/models.js';
-import { parseHashRoute } from '../src/core/router.js';
+import { createRouter, parseHashRoute } from '../src/core/router.js';
 import {
   createStorageAdapter,
   deleteBookAudioBlob,
@@ -75,6 +75,103 @@ describe('Core Foundation & Storage Suite', () => {
 
     const emptyRoute = parseHashRoute('');
     assert.equal(emptyRoute.route, 'home');
+  });
+
+  it('createRouter tracks scroll memory, supports replace transitions, and restores fallback scroll', () => {
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    /** @type {Array<() => void>} */
+    const hashListeners = [];
+    /** @type {Array<() => void>} */
+    const scrollListeners = [];
+    let currentHash = '#/home';
+    let currentScrollY = 640;
+    let replaceStateCalls = 0;
+    let backCalls = 0;
+    /** @type {number | null} */
+    let lastScrollToY = null;
+
+    globalThis.document = /** @type {any} */ ({ title: '' });
+    globalThis.window = /** @type {any} */ ({
+      location: {
+        get hash() {
+          return currentHash;
+        },
+        set hash(next) {
+          currentHash = next;
+          for (const fn of hashListeners) fn();
+        },
+      },
+      get scrollY() {
+        return currentScrollY;
+      },
+      /** @param {{ top?: number }} opts */
+      scrollTo(opts) {
+        if (opts && typeof opts.top === 'number') {
+          currentScrollY = opts.top;
+          lastScrollToY = opts.top;
+        }
+      },
+      history: {
+        state: null,
+        /** @param {any} _s @param {string} _t @param {string} url */
+        replaceState(_s, _t, url) {
+          replaceStateCalls += 1;
+          currentHash = url;
+        },
+        back() {
+          backCalls += 1;
+          currentHash = '#/home';
+          for (const fn of hashListeners) fn();
+        },
+      },
+      /** @param {string} type @param {() => void} fn */
+      addEventListener(type, fn) {
+        if (type === 'hashchange') hashListeners.push(fn);
+        if (type === 'scroll') scrollListeners.push(fn);
+      },
+    });
+
+    try {
+      const r = createRouter();
+      /** @type {Array<{ route: string, params: URLSearchParams, navigationType: string }>} */
+      const events = [];
+      r.subscribe((ev) => events.push(ev));
+      r.start();
+
+      // Forward navigate from home -> library saves home scroll (640) and scrolls library top to 0
+      r.navigate('library', { hubKind: 'character', hubId: 'bluey', hubName: 'Bluey' });
+      assert.equal(r.getSavedScroll('home'), 640);
+      assert.equal(lastScrollToY, 0);
+      assert.equal(events.at(-1)?.navigationType, 'forward');
+
+      // Switching sibling character uses replaceState without wiping home scroll
+      r.navigate(
+        'library',
+        { hubKind: 'character', hubId: 'peppa', hubName: 'Peppa Pig' },
+        { replace: true }
+      );
+      assert.equal(replaceStateCalls, 1);
+      assert.equal(r.getSavedScroll('home'), 640);
+      assert.equal(events.at(-1)?.navigationType, 'replace');
+      assert.equal(events.at(-1)?.params.get('hubId'), 'peppa');
+
+      // goBackOrNavigate('home') steps back via history.back() when session came from Home
+      r.goBackOrNavigate('home');
+      assert.equal(backCalls, 1);
+      assert.equal(r.getCurrent().route, 'home');
+      assert.equal(r.getSavedScroll('home'), 640);
+
+      // Direct forward navigation into home with preserveScroll: true keeps saved scroll
+      currentScrollY = 920;
+      r.navigate('library');
+      assert.equal(r.getSavedScroll('home'), 920);
+      r.navigate('home', undefined, { preserveScroll: true });
+      assert.equal(r.getSavedScroll('home'), 920);
+    } finally {
+      globalThis.window = prevWindow;
+      globalThis.document = prevDocument;
+    }
   });
 
   it('storage adapter initializes empty on clean boot and persists fixture updates in memory fallback', async () => {
