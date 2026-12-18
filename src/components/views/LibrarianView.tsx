@@ -414,6 +414,57 @@ const LIBRARIAN_GEMINI_MODELS = [
   { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
 ] as const;
 
+const LANDING_ACTION_CARDS: Array<{
+  section: PrimarySectionKey;
+  title: string;
+  subtitle: string;
+  icon: string;
+  iconClass: string;
+}> = [
+  {
+    section: 'find',
+    title: 'Find a book',
+    subtitle: 'Search by title, mood or author',
+    icon: 'search',
+    iconClass: 'text-ink-secondary',
+  },
+  {
+    section: 'discover',
+    title: 'Discover something',
+    subtitle: 'Surprises, gems & similar reads',
+    icon: 'sparkles',
+    iconClass: 'text-primary',
+  },
+  {
+    section: 'explore',
+    title: 'Explore my library',
+    subtitle: 'Unread, forgotten & patterns',
+    icon: 'library',
+    iconClass: 'text-ink-secondary',
+  },
+  {
+    section: 'rotation',
+    title: 'Create a rotation',
+    subtitle: 'Balanced or seasonal shelves',
+    icon: 'rotations',
+    iconClass: 'text-ink-secondary',
+  },
+  {
+    section: 'taste',
+    title: 'Reading taste',
+    subtitle: 'Patterns, paths & pairings',
+    icon: 'heart',
+    iconClass: 'text-primary',
+  },
+  {
+    section: 'wishlist',
+    title: 'Wishlist & series',
+    subtitle: 'Missing volumes & collection gaps',
+    icon: 'wishlist',
+    iconClass: 'text-accent',
+  },
+];
+
 export const LibrarianView: React.FC = () => {
   const {
     state,
@@ -463,6 +514,7 @@ export const LibrarianView: React.FC = () => {
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
   const [showSuggestionsBar, setShowSuggestionsBar] = useState(false);
   const [isMultilineComposer, setIsMultilineComposer] = useState(false);
+  const [isInsightsOpen, setIsInsightsOpen] = useState(false);
 
   // Inline pickers inside submenu
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
@@ -1064,6 +1116,229 @@ export const LibrarianView: React.FC = () => {
   const translucentTopBar =
     state.settings?.translucentTopBar ?? (state.settings?.nativeAppStyle !== false);
 
+  const composerNode = (
+    <div className="space-y-2">
+      {/* Focused Book Q&A Context Pill Bar */}
+      {focusedBook && (
+        <div
+          data-librarian-focused-book={focusedBook.title}
+          className="flex items-center justify-between gap-2 rounded-xl bg-primary/8 border border-primary/25 px-3 py-1.5"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Icon name="messageCircle" className="w-3.5 h-3.5 text-primary shrink-0" />
+            <p className="text-xs text-ink truncate">
+              Asking about <span className="font-semibold">{focusedBook.title}</span>
+              {focusedBook.authors?.[0] ? (
+                <span className="text-ink-secondary"> · {focusedBook.authors[0]}</span>
+              ) : null}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFocusedBook(null)}
+            aria-label="Clear focused book"
+            title="Return to general library chat"
+            className="min-h-[26px] min-w-[26px] rounded-lg text-ink-muted hover:text-ink hover:bg-surface/60 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <Icon name="close" className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Adaptive Composer: Inline between + and Send while 1 line, expanding above to full width when multi-line */}
+      <div
+        ref={attachmentMenuContainerRef}
+        className={`relative ${!inputText && focusedBook ? 'mt-8' : ''}`}
+      >
+        {/* Subtle floating Lamp + AI silhouette on top-left of empty composer; opens pills to the right on hover */}
+        {!inputText && (
+          <div className="absolute bottom-full left-0 right-0 pb-1.5 z-20 flex items-center pointer-events-none">
+            <button
+              type="button"
+              onMouseEnter={openSuggestions}
+              onMouseLeave={scheduleCloseSuggestions}
+              onClick={() => {
+                setIsAttachmentMenuOpen(false);
+                setShowSuggestionsBar((prev) => !prev);
+              }}
+              aria-expanded={showSuggestionsBar}
+              aria-label={showSuggestionsBar ? 'Hide quick ideas' : 'Show quick ideas'}
+              title="Quick ideas"
+              className={`pointer-events-auto relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-opacity duration-150 cursor-pointer ${
+                showSuggestionsBar
+                  ? 'text-primary/90 opacity-100'
+                  : 'text-ink-muted/65 opacity-75 hover:opacity-100 hover:text-ink-secondary'
+              }`}
+            >
+              <Icon name="lightbulb" className="w-4 h-4 shrink-0" strokeWidth={1.65} />
+              <Icon
+                name="sparkles"
+                className="w-2.5 h-2.5 text-primary/75 absolute top-0.5 right-0.5 pointer-events-none"
+                strokeWidth={1.8}
+              />
+            </button>
+
+            <div
+              onMouseEnter={openSuggestions}
+              onMouseLeave={scheduleCloseSuggestions}
+              aria-hidden={!showSuggestionsBar}
+              className={`flex-1 min-w-0 pl-1.5 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] transition-all duration-200 origin-left ${
+                showSuggestionsBar
+                  ? 'opacity-100 translate-x-0 pointer-events-auto'
+                  : 'opacity-0 -translate-x-2 pointer-events-none'
+              }`}
+            >
+              <div className="flex items-center justify-start gap-1.5 py-0.5 pr-6 w-max">
+                {contextualSuggestions.map((label) => (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={isThinking}
+                    tabIndex={showSuggestionsBar ? 0 : -1}
+                    onClick={() => {
+                      setShowSuggestionsBar(false);
+                      void executeTurn({ userText: label });
+                    }}
+                    className="min-h-[32px] px-3 py-1 rounded-full bg-surface/95 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-sm"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isAttachmentMenuOpen && (
+          <div
+            role="menu"
+            aria-label="Ask Bunko quick topics"
+            className="absolute bottom-full mb-2 left-0 w-max min-w-[290px] sm:min-w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface border border-edge p-2 shadow-xl z-20 space-y-1"
+          >
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-secondary px-2 py-1">
+              Ask about...
+            </p>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsAttachmentMenuOpen(false);
+                setActiveSubmenu('discover');
+                setMode('submenu');
+                setPickerMode('seed-similar');
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Icon name="book" className="w-4 h-4 text-primary shrink-0" />
+              <span>A specific book from my library</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsAttachmentMenuOpen(false);
+                void executeTurn({ userText: 'Show unread books in my library', intentOverride: 'explore-unread' });
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Icon name="clock" className="w-4 h-4 text-ink-secondary shrink-0" />
+              <span>Unread books &amp; neglected shelves</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsAttachmentMenuOpen(false);
+                void executeTurn({ userText: 'Suggest a seasonal book rotation', intentOverride: 'rotation-seasonal' });
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Icon name="rotations" className="w-4 h-4 text-accent shrink-0" />
+              <span>Create or refresh a book rotation</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsAttachmentMenuOpen(false);
+                void executeTurn({ userText: 'Find books to add to my wishlist', intentOverride: 'wishlist-ideas' });
+              }}
+              className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Icon name="wishlist" className="w-4 h-4 text-primary shrink-0" />
+              <span>Wishlist &amp; missing series books</span>
+            </button>
+          </div>
+        )}
+
+        <form
+          onSubmit={handleComposerSubmit}
+          className={`rounded-2xl bg-surface border border-edge shadow-sm focus-within:border-primary/70 focus-within:shadow-md transition-all grid grid-cols-[auto_1fr_auto] items-end ${
+            isMultilineComposer
+              ? 'gap-x-2 px-2 pb-2 pt-1'
+              : mode === 'landing'
+                ? 'gap-x-1.5 px-2.5 py-2 md:py-2.5'
+                : 'gap-x-1.5 px-2 py-1.5'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setShowSuggestionsBar(false);
+              setIsAttachmentMenuOpen((prev) => !prev);
+            }}
+            aria-label="Add book or topic"
+            aria-expanded={isAttachmentMenuOpen}
+            aria-haspopup="menu"
+            title="Add book or topic"
+            className={`min-h-[40px] min-w-[40px] rounded-xl text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              isMultilineComposer ? 'row-start-2 col-start-1' : 'row-start-1 col-start-1'
+            }`}
+          >
+            <Icon name="plus" className="w-4 h-4" />
+          </button>
+
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={handleComposerKeyDown}
+            onFocus={() => setIsAttachmentMenuOpen(false)}
+            placeholder={
+              focusedBook
+                ? `Ask about "${focusedBook.title}"…`
+                : mode === 'chat'
+                  ? 'Ask another question...'
+                  : 'Ask Bunko anything...'
+            }
+            aria-label="Ask Bunko anything"
+            className={`min-w-0 w-full bg-transparent text-sm leading-5 text-ink placeholder:text-ink-muted resize-none overflow-x-hidden break-words focus:outline-none block ${
+              isMultilineComposer
+                ? 'row-start-1 col-start-1 col-span-3 min-h-[42px] max-h-[148px] px-2 pt-2 pb-1.5'
+                : 'row-start-1 col-start-2 min-h-[40px] max-h-[148px] py-2.5 px-1'
+            }`}
+          />
+
+          <div
+            className={`flex items-center gap-1 shrink-0 ${
+              isMultilineComposer ? 'row-start-2 col-start-3 justify-self-end' : 'row-start-1 col-start-3'
+            }`}
+          >
+            <button
+              type="submit"
+              disabled={!inputText.trim() || isThinking}
+              aria-label="Send message to Bunko"
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-40 text-primary-fg flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <Icon name="send" className="w-4 h-4" />
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex-1 min-h-0 flex flex-col w-full pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-2">
       {/* Minimal Top Bar */}
@@ -1207,19 +1482,45 @@ export const LibrarianView: React.FC = () => {
           >
             <Icon name="settings" className="w-5 h-5" />
           </button>
+          <button
+            type="button"
+            onClick={() => setIsInsightsOpen((prev) => !prev)}
+            aria-expanded={isInsightsOpen}
+            aria-label={isInsightsOpen ? 'Hide shelf insights' : 'Show shelf insights'}
+            title={isInsightsOpen ? 'Hide shelf insights' : 'Shelf insights & discoveries'}
+            className={`hidden lg:flex min-h-[44px] min-w-[44px] rounded-full items-center justify-center transition-colors cursor-pointer ${
+              isInsightsOpen
+                ? 'bg-primary/12 text-primary'
+                : 'text-ink-secondary hover:text-ink hover:bg-surface-elevated'
+            }`}
+          >
+            <Icon name="panelRight" className="w-5 h-5" />
+          </button>
         </div>
         </div>
       </div>
 
-      {/* Main Responsive 2-Column Body (Full Width on Desktop lg+) */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3 sm:pt-5">
-        {/* Primary Canvas (Landing / Submenu / Chat + Bottom Composer) */}
-        <div className="lg:col-span-8 min-h-0 flex flex-col">
-          {/* Honest AI Agent / Local-Only Status Strip */}
-          {(!pwaStatus.isOnline || !llmAgentStatus.connected) ? (
+      {/* Main Responsive Workspace (Centered single-column by default; optional right companion rail via top-bar toggle) */}
+      <div
+        className={`flex-1 min-h-0 pt-3 sm:pt-5 ${
+          isInsightsOpen
+            ? 'grid grid-cols-1 lg:grid-cols-12 gap-6'
+            : 'flex flex-col'
+        }`}
+      >
+        {/* Primary Canvas */}
+        <div
+          className={`min-h-0 flex flex-col flex-1 ${
+            isInsightsOpen ? 'lg:col-span-8' : 'w-full'
+          }`}
+        >
+          {/* Honest Local-Only / Offline Strip (only shown when offline or no AI agent connected) */}
+          {(!pwaStatus.isOnline || !llmAgentStatus.connected) && (
             <div
               data-librarian-agent-status="local-only"
-              className="mb-2.5 rounded-xl bg-surface-subtle border border-edge px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+              className={`mb-2.5 rounded-xl bg-surface-subtle/80 border border-edge-subtle px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                isInsightsOpen ? '' : 'max-w-3xl mx-auto w-full'
+              }`}
             >
               <div className="flex items-center gap-2 min-w-0 text-ink-secondary">
                 <Icon name="info" className="w-3.5 h-3.5 text-accent shrink-0" />
@@ -1239,150 +1540,96 @@ export const LibrarianView: React.FC = () => {
                 </button>
               )}
             </div>
-          ) : (
-            <div
-              data-librarian-agent-status="connected"
-              className="mb-2 flex items-center justify-between gap-2 px-1 text-[11px] text-ink-secondary"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" aria-hidden="true" />
-                <span>{llmAgentStatus.providerLabel} connected for open questions</span>
-              </span>
-            </div>
           )}
 
-          {/* Scrollable Content Region */}
-          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-5 pb-3">
-            {mode === 'landing' && (
-              <div className="space-y-6 max-w-2xl mx-auto lg:mx-0 lg:max-w-none pt-1">
-                {/* Screen 2 Peeking Hero */}
-                <section className="rounded-3xl bg-surface border border-edge overflow-hidden shadow-2xs">
-                  <div className="pt-3 px-4 flex justify-center bg-surface-subtle/40">
-                    <BunkoIllustration
-                      variant="peeking"
-                      className="w-64 sm:w-72 h-auto -mb-2"
-                    />
-                  </div>
-                  <div className="px-5 pt-4 pb-6 text-center space-y-1.5">
-                    <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink tracking-tight">
+          {mode === 'landing' ? (
+            <div className="flex-1 min-h-0 flex flex-col md:overflow-y-auto">
+              <div className="flex-1 min-h-0 flex flex-col md:flex-none md:my-auto w-full max-w-2xl mx-auto py-2 md:py-8">
+                {/* 1. Calm Greeting (Top on mobile, centered above composer on desktop) */}
+                <section className="order-1 shrink-0 text-center space-y-2.5 pt-3 pb-4 md:pt-0 md:pb-5">
+                  <button
+                    type="button"
+                    onClick={() => setIsMeetBunkoOpen(true)}
+                    aria-label="Meet Bunko"
+                    title="Meet Bunko"
+                    className="mx-auto block rounded-full transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                  >
+                    <BunkoIllustration variant="avatar" className="w-12 h-12 sm:w-14 sm:h-14" />
+                  </button>
+                  <div className="space-y-1">
+                    <h1 className="font-display text-2xl sm:text-[34px] font-semibold text-ink tracking-tight leading-tight text-balance">
                       Hello, I’m Bunko.
                     </h1>
-                    <p className="text-sm text-ink-secondary">
-                      What would you like to explore{activeProfile ? ` for ${activeProfile.name}` : ''}?
+                    <p className="text-sm sm:text-base text-ink-secondary">
+                      How can I help you explore{activeProfile ? ` for ${activeProfile.name}` : ' your shelves'}?
                     </p>
                   </div>
                 </section>
 
-                {/* 2x2 Primary Entry Grid */}
-                <section aria-label="Librarian capabilities" className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSubmenu('find')}
-                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
-                  >
-                    <Icon name="search" className="w-5 h-5 text-ink" />
-                    <span className="text-sm font-medium text-ink">Find a book</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSubmenu('discover')}
-                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
-                  >
-                    <Icon name="sparkles" className="w-5 h-5 text-primary" />
-                    <span className="text-sm font-medium text-ink">Discover something</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSubmenu('explore')}
-                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
-                  >
-                    <Icon name="library" className="w-5 h-5 text-ink" />
-                    <span className="text-sm font-medium text-ink">Explore my library</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSubmenu('rotation')}
-                    className="min-h-[96px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge p-4 flex flex-col items-center justify-center gap-2 text-center shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
-                  >
-                    <Icon name="rotations" className="w-5 h-5 text-ink" />
-                    <span className="text-sm font-medium text-ink">Create a rotation</span>
-                  </button>
-                </section>
-
-                {/* Bunko's Corner — Reading Taste, Wishlist, & Specials */}
-                <section className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-                      Bunko’s Desk
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setIsMeetBunkoOpen(true)}
-                      className="text-xs font-medium text-primary hover:underline cursor-pointer"
-                    >
-                      Meet Bunko
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenSubmenu('taste')}
-                      className="min-h-[52px] rounded-xl bg-surface hover:bg-surface-elevated border border-edge px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Icon name="heart" className="w-4 h-4 text-primary shrink-0" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-ink">Reading taste</p>
-                          <p className="text-[11px] text-ink-secondary truncate">
-                            Patterns, reading paths &amp; pairings
-                          </p>
+                {/* 2. Compact Action Grid (Scrollable middle on mobile; neatly below centered composer on desktop) */}
+                <div className="order-2 flex-1 min-h-0 overflow-y-auto py-1 md:order-3 md:flex-none md:overflow-visible md:py-0 md:mt-5">
+                  <section aria-label="Librarian capabilities" className="grid grid-cols-2 gap-2">
+                    {LANDING_ACTION_CARDS.map((item) => (
+                      <button
+                        key={item.section}
+                        type="button"
+                        onClick={() => handleOpenSubmenu(item.section)}
+                        className="min-h-[48px] sm:min-h-[54px] rounded-xl bg-surface hover:bg-surface-elevated border border-edge/85 px-2.5 py-2.5 sm:px-3.5 flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.99] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                          <Icon name={item.icon} className={`w-4 h-4 ${item.iconClass} shrink-0`} />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-ink truncate">
+                              {item.title}
+                            </p>
+                            <p className="hidden sm:block text-[11px] text-ink-secondary truncate">
+                              {item.subtitle}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                      <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenSubmenu('wishlist')}
-                      className="min-h-[52px] rounded-xl bg-surface hover:bg-surface-elevated border border-edge px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Icon name="wishlist" className="w-4 h-4 text-accent shrink-0" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-ink">Wishlist &amp; series</p>
-                          <p className="text-[11px] text-ink-secondary truncate">
-                            Missing volumes &amp; collection gaps
-                          </p>
-                        </div>
-                      </div>
-                      <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                    </button>
-                  </div>
-                </section>
-              </div>
-            )}
-
-            {mode === 'submenu' && (
-              <div className="space-y-5 max-w-2xl mx-auto lg:mx-0 lg:max-w-none pt-1">
-                {/* Screen 4 Illustrated Header */}
-                <div className="flex items-center gap-4 px-1">
-                  <BunkoIllustration
-                    variant="curious-butterfly"
-                    className="w-28 sm:w-32 h-auto shrink-0"
-                  />
-                  <div className="space-y-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-                      {SUBMENU_CONFIG[activeSubmenu].categoryLabel}
-                    </p>
-                    <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight text-balance">
-                      {SUBMENU_CONFIG[activeSubmenu].headline}
-                    </h1>
-                  </div>
+                        <Icon
+                          name="chevronRight"
+                          className="hidden sm:block w-4 h-4 text-ink-muted shrink-0"
+                        />
+                      </button>
+                    ))}
+                  </section>
                 </div>
+
+                {/* 3. Chat Composer (Docked at bottom on mobile; centered right under greeting on desktop) */}
+                <div className="order-3 shrink-0 pt-2 md:order-2 md:pt-0 md:mt-5">
+                  {composerNode}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Scrollable Submenu / Chat Thread */}
+              <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 pb-3">
+                <div
+                  className={`space-y-5 pt-1 ${
+                    isInsightsOpen
+                      ? 'max-w-2xl mx-auto lg:mx-0 lg:max-w-none'
+                      : 'max-w-3xl mx-auto w-full'
+                  }`}
+                >
+                  {mode === 'submenu' && (
+                    <div className="space-y-5">
+                      {/* Screen 4 Illustrated Header */}
+                      <div className="flex items-center gap-4 px-1">
+                        <BunkoIllustration
+                          variant="curious-butterfly"
+                          className="w-20 sm:w-24 h-auto shrink-0"
+                        />
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                            {SUBMENU_CONFIG[activeSubmenu].categoryLabel}
+                          </p>
+                          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight text-balance">
+                            {SUBMENU_CONFIG[activeSubmenu].headline}
+                          </h1>
+                        </div>
+                      </div>
 
                 {/* Inline Pickers when user chose Similar to Favourite or Compare Two Books */}
                 {pickerMode === 'seed-similar' ? (
@@ -1497,18 +1744,16 @@ export const LibrarianView: React.FC = () => {
                   </section>
                 ) : (
                   /* Guided Progressive Disclosure Rows */
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     {SUBMENU_CONFIG[activeSubmenu].options.map((opt) => (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => handleSelectSubmenuOption(opt)}
-                        className="w-full min-h-[62px] rounded-2xl bg-surface hover:bg-surface-elevated border border-edge px-4 py-3 flex items-center justify-between gap-3 text-left shadow-2xs transition-all active:scale-[0.99] cursor-pointer"
+                        className="w-full min-h-[58px] rounded-xl bg-surface hover:bg-surface-elevated border border-edge/85 px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99] cursor-pointer"
                       >
                         <div className="flex items-center gap-3.5 min-w-0">
-                          <span className="w-9 h-9 rounded-xl bg-surface-subtle border border-edge-subtle text-primary flex items-center justify-center shrink-0">
-                            <Icon name={opt.icon} className="w-4 h-4" />
-                          </span>
+                          <Icon name={opt.icon} className="w-4 h-4 text-primary shrink-0" />
                           <div className="min-w-0">
                             <p className="text-sm font-semibold text-ink">{opt.title}</p>
                             <p className="text-xs text-ink-secondary truncate">{opt.subtitle}</p>
@@ -1523,7 +1768,7 @@ export const LibrarianView: React.FC = () => {
             )}
 
             {mode === 'chat' && (
-              <div className="space-y-5 pt-1">
+              <div className="space-y-5">
                 {messages.map((msg) => (
                   <LibrarianMessageCard
                     key={msg.id}
@@ -1610,235 +1855,30 @@ export const LibrarianView: React.FC = () => {
                   </div>
                 )}
 
-                <div ref={threadEndRef} />
+                  <div ref={threadEndRef} />
+                </div>
+              )}
+                </div>
               </div>
-            )}
-          </div>
 
-          {/* Sticky Bottom Composer */}
-          <div className="shrink-0 pt-2 bg-transparent space-y-2">
-            {/* Focused Book Q&A Context Pill Bar */}
-            {focusedBook && (
+              {/* Sticky Bottom Composer in Submenu / Chat */}
               <div
-                data-librarian-focused-book={focusedBook.title}
-                className="flex items-center justify-between gap-2 rounded-xl bg-primary/8 border border-primary/25 px-3 py-1.5"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Icon name="messageCircle" className="w-3.5 h-3.5 text-primary shrink-0" />
-                  <p className="text-xs text-ink truncate">
-                    Asking about <span className="font-semibold">{focusedBook.title}</span>
-                    {focusedBook.authors?.[0] ? (
-                      <span className="text-ink-secondary"> · {focusedBook.authors[0]}</span>
-                    ) : null}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFocusedBook(null)}
-                  aria-label="Clear focused book"
-                  title="Return to general library chat"
-                  className="min-h-[26px] min-w-[26px] rounded-lg text-ink-muted hover:text-ink hover:bg-surface/60 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <Icon name="close" className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Adaptive Composer: Inline between + and Send while 1 line, expanding above to full width when multi-line */}
-            <div
-              ref={attachmentMenuContainerRef}
-              className={`relative ${!inputText && focusedBook ? 'mt-8' : ''}`}
-            >
-              {/* Subtle floating Lamp + AI silhouette on top-left of empty composer; opens pills to the right on hover */}
-              {!inputText && (
-                <div className="absolute bottom-full left-0 right-0 pb-1.5 z-20 flex items-center pointer-events-none">
-                  <button
-                    type="button"
-                    onMouseEnter={openSuggestions}
-                    onMouseLeave={scheduleCloseSuggestions}
-                    onClick={() => {
-                      setIsAttachmentMenuOpen(false);
-                      setShowSuggestionsBar((prev) => !prev);
-                    }}
-                    aria-expanded={showSuggestionsBar}
-                    aria-label={showSuggestionsBar ? 'Hide quick ideas' : 'Show quick ideas'}
-                    title="Quick ideas"
-                    className={`pointer-events-auto relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-opacity duration-150 cursor-pointer ${
-                      showSuggestionsBar
-                        ? 'text-primary/90 opacity-100'
-                        : 'text-ink-muted/65 opacity-75 hover:opacity-100 hover:text-ink-secondary'
-                    }`}
-                  >
-                    <Icon name="lightbulb" className="w-4 h-4 shrink-0" strokeWidth={1.65} />
-                    <Icon
-                      name="sparkles"
-                      className="w-2.5 h-2.5 text-primary/75 absolute top-0.5 right-0.5 pointer-events-none"
-                      strokeWidth={1.8}
-                    />
-                  </button>
-
-                  <div
-                    onMouseEnter={openSuggestions}
-                    onMouseLeave={scheduleCloseSuggestions}
-                    aria-hidden={!showSuggestionsBar}
-                    className={`flex-1 min-w-0 pl-1.5 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] transition-all duration-200 origin-left ${
-                      showSuggestionsBar
-                        ? 'opacity-100 translate-x-0 pointer-events-auto'
-                        : 'opacity-0 -translate-x-2 pointer-events-none'
-                    }`}
-                  >
-                    <div className="flex items-center justify-start gap-1.5 py-0.5 pr-6 w-max">
-                      {contextualSuggestions.map((label) => (
-                        <button
-                          key={label}
-                          type="button"
-                          disabled={isThinking}
-                          tabIndex={showSuggestionsBar ? 0 : -1}
-                          onClick={() => {
-                            setShowSuggestionsBar(false);
-                            void executeTurn({ userText: label });
-                          }}
-                          className="min-h-[32px] px-3 py-1 rounded-full bg-surface/95 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-sm"
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {isAttachmentMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label="Ask Bunko quick topics"
-                  className="absolute bottom-full mb-2 left-0 w-max min-w-[290px] sm:min-w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface border border-edge p-2 shadow-xl z-20 space-y-1"
-                >
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-secondary px-2 py-1">
-                    Ask about...
-                  </p>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsAttachmentMenuOpen(false);
-                      setPickerMode('seed-similar');
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    <Icon name="book" className="w-4 h-4 text-primary shrink-0" />
-                    <span>A specific book from my library</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsAttachmentMenuOpen(false);
-                      void executeTurn({ userText: 'Show unread books in my library', intentOverride: 'explore-unread' });
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    <Icon name="clock" className="w-4 h-4 text-ink-secondary shrink-0" />
-                    <span>Unread books &amp; neglected shelves</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsAttachmentMenuOpen(false);
-                      void executeTurn({ userText: 'Suggest a seasonal book rotation', intentOverride: 'rotation-seasonal' });
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    <Icon name="rotations" className="w-4 h-4 text-accent shrink-0" />
-                    <span>Create or refresh a book rotation</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsAttachmentMenuOpen(false);
-                      void executeTurn({ userText: 'Find books to add to my wishlist', intentOverride: 'wishlist-ideas' });
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-ink hover:bg-surface-elevated flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    <Icon name="wishlist" className="w-4 h-4 text-primary shrink-0" />
-                    <span>Wishlist &amp; missing series books</span>
-                  </button>
-                </div>
-              )}
-
-              <form
-                onSubmit={handleComposerSubmit}
-                className={`rounded-2xl bg-surface border border-edge shadow-xs focus-within:border-primary transition-colors grid grid-cols-[auto_1fr_auto] items-end ${
-                  isMultilineComposer
-                    ? 'gap-x-2 px-2 pb-2 pt-1'
-                    : 'gap-x-1.5 px-2 py-1.5'
+                className={`shrink-0 pt-2 bg-transparent ${
+                  isInsightsOpen ? 'w-full' : 'max-w-3xl mx-auto w-full'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSuggestionsBar(false);
-                    setIsAttachmentMenuOpen((prev) => !prev);
-                  }}
-                  aria-label="Add book or topic"
-                  aria-expanded={isAttachmentMenuOpen}
-                  aria-haspopup="menu"
-                  title="Add book or topic"
-                  className={`min-h-[40px] min-w-[40px] rounded-xl text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                    isMultilineComposer ? 'row-start-2 col-start-1' : 'row-start-1 col-start-1'
-                  }`}
-                >
-                  <Icon name="plus" className="w-4 h-4" />
-                </button>
-
-                <textarea
-                  ref={inputRef}
-                  rows={1}
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  onKeyDown={handleComposerKeyDown}
-                  onFocus={() => setIsAttachmentMenuOpen(false)}
-                  placeholder={
-                    focusedBook
-                      ? `Ask about "${focusedBook.title}"…`
-                      : mode === 'chat'
-                        ? 'Ask another question...'
-                        : 'Ask Bunko anything...'
-                  }
-                  aria-label="Ask Bunko anything"
-                  className={`min-w-0 w-full bg-transparent text-sm leading-5 text-ink placeholder:text-ink-muted resize-none overflow-x-hidden break-words focus:outline-none block ${
-                    isMultilineComposer
-                      ? 'row-start-1 col-start-1 col-span-3 min-h-[42px] max-h-[148px] px-2 pt-2 pb-1.5'
-                      : 'row-start-1 col-start-2 min-h-[40px] max-h-[148px] py-2.5 px-1'
-                  }`}
-                />
-
-                <div
-                  className={`flex items-center gap-1 shrink-0 ${
-                    isMultilineComposer ? 'row-start-2 col-start-3 justify-self-end' : 'row-start-1 col-start-3'
-                  }`}
-                >
-                  <button
-                    type="submit"
-                    disabled={!inputText.trim() || isThinking}
-                    aria-label="Send message to Bunko"
-                    className="min-h-[40px] min-w-[40px] rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-40 text-primary-fg flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                  >
-                    <Icon name="send" className="w-4 h-4" />
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
+                {composerNode}
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Desktop Companion Rail (Wide Screen lg+ Utilization) */}
-        <aside
-          aria-label="Bunko companion insights"
-          className="hidden lg:flex lg:flex-col lg:col-span-4 min-h-0 overflow-y-auto space-y-4 pb-2"
-        >
+        {/* Desktop Companion Rail (Hidden by default; toggled via top-bar insights icon) */}
+        {isInsightsOpen && (
+          <aside
+            aria-label="Bunko companion insights"
+            className="hidden lg:flex lg:flex-col lg:col-span-4 min-h-0 overflow-y-auto space-y-4 pb-2"
+          >
           {/* Bunko's Discoveries */}
           <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
@@ -2001,6 +2041,7 @@ export const LibrarianView: React.FC = () => {
             </p>
           </section>
         </aside>
+        )}
       </div>
 
       {/* Drawers & Modals */}
