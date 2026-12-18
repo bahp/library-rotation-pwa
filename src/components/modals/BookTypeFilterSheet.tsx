@@ -64,9 +64,7 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
 
         <div className="flex items-center justify-between pb-3 border-b border-edge-subtle shrink-0">
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-lg bg-surface-elevated border border-edge text-primary flex items-center justify-center">
-              <Icon name="bookOpen" className="w-4 h-4" />
-            </span>
+            <Icon name="bookOpen" className="w-5 h-5 text-primary shrink-0" />
             <div>
               <h2
                 id="book-type-filter-sheet-title"
@@ -90,28 +88,25 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto py-2 space-y-3">
+        <div className="flex-1 overflow-y-auto py-3 space-y-5">
           <button
             type="button"
             data-action="select-all-book-types"
             aria-pressed={isAllSelected ? 'true' : 'false'}
             onClick={onSelectAll}
-            className={`min-h-[52px] w-full px-2.5 py-2.5 rounded-lg flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+            className={`min-h-[52px] w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
               isAllSelected
-                ? 'bg-primary/[0.06]'
+                ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                 : 'hover:bg-surface-subtle'
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span
-                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                  isAllSelected
-                    ? 'bg-primary text-primary-fg'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary'
+              <Icon
+                name="library"
+                className={`w-4 h-4 shrink-0 transition-colors ${
+                  isAllSelected ? 'text-primary' : 'text-ink-secondary'
                 }`}
-              >
-                <Icon name="library" className="w-4 h-4" />
-              </span>
+              />
               <div className="min-w-0">
                 <span className="block text-sm font-semibold text-ink">All Book Types</span>
                 <span className="block text-[11px] text-ink-muted">
@@ -124,11 +119,11 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
             )}
           </button>
 
-          <div className="pt-2 border-t border-edge-subtle">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted px-2.5 pb-1">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted px-3.5 pb-1.5">
               Binding
             </p>
-            <div className="divide-y divide-edge-subtle">
+            <div className="space-y-1">
               {BINDING_OPTIONS.map((opt) => {
                 const active = selectedFormats.includes(opt.id);
                 return (
@@ -139,22 +134,19 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
                     data-format={opt.id}
                     aria-pressed={active ? 'true' : 'false'}
                     onClick={() => onToggleFormat(opt.id)}
-                    className={`min-h-[48px] w-full px-2.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                    className={`min-h-[48px] w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                       active
-                        ? 'bg-primary/[0.06]'
+                        ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                         : 'hover:bg-surface-subtle'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                          active
-                            ? 'bg-primary text-primary-fg'
-                            : 'bg-surface-subtle border border-edge text-ink-secondary'
+                      <Icon
+                        name={opt.icon}
+                        className={`w-4 h-4 shrink-0 transition-colors ${
+                          active ? 'text-primary' : 'text-ink-secondary'
                         }`}
-                      >
-                        <Icon name={opt.icon} className="w-4 h-4" />
-                      </span>
+                      />
                       <div className="min-w-0">
                         <span className="block text-sm font-semibold text-ink">{opt.label}</span>
                         <span className="block text-[11px] text-ink-muted">{opt.desc}</span>
@@ -169,11 +161,11 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-edge-subtle">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted px-2.5 pb-1">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted px-3.5 pb-1.5">
               Interactive &amp; Sensory
             </p>
-            <div className="divide-y divide-edge-subtle">
+            <div className="space-y-1">
               {INTERACTIVE_BOOK_CATEGORIES.map((feat) => {
                 const active = selectedInteractive.includes(feat.id);
                 const iconName = INTERACTIVE_ICONS[feat.id] || 'sparkles';
@@ -185,22 +177,19 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
                     data-interactive={feat.id}
                     aria-pressed={active ? 'true' : 'false'}
                     onClick={() => onToggleInteractive(feat.id)}
-                    className={`min-h-[46px] w-full px-2.5 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                    className={`min-h-[44px] w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                       active
-                        ? 'bg-primary/[0.06]'
+                        ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                         : 'hover:bg-surface-subtle'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                          active
-                            ? 'bg-primary text-primary-fg'
-                            : 'bg-surface-subtle border border-edge text-primary/80'
+                      <Icon
+                        name={iconName}
+                        className={`w-4 h-4 shrink-0 transition-colors ${
+                          active ? 'text-primary' : 'text-ink-secondary'
                         }`}
-                      >
-                        <Icon name={iconName} className="w-4 h-4" />
-                      </span>
+                      />
                       <span
                         className={`text-sm truncate ${
                           active ? 'font-semibold text-ink' : 'font-medium text-ink'

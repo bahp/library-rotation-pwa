@@ -131,7 +131,7 @@ export const BookGiftSheet: React.FC<BookGiftSheetProps> = ({
             </p>
 
             {stores.length > 0 ? (
-              <div className="rounded-2xl bg-surface-subtle/85 border border-edge divide-y divide-edge-subtle overflow-hidden">
+              <div className="space-y-1">
                 {stores.map((storeOpt) => (
                   <a
                     key={storeOpt.id}
@@ -139,12 +139,13 @@ export const BookGiftSheet: React.FC<BookGiftSheetProps> = ({
                     target="_blank"
                     rel="noopener noreferrer"
                     data-gift-store-link={storeOpt.id}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-surface-elevated/60 transition-colors"
+                    className="w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-surface-subtle transition-colors"
                   >
                     <span className="flex items-center gap-3 min-w-0">
-                      <span className="w-9 h-9 rounded-xl bg-surface border border-edge/80 text-primary flex items-center justify-center shrink-0">
-                        <Icon name={storeOpt.icon || 'gift'} className="w-4 h-4" />
-                      </span>
+                      <Icon
+                        name={storeOpt.icon || 'gift'}
+                        className="w-4 h-4 text-primary shrink-0"
+                      />
                       <span className="min-w-0">
                         <span className="block text-sm font-semibold text-ink truncate">
                           {storeOpt.label}

@@ -52,9 +52,7 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
 
         <div className="flex items-center justify-between pb-3 border-b border-edge-subtle shrink-0">
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-lg bg-surface-elevated border border-edge text-primary flex items-center justify-center">
-              <Icon name="profiles" className="w-4 h-4" />
-            </span>
+            <Icon name="profiles" className="w-5 h-5 text-primary shrink-0" />
             <div>
               <h2
                 id="reader-filter-sheet-title"
@@ -78,28 +76,27 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto py-2">
+        <div className="flex-1 overflow-y-auto py-3 space-y-4">
           {/* All Readers Option */}
           <button
             type="button"
             data-action="select-all-readers"
             aria-pressed={isAllSelected ? 'true' : 'false'}
             onClick={onSelectAll}
-            className={`min-h-[52px] w-full px-2.5 py-2.5 rounded-lg flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+            className={`min-h-[52px] w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
               isAllSelected
-                ? 'bg-primary/[0.06] text-ink'
-                : 'hover:bg-surface-subtle'
+                ? 'bg-primary/[0.08] hover:bg-primary/[0.12] text-ink'
+                : 'hover:bg-surface-subtle text-ink'
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                  isAllSelected
-                    ? 'bg-primary text-primary-fg'
-                    : 'bg-surface-subtle border border-edge text-ink-secondary'
-                }`}
-              >
-                <Icon name="profiles" className="w-4 h-4" />
+              <span className="w-7 flex items-center justify-center shrink-0">
+                <Icon
+                  name="profiles"
+                  className={`w-4 h-4 transition-colors ${
+                    isAllSelected ? 'text-primary' : 'text-ink-secondary'
+                  }`}
+                />
               </span>
               <div className="min-w-0">
                 <span className="block text-sm font-semibold text-ink">All Readers</span>
@@ -114,7 +111,7 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
           </button>
 
           {/* Individual Readers & Shared (Multi-select) */}
-          <div className="mt-2 pt-2 border-t border-edge-subtle divide-y divide-edge-subtle">
+          <div className="space-y-1">
             {ownerChoices.map((choice) => {
               const active = effectiveOwners.some(
                 (o) => o.toLowerCase() === choice.key.toLowerCase()
@@ -130,22 +127,29 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
                   data-owner={choice.key}
                   aria-pressed={active ? 'true' : 'false'}
                   onClick={() => onToggleOwner(choice.key)}
-                  className={`min-h-[48px] w-full px-2.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                  className={`min-h-[48px] w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                     active
-                      ? 'bg-primary/[0.06]'
+                      ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                       : 'hover:bg-surface-subtle'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`w-8 h-8 rounded-full text-xs font-bold flex items-center justify-center shrink-0 shadow-2xs ${toneClass}`}
-                    >
-                      {isShared ? (
-                        <Icon name="profiles" className="w-4 h-4" />
-                      ) : (
-                        choice.initial
-                      )}
-                    </span>
+                    {isShared ? (
+                      <span className="w-7 flex items-center justify-center shrink-0">
+                        <Icon
+                          name="profiles"
+                          className={`w-4 h-4 transition-colors ${
+                            active ? 'text-primary' : 'text-ink-secondary'
+                          }`}
+                        />
+                      </span>
+                    ) : (
+                      <span
+                        className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 shadow-2xs ${toneClass}`}
+                      >
+                        {choice.initial}
+                      </span>
+                    )}
                     <span
                       className={`text-sm truncate ${
                         active ? 'font-semibold text-ink' : 'font-medium text-ink'

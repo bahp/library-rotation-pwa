@@ -606,7 +606,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                   </button>
                 )}
 
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-1 pt-1">
                   {filteredGenreRows.map((label) => {
                     const active = tagSlugs.includes(normalizeTagSlug(label));
                     return (
@@ -615,13 +615,13 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                         type="button"
                         onClick={() => toggleGenreTag(label)}
                         aria-pressed={active}
-                        className={`w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-left text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                           active
-                            ? 'bg-surface-elevated border-primary text-primary'
-                            : 'bg-surface-subtle/70 border-edge text-ink hover:border-primary/40'
+                            ? 'bg-primary/[0.08] hover:bg-primary/[0.12] text-primary font-semibold'
+                            : 'text-ink hover:bg-surface-subtle'
                         }`}
                       >
-                        <span className="inline-flex items-center gap-2.5 truncate">
+                        <span className="inline-flex items-center gap-3 truncate">
                           <Icon name="starFilled" className="w-3.5 h-3.5 text-accent shrink-0" />
                           <span className="truncate">{label}</span>
                         </span>
@@ -644,7 +644,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'format' && (
-              <div className="divide-y divide-edge-subtle">
+              <div className="space-y-1.5">
                 {FORMAT_OPTIONS.map((opt) => {
                   const active = book.format === opt.id;
                   return (
@@ -652,10 +652,19 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ format: opt.id })}
-                      className="w-full py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-surface-elevated/40 px-1 rounded-lg transition-colors"
+                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
+                          : 'hover:bg-surface-subtle'
+                      }`}
                     >
                       <span className="flex items-center gap-3 min-w-0">
-                        <Icon name={opt.icon} className="w-4 h-4 text-ink-secondary shrink-0" />
+                        <Icon
+                          name={opt.icon}
+                          className={`w-4 h-4 shrink-0 transition-colors ${
+                            active ? 'text-primary' : 'text-ink-secondary'
+                          }`}
+                        />
                         <span className="min-w-0">
                           <span className={`block font-display text-base ${active ? 'font-semibold text-primary' : 'text-ink'}`}>
                             {opt.label}
@@ -671,7 +680,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'readingStage' && (
-              <div className="divide-y divide-edge-subtle">
+              <div className="space-y-1.5">
                 {STAGE_OPTIONS.map((opt) => {
                   const active = book.readingStage === opt.id;
                   return (
@@ -679,7 +688,11 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ readingStage: opt.id })}
-                      className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-surface-elevated/40 px-1 rounded-lg transition-colors"
+                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
+                          : 'hover:bg-surface-subtle'
+                      }`}
                     >
                       <span>
                         <span className={`block font-display text-base ${active ? 'font-semibold text-primary' : 'text-ink'}`}>
@@ -695,7 +708,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'collectionStatus' && (
-              <div className="divide-y divide-edge-subtle">
+              <div className="space-y-1.5">
                 {COLLECTION_STATUS_OPTIONS.map((opt) => {
                   const active = normalizeCollectionStatus(book.collectionStatus) === opt.id;
                   return (
@@ -703,10 +716,19 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ collectionStatus: opt.id })}
-                      className="w-full py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-surface-elevated/40 px-1 rounded-lg transition-colors"
+                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
+                          : 'hover:bg-surface-subtle'
+                      }`}
                     >
                       <span className="flex items-center gap-3 min-w-0">
-                        <Icon name={opt.icon} className="w-4 h-4 text-ink-secondary shrink-0" />
+                        <Icon
+                          name={opt.icon}
+                          className={`w-4 h-4 shrink-0 transition-colors ${
+                            active ? 'text-primary' : 'text-ink-secondary'
+                          }`}
+                        />
                         <span className="min-w-0">
                           <span className={`block font-display text-base ${active ? 'font-semibold text-primary' : 'text-ink'}`}>
                             {opt.label}
@@ -722,7 +744,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'condition' && (
-              <div className="divide-y divide-edge-subtle">
+              <div className="space-y-1.5">
                 {CONDITION_OPTIONS.map((opt) => {
                   const active = (book.condition || 'good') === opt.id;
                   return (
@@ -730,7 +752,11 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ condition: opt.id })}
-                      className="w-full py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-surface-elevated/40 px-1 rounded-lg transition-colors"
+                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
+                          : 'hover:bg-surface-subtle'
+                      }`}
                     >
                       <span>
                         <span className={`block font-display text-base ${active ? 'font-semibold text-primary' : 'text-ink'}`}>
@@ -755,7 +781,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
 
             {field === 'isbn' && (
               <div className="py-4 space-y-3 text-center">
-                <div className="border-b-2 border-primary/80 pb-2 flex justify-center">
+                <div className="max-w-[260px] mx-auto border-b-2 border-primary/80 pb-2 flex justify-center">
                   <input
                     ref={inputRef}
                     type="text"
@@ -763,7 +789,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                     value={textValue}
                     onChange={(e) => setTextValue(e.target.value)}
                     placeholder="e.g. 9780064400558"
-                    className="w-full max-w-xs text-center font-mono-tabular text-lg font-semibold tracking-widest bg-surface-subtle rounded-md px-3 py-1.5 text-ink placeholder:text-ink-muted placeholder:font-sans placeholder:italic placeholder:tracking-normal focus:outline-none"
+                    className="w-full text-center font-mono-tabular text-lg font-semibold tracking-widest bg-surface-subtle rounded-md px-3 py-1.5 text-ink placeholder:text-ink-muted placeholder:font-sans placeholder:italic placeholder:tracking-normal focus:outline-none"
                   />
                 </div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
@@ -774,7 +800,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
 
             {field === 'publishedYear' && (
               <div className="space-y-3 flex-1 min-h-0 flex flex-col">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center justify-center gap-2.5">
                   <span className="text-xs text-ink-secondary shrink-0">Type or pick:</span>
                   <input
                     type="number"
@@ -789,11 +815,11 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       }
                     }}
                     placeholder={`e.g. ${currentYear}`}
-                    className="w-28 h-9 px-2.5 rounded-lg bg-surface-subtle border border-edge text-sm font-mono-tabular text-ink focus:outline-none focus:border-primary"
+                    className="w-28 h-9 px-2.5 rounded-lg bg-surface-subtle border border-edge text-center text-sm font-mono-tabular text-ink focus:outline-none focus:border-primary"
                   />
                 </div>
 
-                <div className="flex-1 min-h-[180px] max-h-[240px] overflow-y-auto rounded-xl bg-surface-subtle/60 border border-edge divide-y divide-edge-subtle">
+                <div className="flex-1 min-h-[180px] max-h-[240px] overflow-y-auto rounded-xl bg-surface-subtle/60 border border-edge p-1.5 space-y-1">
                   {yearsList.map((yr) => {
                     const isSelected = selectedYear === yr && (!textValue || Number(textValue) === yr);
                     return (
@@ -805,10 +831,10 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                           setSelectedYear(yr);
                           setTextValue(String(yr));
                         }}
-                        className={`w-full py-2.5 text-center font-mono-tabular text-base transition-colors cursor-pointer ${
+                        className={`w-full py-2 rounded-lg text-center font-mono-tabular text-base transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-primary/15 font-bold text-primary'
-                            : 'text-ink-secondary hover:text-ink hover:bg-surface-elevated/40'
+                            : 'text-ink-secondary hover:text-ink hover:bg-surface-elevated/60'
                         }`}
                       >
                         {yr}
@@ -872,8 +898,8 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             })()}
 
             {field === 'estimatedValue' && (
-              <div className="space-y-4 py-2">
-                <div className="flex items-center gap-2">
+              <div className="space-y-4 py-4">
+                <div className="flex items-center justify-center gap-2">
                   {['USD', 'EUR', 'GBP'].map((code) => (
                     <button
                       key={code}
@@ -889,8 +915,8 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                     </button>
                   ))}
                 </div>
-                <div className="border-b-2 border-primary/80 pb-1.5 flex items-baseline gap-2">
-                  <span className="text-sm font-semibold text-ink-secondary font-mono-tabular">
+                <div className="max-w-[220px] mx-auto border-b-2 border-primary/80 pb-1.5 flex items-baseline justify-center gap-2">
+                  <span className="text-sm font-semibold text-ink-secondary font-mono-tabular shrink-0">
                     {currency}
                   </span>
                   <input
@@ -901,8 +927,8 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                     inputMode="decimal"
                     value={textValue}
                     onChange={(e) => setTextValue(e.target.value)}
-                    placeholder="e.g. 16.99"
-                    className="flex-1 bg-transparent text-xl font-mono-tabular text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:italic focus:outline-none"
+                    placeholder="16.99"
+                    className="w-28 bg-transparent text-center text-2xl font-mono-tabular font-semibold text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:text-base placeholder:font-normal placeholder:italic focus:outline-none"
                   />
                 </div>
               </div>
@@ -910,7 +936,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
 
             {field === 'ages' && (
               <div className="space-y-4 py-2">
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                   {[
                     [0, 2],
                     [2, 5],
@@ -943,15 +969,15 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => commitAndClose({ ageMin: null, ageMax: null })}
-                      className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-edge bg-surface text-danger hover:bg-danger/10 cursor-pointer ml-auto"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-edge bg-surface text-danger hover:bg-danger/10 cursor-pointer"
                     >
                       Clear
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="max-w-[260px] mx-auto grid grid-cols-2 gap-3 pt-1">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-ink-muted text-center mb-1">
                       Min Age
                     </label>
                     <input
@@ -962,21 +988,21 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       placeholder="e.g. 3"
                       value={textValue}
                       onChange={(e) => setTextValue(e.target.value)}
-                      className="w-full h-11 px-3 rounded-lg bg-surface-subtle border border-edge text-base font-mono-tabular text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
+                      className="w-full h-11 px-3 rounded-lg bg-surface-subtle border border-edge text-center text-base font-mono-tabular text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-ink-muted text-center mb-1">
                       Max Age (99 = +)
                     </label>
                     <input
                       type="number"
                       min={0}
                       max={120}
-                      placeholder="99 for open"
+                      placeholder="99"
                       value={secondaryText}
                       onChange={(e) => setSecondaryText(e.target.value)}
-                      className="w-full h-11 px-3 rounded-lg bg-surface-subtle border border-edge text-base font-mono-tabular text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
+                      className="w-full h-11 px-3 rounded-lg bg-surface-subtle border border-edge text-center text-base font-mono-tabular text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
                     />
                   </div>
                 </div>
@@ -1087,7 +1113,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                   )}
 
                 {filteredPublishers.length > 0 && (
-                  <div className="flex-1 min-h-0 max-h-[220px] overflow-y-auto rounded-xl bg-surface-subtle/60 border border-edge divide-y divide-edge-subtle">
+                  <div className="flex-1 min-h-0 max-h-[220px] overflow-y-auto rounded-xl bg-surface-subtle/60 border border-edge p-1.5 space-y-1">
                     {filteredPublishers.map((pub) => {
                       const active =
                         (book.publisher || '').trim().toLowerCase() === pub.name.toLowerCase();
@@ -1097,10 +1123,10 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                           type="button"
                           onClick={() => commitAndClose({ publisher: pub.name })}
                           aria-pressed={active}
-                          className={`w-full min-h-[44px] px-3.5 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          className={`w-full min-h-[42px] px-3 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             active
                               ? 'bg-primary/12 text-primary font-semibold'
-                              : 'text-ink hover:bg-surface-elevated/60'
+                              : 'text-ink hover:bg-surface-elevated/70'
                           }`}
                         >
                           <span className="text-sm truncate">{pub.name}</span>
@@ -1118,30 +1144,68 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
               </div>
             )}
 
-            {(field === 'authors' ||
-              field === 'edition' ||
-              field === 'pageCount' ||
-              field === 'dimensions' ||
-              field === 'series') && (
+            {field === 'pageCount' && (
+              <div className="py-5 space-y-2 text-center">
+                <div className="max-w-[180px] mx-auto border-b-2 border-primary/80 pb-1.5">
+                  <input
+                    ref={inputRef}
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={textValue}
+                    onChange={(e) => setTextValue(e.target.value)}
+                    placeholder="48"
+                    className="w-full bg-transparent text-center text-2xl font-mono-tabular font-semibold text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:text-base placeholder:font-normal placeholder:italic focus:outline-none"
+                  />
+                </div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-ink-muted">
+                  PAGES
+                </p>
+              </div>
+            )}
+
+            {field === 'dimensions' && (
+              <div className="py-5 text-center">
+                <div className="max-w-[240px] mx-auto border-b-2 border-primary/80 pb-1.5">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={textValue}
+                    onChange={(e) => setTextValue(e.target.value)}
+                    placeholder="e.g. 22 × 22 × 1 cm"
+                    className="w-full bg-transparent text-center text-xl font-mono-tabular text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:text-base placeholder:italic focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {field === 'edition' && (
+              <div className="py-5 text-center">
+                <div className="max-w-[260px] mx-auto border-b-2 border-primary/80 pb-1.5">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={textValue}
+                    onChange={(e) => setTextValue(e.target.value)}
+                    placeholder="e.g. First edition"
+                    className="w-full bg-transparent text-center text-xl font-display text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:text-base placeholder:italic focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {(field === 'authors' || field === 'series') && (
               <div className="py-4">
                 <div className="border-b-2 border-primary/80 pb-1.5">
                   <input
                     ref={inputRef}
-                    type={field === 'pageCount' ? 'number' : 'text'}
-                    min={field === 'pageCount' ? 1 : undefined}
-                    max={field === 'pageCount' ? 10000 : undefined}
+                    type="text"
                     value={textValue}
                     onChange={(e) => setTextValue(e.target.value)}
                     placeholder={
                       field === 'authors'
                         ? 'e.g. Margaret Wise Brown, Clement Hurd'
-                        : field === 'edition'
-                          ? 'e.g. First edition'
-                          : field === 'pageCount'
-                            ? 'e.g. 48'
-                            : field === 'series'
-                              ? 'e.g. Owl Diaries'
-                              : 'e.g. 22 × 22 × 1 cm'
+                        : 'e.g. Owl Diaries'
                     }
                     className="w-full bg-transparent text-xl font-display text-ink placeholder:text-ink-muted placeholder:font-serif-italic placeholder:italic focus:outline-none"
                   />

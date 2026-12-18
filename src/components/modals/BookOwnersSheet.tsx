@@ -96,7 +96,7 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
 
         {/* Selectable Owners List + Custom Owner Input */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          <div className="space-y-2">
+          <div className="space-y-1">
             {options.map((opt) => {
               const active = selectedOwners.some(
                 (o) => o.toLowerCase() === opt.key.toLowerCase()
@@ -109,31 +109,30 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
                   data-owner-option={opt.key}
                   aria-pressed={active}
                   onClick={() => onToggleOwner(opt.key)}
-                  className={`w-full min-h-[48px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                  className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                     active
-                      ? 'bg-primary/10 border-primary text-ink'
-                      : 'bg-surface-subtle/75 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
+                      ? 'bg-primary/[0.08] hover:bg-primary/[0.12] text-ink'
+                      : 'hover:bg-surface-subtle text-ink'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex items-center gap-3 min-w-0">
                     <span
                       className={`w-7 h-7 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${tone}`}
                     >
                       {opt.initial}
                     </span>
-                    <span className="text-sm font-semibold truncate">{opt.label}</span>
+                    <span
+                      className={`text-sm truncate ${
+                        active ? 'font-semibold text-ink' : 'font-medium text-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </span>
                   </span>
 
-                  <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                      active
-                        ? 'bg-primary text-primary-fg'
-                        : 'border border-edge bg-surface text-transparent'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    <Icon name="check" className="w-3.5 h-3.5" />
-                  </span>
+                  {active && (
+                    <Icon name="check" className="w-4 h-4 text-primary shrink-0" />
+                  )}
                 </button>
               );
             })}
