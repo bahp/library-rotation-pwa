@@ -1103,6 +1103,7 @@ export const HomeView: React.FC = () => {
         size={shelfCardConfig.size}
         customWidth={shelfCardConfig.customWidth}
         aspectRatio={shelfCardConfig.aspectRatio}
+        cornerStyle={shelfCardConfig.coverCorners}
         infoPlacement={shelfCardConfig.infoPlacement}
         cardFrame={shelfCardConfig.cardFrame}
         showCoverOverlays={shelfCardConfig.showCoverOverlays}
@@ -1175,6 +1176,7 @@ export const HomeView: React.FC = () => {
         layout="carousel"
         size={cardSize}
         aspectRatio={suggestedCardConfig.aspectRatio}
+        cornerStyle={suggestedCardConfig.coverCorners}
         infoPlacement={suggestedCardConfig.infoPlacement}
         cardFrame={suggestedCardConfig.cardFrame}
         showCoverOverlays={suggestedCardConfig.showCoverOverlays}
@@ -1238,6 +1240,7 @@ export const HomeView: React.FC = () => {
         layout="carousel"
         size={cardSize}
         aspectRatio={suggestedCardConfig.aspectRatio}
+        cornerStyle={suggestedCardConfig.coverCorners}
         infoPlacement={suggestedCardConfig.infoPlacement}
         cardFrame={suggestedCardConfig.cardFrame}
         showCoverOverlays={Boolean(matchedBook && matchedStatus !== 'interested')}

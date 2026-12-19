@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useState } from 'react';
 import { BOOK_SPINE_PALETTES_BY_KEY, COVER_CATALOG_BADGE_STYLES, COVER_ROTATION_ADORNO_STYLES, AVATAR_TONES } from '../../config/index.js';
 import { Icon } from './Icon.js';
-import type { Book, ChildProfile, CoverAspectRatio } from '../../types/models.js';
+import type { Book, ChildProfile, CoverAspectRatio, CoverCornerStyle } from '../../types/models.js';
 
 const EMPTY_PROFILES: ChildProfile[] = [];
 
@@ -9,6 +9,7 @@ interface BookCoverProps {
   book: Book;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'grid';
   aspectRatio?: CoverAspectRatio;
+  cornerStyle?: CoverCornerStyle;
   showBadges?: boolean;
   activeProfile?: ChildProfile | null;
   profiles?: ChildProfile[];
@@ -30,6 +31,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   book,
   size = 'md',
   aspectRatio = 'portrait',
+  cornerStyle,
   showBadges = false,
   activeProfile = null,
   profiles = EMPTY_PROFILES,
@@ -59,7 +61,17 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   const isGrid = size === 'grid';
   const isSquare = aspectRatio !== 'portrait';
   const gridShadow = noShadow || flush ? '' : ' shadow-xs';
-  const radiusClass = 'rounded-none';
+  const radiusClass = flush
+    ? 'rounded-none'
+    : cornerStyle === 'sharp'
+      ? 'rounded-none'
+      : cornerStyle === 'rounded'
+        ? size === 'lg' || size === 'xl'
+          ? 'rounded-xl'
+          : isGrid || size === 'md'
+            ? 'rounded-lg'
+            : 'rounded-md'
+        : 'rounded-[var(--radius-cover)]';
 
   const dims = isSquare
     ? isGrid

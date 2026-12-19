@@ -23,6 +23,7 @@ import type {
   BookCardSize,
   ChildProfile,
   CoverAspectRatio,
+  CoverCornerStyle,
 } from '../../types/models.js';
 
 export interface BookCardUsageMeta {
@@ -176,6 +177,7 @@ export interface BookCoverCardProps {
   size?: BookCardSize;
   customWidth?: number;
   aspectRatio?: CoverAspectRatio;
+  cornerStyle?: CoverCornerStyle;
   infoPlacement?: BookCardInfoPlacement;
   cardFrame?: BookCardFrame;
   showCoverOverlays?: boolean;
@@ -217,6 +219,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   size = 'compact',
   customWidth,
   aspectRatio = 'portrait',
+  cornerStyle = 'sharp',
   infoPlacement = 'below',
   cardFrame = 'borderless',
   showCoverOverlays = true,
@@ -240,6 +243,11 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   listTrailingAction,
   className = '',
 }) => {
+  const isRoundedCorners = cornerStyle === 'rounded';
+  const coverCornerClass = isRoundedCorners ? 'rounded-lg' : 'rounded-none';
+  const fullBleedCardCornerClass = isRoundedCorners ? 'rounded-[var(--radius-card)]' : 'rounded-none';
+  const overlayScrimCornerClass = isRoundedCorners ? 'rounded-b-lg' : 'rounded-b-none';
+
   const widthTokens = getBookCardWidthTokens(size, customWidth, infoPlacement);
   const sizeTier = widthTokens.effectiveTier;
   const primaryAuthor = (book.authors && book.authors[0]) || 'Unknown Author';
@@ -301,7 +309,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                   : 'border-edge-subtle hover:border-primary/45'
               } px-0.5 py-2 flex items-center justify-between gap-2.5 transition-colors ${className}`
             : isListFullBleed
-              ? `group isolate min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border ${
+              ? `group isolate min-w-0 ${fullBleedCardCornerClass} overflow-hidden bg-surface border ${
                   highlightState === 'read' || highlightState === 'picked'
                     ? 'border-primary/45'
                     : 'border-edge hover:border-primary/45'
@@ -325,13 +333,14 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         >
           <div
             className={`shrink-0 ${
-              isListFullBleed ? 'rounded-none' : 'rounded-[var(--radius-cover)]'
+              isListFullBleed ? 'rounded-none' : coverCornerClass
             } overflow-hidden bg-surface-subtle ${isListBorderless ? 'lr-cover-shadow' : ''}`}
           >
             <BookCover
               book={book}
               size={sizeTier === 'large' ? 'md' : sizeTier === 'regular' ? 'sm' : 'xs'}
               aspectRatio={aspectRatio}
+              cornerStyle={cornerStyle}
               showBadges={showCoverOverlays && !hideBookCoverInternalBadges}
               hideRotationAdorno={!showCoverOverlays || !showUsageAdorno}
               activeProfile={activeProfile}
@@ -461,14 +470,14 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
     ? `group isolate relative min-w-0 transition-transform ${carouselWidthClass}`
     : isOverlay
       ? isBorderless
-        ? `group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden lr-cover-shadow transition-shadow ${
+        ? `group isolate relative flex flex-col min-w-0 ${coverCornerClass} overflow-hidden lr-cover-shadow transition-shadow ${
             highlightState === 'picked'
               ? 'ring-2 ring-primary ring-offset-2 ring-offset-canvas'
               : highlightState === 'read' || highlightState === 'selected'
                 ? 'ring-[1.5px] ring-primary/70 ring-offset-2 ring-offset-canvas'
                 : ''
           } ${carouselWidthClass}`
-        : `group isolate relative flex flex-col min-w-0 rounded-[var(--radius-cover)] overflow-hidden bg-surface-subtle border ${
+        : `group isolate relative flex flex-col min-w-0 ${coverCornerClass} overflow-hidden bg-surface-subtle border ${
             highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
               ? 'border-primary/60 ring-2 ring-primary/25'
               : 'border-edge hover:border-secondary'
@@ -476,7 +485,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
       : isBorderless
         ? `group isolate flex flex-col justify-between min-w-0 transition-transform ${carouselWidthClass}`
         : isFullBleed
-          ? `group isolate flex flex-col justify-between min-w-0 rounded-[var(--radius-card)] overflow-hidden bg-surface border ${
+          ? `group isolate flex flex-col justify-between min-w-0 ${fullBleedCardCornerClass} overflow-hidden bg-surface border ${
               highlightState === 'picked' || highlightState === 'read' || highlightState === 'selected'
                 ? 'border-primary/50'
                 : 'border-edge hover:border-secondary'
@@ -589,8 +598,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
           data-book-id={book.id}
           onClick={() => onInspect(book)}
           aria-label={`Inspect ${book.title} by ${primaryAuthor}`}
-          className={`block w-full ${
-            isFullBleed ? 'rounded-none' : 'rounded-[var(--radius-cover)]'
+          className={`relative block w-full ${
+            isFullBleed ? 'rounded-none' : coverCornerClass
           } overflow-hidden bg-surface-subtle transition-transform active:scale-[0.98] cursor-pointer ${
             isBorderless && !isOverlay ? 'lr-cover-shadow' : ''
           } ${coverHighlightRing}`}
@@ -599,6 +608,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             book={book}
             size="grid"
             aspectRatio={aspectRatio}
+            cornerStyle={cornerStyle}
             showBadges={showCoverOverlays && !hideBookCoverInternalBadges}
             hideRotationAdorno={!showCoverOverlays || !showUsageAdorno || isOverlay}
             activeProfile={activeProfile}
@@ -609,42 +619,42 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             noShadow={isBorderless || isFullBleed}
             flush={isFullBleed}
           />
-        </button>
 
-        {/* Editorial Full-Corner Top Rank Triangle (e.g. 1, 2, 3...) */}
-        {typeof rankNumber === 'number' && rankNumber > 0 && (
-          <div
-            data-cover-rank={rankNumber}
-            aria-label={`Rank #${rankNumber}`}
-            className="pointer-events-none absolute top-0 left-0 z-30 w-11 h-11 drop-shadow-xs select-none"
-          >
-            <svg
-              viewBox="0 0 44 44"
-              aria-hidden="true"
-              className="absolute inset-0 w-full h-full block"
+          {/* Editorial Full-Corner Top Rank Triangle clipped cleanly inside cover corners */}
+          {typeof rankNumber === 'number' && rankNumber > 0 && (
+            <div
+              data-cover-rank={rankNumber}
+              aria-label={`Rank #${rankNumber}`}
+              className="pointer-events-none absolute top-0 left-0 z-30 w-11 h-11 drop-shadow-xs select-none"
             >
-              <polygon points="0,0 44,0 0,44" fill="var(--text-primary)" />
-              <line
-                x1="44"
-                y1="0"
-                x2="0"
-                y2="44"
-                stroke="var(--background)"
-                strokeOpacity="0.22"
-                strokeWidth="1"
-              />
-            </svg>
-            <span
-              className={`absolute font-display font-semibold font-mono-tabular leading-none text-canvas ${
-                rankNumber >= 10
-                  ? 'top-[4px] left-[4px] text-[11px] tracking-tight'
-                  : 'top-[4px] left-[6.5px] text-[14px]'
-              }`}
-            >
-              {rankNumber}
-            </span>
-          </div>
-        )}
+              <svg
+                viewBox="0 0 44 44"
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full block"
+              >
+                <polygon points="0,0 44,0 0,44" fill="var(--text-primary)" />
+                <line
+                  x1="44"
+                  y1="0"
+                  x2="0"
+                  y2="44"
+                  stroke="var(--background)"
+                  strokeOpacity="0.22"
+                  strokeWidth="1"
+                />
+              </svg>
+              <span
+                className={`absolute font-display font-semibold font-mono-tabular leading-none text-canvas ${
+                  rankNumber >= 10
+                    ? 'top-[4px] left-[4px] text-[11px] tracking-tight'
+                    : 'top-[4px] left-[6.5px] text-[14px]'
+                }`}
+              >
+                {rankNumber}
+              </span>
+            </div>
+          )}
+        </button>
 
         {/* Custom corner overlays when caller disables internal BookCover badges (Library style) */}
         {!(typeof rankNumber === 'number' && rankNumber > 0) && topLeftCatalogBadge}
@@ -706,7 +716,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
 
         {/* Bottom Overlay Scrim Info Mode */}
         {isOverlay && (hasOverlayText || bottomLeftCoverAction || bottomRightCoverAction) && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-8 pb-2 px-2 lr-cover-overlay-scrim flex items-end justify-between gap-1.5 rounded-b-[var(--radius-cover)]">
+          <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-8 pb-2 px-2 lr-cover-overlay-scrim flex items-end justify-between gap-1.5 ${overlayScrimCornerClass}`}>
             {bottomLeftCoverAction && (
               <div className="pointer-events-auto shrink-0 relative z-10">
                 {bottomLeftCoverAction}

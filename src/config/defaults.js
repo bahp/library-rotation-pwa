@@ -201,6 +201,7 @@ const VALID_BOOK_CARD_SIZES = new Set(['compact', 'regular', 'large', 'custom'])
 const VALID_BOOK_CARD_PLACEMENTS = new Set(['below', 'overlay', 'cover-only']);
 const VALID_BOOK_CARD_FRAMES = new Set(['framed', 'full-bleed', 'borderless']);
 const VALID_COVER_ASPECT_RATIOS = new Set(['square', 'portrait']);
+const VALID_COVER_CORNERS = new Set(['sharp', 'rounded']);
 /** @type {Set<string>} */
 const VALID_BOOK_CARD_FIELDS_SET = new Set(ALL_BOOK_CARD_FIELDS);
 /** @type {Set<string>} */
@@ -258,6 +259,18 @@ export function normalizeBookCardFrame(rawFrame) {
 }
 
 /**
+ * @param {unknown} rawCorners
+ * @returns {import('../types/models.js').CoverCornerStyle}
+ */
+export function normalizeCoverCorners(rawCorners) {
+  const val = String(rawCorners || '').trim().toLowerCase();
+  if (VALID_COVER_CORNERS.has(val)) {
+    return /** @type {import('../types/models.js').CoverCornerStyle} */ (val);
+  }
+  return 'sharp';
+}
+
+/**
  * @param {unknown} rawFields
  * @param {readonly import('../types/models.js').BookCardMetaField[]} [fallback]
  * @returns {import('../types/models.js').BookCardMetaField[]}
@@ -310,6 +323,11 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
         cfg.aspectRatio
       );
     }
+    if (typeof cfg.coverCorners === 'string' && VALID_COVER_CORNERS.has(cfg.coverCorners)) {
+      nextCfg.coverCorners = /** @type {import('../types/models.js').CoverCornerStyle} */ (
+        cfg.coverCorners
+      );
+    }
     if (typeof cfg.infoPlacement === 'string' && VALID_BOOK_CARD_PLACEMENTS.has(cfg.infoPlacement)) {
       nextCfg.infoPlacement = /** @type {import('../types/models.js').BookCardInfoPlacement} */ (
         cfg.infoPlacement
@@ -346,6 +364,7 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
  *   showCoverOverlays: boolean,
  *   fields: import('../types/models.js').BookCardMetaField[],
  *   aspectRatio: import('../types/models.js').CoverAspectRatio,
+ *   coverCorners: import('../types/models.js').CoverCornerStyle,
  *   hasCustomOverride: boolean,
  * }}
  */
@@ -359,6 +378,7 @@ export function resolveBookCardDisplayConfig(settings, section) {
     ? normalizeBookCardFields(settings.bookCardFields)
     : [...DEFAULT_BOOK_CARD_FIELDS];
   const globalAspectRatio = settings?.coverAspectRatio === 'square' ? 'square' : 'portrait';
+  const globalCoverCorners = normalizeCoverCorners(settings?.coverCorners);
 
   const sectionOverride =
     section && settings?.bookCardSectionOverrides?.[section]
@@ -381,6 +401,9 @@ export function resolveBookCardDisplayConfig(settings, section) {
       ? normalizeBookCardFields(sectionOverride.fields)
       : globalFields,
     aspectRatio: sectionOverride?.aspectRatio || globalAspectRatio,
+    coverCorners: sectionOverride?.coverCorners
+      ? normalizeCoverCorners(sectionOverride.coverCorners)
+      : globalCoverCorners,
     hasCustomOverride: Boolean(sectionOverride && Object.keys(sectionOverride).length > 0),
   };
 }
@@ -422,6 +445,7 @@ export function createDefaultAppSettings() {
     bookCardShadow: 'subtle',
     notificationsEnabled: false,
     coverAspectRatio: 'portrait',
+    coverCorners: 'sharp',
     dynamicCoverTint: true,
     dynamicCoverTintAccent: false,
     dynamicCoverTintStyle: 'circular',

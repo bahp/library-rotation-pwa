@@ -1980,6 +1980,7 @@ export const LibraryView: React.FC = () => {
                         size={libraryCardConfig.size}
                         customWidth={libraryCardConfig.customWidth}
                         aspectRatio={libraryCardConfig.aspectRatio}
+                        cornerStyle={libraryCardConfig.coverCorners}
                         infoPlacement={libraryCardConfig.infoPlacement}
                         cardFrame={libraryCardConfig.cardFrame}
                         showCoverOverlays={libraryCardConfig.showCoverOverlays}
@@ -2163,6 +2164,7 @@ export const LibraryView: React.FC = () => {
                         size={libraryCardConfig.size}
                         customWidth={libraryCardConfig.customWidth}
                         aspectRatio={libraryCardConfig.aspectRatio}
+                        cornerStyle={libraryCardConfig.coverCorners}
                         infoPlacement={libraryCardConfig.infoPlacement}
                         cardFrame={libraryCardConfig.cardFrame}
                         showCoverOverlays={libraryCardConfig.showCoverOverlays}

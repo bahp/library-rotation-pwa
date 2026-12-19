@@ -87,6 +87,7 @@ import { recomputeBookFromPayloads } from '../features/tagging/payload-retagger.
 import {
   createDefaultDiscoverySettings,
   normalizeBookCardShadow,
+  normalizeCoverCorners,
   normalizeLanguage,
   normalizePositiveBookCount,
   resolveEffectiveThemeConfig,
@@ -130,8 +131,15 @@ const SPINE_COLORS = ['teal', 'indigo', 'amber', 'rose', 'emerald'];
  * @param {string} [language]
  * @param {string} [themePreset]
  * @param {import('../types/models.js').BookCardShadowMode} [bookCardShadow]
+ * @param {import('../types/models.js').CoverCornerStyle} [coverCorners]
  */
-export function applyThemeToDom(theme, language = 'en', themePreset, bookCardShadow = 'subtle') {
+export function applyThemeToDom(
+  theme,
+  language = 'en',
+  themePreset,
+  bookCardShadow = 'subtle',
+  coverCorners = 'sharp'
+) {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   const prefersDark =
     typeof window.matchMedia === 'function' &&
@@ -139,6 +147,7 @@ export function applyThemeToDom(theme, language = 'en', themePreset, bookCardSha
   const effectiveConfig = resolveEffectiveThemeConfig(theme, themePreset, prefersDark);
   const isDark = effectiveConfig.mode === 'dark';
   const effectiveShadow = normalizeBookCardShadow(bookCardShadow);
+  const effectiveCorners = normalizeCoverCorners(coverCorners);
 
   try {
     if (typeof window.localStorage !== 'undefined') {
@@ -147,6 +156,7 @@ export function applyThemeToDom(theme, language = 'en', themePreset, bookCardSha
         window.localStorage.setItem('lr_theme_preset', String(themePreset || effectiveConfig.id));
       }
       window.localStorage.setItem('lr_card_shadow', effectiveShadow);
+      window.localStorage.setItem('lr_cover_corners', effectiveCorners);
     }
   } catch (_) {}
 
@@ -154,9 +164,11 @@ export function applyThemeToDom(theme, language = 'en', themePreset, bookCardSha
   if (document.documentElement.dataset) {
     document.documentElement.dataset.theme = effectiveConfig.id;
     document.documentElement.dataset.cardShadow = effectiveShadow;
+    document.documentElement.dataset.coverCorners = effectiveCorners;
   } else if (typeof document.documentElement.setAttribute === 'function') {
     document.documentElement.setAttribute('data-theme', effectiveConfig.id);
     document.documentElement.setAttribute('data-card-shadow', effectiveShadow);
+    document.documentElement.setAttribute('data-cover-corners', effectiveCorners);
   }
   if (typeof document.documentElement.setAttribute === 'function') {
     document.documentElement.setAttribute('lang', normalizeLanguage(language));
@@ -383,7 +395,8 @@ export function createAppStore(storage, deps = {}) {
       state.settings.theme,
       state.settings.language,
       state.settings.themePreset,
-      state.settings.bookCardShadow
+      state.settings.bookCardShadow,
+      state.settings.coverCorners
     );
     emit();
     await storage.save(state);
@@ -476,7 +489,8 @@ export function createAppStore(storage, deps = {}) {
       state.settings.theme,
       state.settings.language,
       state.settings.themePreset,
-      state.settings.bookCardShadow
+      state.settings.bookCardShadow,
+      state.settings.coverCorners
     );
     await refreshCatalogCache().catch(() => {});
 
@@ -488,7 +502,8 @@ export function createAppStore(storage, deps = {}) {
             'system',
             state.settings.language,
             state.settings.themePreset,
-            state.settings.bookCardShadow
+            state.settings.bookCardShadow,
+            state.settings.coverCorners
           );
         }
       });
@@ -5746,6 +5761,7 @@ export function createAppStore(storage, deps = {}) {
       bookCardShadow: state.settings.bookCardShadow,
       notificationsEnabled: state.settings.notificationsEnabled,
       coverAspectRatio: state.settings.coverAspectRatio,
+      coverCorners: state.settings.coverCorners,
       dynamicCoverTint: state.settings.dynamicCoverTint,
       dynamicCoverTintStyle: state.settings.dynamicCoverTintStyle,
       dynamicCoverTintBehavior: state.settings.dynamicCoverTintBehavior,

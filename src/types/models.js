@@ -60,6 +60,10 @@
  */
 
 /**
+ * @typedef {'sharp' | 'rounded'} CoverCornerStyle
+ */
+
+/**
  * @typedef {'title' | 'author' | 'year' | 'pages' | 'age' | 'format' | 'usage'} BookCardMetaField
  */
 
@@ -72,6 +76,7 @@
  * @property {BookCardSize} [size]
  * @property {number} [customWidth]
  * @property {CoverAspectRatio} [aspectRatio]
+ * @property {CoverCornerStyle} [coverCorners]
  * @property {BookCardInfoPlacement} [infoPlacement]
  * @property {BookCardFrame} [cardFrame]
  * @property {boolean} [showCoverOverlays]
@@ -661,6 +666,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {BookCardShadowMode} [bookCardShadow] - Card & cover elevation shadow intensity ('none' | 'subtle' | 'elevated', default: 'subtle')
  * @property {boolean} [notificationsEnabled] - Opt-in flag for browser/swap reminders
  * @property {CoverAspectRatio} coverAspectRatio - Book cover display aspect ratio ('portrait' 3:4 or 'square' 1:1)
+ * @property {CoverCornerStyle} [coverCorners] - Book cover corner geometry ('sharp' Waterstones-style or 'rounded')
  * @property {boolean} dynamicCoverTint - Lightly tint book card backgrounds with dominant cover art color (default: true)
  * @property {'circular' | 'linear'} [dynamicCoverTintStyle] - Shape of dynamic cover tint ('circular' behind cover or 'linear' top wash)
  * @property {'fixed' | 'scroll'} [dynamicCoverTintBehavior] - Whether ambient cover tint stays fixed behind sheet or scrolls with header

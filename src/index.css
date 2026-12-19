@@ -32,7 +32,7 @@
 :where(:root) {
   /* Centralized Geometry, Progress & Focus Tokens */
   --card-radius: 16px;
-  --cover-radius: 0px;
+  --cover-radius: 10px;
   --control-radius: 10px;
   --badge-radius: 6px;
   --pill-radius: 9999px;
@@ -286,7 +286,7 @@
   --font-sans-theme: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-serif-italic: 'Fraunces', Georgia, serif;
   --card-radius: 16px;
-  --cover-radius: 0px;
+  --cover-radius: 11px;
   --control-radius: 10px;
   --lr-sidebar-art-mode: illustration;
   --lr-badge-bg: rgba(182, 61, 43, 0.11);
@@ -375,7 +375,7 @@
   --font-sans-theme: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-serif-italic: 'Fraunces', Georgia, serif;
   --card-radius: 18px;
-  --cover-radius: 0px;
+  --cover-radius: 12px;
   --control-radius: 11px;
   --lr-sidebar-art-mode: illustration;
   --lr-badge-bg: rgba(196, 106, 99, 0.13);
@@ -1043,7 +1043,7 @@
   --font-sans-theme: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-serif-italic: 'Fraunces', Georgia, serif;
   --card-radius: 14px;
-  --cover-radius: 0px;
+  --cover-radius: 10px;
   --control-radius: 10px;
   --lr-sidebar-art-mode: engraving;
   --lr-badge-bg: rgba(207, 168, 78, 0.16);
@@ -2270,12 +2270,22 @@
   }
 }
 
-/* Crisp Retina-composited translucent top navigation bar (prevents iOS WebKit blur smear) */
+/* Crisp top navigation bar: solid opaque on mobile/tablet to prevent WebKit/iOS blur smear at the top safe area; subtle frosted glass on desktop */
 .lr-top-bar-translucent {
-  background-color: var(--top-bar-glass, color-mix(in srgb, var(--surface) 92%, transparent));
-  -webkit-backdrop-filter: blur(12px) saturate(1.12);
-  backdrop-filter: blur(12px) saturate(1.12);
-  transform: translateZ(0);
+  background-color: var(--surface);
+}
+
+@media (min-width: 1024px) {
+  .lr-top-bar-translucent {
+    background-color: var(--top-bar-glass, color-mix(in srgb, var(--surface) 92%, transparent));
+    -webkit-backdrop-filter: blur(12px) saturate(1.1);
+    backdrop-filter: blur(12px) saturate(1.1);
+  }
+}
+
+/* Global Book Cover Corner Geometry (controlled by Settings -> Appearance -> Cover Corners) */
+:where(html[data-cover-corners="sharp"]) {
+  --cover-radius: 0px;
 }
 
 /* Granular Card & Cover Shadow Elevation Presets (controlled by Settings -> Book Cards -> Shadows) */

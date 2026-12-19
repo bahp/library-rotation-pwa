@@ -3,12 +3,13 @@ import { BookCover } from '../common/BookCover.js';
 import { BookCoverCard } from '../common/BookCoverCard.js';
 import { Icon } from '../common/Icon.js';
 import { normalizeBookTags } from '../../types/models.js';
-import type { Book, ChildProfile, CoverAspectRatio } from '../../types/models.js';
+import type { Book, ChildProfile, CoverAspectRatio, CoverCornerStyle } from '../../types/models.js';
 
 interface CoverOverlayGalleryProps {
   sampleBook: Book | null;
   profiles: ChildProfile[];
   aspectRatio: CoverAspectRatio;
+  cornerStyle?: CoverCornerStyle;
 }
 
 function buildDemoBook(base: Book | null, overrides: Partial<Book> & { id: string }): Book {
@@ -54,6 +55,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
   sampleBook,
   profiles,
   aspectRatio,
+  cornerStyle = 'sharp',
 }) => {
   const demoProfiles: ChildProfile[] =
     profiles.length >= 2
@@ -105,6 +107,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           layout="grid"
           size="compact"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           infoPlacement="cover-only"
           cardFrame="borderless"
           showCoverOverlays={false}
@@ -123,6 +126,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           layout="grid"
           size="compact"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           infoPlacement="cover-only"
           cardFrame="borderless"
           showCoverOverlays={false}
@@ -140,6 +144,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-wish', collectionStatus: 'wishlist' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           hideRotationAdorno
         />
@@ -154,6 +159,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-loan', collectionStatus: 'library' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           hideRotationAdorno
         />
@@ -168,6 +174,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-disc', collectionStatus: 'interested' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           hideRotationAdorno
         />
@@ -182,6 +189,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-torn', condition: 'torn' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           hideRotationAdorno
         />
@@ -196,6 +204,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-broken', condition: 'broken' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           hideRotationAdorno
         />
@@ -210,6 +219,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-loved', loved: true })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           hideRotationAdorno
         />
@@ -224,6 +234,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-picked' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           isPickedInRotation
         />
@@ -238,6 +249,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-shelf' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           isOnActiveShelf
         />
@@ -252,6 +264,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-read' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           isReadOnActiveShelf
         />
@@ -266,6 +279,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-stale' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           isStaleUnread
           staleShelfDays={21}
@@ -281,6 +295,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-rest' })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
           cooldownDaysRemaining={7}
         />
@@ -295,6 +310,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-new', rotationCount: 0 })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           showBadges
         />
       ),
@@ -308,6 +324,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           book={buildDemoBook(sampleBook, { id: 'badge-owners', owners: bothOwners })}
           size="grid"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           profiles={demoProfiles}
           showBadges
           hideRotationAdorno
@@ -324,6 +341,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           layout="grid"
           size="compact"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           infoPlacement="cover-only"
           cardFrame="borderless"
           showCoverOverlays={false}
@@ -347,6 +365,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           layout="grid"
           size="compact"
           aspectRatio={aspectRatio}
+          cornerStyle={cornerStyle}
           infoPlacement="cover-only"
           cardFrame="borderless"
           showCoverOverlays
@@ -398,7 +417,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3 sm:gap-4">
         {singleStates.map((item) => (
           <figure key={item.key} className="min-w-0 space-y-1.5">
-            <div className="lr-cover-shadow bg-surface-subtle">{item.render()}</div>
+            <div className={`lr-cover-shadow bg-surface-subtle overflow-hidden ${cornerStyle === 'rounded' ? 'rounded-lg' : 'rounded-none'}`}>{item.render()}</div>
             <figcaption className="min-w-0 leading-tight">
               <p className="text-[11px] font-semibold text-ink truncate">{item.label}</p>
               <p className="text-[10px] text-ink-muted truncate">{item.slot}</p>

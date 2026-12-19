@@ -42,6 +42,7 @@ export {
   normalizeBookCardCustomWidth,
   normalizeBookCardInfoPlacement,
   normalizeBookCardFrame,
+  normalizeCoverCorners,
   normalizeBookCardFields,
   normalizeBookCardSectionOverrides,
   resolveBookCardDisplayConfig,

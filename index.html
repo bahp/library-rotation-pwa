@@ -18,7 +18,7 @@
     <meta id="lr-theme-color" name="theme-color" content="#F6EFE3" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="bunko" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -367,6 +367,11 @@
             savedShadow = 'subtle';
           }
           document.documentElement.setAttribute('data-card-shadow', savedShadow);
+          var savedCorners = localStorage.getItem('lr_cover_corners') || 'sharp';
+          if (savedCorners !== 'sharp' && savedCorners !== 'rounded') {
+            savedCorners = 'sharp';
+          }
+          document.documentElement.setAttribute('data-cover-corners', savedCorners);
           var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
           isDark = saved === 'dark' || (saved === 'system' && prefersDark);
           if (isDark) {
