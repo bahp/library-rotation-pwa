@@ -92,13 +92,13 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   if (message.role === 'user') {
     const initial = activeProfile?.name ? activeProfile.name.charAt(0).toUpperCase() : 'Y';
     return (
-      <div className="flex items-end justify-end gap-2.5 pl-10">
-        <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-primary/12 border border-primary/25 px-4 py-2.5 text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">
+      <div className="flex items-end justify-end gap-2.5 pl-6 sm:pl-10">
+        <div className="max-w-[88%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-primary/12 border border-primary/25 px-4 py-2.5 text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">
           {message.text}
         </div>
         <div
           aria-hidden="true"
-          className="w-7 h-7 rounded-full bg-surface-elevated border border-edge text-ink-secondary text-[11px] font-semibold flex items-center justify-center shrink-0"
+          className="hidden sm:flex w-7 h-7 rounded-full bg-surface-elevated border border-edge text-ink-secondary text-[11px] font-semibold items-center justify-center shrink-0"
         >
           {initial}
         </div>
@@ -272,7 +272,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
 
   return (
     <div className="flex items-start gap-2.5 sm:gap-3">
-      <div className="shrink-0 mt-0.5">
+      <div className="hidden sm:block shrink-0 mt-0.5">
         <BunkoIllustration variant="avatar" className="w-8 h-8 sm:w-9 sm:h-9" />
       </div>
 
@@ -330,48 +330,9 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
           </div>
         )}
 
-        {/* Main Spoken Reply */}
-        <div className="rounded-2xl rounded-tl-sm bg-surface border border-edge px-4 py-3 shadow-2xs space-y-2">
-          {message.responseSource && (
-            <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                  message.responseSource === 'gemini' || message.responseSource === 'hybrid'
-                    ? 'bg-primary/10 text-primary border-primary/25'
-                    : message.responseSource === 'catalog'
-                      ? 'bg-accent/12 text-accent border-accent/25'
-                      : 'bg-surface-subtle text-ink-secondary border-edge-subtle'
-                }`}
-              >
-                <Icon
-                  name={
-                    message.responseSource === 'gemini' || message.responseSource === 'hybrid'
-                      ? 'sparkles'
-                      : message.responseSource === 'catalog'
-                        ? 'globe'
-                        : 'book'
-                  }
-                  className="w-2.5 h-2.5 shrink-0"
-                />
-                <span>
-                  {message.responseSource === 'hybrid'
-                    ? 'Shelves + Gemini Agent'
-                    : message.responseSource === 'gemini'
-                      ? 'Gemini Agent'
-                      : message.responseSource === 'catalog'
-                        ? 'Catalog + Shelves'
-                        : 'Local Shelves'}
-                </span>
-              </span>
-              {message.agentModelUsed && (
-                <span className="text-[10px] font-mono-tabular text-ink-muted">
-                  {message.agentModelUsed}
-                </span>
-              )}
-            </div>
-          )}
-
-          <p className="text-sm text-ink leading-relaxed">{message.text}</p>
+        {/* Main Spoken Reply (clean unboxed prose like Gemini/ChatGPT; redundant source pill omitted since steps trace shows sources) */}
+        <div className="px-0.5 py-0.5 space-y-2.5">
+          <p className="text-[15px] sm:text-sm text-ink leading-relaxed">{message.text}</p>
 
           {message.offlineNotice && (
             <p className="text-xs text-ink-secondary rounded-lg bg-surface-subtle border border-edge-subtle px-3 py-2 flex items-start gap-2">

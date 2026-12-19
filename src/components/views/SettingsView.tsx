@@ -251,7 +251,7 @@ export const SettingsView: React.FC = () => {
 
   const goBackToRoot = () => {
     setNavDirection('back');
-    navigate('settings');
+    navigate('settings', undefined, { replace: true });
   };
 
   const getMobileSectionTitle = (section: SettingsSectionId): string => {
@@ -307,9 +307,9 @@ export const SettingsView: React.FC = () => {
     return (
       <header
         data-settings-mobile-bar="true"
-        className="lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-2 sm:px-4 pt-safe bg-surface border-b border-edge-subtle"
+        className="lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-3 sm:px-5 pt-safe pb-1 bg-canvas"
       >
-        <div className="grid grid-cols-[44px_1fr_44px] items-center h-14 gap-1">
+        <div className="grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2">
           <div className="flex items-center justify-start">
             {!isRoot && (
               <button
@@ -317,7 +317,7 @@ export const SettingsView: React.FC = () => {
                 data-settings-mobile-back="true"
                 onClick={goBackToRoot}
                 aria-label={t('settings.backToSettings')}
-                className="min-h-[44px] min-w-[44px] rounded-full text-ink hover:bg-surface-subtle active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+                className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer"
               >
                 <Icon name="chevronLeft" className="w-5 h-5" />
               </button>
@@ -333,9 +333,9 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 data-settings-mobile-close="true"
-                onClick={() => goBackOrNavigate('home')}
+                onClick={() => navigate('home', undefined, { preserveScroll: true })}
                 aria-label="Close settings"
-                className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-subtle active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+                className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer"
               >
                 <Icon name="close" className="w-5 h-5" />
               </button>
@@ -1446,45 +1446,59 @@ export const SettingsView: React.FC = () => {
                 onBack={goBackToRoot}
               />
 
-              {/* Clean Underline Tab Switcher (fits neatly in one row on mobile, zero clunky pills) */}
-              <div
-                role="tablist"
-                aria-label="Appearance subsections"
-                className="-mx-4 px-2 sm:mx-0 sm:px-0 border-b border-edge-subtle grid grid-cols-4 gap-0"
-              >
-                {[
+              {/* Clean Sliding Underline Tab Switcher (fits neatly in one row on mobile, zero clunky pills) */}
+              {(() => {
+                const appearanceTabs = [
                   { id: 'themes' as const, label: 'Themes', shortLabel: 'Themes', icon: 'sun' },
                   { id: 'cards' as const, label: 'Book Cards', shortLabel: 'Cards', icon: 'grid' },
                   { id: 'details' as const, label: 'Book Details', shortLabel: 'Details', icon: 'bookOpen' },
                   { id: 'chrome' as const, label: 'Chrome & Art', shortLabel: 'Art', icon: 'sparkles' },
-                ].map((tab) => {
-                  const selected = appearanceTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => setAppearanceTab(tab.id)}
-                      className={`relative min-h-[52px] sm:min-h-[44px] px-1 sm:px-3 py-2 text-[11px] sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-primary ${
-                        selected
-                          ? 'text-primary'
-                          : 'text-ink-secondary hover:text-ink'
-                      }`}
+                ];
+                const activeTabIdx = Math.max(
+                  0,
+                  appearanceTabs.findIndex((tab) => tab.id === appearanceTab)
+                );
+                return (
+                  <div
+                    role="tablist"
+                    aria-label="Appearance subsections"
+                    className="relative -mx-4 px-2 sm:mx-0 sm:px-0 border-b border-edge-subtle grid grid-cols-4 gap-0"
+                  >
+                    {appearanceTabs.map((tab) => {
+                      const selected = appearanceTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => setAppearanceTab(tab.id)}
+                          className={`relative min-h-[52px] sm:min-h-[44px] px-1 sm:px-3 py-2 text-[11px] sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-primary ${
+                            selected
+                              ? 'text-primary'
+                              : 'text-ink-secondary hover:text-ink'
+                          }`}
+                        >
+                          <Icon name={tab.icon} className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="sm:hidden leading-none">{tab.shortLabel}</span>
+                          <span className="hidden sm:inline leading-none">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-0 left-2 right-2 sm:left-0 sm:right-0 h-[2px]"
                     >
-                      <Icon name={tab.icon} className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-                      <span className="sm:hidden leading-none">{tab.shortLabel}</span>
-                      <span className="hidden sm:inline leading-none">{tab.label}</span>
-                      {selected && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute bottom-0 inset-x-2 sm:inset-x-3 h-[2px] rounded-full bg-primary"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                      <div
+                        className="w-1/4 h-full flex justify-center transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
+                        style={{ transform: `translateX(${activeTabIdx * 100}%)` }}
+                      >
+                        <span className="block w-[calc(100%-16px)] sm:w-[calc(100%-24px)] h-full rounded-full bg-primary" />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* SUBSECTION 1: THEMES */}
               {appearanceTab === 'themes' && (

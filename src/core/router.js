@@ -63,6 +63,7 @@ export function createRouter() {
   /** @type {import('../types/models.js').RouteId | null} */
   let lastOriginRoute = null;
   let sessionHistoryDepth = 0;
+  let sameRouteSubNavCount = 0;
   /** @type {NavigationType | null} */
   let pendingNavType = null;
   let pendingPreserveScroll = false;
@@ -114,8 +115,15 @@ export function createRouter() {
     if (prevRoute !== current.route && navType === 'forward') {
       lastOriginRoute = prevRoute;
       sessionHistoryDepth += 1;
-    } else if (navType === 'pop' && sessionHistoryDepth > 0) {
-      sessionHistoryDepth -= 1;
+      sameRouteSubNavCount = 0;
+    } else if (prevRoute === current.route && navType === 'forward') {
+      sameRouteSubNavCount += 1;
+    } else if (navType === 'pop') {
+      if (sameRouteSubNavCount > 0) {
+        sameRouteSubNavCount -= 1;
+      } else if (sessionHistoryDepth > 0) {
+        sessionHistoryDepth -= 1;
+      }
     }
 
     currentRouteTracked = current.route;
@@ -175,6 +183,7 @@ export function createRouter() {
   function goBackOrNavigate(fallbackRoute = 'home', fallbackQuery) {
     if (
       typeof window !== 'undefined' &&
+      sameRouteSubNavCount === 0 &&
       sessionHistoryDepth > 0 &&
       lastOriginRoute === fallbackRoute &&
       window.history &&

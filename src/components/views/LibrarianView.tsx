@@ -665,31 +665,42 @@ export const LibrarianView: React.FC = () => {
     }
   }, [messages.length, isThinking, mode]);
 
-  // Companion Rail Data (Desktop lg+)
+  // Companion Rail Data (Desktop lg+) — only computed when the insights rail is open
   const bunkoDiscoveries = useMemo(
     () =>
-      computeBunkoDiscoveries({
-        books: state.books,
-        rotations: state.rotations,
-        profile: activeProfile,
-        memory: profileMemory,
-        salt: discoveriesSalt > 0 ? `refresh:${discoveriesSalt}` : '',
-        limit: 3,
-      }),
-    [state.books, state.rotations, activeProfile, profileMemory, discoveriesSalt]
+      isInsightsOpen
+        ? computeBunkoDiscoveries({
+            books: state.books,
+            rotations: state.rotations,
+            profile: activeProfile,
+            memory: profileMemory,
+            salt: discoveriesSalt > 0 ? `refresh:${discoveriesSalt}` : '',
+            limit: 3,
+          })
+        : [],
+    [isInsightsOpen, state.books, state.rotations, activeProfile, profileMemory, discoveriesSalt]
   );
 
   const forgottenShelf = useMemo(
     () =>
-      buildForgottenShelf({
-        books: state.books,
-        rotations: state.rotations,
-        profile: activeProfile,
-        memory: profileMemory,
-        staleBookDays: state.settings?.staleBookDays ?? 10,
-        limit: 3,
-      }),
-    [state.books, state.rotations, activeProfile, profileMemory, state.settings?.staleBookDays]
+      isInsightsOpen
+        ? buildForgottenShelf({
+            books: state.books,
+            rotations: state.rotations,
+            profile: activeProfile,
+            memory: profileMemory,
+            staleBookDays: state.settings?.staleBookDays ?? 10,
+            limit: 3,
+          })
+        : [],
+    [
+      isInsightsOpen,
+      state.books,
+      state.rotations,
+      activeProfile,
+      profileMemory,
+      state.settings?.staleBookDays,
+    ]
   );
 
   const ownedBooks = useMemo(
@@ -796,6 +807,16 @@ export const LibrarianView: React.FC = () => {
     const recordedSteps: LibrarianProgressStep[] = [initialStep];
     setThinkingSteps([initialStep]);
     setIsThinking(true);
+
+    // Yield one frame so React paints the chat view & thinking animation immediately on tap
+    // before synchronous shelf analysis and network calls begin.
+    await new Promise<void>((resolve) => {
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => resolve());
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
 
     try {
       const reply = await runLibrarianTurn({
@@ -1411,20 +1432,25 @@ export const LibrarianView: React.FC = () => {
               return (
                 <span
                   title="Configured custom OpenAI-compatible model"
-                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-subtle border border-edge-subtle text-[11px] font-medium text-ink-secondary truncate max-w-[145px] mr-0.5"
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-ink-secondary truncate max-w-[160px] mr-0.5"
                 >
-                  <Icon name="sparkles" className="w-3 h-3 text-primary shrink-0" />
                   <span className="truncate">{activeModel}</span>
                 </span>
               );
             }
 
+            const selectedModelLabel =
+              LIBRARIAN_GEMINI_MODELS.find((m) => m.id === activeModel)?.label || activeModel;
+
             return (
-              <div className="relative inline-flex items-center min-w-0 mr-0.5">
-                <Icon
-                  name="sparkles"
-                  className="w-3 h-3 text-primary pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
-                />
+              <div className="relative inline-flex items-center min-w-0 mr-0.5 rounded-lg hover:bg-surface-elevated/70 transition-colors focus-within:ring-2 focus-within:ring-primary/40">
+                <span className="inline-flex items-center gap-1 min-h-[36px] pl-2 pr-1.5 py-1 text-xs sm:text-[13px] font-medium text-ink-secondary hover:text-ink max-w-[156px] sm:max-w-[220px] pointer-events-none select-none">
+                  <span className="truncate">{selectedModelLabel}</span>
+                  <Icon
+                    name="chevronDown"
+                    className="w-3.5 h-3.5 text-ink-muted shrink-0"
+                  />
+                </span>
                 <select
                   value={activeModel}
                   onChange={(e) => {
@@ -1432,7 +1458,7 @@ export const LibrarianView: React.FC = () => {
                   }}
                   aria-label="Select AI model"
                   title="AI model used by Bunko"
-                  className="appearance-none min-h-[34px] max-w-[126px] sm:max-w-[190px] pl-6 pr-6 py-1 rounded-full bg-surface-subtle/85 hover:bg-surface-elevated border border-edge-subtle hover:border-edge text-[11px] sm:text-xs font-medium text-ink-secondary hover:text-ink truncate transition-colors cursor-pointer focus:outline-none focus:border-primary"
+                  className="absolute inset-0 w-full h-full opacity-0 bg-none cursor-pointer focus:outline-none"
                 >
                   {LIBRARIAN_GEMINI_MODELS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -1443,10 +1469,6 @@ export const LibrarianView: React.FC = () => {
                     <option value={activeModel}>{activeModel}</option>
                   )}
                 </select>
-                <Icon
-                  name="chevronDown"
-                  className="w-3 h-3 text-ink-muted pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
-                />
               </div>
             );
           })()}
@@ -1801,54 +1823,61 @@ export const LibrarianView: React.FC = () => {
                     data-librarian-thinking="true"
                     className="flex items-start gap-2.5 sm:gap-3"
                   >
-                    <div className="shrink-0 mt-0.5">
+                    <div className="hidden sm:block shrink-0 mt-0.5">
                       <BunkoIllustration variant="avatar" className="w-8 h-8 sm:w-9 sm:h-9" />
                     </div>
-                    <div className="flex-1 min-w-0 max-w-lg">
-                      <div className="rounded-xl bg-surface border border-edge px-3.5 py-2.5 shadow-2xs space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary">
-                            Bunko’s steps
-                          </span>
-                          <span className="text-[11px] font-mono-tabular text-ink-muted">
-                            {thinkingSteps.length} {thinkingSteps.length === 1 ? 'step' : 'steps'}
-                          </span>
-                        </div>
-
-                        <ul className="space-y-1.5">
-                          {thinkingSteps.map((step, idx) => {
-                            const isCurrent = idx === thinkingSteps.length - 1;
-                            const displayLabel = isCurrent
-                              ? step.label
-                              : step.label.replace(/(?:\.\.\.|…)+$/, '').trim();
-                            return (
-                              <li
-                                key={`${step.phase}-${idx}`}
-                                className="flex items-start gap-2 text-xs leading-snug"
+                    <div className="flex-1 min-w-0 max-w-lg py-1 space-y-2">
+                      {(() => {
+                        const currentStep = thinkingSteps[thinkingSteps.length - 1];
+                        const priorSteps = thinkingSteps.slice(0, -1);
+                        return (
+                          <>
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                aria-hidden="true"
+                                className="relative inline-flex items-center justify-center w-6 h-6 shrink-0 text-primary"
                               >
-                                {isCurrent ? (
-                                  <span
-                                    aria-hidden="true"
-                                    className="w-4 h-4 mt-0.5 rounded-full border-2 border-primary/25 border-t-primary animate-spin shrink-0"
-                                  />
-                                ) : (
-                                  <span className="w-4 h-4 mt-0.5 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
-                                    <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
-                                  </span>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <p className={isCurrent ? 'font-medium text-ink' : 'text-ink-secondary'}>
-                                    {displayLabel}
-                                  </p>
-                                  {step.detail && (
-                                    <p className="text-[11px] text-ink-muted truncate">{step.detail}</p>
-                                  )}
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
+                                <span className="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
+                                <Icon name="sparkles" className="w-3 h-3 animate-pulse" />
+                              </span>
+                              <div className="min-w-0 flex items-center gap-2">
+                                <p className="text-sm font-medium text-ink truncate">
+                                  {currentStep ? currentStep.label : 'Thinking…'}
+                                </p>
+                                <span aria-hidden="true" className="inline-flex items-center gap-0.5 shrink-0">
+                                  <span className="w-1 h-1 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
+                                  <span className="w-1 h-1 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
+                                  <span className="w-1 h-1 rounded-full bg-primary animate-bounce" />
+                                </span>
+                              </div>
+                            </div>
+                            {currentStep?.detail && (
+                              <p className="text-xs text-ink-muted pl-8 truncate">
+                                {currentStep.detail}
+                              </p>
+                            )}
+                            {priorSteps.length > 0 && (
+                              <ul className="pl-8 space-y-1">
+                                {priorSteps.map((step, idx) => (
+                                  <li
+                                    key={`${step.phase}-${idx}`}
+                                    className="flex items-center gap-1.5 text-xs text-ink-muted"
+                                  >
+                                    <Icon
+                                      name="check"
+                                      className="w-3 h-3 text-success shrink-0"
+                                      strokeWidth={2.5}
+                                    />
+                                    <span className="truncate">
+                                      {step.label.replace(/(?:\.\.\.|…)+$/, '').trim()}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
