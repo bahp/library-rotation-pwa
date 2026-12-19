@@ -14,6 +14,7 @@ import {
   LibrarianMemorySheet,
   MeetBunkoModal,
 } from '../librarian/LibrarianDrawers.js';
+import { LibrarianMobileSidebar } from '../librarian/LibrarianMobileSidebar.js';
 import {
   buildForgottenShelf,
   computeBunkoDiscoveries,
@@ -542,6 +543,7 @@ export const LibrarianView: React.FC = () => {
   );
 
   // Drawers & Modals
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isMemoryOpen, setIsMemoryOpen] = useState(false);
   const [isMeetBunkoOpen, setIsMeetBunkoOpen] = useState(false);
@@ -606,6 +608,7 @@ export const LibrarianView: React.FC = () => {
     setCompareSelection([]);
     setIsAttachmentMenuOpen(false);
     setShowSuggestionsBar(false);
+    setIsMobileSidebarOpen(false);
   }, [profileId]);
 
   // Close + attachment menu and floating quick suggestions when clicking outside or pressing Escape
@@ -842,12 +845,24 @@ export const LibrarianView: React.FC = () => {
         llmAgentStatus,
         discoveriesSalt: discoveriesSalt > 0 ? `refresh:${discoveriesSalt}` : '',
         onProgress: (step: LibrarianProgressStep) => {
-          if (!recordedSteps.some((p) => p.phase === step.phase && p.label === step.label)) {
+          const existingRecordedIdx = recordedSteps.findIndex((p) => p.phase === step.phase);
+          if (existingRecordedIdx >= 0) {
+            recordedSteps[existingRecordedIdx] = step;
+          } else {
             recordedSteps.push(step);
           }
           setThinkingSteps((prev) => {
-            if (prev.some((p) => p.phase === step.phase && p.label === step.label)) {
-              return prev;
+            const idx = prev.findIndex((p) => p.phase === step.phase);
+            if (idx >= 0) {
+              if (
+                prev[idx].label === step.label &&
+                prev[idx].detail === step.detail
+              ) {
+                return prev;
+              }
+              const next = [...prev];
+              next[idx] = step;
+              return next;
             }
             return [...prev, step];
           });
@@ -1362,65 +1377,99 @@ export const LibrarianView: React.FC = () => {
   );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col w-full pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-2">
-      {/* Minimal Top Bar */}
+    <div className="relative flex-1 min-h-0 flex flex-col w-full">
+      {/* Main Chat Canvas (Slides fully right on mobile when sidebar opens; untouched on desktop lg+) */}
       <div
-        className={`shrink-0 -mx-4 sm:-mx-6 lg:-mx-8 pt-safe lg:pt-0 border-b ${
-          translucentTopBar
-            ? 'lr-top-bar-translucent border-edge/70'
-            : 'bg-surface border-edge-subtle'
+        className={`flex-1 min-h-0 flex flex-col w-full pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:pb-2 transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
+          isMobileSidebarOpen
+            ? 'translate-x-full pointer-events-none lg:translate-x-0 lg:pointer-events-auto'
+            : ''
         }`}
       >
-        <div className="h-13 sm:h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {mode !== 'landing' ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (mode === 'chat' && pickerMode === 'none') {
-                  setMode('landing');
-                } else {
+        {/* Minimal Top Bar */}
+        <div
+          className={`shrink-0 -mx-4 sm:-mx-6 lg:-mx-8 pt-safe lg:pt-0 bg-canvas lg:border-b ${
+            translucentTopBar
+              ? 'lg:lr-top-bar-translucent lg:border-edge/70'
+              : 'lg:bg-surface lg:border-edge-subtle'
+          }`}
+        >
+          <div className="h-14 px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {/* Mobile Circular Top-Left Sidebar Trigger (slides whole chat right) */}
+            {mode !== 'submenu' ? (
+              <button
+                type="button"
+                data-librarian-mobile-menu="true"
+                onClick={() => setIsMobileSidebarOpen(true)}
+                aria-label="Open Bunko menu and conversations"
+                className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+              >
+                <Icon name="panelLeft" className="w-[18px] h-[18px]" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
                   setMode('landing');
                   setPickerMode('none');
-                }
-              }}
-              aria-label="Back to Bunko home"
-              className="min-h-[44px] min-w-[44px] -ml-2 rounded-full text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Icon name="arrowLeft" className="w-5 h-5" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsMeetBunkoOpen(true)}
-              aria-label="About Bunko"
-              className="min-h-[44px] flex items-center gap-2.5 rounded-xl pr-2 hover:bg-surface-subtle transition-colors cursor-pointer shrink-0"
-            >
-              <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
-              <div className="text-left">
-                <span className="font-display text-lg font-semibold text-ink leading-none block">
-                  Bunko
-                </span>
-                <span className="text-[10px] font-medium text-ink-secondary leading-tight block">
-                  {activeProfile ? `For ${activeProfile.name}` : 'Personal Librarian'}
-                </span>
-              </div>
-            </button>
-          )}
+                }}
+                aria-label="Back to Bunko home"
+                className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+              >
+                <Icon name="arrowLeft" className="w-[18px] h-[18px]" />
+              </button>
+            )}
 
-          {mode !== 'landing' && (
-            <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-semibold text-ink truncate">
-                {headerTitle}
-              </h1>
-              {activeProfile && (
-                <p className="text-[10px] text-ink-secondary truncate">
-                  Reader: {activeProfile.name}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+            {/* Desktop Top-Left Controls (unchanged) */}
+            {mode !== 'landing' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (mode === 'chat' && pickerMode === 'none') {
+                    setMode('landing');
+                  } else {
+                    setMode('landing');
+                    setPickerMode('none');
+                  }
+                }}
+                aria-label="Back to Bunko home"
+                className="hidden lg:flex min-h-[44px] min-w-[44px] -ml-2 rounded-full text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <Icon name="arrowLeft" className="w-5 h-5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsMeetBunkoOpen(true)}
+                aria-label="About Bunko"
+                className="hidden lg:flex min-h-[44px] items-center gap-2.5 rounded-xl pr-2 hover:bg-surface-subtle transition-colors cursor-pointer shrink-0"
+              >
+                <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
+                <div className="text-left">
+                  <span className="font-display text-lg font-semibold text-ink leading-none block">
+                    Bunko
+                  </span>
+                  <span className="text-[10px] font-medium text-ink-secondary leading-tight block">
+                    {activeProfile ? `For ${activeProfile.name}` : 'Personal Librarian'}
+                  </span>
+                </div>
+              </button>
+            )}
+
+            {mode !== 'landing' && (
+              <div className="min-w-0">
+                <h1 className="font-display text-base sm:text-lg font-semibold text-ink truncate">
+                  {headerTitle}
+                </h1>
+                {activeProfile && (
+                  <p className="hidden sm:block text-[10px] text-ink-secondary truncate">
+                    Reader: {activeProfile.name}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           {(() => {
@@ -1482,7 +1531,7 @@ export const LibrarianView: React.FC = () => {
               onClick={handleStartNewChat}
               aria-label="New conversation"
               title="New conversation"
-              className="min-h-[44px] min-w-[40px] sm:min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+              className="hidden lg:flex min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer"
             >
               <Icon name="plus" className="w-5 h-5" />
             </button>
@@ -1492,7 +1541,7 @@ export const LibrarianView: React.FC = () => {
             onClick={() => setIsHistoryOpen(true)}
             aria-label="Conversation history"
             title="Conversation history"
-            className="min-h-[44px] min-w-[40px] sm:min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+            className="hidden lg:flex min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer"
           >
             <Icon name="clock" className="w-5 h-5" />
           </button>
@@ -1501,7 +1550,7 @@ export const LibrarianView: React.FC = () => {
             onClick={() => setIsMemoryOpen(true)}
             aria-label="Bunko memory and preferences"
             title="Bunko memory & preferences"
-            className="min-h-[44px] min-w-[40px] sm:min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer"
+            className="hidden lg:flex min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer"
           >
             <Icon name="settings" className="w-5 h-5" />
           </button>
@@ -1833,28 +1882,6 @@ export const LibrarianView: React.FC = () => {
                       <LibrarianStepsAccordion
                         steps={thinkingSteps}
                         isLoading
-                        upcomingSteps={[
-                          ...(llmAgentStatus?.connected
-                            ? [
-                                {
-                                  phase: 'agent',
-                                  label: `Consulting ${llmAgentStatus.providerLabel || 'Gemini Agent'}…`,
-                                },
-                              ]
-                            : []),
-                          ...(pwaStatus.isOnline
-                            ? [
-                                {
-                                  phase: 'catalog',
-                                  label: 'Checking matching catalog titles…',
-                                },
-                              ]
-                            : []),
-                          {
-                            phase: 'compose',
-                            label: 'Preparing picks for you…',
-                          },
-                        ]}
                       />
                     </div>
                   </div>
@@ -2048,6 +2075,37 @@ export const LibrarianView: React.FC = () => {
         </aside>
         )}
       </div>
+      </div>
+
+      {/* Full-Screen Mobile Sidebar (slides in from left while chat slides right; hidden on lg+) */}
+      <LibrarianMobileSidebar
+        isOpen={isMobileSidebarOpen}
+        profile={activeProfile}
+        shortcuts={LANDING_ACTION_CARDS.map((card) => ({
+          section: card.section,
+          title: card.title,
+          icon: card.icon,
+        }))}
+        conversations={savedConversations}
+        activeConversationId={activeConversationId}
+        onSelectShortcut={(section) => handleOpenSubmenu(section)}
+        onOpenMemory={() => setIsMemoryOpen(true)}
+        onSelectConversation={(conv) => {
+          setActiveConversationId(conv.id);
+          setDraftMessages(conv.messages);
+          setFocusedBook(conv.focusedBook || null);
+          setMode('chat');
+        }}
+        onDeleteConversation={(id) => {
+          if (id === activeConversationId) {
+            handleStartNewChat();
+          }
+          void store.deleteLibrarianConversation(profileId, id);
+        }}
+        onNewChat={handleStartNewChat}
+        onExitToHome={() => navigate('home', undefined, { preserveScroll: true })}
+        onClose={() => setIsMobileSidebarOpen(false)}
+      />
 
       {/* Drawers & Modals */}
       <LibrarianHistoryDrawer

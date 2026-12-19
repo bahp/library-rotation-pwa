@@ -9,7 +9,7 @@ export const BottomNav: React.FC = () => {
   const bottomNavStyle = state.settings?.bottomNavStyle === 'full' ? 'full' : 'floating';
   const isFloating = bottomNavStyle === 'floating';
 
-  if (currentRoute === 'settings') return null;
+  if (currentRoute === 'settings' || currentRoute === 'librarian') return null;
 
   const navItems = [
     {
