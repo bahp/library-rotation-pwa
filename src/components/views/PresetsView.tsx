@@ -477,8 +477,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
       {/* Integrated Sticky Back Link + Search + Category + Month Filter Bar */}
       <div
         data-presets-floating-controls="true"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--background) 94%, transparent)' }}
-        className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:top-[calc(4rem+env(safe-area-inset-top,0px))] z-[25] -mt-5 sm:-mt-6 lg:-mt-8 -mx-4 sm:-mx-6 lg:mx-0 px-4 sm:px-6 lg:px-0 pt-3 sm:pt-3.5 lg:pt-4 pb-2.5 backdrop-blur-xl border-b border-edge-subtle space-y-2.5"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--background) 97%, transparent)' }}
+        className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:top-[calc(4rem+env(safe-area-inset-top,0px))] z-[25] -mt-5 sm:-mt-6 lg:-mt-8 -mx-4 sm:-mx-6 lg:mx-0 px-4 sm:px-6 lg:px-0 pt-3 sm:pt-3.5 lg:pt-4 pb-2.5 lg:backdrop-blur-md border-b border-edge-subtle space-y-2.5"
       >
         {(onBack || !embedded) && (
           <div className="flex items-center justify-between gap-3">

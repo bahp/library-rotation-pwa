@@ -192,7 +192,7 @@ export const NotificationCenterModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="notification-center-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
+      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
       onClick={closeModal}
     >
       <div

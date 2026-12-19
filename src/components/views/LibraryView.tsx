@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { Icon } from '../common/Icon.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
@@ -88,13 +88,12 @@ export const LibraryView: React.FC = () => {
     pwaStatus,
     activeProfile,
     routeParams,
-    globalSearchQuery,
-    setGlobalSearchQuery,
     setInspectedBookId,
     setIsSearchOpen,
     openManualAddModal,
     navigate,
   } = useApp();
+  const { globalSearchQuery, setGlobalSearchQuery } = useGlobalSearch();
 
   const [searchQuery, setSearchQuery] = useState(
     () => globalSearchQuery || routeParams.get('q') || ''

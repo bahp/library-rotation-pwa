@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
 import { BookCover } from '../common/BookCover.js';
@@ -57,13 +57,15 @@ export const Header: React.FC = () => {
     setIsSearchOpen,
     setInspectedBookId,
     openManualAddModal,
-    globalSearchQuery,
-    setGlobalSearchQuery,
-    submitGlobalSearch,
     navigate,
     sidebarCollapsed,
     t,
   } = useApp();
+  const {
+    globalSearchQuery,
+    setGlobalSearchQuery,
+    submitGlobalSearch,
+  } = useGlobalSearch();
 
   const isOffline = !pwaStatus.isOnline;
 

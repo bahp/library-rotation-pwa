@@ -49,19 +49,19 @@ export const BottomNav: React.FC = () => {
       data-translucent-bottom={translucentBottomBar ? 'true' : 'false'}
       style={
         translucentBottomBar
-          ? { backgroundColor: 'color-mix(in srgb, var(--surface) 82%, transparent)' }
+          ? { backgroundColor: 'color-mix(in srgb, var(--surface) 92%, transparent)' }
           : undefined
       }
       className={
         isFloating
           ? `md:hidden fixed bottom-[max(0.6rem,env(safe-area-inset-bottom,0px))] inset-x-3 sm:inset-x-6 max-w-md mx-auto z-40 rounded-[22px] border shadow-nav-bottom transition-all ${
               translucentBottomBar
-                ? 'backdrop-blur-xl border-edge/80'
+                ? 'backdrop-blur-md border-edge/80'
                 : 'bg-surface border-edge'
             }`
           : `md:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe px-safe border-t transition-all ${
               translucentBottomBar
-                ? 'backdrop-blur-xl border-edge/60 shadow-nav-bottom'
+                ? 'backdrop-blur-md border-edge/60 shadow-nav-bottom'
                 : 'bg-surface border-edge shadow-lg'
             }`
       }
@@ -108,7 +108,7 @@ export const BottomNav: React.FC = () => {
                   }
                   className={`relative z-10 -mt-5 mb-0.5 flex items-center justify-center transition-all active:scale-95 ${
                     translucentBottomBar
-                      ? 'w-12 h-12 rounded-2xl backdrop-blur-lg'
+                      ? 'w-12 h-12 rounded-2xl backdrop-blur-sm'
                       : 'w-11 h-11 rounded-xl'
                   } ${
                     isActive

@@ -46,7 +46,7 @@ export const ProfileSwitcherSheet: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-switcher-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={() => setIsProfileSwitcherOpen(false)}
     >
       <div

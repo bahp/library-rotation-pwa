@@ -27,6 +27,7 @@ const AppContent: React.FC = () => {
 
   const {
     currentRoute,
+    routeNavigationType,
     needsOnboarding,
     inspectedBookId,
     popInspectedBook,
@@ -97,9 +98,23 @@ const AppContent: React.FC = () => {
     );
   }
 
+  const isLockedScrollRoute = currentRoute === 'library' || currentRoute === 'librarian';
+  const routeTransitionKey = currentRoute === 'presets' ? 'rotations' : currentRoute;
+  const routeTransitionClass =
+    routeNavigationType === 'pop' ? 'animate-page-fade' : 'animate-page-enter';
+
   return (
     <AppShell>
-      {renderActiveView()}
+      <div
+        key={routeTransitionKey}
+        className={
+          isLockedScrollRoute
+            ? `flex-1 min-h-0 flex flex-col w-full min-w-0 ${routeTransitionClass}`
+            : `w-full min-w-0 ${routeTransitionClass}`
+        }
+      >
+        {renderActiveView()}
+      </div>
 
       {/* Global Book Inspector Modal */}
       <BookInspectorModal

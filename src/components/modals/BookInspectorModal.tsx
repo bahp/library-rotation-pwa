@@ -2159,7 +2159,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                               ? `Back to ${previousBookTitle}`
                               : 'Back to previous book'
                           }
-                          className="pointer-events-auto h-10 px-3.5 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center gap-1.5 max-w-[165px] sm:max-w-[220px] transition-transform active:scale-95 cursor-pointer"
+                          className="pointer-events-auto h-10 px-3.5 rounded-full bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center gap-1.5 max-w-[165px] sm:max-w-[220px] transition-transform active:scale-95 cursor-pointer"
                         >
                           <Icon name="arrowLeft" className="w-4 h-4 shrink-0" />
                           <span className="text-xs font-semibold truncate">
@@ -2172,7 +2172,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                           onClick={onClose}
                           aria-label="Close all book details"
                           title="Close all (Esc)"
-                          className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                          className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border border-edge/80 shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
                         >
                           <Icon name="close" className="w-4 h-4" />
                         </button>
@@ -2184,7 +2184,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         onClick={onClose}
                         aria-label="Close book details"
                         title="Close book details (Esc)"
-                        className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                        className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
                       >
                         <Icon name="close" className="w-4 h-4" />
                       </button>
@@ -2200,7 +2200,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer ${
                       book.loved
                         ? 'bg-loved border-loved text-loved-fg'
-                        : 'bg-glass-surface backdrop-blur-md hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
+                        : 'bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
                     }`}
                   >
                     <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />

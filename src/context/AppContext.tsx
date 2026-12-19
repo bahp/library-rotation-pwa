@@ -46,13 +46,6 @@ export interface AppContextType {
   homeVisibleShelfCountRef: React.MutableRefObject<number>;
   homeCarouselScrollRef: React.MutableRefObject<Record<string, number>>;
   homeScrollAnchorRef: React.MutableRefObject<{ shelfKey: string; offsetTop: number } | null>;
-  toast: {
-    id: string;
-    message: string;
-    tone: 'success' | 'error' | 'info';
-    actionLabel?: string;
-    onAction?: () => void;
-  } | null;
   pwaStatus: ReturnType<typeof pwaManager.getStatus>;
   scanner: ReturnType<typeof createScannerController>;
   catalogService: ReturnType<typeof createCatalogService>;
@@ -62,9 +55,6 @@ export interface AppContextType {
   isOnboardingPreview: boolean;
   hasQaSnapshot: boolean;
   t: (key: string, vars?: Record<string, string | number>) => string;
-  globalSearchQuery: string;
-  setGlobalSearchQuery: React.Dispatch<React.SetStateAction<string>>;
-  submitGlobalSearch: (query: string) => void;
 
   // Global modals and drawers
   inspectedBookStack: string[];
@@ -125,6 +115,58 @@ export interface AppContextType {
   toggleSidebarCollapsed: () => void;
 }
 
+export interface GlobalSearchContextType {
+  globalSearchQuery: string;
+  setGlobalSearchQuery: React.Dispatch<React.SetStateAction<string>>;
+  submitGlobalSearch: (query: string) => void;
+}
+
+const SearchQueryContext = createContext<GlobalSearchContextType | null>(null);
+
+const SearchQueryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [globalSearchQuery, setGlobalSearchQuery] = useState(() => {
+    return router.getCurrent().params.get('q') || '';
+  });
+
+  useEffect(() => {
+    return router.subscribe((current) => {
+      const qParam = current.params.get('q');
+      if (qParam !== null) {
+        setGlobalSearchQuery(qParam);
+      }
+    });
+  }, []);
+
+  const submitGlobalSearch = useCallback((rawQuery: string) => {
+    const trimmed = rawQuery.trim();
+    setGlobalSearchQuery(rawQuery);
+    if (trimmed) {
+      router.navigate('library', { q: trimmed });
+    } else {
+      router.navigate('library');
+    }
+  }, []);
+
+  const value = useMemo<GlobalSearchContextType>(
+    () => ({
+      globalSearchQuery,
+      setGlobalSearchQuery,
+      submitGlobalSearch,
+    }),
+    [globalSearchQuery, submitGlobalSearch]
+  );
+
+  return <SearchQueryContext.Provider value={value}>{children}</SearchQueryContext.Provider>;
+};
+
+export const useGlobalSearch = (): GlobalSearchContextType => {
+  const context = useContext(SearchQueryContext);
+  if (!context) {
+    throw new Error('useGlobalSearch must be used within an AppProvider');
+  }
+  return context;
+};
+
 const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -139,11 +181,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     params: URLSearchParams;
     navigationType: 'forward' | 'replace' | 'pop';
   }>(() => ({ ...router.getCurrent(), navigationType: 'pop' }));
-  const [toast, setToast] = useState(() => store.getToast());
   const [pwaStatus, setPwaStatus] = useState(() => pwaManager.getStatus());
-  const [globalSearchQuery, setGlobalSearchQuery] = useState(() => {
-    return router.getCurrent().params.get('q') || '';
-  });
   const homeVisibleShelfCountRef = useRef<number>(5);
   const homeCarouselScrollRef = useRef<Record<string, number>>({});
   const homeScrollAnchorRef = useRef<{ shelfKey: string; offsetTop: number } | null>(null);
@@ -250,7 +288,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const unsubStore = store.subscribe(() => {
       setAppState(store.getState());
-      setToast(store.getToast());
     });
 
     const unsubCatalog = store.subscribeCatalog(() => {
@@ -263,10 +300,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const unsubRouter = router.subscribe((current) => {
       setRouteInfo(current);
-      const qParam = current.params.get('q');
-      if (qParam !== null) {
-        setGlobalSearchQuery(qParam);
-      }
       // Close transient sheets & book stack cleanly when route changes
       inspectedBookStackRef.current = [];
       pushedBookHistoryCountRef.current = 0;
@@ -464,16 +497,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return router.getSavedScroll(route);
   }, []);
 
-  const submitGlobalSearch = useCallback((rawQuery: string) => {
-    const trimmed = rawQuery.trim();
-    setGlobalSearchQuery(rawQuery);
-    if (trimmed) {
-      router.navigate('library', { q: trimmed });
-    } else {
-      router.navigate('library');
-    }
-  }, []);
-
   const activeProfile = useMemo(() => {
     return (
       appState.profiles.find((p) => p.id === appState.activeProfileId) ||
@@ -530,7 +553,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       homeVisibleShelfCountRef,
       homeCarouselScrollRef,
       homeScrollAnchorRef,
-      toast,
       pwaStatus,
       scanner,
       catalogService,
@@ -540,9 +562,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isOnboardingPreview,
       hasQaSnapshot,
       t: translate,
-      globalSearchQuery,
-      setGlobalSearchQuery,
-      submitGlobalSearch,
       inspectedBookStack,
       inspectedBookId,
       previousInspectedBookId,
@@ -594,7 +613,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       navigate,
       goBackOrNavigate,
       getSavedRouteScroll,
-      toast,
       pwaStatus,
       scanner,
       activeProfile,
@@ -603,8 +621,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isOnboardingPreview,
       hasQaSnapshot,
       translate,
-      globalSearchQuery,
-      submitGlobalSearch,
       inspectedBookStack,
       inspectedBookId,
       previousInspectedBookId,
@@ -643,7 +659,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }
 
-  return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={contextValue}>
+      <SearchQueryProvider>{children}</SearchQueryProvider>
+    </AppContext.Provider>
+  );
 };
 
 export const useApp = (): AppContextType => {

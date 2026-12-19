@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { BookCover } from '../common/BookCover.js';
@@ -104,9 +104,9 @@ export const SearchModal: React.FC = () => {
     setIsSearchOpen,
     setIsProfileSwitcherOpen,
     setInspectedBookId,
-    submitGlobalSearch,
     openManualAddModal,
   } = useApp();
+  const { submitGlobalSearch } = useGlobalSearch();
 
   const isOffline = !pwaStatus.isOnline;
 
@@ -721,7 +721,7 @@ export const SearchModal: React.FC = () => {
         aria-label="Search and add books"
         data-search-window="true"
         style={{ backgroundColor: 'var(--search-overlay-bg)' }}
-        className="fixed inset-0 z-50 backdrop-blur-2xl sm:backdrop-blur-lg sm:flex sm:items-start sm:justify-center sm:pt-12 sm:p-4"
+        className="fixed inset-0 z-50 backdrop-blur-md sm:backdrop-blur-lg sm:flex sm:items-start sm:justify-center sm:pt-12 sm:p-4"
         onClick={closeSearch}
       >
         <div
@@ -729,7 +729,7 @@ export const SearchModal: React.FC = () => {
           style={{
             borderColor: 'var(--search-glass-border)',
           }}
-          className="animate-search-sheet-up w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-xl bg-transparent sm:bg-surface/80 sm:backdrop-blur-2xl sm:rounded-3xl sm:border sm:shadow-2xl flex flex-col overflow-hidden pt-safe pb-safe sm:pt-0 sm:pb-0"
+          className="animate-search-sheet-up w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-xl bg-transparent sm:bg-surface/92 sm:rounded-3xl sm:border sm:shadow-2xl flex flex-col overflow-hidden pt-safe pb-safe sm:pt-0 sm:pb-0"
         >
           {/* Sticky Top Frosted Bar + Full-Width Search Input */}
           <form
@@ -779,7 +779,7 @@ export const SearchModal: React.FC = () => {
                 backgroundColor: 'var(--search-glass-input)',
                 borderColor: 'var(--search-glass-border)',
               }}
-              className="h-11 rounded-full border backdrop-blur-md text-base sm:text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary shadow-xs transition-colors"
+              className="h-11 rounded-full border text-base sm:text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary shadow-xs transition-colors"
             />
           </form>
 
@@ -798,7 +798,7 @@ export const SearchModal: React.FC = () => {
                       backgroundColor: 'var(--search-glass-card-strong)',
                       borderColor: 'var(--search-glass-border)',
                     }}
-                    className="w-full min-h-[58px] px-4 py-3.5 rounded-2xl border backdrop-blur-md hover:border-primary/45 active:scale-[0.99] text-ink flex items-center justify-between gap-3 shadow-sm transition-all cursor-pointer"
+                    className="w-full min-h-[58px] px-4 py-3.5 rounded-2xl border hover:border-primary/45 active:scale-[0.99] text-ink flex items-center justify-between gap-3 shadow-sm transition-all cursor-pointer"
                   >
                     <span className="flex items-center gap-3 min-w-0">
                       <span className="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
@@ -821,7 +821,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border backdrop-blur-md hover:border-primary/40 active:scale-[0.99] flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
+                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border hover:border-primary/40 active:scale-[0.99] flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
                     >
                       <Icon name="hash" className="w-4 h-4 text-ink-secondary shrink-0" />
                       <span className="text-[13px] font-medium text-ink leading-tight truncate">
@@ -837,7 +837,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border backdrop-blur-md hover:border-primary/40 active:scale-[0.99] flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
+                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border hover:border-primary/40 active:scale-[0.99] flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
                     >
                       <Icon name="bookOpen" className="w-4 h-4 text-ink-secondary shrink-0" />
                       <span className="text-[13px] font-medium text-ink leading-tight truncate">
@@ -853,7 +853,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border backdrop-blur-md hover:border-primary/40 active:scale-[0.99] flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
+                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border hover:border-primary/40 active:scale-[0.99] flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
                     >
                       <Icon name="edit" className="w-4 h-4 text-ink-secondary shrink-0" />
                       <span className="text-[13px] font-medium text-ink leading-tight truncate">
@@ -870,7 +870,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border backdrop-blur-md hover:border-primary/40 active:scale-[0.99] disabled:opacity-60 flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
+                      className="min-h-[48px] px-3.5 py-2.5 rounded-2xl border hover:border-primary/40 active:scale-[0.99] disabled:opacity-60 flex items-center gap-2.5 text-left shadow-2xs transition-all cursor-pointer"
                     >
                       <Icon name="photo" className="w-4 h-4 text-ink-secondary shrink-0" />
                       <span className="text-[13px] font-medium text-ink leading-tight truncate">
@@ -886,7 +886,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-xl border backdrop-blur-md px-3.5 py-2.5 text-xs font-medium text-ink-secondary"
+                      className="rounded-xl border px-3.5 py-2.5 text-xs font-medium text-ink-secondary"
                     >
                       {photoStatusText}
                     </p>
@@ -895,7 +895,7 @@ export const SearchModal: React.FC = () => {
                   {photoError && (
                     <p
                       role="alert"
-                      className="rounded-xl bg-danger/15 backdrop-blur-md border border-danger/35 px-3.5 py-2.5 text-xs font-medium text-danger"
+                      className="rounded-xl bg-danger/15 border border-danger/35 px-3.5 py-2.5 text-xs font-medium text-danger"
                     >
                       {photoError}
                     </p>
@@ -920,7 +920,7 @@ export const SearchModal: React.FC = () => {
                             backgroundColor: 'var(--search-glass-card)',
                             borderColor: 'var(--search-glass-border)',
                           }}
-                          className="min-h-[36px] px-3.5 py-1.5 rounded-full border backdrop-blur-md hover:border-primary/45 active:scale-95 inline-flex items-center gap-1.5 text-xs font-medium text-ink shadow-2xs transition-all cursor-pointer whitespace-nowrap"
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-full border hover:border-primary/45 active:scale-95 inline-flex items-center gap-1.5 text-xs font-medium text-ink shadow-2xs transition-all cursor-pointer whitespace-nowrap"
                         >
                           <span>{category.label}</span>
                           {matchCount > 0 && (
@@ -1009,7 +1009,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md divide-y divide-edge-subtle/70 overflow-hidden shadow-xs"
+                      className="rounded-2xl border divide-y divide-edge-subtle/70 overflow-hidden shadow-xs"
                     >
                       {libraryMatches.map((book) => (
                         <button
@@ -1068,7 +1068,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md divide-y divide-edge-subtle/70 px-3.5 shadow-xs"
+                      className="rounded-2xl border divide-y divide-edge-subtle/70 px-3.5 shadow-xs"
                     >
                       {catalogMatchEntries.map(
                         ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
@@ -1257,7 +1257,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md p-4"
+                      className="rounded-2xl border p-4"
                     >
                       <SearchResultsSkeleton rows={3} />
                     </div>
@@ -1268,7 +1268,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md p-4 space-y-2.5"
+                      className="rounded-2xl border p-4 space-y-2.5"
                     >
                       <div className="flex items-start gap-2.5">
                         <Icon name="info" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
@@ -1296,7 +1296,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md divide-y divide-edge-subtle/70 px-3.5 shadow-xs"
+                      className="rounded-2xl border divide-y divide-edge-subtle/70 px-3.5 shadow-xs"
                     >
                       {visibleOnlineEntries.map(
                         ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
@@ -1424,7 +1424,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md p-4 flex items-center justify-between gap-3"
+                      className="rounded-2xl border p-4 flex items-center justify-between gap-3"
                     >
                       <p className="text-xs text-ink-secondary">
                         All {onlineMatchEntries.length} online matches are already saved in your library.
@@ -1443,7 +1443,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md p-4 space-y-2.5"
+                      className="rounded-2xl border p-4 space-y-2.5"
                     >
                       <p className="text-xs text-ink-secondary">{onlineError}</p>
                       <button
@@ -1461,7 +1461,7 @@ export const SearchModal: React.FC = () => {
                         backgroundColor: 'var(--search-glass-card-strong)',
                         borderColor: 'var(--search-glass-border)',
                       }}
-                      className="rounded-2xl border backdrop-blur-md p-4 flex items-center justify-between gap-3"
+                      className="rounded-2xl border p-4 flex items-center justify-between gap-3"
                     >
                       <p className="text-xs text-ink-secondary">
                         {isOpenLibraryEnabled

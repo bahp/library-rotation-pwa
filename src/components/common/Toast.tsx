@@ -1,9 +1,20 @@
-import React from 'react';
-import { useApp } from '../../context/AppContext.js';
+import React, { useEffect, useState } from 'react';
+import { store } from '../../context/AppContext.js';
 import { Icon } from './Icon.js';
 
 export const Toast: React.FC = () => {
-  const { toast, store } = useApp();
+  const [toast, setToast] = useState(() => store.getToast());
+
+  useEffect(() => {
+    setToast(store.getToast());
+    const unsub = store.subscribe(() => {
+      const next = store.getToast();
+      setToast((prev) => (prev?.id === next?.id ? prev : next));
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
 
   if (!toast) return null;
 
