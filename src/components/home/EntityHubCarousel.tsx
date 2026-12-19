@@ -48,6 +48,8 @@ export interface EntityHubCircleAvatarProps {
   item: Pick<HomeEntityHubItem, 'name' | 'kind' | 'imageUrl' | 'fallbackCoverUrls'>;
   sizeClass?: string;
   className?: string;
+  priority?: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
 }
 
 /**
@@ -58,6 +60,8 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   item,
   sizeClass = 'w-20 h-20 sm:w-24 sm:h-24',
   className = '',
+  priority = false,
+  fetchPriority,
 }) => {
   const candidateUrls = useMemo(() => {
     const raw = [item.imageUrl, ...(item.fallbackCoverUrls || [])];
@@ -91,7 +95,8 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
         <img
           src={activeUrl}
           alt=""
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={fetchPriority}
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setAttemptIdx((prev) => prev + 1)}
@@ -114,6 +119,8 @@ interface EntityHubItemCardProps {
   filterByAge: boolean;
   onSelect: (item: HomeEntityHubItem) => void;
   variant?: 'carousel' | 'grid';
+  priority?: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
 }
 
 const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
@@ -121,6 +128,8 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
   filterByAge,
   onSelect,
   variant = 'carousel',
+  priority = false,
+  fetchPriority,
 }) => {
   const activeCount = filterByAge ? item.ageMatchedCount : item.totalCount;
   const countLabel =
@@ -144,6 +153,8 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
         <EntityHubCircleAvatar
           item={item}
           sizeClass="w-20 h-20 sm:w-24 sm:h-24 shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
+          priority={priority}
+          fetchPriority={fetchPriority}
         />
         {item.ownedCount > 0 && (
           <span
@@ -175,6 +186,8 @@ export interface EntityHubCarouselProps {
   onScrollPositionChange?: (scrollLeft: number) => void;
   onSelectEntity: (item: HomeEntityHubItem) => void;
   onOpenDirectory: (hubKind: HomeEntityHubKind, title: string, items: HomeEntityHubItem[]) => void;
+  priority?: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
 }
 
 /**
@@ -192,11 +205,17 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   onScrollPositionChange,
   onSelectEntity,
   onOpenDirectory,
+  priority = false,
+  fetchPriority,
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const restoredScrollRef = useRef(false);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
+  const rafIdRef = useRef<number | null>(null);
+  const [scrollBounds, setScrollBounds] = useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+  const { canScrollLeft, canScrollRight } = scrollBounds;
 
   const inlineItems = items.slice(0, maxInline);
   const hasMore = items.length > maxInline;
@@ -206,9 +225,25 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
     if (!el) return;
     const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
     const hasOverflow = maxScroll > 12 && (inlineItems.length > 1 || hasMore);
-    setCanScrollLeft(hasOverflow && el.scrollLeft > 8);
-    setCanScrollRight(hasOverflow && el.scrollLeft < maxScroll - 8);
+    const nextLeft = hasOverflow && el.scrollLeft > 8;
+    const nextRight = hasOverflow && el.scrollLeft < maxScroll - 8;
+    setScrollBounds((prev) =>
+      prev.canScrollLeft === nextLeft && prev.canScrollRight === nextRight
+        ? prev
+        : { canScrollLeft: nextLeft, canScrollRight: nextRight }
+    );
   }, [inlineItems.length, hasMore]);
+
+  const handleScroll = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      recalcScrollBounds();
+      if (scrollerRef.current) {
+        onScrollPositionChange?.(scrollerRef.current.scrollLeft);
+      }
+    });
+  }, [recalcScrollBounds, onScrollPositionChange]);
 
   useLayoutEffect(() => {
     if (restoredScrollRef.current) return;
@@ -230,7 +265,13 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => recalcScrollBounds());
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
   }, [recalcScrollBounds]);
 
   const scrollByStep = (direction: -1 | 1) => {
@@ -301,10 +342,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
           ref={scrollerRef}
           role="region"
           aria-label={title}
-          onScroll={(e) => {
-            recalcScrollBounds();
-            onScrollPositionChange?.(e.currentTarget.scrollLeft);
-          }}
+          onScroll={handleScroll}
           className="px-4 sm:px-6 lg:px-8 flex items-start gap-2.5 sm:gap-3.5 overflow-x-auto scroll-smooth pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {inlineItems.map((item) => (
@@ -314,6 +352,8 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
               filterByAge={filterByAge}
               onSelect={onSelectEntity}
               variant="carousel"
+              priority={priority}
+              fetchPriority={fetchPriority}
             />
           ))}
 

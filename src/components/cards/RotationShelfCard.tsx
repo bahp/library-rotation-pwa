@@ -164,7 +164,7 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
   const rotCardConfig = resolveBookCardDisplayConfig(state.settings, 'rotations');
   const viewMode = state.settings?.bookViewMode || 'grid';
 
-  const bookMap = new Map(books.map((b: Book) => [b.id, b]));
+  const bookMap = useMemo(() => new Map(books.map((b: Book) => [b.id, b])), [books]);
   const shelfBooks = rotation.bookIds
     .map((id: string) => bookMap.get(id))
     .filter((b): b is Book => Boolean(b));

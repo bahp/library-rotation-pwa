@@ -23,6 +23,7 @@ interface BookCoverProps {
   noShadow?: boolean;
   flush?: boolean;
   priority?: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
   className?: string;
   onClick?: () => void;
 }
@@ -45,6 +46,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   noShadow = false,
   flush = false,
   priority = false,
+  fetchPriority,
   className = '',
   onClick,
 }) => {
@@ -210,6 +212,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
           height={isSquare ? 180 : 240}
           referrerPolicy="no-referrer"
           loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={fetchPriority}
           decoding="async"
           className="relative z-10 w-full h-full object-cover"
           onError={() => setImageError(true)}

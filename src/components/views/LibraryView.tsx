@@ -1966,7 +1966,7 @@ export const LibraryView: React.FC = () => {
               <>
               {viewMode === 'list' ? (
                 <BookCoverList className="relative z-0">
-                  {displayedBooks.map((book) => {
+                  {displayedBooks.map((book, idx) => {
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
@@ -1989,6 +1989,8 @@ export const LibraryView: React.FC = () => {
                         fields={libraryCardConfig.fields}
                         usage={bookUsage}
                         hideBookCoverInternalBadges
+                        priority={idx < 18}
+                        fetchPriority={idx < 8 ? 'high' : undefined}
                         onInspect={handleInspectBook}
                         listTrailingAction={
                           isDiscarded ? (
@@ -2070,7 +2072,7 @@ export const LibraryView: React.FC = () => {
                   infoPlacement={libraryCardConfig.infoPlacement}
                   className="relative z-0"
                 >
-                  {displayedBooks.map((book) => {
+                  {displayedBooks.map((book, idx) => {
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
@@ -2173,6 +2175,8 @@ export const LibraryView: React.FC = () => {
                         fields={libraryCardConfig.fields}
                         usage={bookUsage}
                         hideBookCoverInternalBadges
+                        priority={idx < 18}
+                        fetchPriority={idx < 8 ? 'high' : undefined}
                         onInspect={handleInspectBook}
                         topRightCoverAction={topRightAction}
                         bottomRightCoverAction={bottomRightAction}

@@ -433,7 +433,7 @@ export function createAppStore(storage, deps = {}) {
     try {
       /** @type {Map<string, { primary?: string, swatches?: string[], mode: import('../types/models.js').DynamicCoverTintMode }>} */
       const patchById = new Map();
-      for (const targetBook of targets.slice(0, 30)) {
+      for (const targetBook of targets.slice(0, 12)) {
         try {
           const palette = await extractCoverPaletteFromUrl(targetBook.coverUrl, { mode });
           if (!palette || (!palette.primary && (!palette.swatches || palette.swatches.length === 0))) {
@@ -452,6 +452,9 @@ export function createAppStore(storage, deps = {}) {
           });
         } catch (_) {
           // Skip transient CORS/image load errors cleanly
+        }
+        if (typeof setTimeout !== 'undefined') {
+          await new Promise((resolve) => setTimeout(resolve, 60));
         }
       }
 
@@ -511,9 +514,19 @@ export function createAppStore(storage, deps = {}) {
     emit();
 
     if (typeof setTimeout !== 'undefined' && typeof document !== 'undefined') {
-      const timer = setTimeout(() => {
-        void backfillMissingCoverTints();
-      }, 150);
+      const runIdleBackfill = () => {
+        if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(
+            () => {
+              void backfillMissingCoverTints();
+            },
+            { timeout: 4000 }
+          );
+        } else {
+          void backfillMissingCoverTints();
+        }
+      };
+      const timer = setTimeout(runIdleBackfill, 3500);
       /** @type {any} */ (timer)?.unref?.();
     }
   }

@@ -199,6 +199,8 @@ export interface BookCoverCardProps {
   bottomLeftCoverAction?: React.ReactNode;
   bottomRightCoverAction?: React.ReactNode;
   listTrailingAction?: React.ReactNode;
+  priority?: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
   className?: string;
 }
 
@@ -241,6 +243,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   bottomLeftCoverAction,
   bottomRightCoverAction,
   listTrailingAction,
+  priority = false,
+  fetchPriority,
   className = '',
 }) => {
   const isRoundedCorners = cornerStyle === 'rounded';
@@ -350,6 +354,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               isPickedInRotation={isPicked}
               noShadow={isListBorderless || isListFullBleed}
               flush={isListFullBleed}
+              priority={priority}
+              fetchPriority={fetchPriority}
             />
           </div>
 
@@ -618,6 +624,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             isPickedInRotation={isPicked}
             noShadow={isBorderless || isFullBleed}
             flush={isFullBleed}
+            priority={priority}
+            fetchPriority={fetchPriority}
           />
 
           {/* Editorial Full-Corner Top Rank Triangle clipped cleanly inside cover corners */}

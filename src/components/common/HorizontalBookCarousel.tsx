@@ -19,44 +19,73 @@ export const HorizontalBookCarousel: React.FC<HorizontalBookCarouselProps> = ({
   const bleedMode: 'page' | 'card' | null =
     fullBleed === true ? 'page' : fullBleed === 'card' || fullBleed === 'page' ? fullBleed : null;
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const [dotCount, setDotCount] = useState(1);
-  const [activeDot, setActiveDot] = useState(0);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
+  const rafIdRef = useRef<number | null>(null);
+  const [scrollState, setScrollState] = useState({
+    dotCount: 1,
+    activeDot: 0,
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+  const { dotCount, activeDot, canScrollLeft, canScrollRight } = scrollState;
 
   const recalc = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
     const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
     const hasOverflow = maxScroll > 12 && itemCount > 1;
-    setCanScrollLeft(hasOverflow && el.scrollLeft > 8);
-    setCanScrollRight(hasOverflow && el.scrollLeft < maxScroll - 8);
+    const nextLeft = hasOverflow && el.scrollLeft > 8;
+    const nextRight = hasOverflow && el.scrollLeft < maxScroll - 8;
 
-    if (!showPagination) return;
-    if (!hasOverflow) {
-      setDotCount(1);
-      setActiveDot(0);
-      return;
+    let nextDotCount = 1;
+    let nextActiveDot = 0;
+    if (showPagination && hasOverflow) {
+      nextDotCount = Math.min(
+        7,
+        Math.max(2, Math.round(el.scrollWidth / Math.max(1, el.clientWidth * 0.72)))
+      );
+      const ratio = Math.min(1, Math.max(0, el.scrollLeft / maxScroll));
+      nextActiveDot = Math.min(nextDotCount - 1, Math.round(ratio * (nextDotCount - 1)));
     }
 
-    const pages = Math.min(
-      7,
-      Math.max(2, Math.round(el.scrollWidth / Math.max(1, el.clientWidth * 0.72)))
-    );
-    const ratio = Math.min(1, Math.max(0, el.scrollLeft / maxScroll));
-    const idx = Math.min(pages - 1, Math.round(ratio * (pages - 1)));
-    setDotCount(pages);
-    setActiveDot(idx);
+    setScrollState((prev) => {
+      if (
+        prev.canScrollLeft === nextLeft &&
+        prev.canScrollRight === nextRight &&
+        (!showPagination || (prev.dotCount === nextDotCount && prev.activeDot === nextActiveDot))
+      ) {
+        return prev;
+      }
+      return {
+        canScrollLeft: nextLeft,
+        canScrollRight: nextRight,
+        dotCount: showPagination ? nextDotCount : prev.dotCount,
+        activeDot: showPagination ? nextActiveDot : prev.activeDot,
+      };
+    });
   }, [itemCount, showPagination]);
+
+  const scheduleRecalc = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      recalc();
+    });
+  }, [recalc]);
 
   useEffect(() => {
     recalc();
     const el = scrollerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => recalc());
+    const observer = new ResizeObserver(() => scheduleRecalc());
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [recalc]);
+    return () => {
+      observer.disconnect();
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, [recalc, scheduleRecalc]);
 
   const handleDotClick = (index: number) => {
     const el = scrollerRef.current;
@@ -121,7 +150,7 @@ export const HorizontalBookCarousel: React.FC<HorizontalBookCarouselProps> = ({
         ref={scrollerRef}
         role="region"
         aria-label={ariaLabel}
-        onScroll={recalc}
+        onScroll={scheduleRecalc}
         className={`flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pt-3 pb-10 -mt-3 -mb-8 ${bleedScrollerClass}`}
       >
         {children}

@@ -557,7 +557,7 @@ export const HomeView: React.FC = () => {
           setVisibleShelfCount((prev) => Math.min(discoveryShelves.length, prev + 3));
         }
       },
-      { rootMargin: '280px 0px' }
+      { rootMargin: '800px 0px' }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -1033,14 +1033,22 @@ export const HomeView: React.FC = () => {
 
   const bottomNavStyle = state.settings?.bottomNavStyle === 'full' ? 'full' : 'floating';
   const useRotationCard = (state.settings?.homeActiveRotationStyle || 'card') === 'card';
-  const shelfCardConfig = resolveBookCardDisplayConfig(state.settings, 'homeShelf');
-  const suggestedCardConfig = resolveBookCardDisplayConfig(state.settings, 'homeSuggested');
+  const shelfCardConfig = useMemo(
+    () => resolveBookCardDisplayConfig(state.settings, 'homeShelf'),
+    [state.settings]
+  );
+  const suggestedCardConfig = useMemo(
+    () => resolveBookCardDisplayConfig(state.settings, 'homeSuggested'),
+    [state.settings]
+  );
   const coverAspectRatio = shelfCardConfig.aspectRatio;
 
   const renderShelfBookCard = (
     book: Book,
     rotation: RotationShelf,
-    isCarouselItem: boolean
+    isCarouselItem: boolean,
+    priority = true,
+    fetchPriority?: 'high' | 'low' | 'auto'
   ) => {
     const isRead = (rotation.completedBookIds || []).includes(book.id);
     const isPicked = (rotation.pickedBookIds || []).includes(book.id);
@@ -1114,6 +1122,8 @@ export const HomeView: React.FC = () => {
         highlightState={isRead ? 'read' : isPicked ? 'picked' : 'none'}
         onInspect={handleInspectBook}
         bottomLeftCoverAction={pickedButton}
+        priority={priority}
+        fetchPriority={fetchPriority}
       />
     );
   };
@@ -1125,7 +1135,9 @@ export const HomeView: React.FC = () => {
     cardSize: BookCardSize,
     targetRotation: RotationShelf | null = null,
     rankNumber?: number,
-    showQuickAdd = false
+    showQuickAdd = false,
+    priority = false,
+    fetchPriority?: 'high' | 'low' | 'auto'
   ) => {
     const isOverlay = suggestedCardConfig.infoPlacement === 'overlay';
     const addAction =
@@ -1186,6 +1198,8 @@ export const HomeView: React.FC = () => {
         customMetaLine={recMetaLine}
         onInspect={handleInspectBook}
         bottomRightCoverAction={addAction}
+        priority={priority}
+        fetchPriority={fetchPriority}
       />
     );
   };
@@ -1194,7 +1208,9 @@ export const HomeView: React.FC = () => {
     entry: ExternalDiscoveryItem,
     keyPrefix: string,
     cardSize: BookCardSize,
-    rankNumber?: number
+    rankNumber?: number,
+    priority = false,
+    fetchPriority?: 'high' | 'low' | 'auto'
   ) => {
     const { candidate, matchReasons, savedBook } = entry;
     const matchedBook =
@@ -1248,6 +1264,8 @@ export const HomeView: React.FC = () => {
         fields={suggestedCardConfig.fields}
         rankNumber={rankNumber}
         customMetaLine={metaHint}
+        priority={priority}
+        fetchPriority={fetchPriority}
         onInspect={() => {
           if (matchedBook && matchedStatus !== 'interested') {
             setInspectedBookId(matchedBook.id);
@@ -1550,7 +1568,9 @@ export const HomeView: React.FC = () => {
                         customWidth={shelfCardConfig.customWidth}
                         infoPlacement={shelfCardConfig.infoPlacement}
                       >
-                        {rotBooks.map((book) => renderShelfBookCard(book, rot, false))}
+                        {rotBooks.map((book) =>
+                          renderShelfBookCard(book, rot, false, true, idx === 0 ? 'high' : 'auto')
+                        )}
                       </BookCoverGrid>
                     ) : (
                       <BookCoverSlide
@@ -1558,7 +1578,9 @@ export const HomeView: React.FC = () => {
                         ariaLabel={`${rot.title} books`}
                         fullBleed={useRotationCard ? 'card' : true}
                       >
-                        {rotBooks.map((book) => renderShelfBookCard(book, rot, true))}
+                        {rotBooks.map((book) =>
+                          renderShelfBookCard(book, rot, true, true, idx === 0 ? 'high' : 'auto')
+                        )}
                       </BookCoverSlide>
                     )
                   ) : (
@@ -1668,7 +1690,9 @@ export const HomeView: React.FC = () => {
       })()}
 
       {/* Discovery & Contextual Recommendation Rows */}
-      {visibleShelves.map((shelf) => {
+      {visibleShelves.map((shelf, shelfIdx) => {
+        const shouldEagerLoad = true;
+        const shelfFetchPriority: 'high' | 'auto' = shelfIdx < 2 ? 'high' : 'auto';
         if (shelf.kind === 'entity-hub') {
           return (
             <EntityHubCarousel
@@ -1687,6 +1711,8 @@ export const HomeView: React.FC = () => {
               onOpenDirectory={(hubKind, title, items) =>
                 setDirectoryModal({ isOpen: true, hubKind, title, items })
               }
+              priority={shouldEagerLoad}
+              fetchPriority={shelfFetchPriority}
             />
           );
         }
@@ -1756,7 +1782,14 @@ export const HomeView: React.FC = () => {
                   fullBleed
                 >
                   {items.map((entry, idx) =>
-                    renderExternalDiscoveryCard(entry, shelf.key, shelf.size, idx + 1)
+                    renderExternalDiscoveryCard(
+                      entry,
+                      shelf.key,
+                      shelf.size,
+                      idx + 1,
+                      shouldEagerLoad,
+                      shelfFetchPriority
+                    )
                   )}
                   {renderQueryMoreBooksTile(shelf, Boolean(feedState?.loadingMore), Boolean(feedState?.loaded))}
                 </BookCoverSlide>
@@ -1784,7 +1817,13 @@ export const HomeView: React.FC = () => {
                     className="group flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
                   >
                     <div className="w-6 h-6 rounded overflow-hidden bg-surface-subtle border border-edge-subtle shrink-0">
-                      <BookCover book={shelf.anchorBook} size="xs" aspectRatio="square" />
+                      <BookCover
+                        book={shelf.anchorBook}
+                        size="xs"
+                        aspectRatio="square"
+                        priority={shouldEagerLoad}
+                        fetchPriority={shelfFetchPriority}
+                      />
                     </div>
                     <h2
                       id={`shelf-heading-${shelf.key}`}
@@ -1870,11 +1909,20 @@ export const HomeView: React.FC = () => {
                   shelf.size,
                   shelf.targetRotation === undefined ? primaryActiveRotation : shelf.targetRotation,
                   shelf.ranked ? idx + 1 : undefined,
-                  Boolean(shelf.showQuickAdd)
+                  Boolean(shelf.showQuickAdd),
+                  shouldEagerLoad,
+                  shelfFetchPriority
                 )
               )}
               {extraDiscoveryItems.map((entry) =>
-                renderExternalDiscoveryCard(entry, `${shelf.key}-ext`, shelf.size)
+                renderExternalDiscoveryCard(
+                  entry,
+                  `${shelf.key}-ext`,
+                  shelf.size,
+                  undefined,
+                  shouldEagerLoad,
+                  shelfFetchPriority
+                )
               )}
               {shelf.kind !== 'config-shelf' &&
                 renderQueryMoreBooksTile(
