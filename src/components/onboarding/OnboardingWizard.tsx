@@ -13,6 +13,7 @@ import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-
 import {
   AVATAR_TONES,
   AVATAR_TONE_BORDER_STYLES,
+  AVATAR_TONE_TEXT_STYLES,
   ONBOARDING_INTRO_SLIDES,
   ONBOARDING_LANDING_DEFAULT_MODE,
   PROFILE_AVATAR_TONE_OPTIONS,
@@ -733,7 +734,7 @@ export const OnboardingWizard: React.FC = () => {
   const activeViewMode: BookViewMode = state.settings.bookViewMode || 'grid';
   const activeCardSize: BookCardSize = state.settings.bookCardSize || 'compact';
   const activeDetailStyle: BookDetailStyle = state.settings.bookDetailStyle || 'editorial';
-  const activeCoverRatio = state.settings.coverAspectRatio || 'square';
+  const activeCoverRatio = state.settings.coverAspectRatio || 'portrait';
 
   const navigateSlide = (nextIdx: number) => {
     const clamped = Math.max(0, Math.min(ONBOARDING_INTRO_SLIDES.length - 1, nextIdx));
@@ -1593,6 +1594,8 @@ export const OnboardingWizard: React.FC = () => {
                   const activeToneKey = topicsTargetProfile?.avatarTone || 'teal';
                   const activeTopicBorderClass =
                     AVATAR_TONE_BORDER_STYLES[activeToneKey] || AVATAR_TONE_BORDER_STYLES.teal;
+                  const activeTopicIconClass =
+                    AVATAR_TONE_TEXT_STYLES[activeToneKey] || AVATAR_TONE_TEXT_STYLES.teal;
                   const canAdvance =
                     state.profiles.length > 0 && !missingTopicsProfile && selectedTopics.length > 0;
 
@@ -1689,12 +1692,12 @@ export const OnboardingWizard: React.FC = () => {
                                       name={topic.icon}
                                       strokeWidth={1.75}
                                       className={`w-3 h-3 shrink-0 ${
-                                        selected ? 'text-primary' : 'text-ink-muted'
+                                        selected ? activeTopicIconClass : 'text-ink-muted'
                                       }`}
                                     />
                                     <span>{t(topic.labelKey)}</span>
                                     {selected && (
-                                      <Icon name="check" className="w-3 h-3 text-primary shrink-0" />
+                                      <Icon name="check" className={`w-3 h-3 ${activeTopicIconClass} shrink-0`} />
                                     )}
                                   </button>
                                 );
@@ -1718,12 +1721,12 @@ export const OnboardingWizard: React.FC = () => {
                                       name="tag"
                                       strokeWidth={1.75}
                                       className={`w-3 h-3 shrink-0 ${
-                                        selected ? 'text-primary' : 'text-ink-muted'
+                                        selected ? activeTopicIconClass : 'text-ink-muted'
                                       }`}
                                     />
                                     <span>{formatTopicLabel(topicId, t)}</span>
                                     {selected && (
-                                      <Icon name="check" className="w-3 h-3 text-primary shrink-0" />
+                                      <Icon name="check" className={`w-3 h-3 ${activeTopicIconClass} shrink-0`} />
                                     )}
                                   </button>
                                 );

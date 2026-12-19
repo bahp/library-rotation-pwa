@@ -40,6 +40,18 @@ export const AVATAR_TONE_BORDER_STYLES = Object.freeze({
 });
 
 /**
+ * Icon/check text color classes keyed by reader avatar tone to pair with `AVATAR_TONE_BORDER_STYLES`.
+ * @type {Record<string, string>}
+ */
+export const AVATAR_TONE_TEXT_STYLES = Object.freeze({
+  teal: 'text-reader-teal',
+  amber: 'text-reader-amber',
+  indigo: 'text-reader-indigo',
+  rose: 'text-reader-rose',
+  emerald: 'text-reader-emerald',
+});
+
+/**
  * Profile and owner avatar adaptive light/dark classes.
  * @type {Record<string, string>}
  */

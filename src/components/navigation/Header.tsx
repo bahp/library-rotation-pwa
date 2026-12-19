@@ -730,7 +730,7 @@ export const Header: React.FC = () => {
                               <BookCover
                                 book={book}
                                 size="xs"
-                                aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                                aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
                               />
                               <div className="min-w-0">
                                 <p className="font-display text-sm font-semibold text-ink truncate">
@@ -805,7 +805,7 @@ export const Header: React.FC = () => {
                                   <BookCover
                                     book={pseudoBook as unknown as Book}
                                     size="xs"
-                                    aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                                    aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
                                   />
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-1.5 min-w-0">
@@ -1020,7 +1020,7 @@ export const Header: React.FC = () => {
                                 <BookCover
                                   book={pseudoBook as unknown as Book}
                                   size="xs"
-                                  aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                                  aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
                                 />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 min-w-0">

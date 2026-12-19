@@ -254,7 +254,7 @@ export function normalizeBookCardFrame(rawFrame) {
   if (VALID_BOOK_CARD_FRAMES.has(val)) {
     return /** @type {import('../types/models.js').BookCardFrame} */ (val);
   }
-  return 'framed';
+  return 'borderless';
 }
 
 /**
@@ -358,7 +358,7 @@ export function resolveBookCardDisplayConfig(settings, section) {
   const globalFields = Array.isArray(settings?.bookCardFields)
     ? normalizeBookCardFields(settings.bookCardFields)
     : [...DEFAULT_BOOK_CARD_FIELDS];
-  const globalAspectRatio = settings?.coverAspectRatio === 'portrait' ? 'portrait' : 'square';
+  const globalAspectRatio = settings?.coverAspectRatio === 'square' ? 'square' : 'portrait';
 
   const sectionOverride =
     section && settings?.bookCardSectionOverrides?.[section]
@@ -406,7 +406,7 @@ export function createDefaultAppSettings() {
     bookCardSize: 'compact',
     bookCardCustomWidth: NUMERIC_BOUNDS.bookCardCustomWidthDefault,
     bookCardInfoPlacement: 'below',
-    bookCardFrame: 'framed',
+    bookCardFrame: 'borderless',
     showBookCoverOverlays: true,
     bookCardFields: [...DEFAULT_BOOK_CARD_FIELDS],
     bookCardSectionOverrides: {},
@@ -421,7 +421,7 @@ export function createDefaultAppSettings() {
     bottomNavStyle: 'floating',
     bookCardShadow: 'subtle',
     notificationsEnabled: false,
-    coverAspectRatio: 'square',
+    coverAspectRatio: 'portrait',
     dynamicCoverTint: true,
     dynamicCoverTintAccent: false,
     dynamicCoverTintStyle: 'circular',

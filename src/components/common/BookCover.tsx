@@ -29,7 +29,7 @@ interface BookCoverProps {
 const BookCoverBase: React.FC<BookCoverProps> = ({
   book,
   size = 'md',
-  aspectRatio = 'square',
+  aspectRatio = 'portrait',
   showBadges = false,
   activeProfile = null,
   profiles = EMPTY_PROFILES,
@@ -59,13 +59,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   const isGrid = size === 'grid';
   const isSquare = aspectRatio !== 'portrait';
   const gridShadow = noShadow || flush ? '' : ' shadow-xs';
-  const radiusClass = flush
-    ? 'rounded-none'
-    : size === 'lg' || size === 'xl'
-      ? 'rounded-xl'
-      : isGrid || size === 'md'
-        ? 'rounded-lg'
-        : 'rounded-md';
+  const radiusClass = 'rounded-none';
 
   const dims = isSquare
     ? isGrid

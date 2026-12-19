@@ -541,7 +541,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(globalFallback.bookCardInfoPlacement, 'below');
     assert.equal(globalFallback.showBookCoverOverlays, true);
     assert.deepEqual(globalFallback.bookCardFields, ['title', 'author', 'age', 'format', 'usage']);
-    assert.equal(globalFallback.coverAspectRatio, 'square');
+    assert.equal(globalFallback.coverAspectRatio, 'portrait');
     assert.equal(globalFallback.presetCornerArtSize, 'sm');
     assert.equal(globalFallback.sidebarArtworkId, 'books-reading-lamp');
     assert.equal(globalFallback.nativeAppStyle, true);
@@ -563,7 +563,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(normalizeBookCardFrame('borderless'), 'borderless');
     assert.equal(normalizeBookCardFrame('full-bleed'), 'full-bleed');
     assert.equal(normalizeBookCardFrame('framed'), 'framed');
-    assert.equal(normalizeBookCardFrame('invalid-frame'), 'framed');
+    assert.equal(normalizeBookCardFrame('invalid-frame'), 'borderless');
     assert.deepEqual(normalizeBookCardFields(['title', 'bogus', 'year', 'title']), ['title', 'year']);
     assert.deepEqual(normalizeBookCardFields(['title', 'age', 'format', 'age']), ['title', 'age', 'format']);
     assert.deepEqual(
@@ -591,15 +591,15 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(libResolved.infoPlacement, 'cover-only');
     assert.equal(libResolved.size, 'compact');
     assert.equal(libResolved.customWidth, 136);
-    assert.equal(libResolved.cardFrame, 'framed');
-    assert.equal(libResolved.aspectRatio, 'square');
+    assert.equal(libResolved.cardFrame, 'borderless');
+    assert.equal(libResolved.aspectRatio, 'portrait');
     assert.equal(libResolved.hasCustomOverride, true);
     const homeResolved = resolveBookCardDisplayConfig(safeDefaults, 'homeShelf');
     assert.equal(homeResolved.infoPlacement, 'overlay');
     assert.equal(homeResolved.size, 'large');
     assert.equal(homeResolved.customWidth, 136);
-    assert.equal(homeResolved.cardFrame, 'framed');
-    assert.equal(homeResolved.aspectRatio, 'square');
+    assert.equal(homeResolved.cardFrame, 'borderless');
+    assert.equal(homeResolved.aspectRatio, 'portrait');
     assert.equal(homeResolved.hasCustomOverride, false);
     const customSettings = createSafeDefaultSettings({
       bookCardSize: 'custom',

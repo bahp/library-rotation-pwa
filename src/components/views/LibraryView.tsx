@@ -1967,9 +1967,6 @@ export const LibraryView: React.FC = () => {
               {viewMode === 'list' ? (
                 <BookCoverList className="relative z-0">
                   {displayedBooks.map((book) => {
-                    const catalogRec = catalogRecordByVirtualId.get(book.id);
-                    const isSuggestion =
-                      normalizeCollectionStatus(book.collectionStatus) === 'interested';
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
@@ -2004,44 +2001,6 @@ export const LibraryView: React.FC = () => {
                             >
                               Restore
                             </button>
-                          ) : isSuggestion ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (catalogRec) {
-                                    void store.addBookFromCandidate(
-                                      catalogBookRecordToCandidate(catalogRec),
-                                      {
-                                        collectionStatus: 'owned',
-                                        owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
-                                      }
-                                    );
-                                  } else {
-                                    void store.updateBook(book.id, { collectionStatus: 'owned' });
-                                  }
-                                }}
-                                aria-label={`Move ${book.title} to Library`}
-                                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-primary text-primary-fg text-xs font-semibold cursor-pointer"
-                              >
-                                Add
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void store.discardSuggestedBook(
-                                    catalogRec ? catalogBookRecordToCandidate(catalogRec) : book,
-                                    activeProfile?.id
-                                  );
-                                }}
-                                aria-label={`Hide ${book.title}`}
-                                className="min-h-[36px] min-w-[36px] rounded-lg bg-surface-subtle hover:bg-danger-solid hover:text-danger-solid-fg border border-edge text-ink-secondary flex items-center justify-center cursor-pointer"
-                              >
-                                <Icon name="eyeOff" className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
                           ) : isQuickMarkMode ? (
                             <div className="flex items-center gap-1.5">
                               <button
@@ -2111,9 +2070,6 @@ export const LibraryView: React.FC = () => {
                   className="relative z-0"
                 >
                   {displayedBooks.map((book) => {
-                    const catalogRec = catalogRecordByVirtualId.get(book.id);
-                    const isSuggestion =
-                      normalizeCollectionStatus(book.collectionStatus) === 'interested';
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
@@ -2130,24 +2086,6 @@ export const LibraryView: React.FC = () => {
                         className="absolute top-1.5 right-1.5 z-30 min-h-[28px] px-2 py-0.5 rounded-md bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-[10px] font-semibold text-ink shadow-xs transition-colors cursor-pointer"
                       >
                         Restore
-                      </button>
-                    ) : isSuggestion ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void store.discardSuggestedBook(
-                            catalogRec ? catalogBookRecordToCandidate(catalogRec) : book,
-                            activeProfile?.id
-                          );
-                        }}
-                        aria-label={`Hide ${book.title} from Discovery`}
-                        title="Not interested"
-                        className="absolute top-0.5 right-0.5 z-30 min-h-[36px] min-w-[36px] flex items-start justify-end p-1.5 cursor-pointer"
-                      >
-                        <span className="w-7 h-7 rounded-full bg-surface/90 hover:bg-danger-solid hover:text-danger-solid-fg border border-edge text-ink-secondary shadow-xs flex items-center justify-center transition-colors">
-                          <Icon name="eyeOff" className="w-3.5 h-3.5" />
-                        </span>
                       </button>
                     ) : isQuickMarkMode ? (
                       <button
@@ -2180,32 +2118,7 @@ export const LibraryView: React.FC = () => {
                         </span>
                       </button>
                     ) : undefined;
-                    const bottomRightAction = isSuggestion && !isDiscarded ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (catalogRec) {
-                              void store.addBookFromCandidate(
-                                catalogBookRecordToCandidate(catalogRec),
-                                {
-                                  collectionStatus: 'owned',
-                                  owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
-                                }
-                              );
-                            } else {
-                              void store.updateBook(book.id, { collectionStatus: 'owned' });
-                            }
-                          }}
-                          aria-label={`Add ${book.title} to Library`}
-                          title="Add to Library"
-                          className="absolute -bottom-1 -right-1 z-20 min-h-[40px] min-w-[40px] flex items-end justify-end p-2 cursor-pointer"
-                        >
-                          <span className="w-7 h-7 rounded-full bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-ink shadow-xs flex items-center justify-center transition-colors">
-                            <Icon name="plus" className="w-3.5 h-3.5" />
-                          </span>
-                        </button>
-                      ) : isQuickMarkMode && !isDiscarded ? (
+                    const bottomRightAction = isQuickMarkMode && !isDiscarded ? (
                         <button
                           type="button"
                           data-action="quick-mark-read"

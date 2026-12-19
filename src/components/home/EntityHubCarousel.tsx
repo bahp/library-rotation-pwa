@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
@@ -195,6 +195,20 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const restoredScrollRef = useRef(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const inlineItems = items.slice(0, maxInline);
+  const hasMore = items.length > maxInline;
+
+  const recalcScrollBounds = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const hasOverflow = maxScroll > 12 && (inlineItems.length > 1 || hasMore);
+    setCanScrollLeft(hasOverflow && el.scrollLeft > 8);
+    setCanScrollRight(hasOverflow && el.scrollLeft < maxScroll - 8);
+  }, [inlineItems.length, hasMore]);
 
   useLayoutEffect(() => {
     if (restoredScrollRef.current) return;
@@ -205,13 +219,28 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
         if (scrollerRef.current && Math.abs(scrollerRef.current.scrollLeft - initialScrollLeft) > 4) {
           scrollerRef.current.scrollLeft = initialScrollLeft;
         }
+        recalcScrollBounds();
       });
     }
-  }, [initialScrollLeft]);
+  }, [initialScrollLeft, recalcScrollBounds]);
+
+  useEffect(() => {
+    recalcScrollBounds();
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => recalcScrollBounds());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [recalcScrollBounds]);
+
+  const scrollByStep = (direction: -1 | 1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const step = Math.max(240, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  };
 
   if (!items || items.length === 0) return null;
-  const inlineItems = items.slice(0, maxInline);
-  const hasMore = items.length > maxInline;
 
   return (
     <section
@@ -245,43 +274,70 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
         </button>
       </div>
 
-      <div
-        ref={scrollerRef}
-        role="region"
-        aria-label={title}
-        onScroll={(e) => onScrollPositionChange?.(e.currentTarget.scrollLeft)}
-        className="-mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 flex items-start gap-2.5 sm:gap-3.5 overflow-x-auto pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {inlineItems.map((item) => (
-          <EntityHubCircleButton
-            key={`${item.kind}-${item.id}`}
-            item={item}
-            filterByAge={filterByAge}
-            onSelect={onSelectEntity}
-            variant="carousel"
-          />
-        ))}
-
-        {hasMore && (
+      <div className="min-w-0 relative group/carousel -mx-4 sm:-mx-6 lg:-mx-8">
+        {canScrollLeft && (
           <button
             type="button"
-            data-action="open-entity-directory-tile"
-            data-hub-kind={hubKind}
-            onClick={() => onOpenDirectory(hubKind, title, items)}
-            aria-label={`Browse all ${items.length} in ${title}`}
-            className="group min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer"
+            onClick={() => scrollByStep(-1)}
+            aria-label={`Scroll ${title} left`}
+            className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute left-3 top-[52px] -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
           >
-            <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors">
-              <Icon name="chevronRight" className="w-6 h-6" />
-            </span>
-            <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
-              Browse all
-            </span>
-            <span className="text-[10px] sm:text-[11px] text-ink-muted font-mono-tabular leading-tight">
-              {items.length} total
-            </span>
+            <Icon name="chevronLeft" className="w-4 h-4" />
           </button>
         )}
+
+        {canScrollRight && (
+          <button
+            type="button"
+            onClick={() => scrollByStep(1)}
+            aria-label={`Scroll ${title} right`}
+            className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute right-3 top-[52px] -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+          >
+            <Icon name="chevronRight" className="w-4 h-4" />
+          </button>
+        )}
+
+        <div
+          ref={scrollerRef}
+          role="region"
+          aria-label={title}
+          onScroll={(e) => {
+            recalcScrollBounds();
+            onScrollPositionChange?.(e.currentTarget.scrollLeft);
+          }}
+          className="px-4 sm:px-6 lg:px-8 flex items-start gap-2.5 sm:gap-3.5 overflow-x-auto scroll-smooth pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {inlineItems.map((item) => (
+            <EntityHubCircleButton
+              key={`${item.kind}-${item.id}`}
+              item={item}
+              filterByAge={filterByAge}
+              onSelect={onSelectEntity}
+              variant="carousel"
+            />
+          ))}
+
+          {hasMore && (
+            <button
+              type="button"
+              data-action="open-entity-directory-tile"
+              data-hub-kind={hubKind}
+              onClick={() => onOpenDirectory(hubKind, title, items)}
+              aria-label={`Browse all ${items.length} in ${title}`}
+              className="group min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer"
+            >
+              <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors">
+                <Icon name="chevronRight" className="w-6 h-6" />
+              </span>
+              <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
+                Browse all
+              </span>
+              <span className="text-[10px] sm:text-[11px] text-ink-muted font-mono-tabular leading-tight">
+                {items.length} total
+              </span>
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

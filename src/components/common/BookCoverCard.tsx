@@ -216,9 +216,9 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   layout = 'grid',
   size = 'compact',
   customWidth,
-  aspectRatio = 'square',
+  aspectRatio = 'portrait',
   infoPlacement = 'below',
-  cardFrame = 'framed',
+  cardFrame = 'borderless',
   showCoverOverlays = true,
   showUsageAdorno = true,
   showRotationHistory = true,
@@ -611,15 +611,39 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
           />
         </button>
 
-        {/* Numbered Top Rank Corner Badge (e.g. 1, 2, 3...) */}
+        {/* Editorial Full-Corner Top Rank Triangle (e.g. 1, 2, 3...) */}
         {typeof rankNumber === 'number' && rankNumber > 0 && (
-          <span
+          <div
             data-cover-rank={rankNumber}
             aria-label={`Rank #${rankNumber}`}
-            className="pointer-events-none absolute top-1.5 left-1.5 z-30 min-w-[24px] h-6 px-1.5 rounded-md bg-ink/95 text-canvas border border-canvas/20 font-display text-xs font-bold font-mono-tabular flex items-center justify-center shadow-md"
+            className="pointer-events-none absolute top-0 left-0 z-30 w-11 h-11 drop-shadow-xs select-none"
           >
-            {rankNumber}
-          </span>
+            <svg
+              viewBox="0 0 44 44"
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full block"
+            >
+              <polygon points="0,0 44,0 0,44" fill="var(--text-primary)" />
+              <line
+                x1="44"
+                y1="0"
+                x2="0"
+                y2="44"
+                stroke="var(--background)"
+                strokeOpacity="0.22"
+                strokeWidth="1"
+              />
+            </svg>
+            <span
+              className={`absolute font-display font-semibold font-mono-tabular leading-none text-canvas ${
+                rankNumber >= 10
+                  ? 'top-[4px] left-[4px] text-[11px] tracking-tight'
+                  : 'top-[4px] left-[6.5px] text-[14px]'
+              }`}
+            >
+              {rankNumber}
+            </span>
+          </div>
         )}
 
         {/* Custom corner overlays when caller disables internal BookCover badges (Library style) */}

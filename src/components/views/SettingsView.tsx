@@ -40,6 +40,7 @@ import {
   BookCoverSlide,
   getBookCardWidthTokens,
 } from '../common/BookCoverCard.js';
+import { CoverOverlayGallery } from '../settings/CoverOverlayGallery.js';
 import type { SectionBookLayout } from '../common/BookSectionViewToggle.js';
 import {
   getBookSynopsis,
@@ -517,9 +518,9 @@ export const SettingsView: React.FC = () => {
       await store.updateSettings({
         bookCardSize: 'compact',
         bookCardCustomWidth: NUMERIC_BOUNDS.bookCardCustomWidthDefault,
-        coverAspectRatio: 'square',
+        coverAspectRatio: 'portrait',
         bookCardInfoPlacement: 'below',
-        bookCardFrame: 'framed',
+        bookCardFrame: 'borderless',
         showBookCoverOverlays: true,
         bookCardFields: ['title', 'author', 'age', 'format', 'usage'],
       });
@@ -1238,7 +1239,7 @@ export const SettingsView: React.FC = () => {
     state.settings.bookDetailStyle === 'editorial'
       ? t('settings.bookDetailEditorial')
       : t('settings.bookDetailCompact');
-  const ratioLabel = (state.settings.coverAspectRatio || 'square') === 'portrait' ? '3:4' : '1:1';
+  const ratioLabel = (state.settings.coverAspectRatio || 'portrait') === 'square' ? '1:1' : '3:4';
   const enabledProviderCount = state.settings.enabledMetadataProviders?.length ?? 2;
   const llmSummary =
     selectedLlmProvider === 'cloudflare-worker'
@@ -2092,6 +2093,13 @@ export const SettingsView: React.FC = () => {
                       })}
                     </div>
                   </div>
+
+                  {/* Cover Badge & Overlay Reference Gallery */}
+                  <CoverOverlayGallery
+                    sampleBook={state.books[0] || null}
+                    profiles={state.profiles}
+                    aspectRatio={scopedConfig.aspectRatio}
+                  />
 
                   {/* Home Active Rotation Card Framing */}
                   <div className="pt-4 border-t border-edge-subtle space-y-2.5">

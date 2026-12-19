@@ -649,7 +649,7 @@ export function createSafeDefaultSettings(overrides = {}) {
       bottomNavStyle: normalizeBottomNavStyle(overrides.bottomNavStyle),
       bookCardShadow: normalizeBookCardShadow(overrides.bookCardShadow),
       notificationsEnabled: Boolean(overrides.notificationsEnabled),
-      coverAspectRatio: overrides.coverAspectRatio === 'portrait' ? 'portrait' : 'square',
+      coverAspectRatio: overrides.coverAspectRatio === 'square' ? 'square' : 'portrait',
       dynamicCoverTint: overrides.dynamicCoverTint !== false,
       dynamicCoverTintAccent: Boolean(overrides.dynamicCoverTintAccent),
       dynamicCoverTintStyle: overrides.dynamicCoverTintStyle === 'linear' ? 'linear' : 'circular',

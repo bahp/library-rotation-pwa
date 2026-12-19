@@ -1150,24 +1150,6 @@ export const HomeView: React.FC = () => {
         </button>
       ) : undefined;
 
-    const discardButton = (
-      <button
-        type="button"
-        data-action="discard-suggestion"
-        onClick={(e) => {
-          e.stopPropagation();
-          void store.discardSuggestedBook(book, activeProfile?.id);
-        }}
-        aria-label={`Hide ${book.title} from Discovery`}
-        title="Not interested"
-        className="absolute top-0.5 right-0.5 z-30 min-h-[36px] min-w-[36px] flex items-start justify-end p-1.5 cursor-pointer"
-      >
-        <span className="w-7 h-7 rounded-full bg-surface/90 hover:bg-danger-solid hover:text-danger-solid-fg border border-edge text-ink-secondary shadow-xs flex items-center justify-center transition-colors">
-          <Icon name="eyeOff" className="w-3.5 h-3.5" />
-        </span>
-      </button>
-    );
-
     const colStatus = normalizeCollectionStatus(book.collectionStatus);
     const reason = matchReasons[0] || '';
     const ownershipPrefix =
@@ -1201,7 +1183,6 @@ export const HomeView: React.FC = () => {
         rankNumber={rankNumber}
         customMetaLine={recMetaLine}
         onInspect={handleInspectBook}
-        topRightCoverAction={discardButton}
         bottomRightCoverAction={addAction}
       />
     );
@@ -1247,24 +1228,6 @@ export const HomeView: React.FC = () => {
           ? `New Pick · ${discoveryReason}`
           : 'New Pick';
 
-    const discardButton = (
-      <button
-        type="button"
-        data-action="discard-suggestion"
-        onClick={(e) => {
-          e.stopPropagation();
-          void store.discardSuggestedBook(matchedBook || candidate, activeProfile?.id);
-        }}
-        aria-label={`Hide ${candidate.title} from Discovery`}
-        title="Not interested"
-        className="absolute top-0.5 right-0.5 z-30 min-h-[36px] min-w-[36px] flex items-start justify-end p-1.5 cursor-pointer"
-      >
-        <span className="w-7 h-7 rounded-full bg-surface/90 hover:bg-danger-solid hover:text-danger-solid-fg border border-edge text-ink-secondary shadow-xs flex items-center justify-center transition-colors">
-          <Icon name="eyeOff" className="w-3.5 h-3.5" />
-        </span>
-      </button>
-    );
-
     return (
       <BookCoverCard
         key={`${keyPrefix}-${candidate.candidateKey}`}
@@ -1289,7 +1252,6 @@ export const HomeView: React.FC = () => {
             setFoundCandidate(candidate);
           }
         }}
-        topRightCoverAction={discardButton}
       />
     );
   };
@@ -1779,7 +1741,7 @@ export const HomeView: React.FC = () => {
                   {Array.from({ length: 5 }).map((_, idx) => (
                     <div
                       key={idx}
-                      className="w-[104px] sm:w-[136px] aspect-square rounded-[var(--radius-cover)] bg-surface-subtle animate-pulse shrink-0 border border-edge-subtle"
+                      className="w-[104px] sm:w-[136px] aspect-[3/4] rounded-[var(--radius-cover)] bg-surface-subtle animate-pulse shrink-0 border border-edge-subtle"
                     />
                   ))}
                 </div>

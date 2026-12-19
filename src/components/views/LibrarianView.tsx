@@ -1152,11 +1152,13 @@ export const LibrarianView: React.FC = () => {
       >
         {/* Subtle floating Lamp + AI silhouette on top-left of empty composer; opens pills to the right on hover */}
         {!inputText && (
-          <div className="absolute bottom-full left-0 right-0 pb-1.5 z-20 flex items-center pointer-events-none">
+          <div
+            onMouseEnter={openSuggestions}
+            onMouseLeave={scheduleCloseSuggestions}
+            className="absolute bottom-full left-0 right-0 pt-2 pb-2 z-20 flex items-center"
+          >
             <button
               type="button"
-              onMouseEnter={openSuggestions}
-              onMouseLeave={scheduleCloseSuggestions}
               onClick={() => {
                 setIsAttachmentMenuOpen(false);
                 setShowSuggestionsBar((prev) => !prev);
@@ -1164,7 +1166,7 @@ export const LibrarianView: React.FC = () => {
               aria-expanded={showSuggestionsBar}
               aria-label={showSuggestionsBar ? 'Hide quick ideas' : 'Show quick ideas'}
               title="Quick ideas"
-              className={`pointer-events-auto relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-opacity duration-150 cursor-pointer ${
+              className={`relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-opacity duration-150 cursor-pointer ${
                 showSuggestionsBar
                   ? 'text-primary/90 opacity-100'
                   : 'text-ink-muted/65 opacity-75 hover:opacity-100 hover:text-ink-secondary'
@@ -1179,8 +1181,6 @@ export const LibrarianView: React.FC = () => {
             </button>
 
             <div
-              onMouseEnter={openSuggestions}
-              onMouseLeave={scheduleCloseSuggestions}
               aria-hidden={!showSuggestionsBar}
               className={`flex-1 min-w-0 pl-1.5 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] transition-all duration-200 origin-left ${
                 showSuggestionsBar
@@ -1546,7 +1546,7 @@ export const LibrarianView: React.FC = () => {
             <div className="flex-1 min-h-0 flex flex-col md:overflow-y-auto">
               <div className="flex-1 min-h-0 flex flex-col md:flex-none md:my-auto w-full max-w-2xl mx-auto py-2 md:py-8">
                 {/* 1. Calm Greeting (Top on mobile, centered above composer on desktop) */}
-                <section className="order-1 shrink-0 text-center space-y-2.5 pt-3 pb-4 md:pt-0 md:pb-5">
+                <section className="order-1 shrink-0 text-center space-y-2.5 pt-3 pb-4 md:pt-0 md:pb-10">
                   <button
                     type="button"
                     onClick={() => setIsMeetBunkoOpen(true)}
@@ -1597,7 +1597,7 @@ export const LibrarianView: React.FC = () => {
                 </div>
 
                 {/* 3. Chat Composer (Docked at bottom on mobile; centered right under greeting on desktop) */}
-                <div className="order-3 shrink-0 pt-2 md:order-2 md:pt-0 md:mt-5">
+                <div className="order-3 shrink-0 pt-2 md:order-2 md:pt-0 md:mt-10">
                   {composerNode}
                 </div>
               </div>
