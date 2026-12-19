@@ -1190,7 +1190,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
     <div
       data-library-filter-drawer="true"
       data-backdrop-action="close-library-filters"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex justify-start lg:hidden"
+      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 lg:hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="library-filter-drawer-title"
@@ -1198,14 +1198,19 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
     >
       <aside
         onClick={(e) => e.stopPropagation()}
-        className="animate-drawer-left w-[94vw] sm:w-[440px] max-w-[95vw] h-full bg-surface border-r border-edge shadow-2xl flex flex-col pt-safe"
+        className="animate-sheet-up w-full sm:max-w-xl max-h-[88dvh] bg-surface rounded-t-3xl sm:rounded-2xl border-t sm:border border-edge shadow-2xl flex flex-col overflow-hidden"
       >
-        <div className="px-5 py-4 border-b border-edge-subtle flex items-center justify-between gap-2">
+        <div
+          className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+          aria-hidden="true"
+        />
+
+        <div className="px-5 pt-2.5 pb-3 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2">
             <Icon name="filter" className="w-4 h-4 text-primary" />
             <h2
               id="library-filter-drawer-title"
-              className="font-display text-xl font-semibold text-ink"
+              className="font-display text-lg sm:text-xl font-semibold text-ink"
             >
               Filter Library
             </h2>
@@ -1215,18 +1220,18 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             type="button"
             data-action="close-library-filters"
             onClick={onClose}
-            aria-label="Close filters sidebar"
-            className="min-h-[48px] min-w-[48px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+            aria-label="Close filters sheet"
+            className="min-h-[44px] min-w-[44px] -mr-1.5 rounded-full text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-all active:scale-95 cursor-pointer"
           >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
+            <Icon name="close" className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto overscroll-y-contain px-5 py-4">
           <LibraryFilterControls {...controlProps} />
         </div>
 
-        <div className="p-4 pb-safe border-t border-edge-subtle bg-surface-subtle flex items-center justify-between gap-2.5">
+        <div className="p-4 pb-safe border-t border-edge-subtle bg-surface-subtle flex items-center justify-between gap-2.5 shrink-0">
           <button
             type="button"
             data-action="reset-library-filters"

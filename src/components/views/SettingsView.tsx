@@ -210,6 +210,7 @@ export const SettingsView: React.FC = () => {
     pwaStatus,
     routeParams,
     navigate,
+    goBackOrNavigate,
     activeProfile,
     hasQaSnapshot,
     setInspectedBookId,
@@ -251,6 +252,98 @@ export const SettingsView: React.FC = () => {
   const goBackToRoot = () => {
     setNavDirection('back');
     navigate('settings');
+  };
+
+  const getMobileSectionTitle = (section: SettingsSectionId): string => {
+    switch (section) {
+      case 'profiles':
+        return t('settings.profilesHeading');
+      case 'appearance':
+        return t('settings.appearanceHeading');
+      case 'language':
+        return t('settings.languageHeading');
+      case 'shelf-rules':
+        return t('settings.rowShelfRulesTitle');
+      case 'matching-rules':
+        return t('settings.rowMatchingRulesTitle');
+      case 'catalog':
+        return t('settings.rowCatalogTitle');
+      case 'ai':
+        return t('settings.rowAiTitle');
+      case 'query-usage':
+        return t('settings.rowQueryUsageTitle');
+      case 'offline-storage':
+        return t('settings.rowOfflineStorageTitle');
+      case 'backup':
+        return t('settings.rowBackupTitle');
+      case 'dev-tools':
+        return t('settings.rowDevToolsTitle');
+      case 'whats-new':
+        return t('settings.rowWhatsNewTitle');
+      case 'guides':
+        return t('settings.rowGuidesTitle');
+      case 'icon-legend':
+        return 'Icon Legend';
+      case 'privacy':
+        return t('settings.rowPrivacyTitle');
+      case 'terms':
+        return t('settings.rowTermsTitle');
+      case 'impressum':
+        return t('settings.rowImpressumTitle');
+      case 'rate':
+        return t('settings.rowRateAppTitle');
+      case 'feedback':
+        return t('settings.rowSendFeedbackTitle');
+      case 'donate':
+        return t('settings.rowDonateTitle');
+      default:
+        return t('settings.heading');
+    }
+  };
+
+  const renderMobileTopBar = (section: SettingsSectionId | null) => {
+    const isRoot = section === null;
+    const title = isRoot ? t('settings.heading') : getMobileSectionTitle(section);
+    return (
+      <header
+        data-settings-mobile-bar="true"
+        className="lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-2 sm:px-4 pt-safe bg-surface border-b border-edge-subtle"
+      >
+        <div className="grid grid-cols-[44px_1fr_44px] items-center h-14 gap-1">
+          <div className="flex items-center justify-start">
+            {!isRoot && (
+              <button
+                type="button"
+                data-settings-mobile-back="true"
+                onClick={goBackToRoot}
+                aria-label={t('settings.backToSettings')}
+                className="min-h-[44px] min-w-[44px] rounded-full text-ink hover:bg-surface-subtle active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+              >
+                <Icon name="chevronLeft" className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+
+          <h1 className="font-sans text-[15px] font-semibold text-ink text-center truncate px-1">
+            {title}
+          </h1>
+
+          <div className="flex items-center justify-end">
+            {isRoot && (
+              <button
+                type="button"
+                data-settings-mobile-close="true"
+                onClick={() => goBackOrNavigate('home')}
+                aria-label="Close settings"
+                className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-subtle active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+              >
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+    );
   };
 
   // Field Help Popover state
@@ -1353,17 +1446,17 @@ export const SettingsView: React.FC = () => {
                 onBack={goBackToRoot}
               />
 
-              {/* Clean Subsection Switcher */}
+              {/* Clean Underline Tab Switcher (fits neatly in one row on mobile, zero clunky pills) */}
               <div
                 role="tablist"
                 aria-label="Appearance subsections"
-                className="flex items-center gap-1 p-1 rounded-xl bg-surface border border-edge shadow-2xs overflow-x-auto no-scrollbar"
+                className="-mx-4 px-2 sm:mx-0 sm:px-0 border-b border-edge-subtle grid grid-cols-4 gap-0"
               >
                 {[
-                  { id: 'themes' as const, label: 'Themes', icon: 'sun' },
-                  { id: 'cards' as const, label: 'Book Cards', icon: 'grid' },
-                  { id: 'details' as const, label: 'Book Details', icon: 'bookOpen' },
-                  { id: 'chrome' as const, label: 'Chrome & Art', icon: 'sparkles' },
+                  { id: 'themes' as const, label: 'Themes', shortLabel: 'Themes', icon: 'sun' },
+                  { id: 'cards' as const, label: 'Book Cards', shortLabel: 'Cards', icon: 'grid' },
+                  { id: 'details' as const, label: 'Book Details', shortLabel: 'Details', icon: 'bookOpen' },
+                  { id: 'chrome' as const, label: 'Chrome & Art', shortLabel: 'Art', icon: 'sparkles' },
                 ].map((tab) => {
                   const selected = appearanceTab === tab.id;
                   return (
@@ -1373,14 +1466,21 @@ export const SettingsView: React.FC = () => {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setAppearanceTab(tab.id)}
-                      className={`flex-1 min-h-[44px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`relative min-h-[52px] sm:min-h-[44px] px-1 sm:px-3 py-2 text-[11px] sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-primary ${
                         selected
-                          ? 'bg-primary text-primary-fg shadow-xs'
-                          : 'text-ink-secondary hover:text-ink hover:bg-surface-subtle'
+                          ? 'text-primary'
+                          : 'text-ink-secondary hover:text-ink'
                       }`}
                     >
-                      <Icon name={tab.icon} className="w-3.5 h-3.5 shrink-0" />
-                      <span>{tab.label}</span>
+                      <Icon name={tab.icon} className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="sm:hidden leading-none">{tab.shortLabel}</span>
+                      <span className="hidden sm:inline leading-none">{tab.label}</span>
+                      {selected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-0 inset-x-2 sm:inset-x-3 h-[2px] rounded-full bg-primary"
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -6241,9 +6341,10 @@ export const SettingsView: React.FC = () => {
 
     return (
       <>
+        {renderMobileTopBar(activeSection)}
         <div
           key={`subview-${activeSection}`}
-          className="w-full space-y-5 text-left pb-12 animate-slide-in-right"
+          className="w-full space-y-5 text-left pt-4 lg:pt-0 pb-12 animate-slide-in-right"
         >
           {renderSubViewBody()}
         </div>
@@ -6308,10 +6409,12 @@ export const SettingsView: React.FC = () => {
   return (
     <div
       key="settings-root"
-      className={`w-full space-y-6 text-left pb-12 ${rootAnimClass}`}
+      className={`w-full space-y-5 lg:space-y-6 text-left pb-12 ${rootAnimClass}`}
     >
-      {/* Header & Eyebrow */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      {renderMobileTopBar(null)}
+
+      {/* Desktop Header & Eyebrow */}
+      <div className="hidden lg:flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <p className="text-[11px] font-semibold text-primary uppercase tracking-[0.12em]">
             {t('settings.eyebrow')}
@@ -6565,6 +6668,27 @@ export const SettingsView: React.FC = () => {
             />
           </SettingsGroup>
         </div>
+      </div>
+
+      {/* Mobile Version & Storage Footer (tap 5x to unlock Dev Tools) */}
+      <div className="lg:hidden pt-1 flex justify-center">
+        <button
+          type="button"
+          onClick={handleVersionTap}
+          title={
+            isDevToolsVisible
+              ? 'Developer & Testing Tools unlocked'
+              : 'Tap 5 times to unlock Development & Testing Tools'
+          }
+          className="min-h-[44px] inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-mono-tabular text-ink-muted hover:text-ink hover:bg-surface-subtle cursor-pointer transition-colors"
+        >
+          <span>
+            v{APP_VERSION} · {storageUsage.formatted}
+            {!isDevToolsVisible && versionTapCount > 0
+              ? ` · Tap ${5 - versionTapCount} more`
+              : ''}
+          </span>
+        </button>
       </div>
     </div>
   );

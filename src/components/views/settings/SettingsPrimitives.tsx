@@ -126,13 +126,13 @@ export const SettingsSubViewHeader: React.FC<SettingsSubViewHeaderProps> = ({
   rightSlot,
 }) => {
   return (
-    <div className="space-y-2 pb-1">
-      <div className="flex items-center justify-between gap-3">
+    <div className={subtitle || rightSlot ? 'space-y-2 pb-1' : 'hidden lg:block space-y-2 pb-1'}>
+      <div className={rightSlot ? 'flex items-center justify-end lg:justify-between gap-3' : 'hidden lg:flex items-center justify-between gap-3'}>
         <button
           type="button"
           onClick={onBack}
           data-settings-back="true"
-          className="min-h-[44px] -ml-2 pl-1.5 pr-3.5 py-1.5 rounded-lg inline-flex items-center gap-1 text-sm font-semibold text-primary hover:bg-surface-subtle active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+          className="hidden lg:inline-flex min-h-[44px] -ml-2 pl-1.5 pr-3.5 py-1.5 rounded-lg items-center gap-1 text-sm font-semibold text-primary hover:bg-surface-subtle active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
         >
           <Icon name="chevronLeft" className="w-5 h-5 shrink-0" />
           <span>{backLabel}</span>
@@ -142,11 +142,11 @@ export const SettingsSubViewHeader: React.FC<SettingsSubViewHeaderProps> = ({
       </div>
 
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight">
+        <h1 className="hidden lg:block font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight">
           {title}
         </h1>
         {subtitle && (
-          <p className="text-xs sm:text-sm text-ink-secondary mt-1 leading-relaxed">
+          <p className="text-xs sm:text-sm text-ink-secondary lg:mt-1 leading-relaxed">
             {subtitle}
           </p>
         )}

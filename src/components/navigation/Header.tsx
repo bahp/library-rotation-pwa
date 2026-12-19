@@ -579,7 +579,9 @@ export const Header: React.FC = () => {
       <header
         data-top-header="true"
         data-translucent-top={translucentTopBar ? 'true' : 'false'}
-        className={`${currentRoute === 'librarian' ? 'hidden lg:block ' : ''}fixed top-0 left-0 right-0 ${
+        className={`${
+          currentRoute === 'librarian' || currentRoute === 'settings' ? 'hidden lg:block ' : ''
+        }fixed top-0 left-0 right-0 ${
           sidebarCollapsed ? 'lg:left-[76px]' : 'lg:left-64'
         } z-30 ${
           translucentTopBar

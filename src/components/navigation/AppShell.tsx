@@ -47,7 +47,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         <div
           aria-hidden="true"
           data-header-spacer="true"
-          className={`${currentRoute === 'librarian' ? 'hidden lg:block ' : ''}w-full shrink-0 pt-safe`}
+          className={`${
+            currentRoute === 'librarian' || currentRoute === 'settings' ? 'hidden lg:block ' : ''
+          }w-full shrink-0 pt-safe`}
         >
           <div className="h-14 sm:h-16" />
         </div>
@@ -72,7 +74,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             className={
               isLockedScrollRoute
                 ? 'flex-1 min-h-0 flex flex-col w-full min-w-0 px-4 sm:px-6 lg:px-8 focus:outline-none'
-                : 'flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-8 mb-safe-nav focus:outline-none'
+                : currentRoute === 'settings'
+                  ? 'flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 pb-safe lg:py-8 focus:outline-none'
+                  : 'flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-8 mb-safe-nav focus:outline-none'
             }
           >
             {children}
