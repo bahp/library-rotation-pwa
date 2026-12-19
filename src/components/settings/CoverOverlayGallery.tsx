@@ -166,12 +166,12 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
       ),
     },
     {
-      key: 'discovery',
-      label: 'Discovery',
+      key: 'owned',
+      label: 'Owned (At home)',
       slot: 'Top-left',
       render: () => (
         <BookCover
-          book={buildDemoBook(sampleBook, { id: 'badge-disc', collectionStatus: 'interested' })}
+          book={buildDemoBook(sampleBook, { id: 'badge-owned', collectionStatus: 'owned' })}
           size="grid"
           aspectRatio={aspectRatio}
           cornerStyle={cornerStyle}

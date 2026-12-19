@@ -269,7 +269,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
       : status === 'library'
         ? 'Loan'
         : status === 'interested'
-          ? 'Discovery'
+          ? null
           : condition !== 'good'
             ? condition === 'torn'
               ? 'Torn'
@@ -369,10 +369,21 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                 >
                   {book.title}
                 </h2>
-                {catalogConditionLabel && (
+                {catalogConditionLabel ? (
                   <span className="shrink-0 px-1.5 py-0.5 rounded bg-surface-elevated border border-edge text-[10px] font-semibold text-ink-secondary">
                     {catalogConditionLabel}
                   </span>
+                ) : (
+                  showCoverOverlays &&
+                  status === 'owned' && (
+                    <span
+                      title="Owned · At home"
+                      aria-label="Owned at home"
+                      className="shrink-0 inline-flex items-center justify-center text-primary/80"
+                    >
+                      <Icon name="home" className="w-3 h-3" strokeWidth={2.2} />
+                    </span>
+                  )
                 )}
               </div>
             )}
@@ -541,15 +552,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         </span>
       );
     } else if (status === 'interested') {
-      topLeftCatalogBadge = (
-        <span
-          data-cover-slot={COVER_BADGE_SLOTS.catalogState.slot}
-          data-cover-catalog-badge="saved"
-          className={`${COVER_BADGE_SLOTS.catalogState.positionClass} px-1.5 py-0.5 rounded-[var(--radius-badge)] ${COVER_CATALOG_BADGE_STYLES.saved} text-[9px] font-bold tracking-wide shadow-2xs`}
-        >
-          Discovery
-        </span>
-      );
+      topLeftCatalogBadge = null;
     } else if (condition !== 'good') {
       const label = condition === 'torn' ? 'Torn' : 'Damaged';
       const style =
@@ -563,6 +566,18 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
           className={`${COVER_BADGE_SLOTS.catalogState.positionClass} px-1.5 py-0.5 rounded-[var(--radius-badge)] ${style} text-[9px] font-bold tracking-wide shadow-2xs`}
         >
           {label}
+        </span>
+      );
+    } else if (status === 'owned') {
+      topLeftCatalogBadge = (
+        <span
+          data-cover-slot={COVER_BADGE_SLOTS.catalogState.slot}
+          data-cover-catalog-badge="owned"
+          aria-label="Owned at home"
+          title="Owned · At home"
+          className={`${COVER_BADGE_SLOTS.catalogState.positionClass} w-[18px] h-[18px] rounded-full bg-surface/92 text-primary border border-edge/70 shadow-2xs flex items-center justify-center`}
+        >
+          <Icon name="home" className="w-2.5 h-2.5" strokeWidth={2.2} />
         </span>
       );
     }

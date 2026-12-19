@@ -104,17 +104,18 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
 
   // Badges logic
   let catalogBadge: { label: string; styleClass: string } | null = null;
+  let showOwnedIcon = false;
   if (showBadges) {
     if (book.collectionStatus === 'wishlist') {
       catalogBadge = { label: 'Wishlist', styleClass: COVER_CATALOG_BADGE_STYLES.wishlist };
     } else if (book.collectionStatus === 'library') {
       catalogBadge = { label: 'Loan', styleClass: COVER_CATALOG_BADGE_STYLES.libraryLoan };
-    } else if (book.collectionStatus === 'interested') {
-      catalogBadge = { label: 'Discovery', styleClass: COVER_CATALOG_BADGE_STYLES.saved };
     } else if (book.condition === 'torn') {
       catalogBadge = { label: 'Torn', styleClass: COVER_CATALOG_BADGE_STYLES.torn };
     } else if (book.condition === 'broken') {
       catalogBadge = { label: 'Broken', styleClass: COVER_CATALOG_BADGE_STYLES.damaged };
+    } else if (!book.collectionStatus || book.collectionStatus === 'owned') {
+      showOwnedIcon = true;
     }
   }
 
@@ -219,8 +220,8 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
         />
       )}
 
-      {/* Top-Left: Catalog status or physical condition (only shown when non-owned or needs care) */}
-      {catalogBadge && (
+      {/* Top-Left: Catalog status, physical condition, or subtle at-home icon for owned books */}
+      {catalogBadge ? (
         <div className="pointer-events-none absolute top-1.5 left-1.5 z-20">
           <span
             className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow-xs ${catalogBadge.styleClass}`}
@@ -231,6 +232,18 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
             <span>{catalogBadge.label}</span>
           </span>
         </div>
+      ) : (
+        showOwnedIcon && (
+          <div className="pointer-events-none absolute top-1.5 left-1.5 z-20">
+            <span
+              aria-label="Owned at home"
+              title="Owned · At home"
+              className="w-[18px] h-[18px] rounded-full bg-surface/92 text-primary border border-edge/70 shadow-2xs flex items-center justify-center"
+            >
+              <Icon name="home" className="w-2.5 h-2.5" strokeWidth={2.2} />
+            </span>
+          </div>
+        )
       )}
 
       {/* Top-Right: Loved indicator */}

@@ -1267,7 +1267,7 @@ export const LibraryView: React.FC = () => {
           <div
             data-library-floating-controls="true"
             style={{ backgroundColor: 'var(--background)' }}
-            className="shrink-0 z-20 -mx-4 sm:-mx-6 lg:mx-0 px-4 sm:px-6 lg:px-0 pt-3 sm:pt-3.5 lg:pt-4 pb-2.5 bg-canvas border-b border-edge-subtle space-y-2.5"
+            className="shrink-0 z-20 -mx-4 sm:-mx-6 lg:mx-0 px-4 sm:px-6 lg:px-0 pt-3 sm:pt-3.5 lg:pt-4 pb-3 bg-canvas space-y-2.5"
           >
             <ClearableInput
               id="catalog-search-input"

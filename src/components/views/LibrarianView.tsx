@@ -1150,7 +1150,7 @@ export const LibrarianView: React.FC = () => {
         ref={attachmentMenuContainerRef}
         className={`relative ${!inputText && focusedBook ? 'mt-8' : ''}`}
       >
-        {/* Subtle floating Lamp + AI silhouette on top-left of empty composer; opens pills to the right on hover */}
+        {/* Subtle floating Lamp + AI silhouette on desktop (hover/click reveals pills); pills shown directly on phones */}
         {!inputText && (
           <div
             onMouseEnter={openSuggestions}
@@ -1166,7 +1166,7 @@ export const LibrarianView: React.FC = () => {
               aria-expanded={showSuggestionsBar}
               aria-label={showSuggestionsBar ? 'Hide quick ideas' : 'Show quick ideas'}
               title="Quick ideas"
-              className={`relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-opacity duration-150 cursor-pointer ${
+              className={`hidden md:flex relative w-7 h-7 rounded-full items-center justify-center shrink-0 transition-opacity duration-150 cursor-pointer ${
                 showSuggestionsBar
                   ? 'text-primary/90 opacity-100'
                   : 'text-ink-muted/65 opacity-75 hover:opacity-100 hover:text-ink-secondary'
@@ -1181,11 +1181,10 @@ export const LibrarianView: React.FC = () => {
             </button>
 
             <div
-              aria-hidden={!showSuggestionsBar}
-              className={`flex-1 min-w-0 pl-1.5 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] transition-all duration-200 origin-left ${
+              className={`flex-1 min-w-0 md:pl-1.5 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] transition-all duration-200 origin-left ${
                 showSuggestionsBar
                   ? 'opacity-100 translate-x-0 pointer-events-auto'
-                  : 'opacity-0 -translate-x-2 pointer-events-none'
+                  : 'opacity-100 translate-x-0 pointer-events-auto md:opacity-0 md:-translate-x-2 md:pointer-events-none'
               }`}
             >
               <div className="flex items-center justify-start gap-1.5 py-0.5 pr-6 w-max">
@@ -1194,12 +1193,11 @@ export const LibrarianView: React.FC = () => {
                     key={label}
                     type="button"
                     disabled={isThinking}
-                    tabIndex={showSuggestionsBar ? 0 : -1}
                     onClick={() => {
                       setShowSuggestionsBar(false);
                       void executeTurn({ userText: label });
                     }}
-                    className="min-h-[32px] px-3 py-1 rounded-full bg-surface/95 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-sm"
+                    className="min-h-[32px] px-3 py-1 rounded-full bg-surface/95 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 transition-colors cursor-pointer shadow-xs"
                   >
                     {label}
                   </button>

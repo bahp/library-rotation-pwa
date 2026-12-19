@@ -207,9 +207,38 @@ export const HomeView: React.FC = () => {
     markedQueried: boolean;
   } | null>(null);
 
+  const [isReadingBarCollapsed, setIsReadingBarCollapsed] = useState(false);
+
   useEffect(() => {
     homeVisibleShelfCountRef.current = Math.max(5, visibleShelfCount);
   }, [visibleShelfCount, homeVisibleShelfCountRef]);
+
+  useEffect(() => {
+    if (isDesktop || typeof window === 'undefined') {
+      setIsReadingBarCollapsed(false);
+      return;
+    }
+    let rafId: number | null = null;
+    const sync = () => {
+      rafId = null;
+      const y = window.scrollY || 0;
+      setIsReadingBarCollapsed((prev) => {
+        if (!prev && y > 110) return true;
+        if (prev && y < 48) return false;
+        return prev;
+      });
+    };
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(sync);
+    };
+    sync();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [isDesktop]);
 
   useLayoutEffect(() => {
     if (restoredHomeScrollRef.current) return;
@@ -1989,102 +2018,124 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
-      {/* Floating Bottom "Current Read / Last Read" Preview Bar */}
+      {/* Floating Bottom "Current Read / Last Read" Preview Bar (collapses to mini-cover on mobile scroll; stays full on desktop) */}
       {bottomBarBook && (
         <div
           role="region"
           aria-label={isBottomBarFinished ? 'Last read preview' : 'Currently reading preview'}
           data-current-read-bar="true"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--surface) 92%, transparent)' }}
+          data-collapsed={!isDesktop && isReadingBarCollapsed ? 'true' : 'false'}
+          style={{ backgroundColor: 'color-mix(in srgb, var(--surface) 94%, transparent)' }}
           className={`fixed ${
             bottomNavStyle === 'floating'
               ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))]'
               : 'bottom-[calc(4.65rem+env(safe-area-inset-bottom,0px))]'
-          } inset-x-3 sm:inset-x-6 md:bottom-6 md:right-6 md:left-auto md:w-[390px] z-30 backdrop-blur-xl rounded-2xl border border-edge shadow-xl px-3 py-2 flex items-center justify-between gap-2.5`}
+          } ${
+            !isDesktop && isReadingBarCollapsed
+              ? 'left-3 w-auto p-1 rounded-xl'
+              : 'inset-x-3 sm:inset-x-6 px-3 py-2 rounded-2xl'
+          } md:bottom-6 md:right-6 md:left-auto md:w-[390px] md:px-3 md:py-2 md:rounded-2xl z-30 backdrop-blur-md border border-edge shadow-xl flex items-center justify-between gap-2.5 transition-[padding,border-radius,transform,opacity] duration-200 ease-[cubic-bezier(0.2,0,0,1)]`}
         >
           <button
             type="button"
             onClick={() => setInspectedBookId(bottomBarBook.id)}
             aria-label={`Open ${isBottomBarFinished ? 'last read' : 'currently reading'} book ${bottomBarBook.title}`}
-            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+            title={`${bottomBarBook.title} · ${
+              isBottomBarFinished ? formatLastReadPillLabel(bottomBarBook.lastReadAt) : 'Reading'
+            }`}
+            className={`relative flex items-center min-w-0 text-left cursor-pointer ${
+              !isDesktop && isReadingBarCollapsed ? 'gap-0' : 'gap-2.5 flex-1'
+            }`}
           >
-            <div className="shrink-0 rounded-lg overflow-hidden bg-surface-subtle shadow-2xs">
+            <div className="relative shrink-0 rounded-lg overflow-hidden bg-surface-subtle shadow-2xs">
               <BookCover
                 book={bottomBarBook}
                 size="xs"
                 aspectRatio={coverAspectRatio}
               />
+              {!isDesktop && isReadingBarCollapsed && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full ring-2 ring-surface ${
+                    isBottomBarFinished ? 'bg-success' : 'bg-primary dark:bg-accent'
+                  }`}
+                />
+              )}
             </div>
 
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="min-w-0">
-                <p className="font-sans text-[13px] font-semibold text-ink leading-tight truncate">
-                  {bottomBarBook.title}
-                </p>
-                <p className="text-[11px] text-ink-secondary leading-tight truncate">
-                  by {bottomBarBook.authors[0] || 'Unknown Author'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="h-1 flex-1 max-w-[68px] sm:max-w-[88px] rounded-full bg-surface-elevated overflow-hidden shrink">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      isBottomBarFinished
-                        ? 'w-full bg-success'
-                        : 'w-1/2 bg-primary dark:bg-accent'
-                    }`}
-                  />
+            {(!isReadingBarCollapsed || isDesktop) && (
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0">
+                  <p className="font-sans text-[13px] font-semibold text-ink leading-tight truncate">
+                    {bottomBarBook.title}
+                  </p>
+                  <p className="text-[11px] text-ink-secondary leading-tight truncate">
+                    by {bottomBarBook.authors[0] || 'Unknown Author'}
+                  </p>
                 </div>
-                <span className="text-[10px] font-medium text-ink-muted whitespace-nowrap shrink-0">
-                  {isBottomBarFinished
-                    ? formatLastReadPillLabel(bottomBarBook.lastReadAt)
-                    : 'Reading'}
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-1 flex-1 max-w-[68px] sm:max-w-[88px] rounded-full bg-surface-elevated overflow-hidden shrink">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        isBottomBarFinished
+                          ? 'w-full bg-success'
+                          : 'w-1/2 bg-primary dark:bg-accent'
+                      }`}
+                    />
+                  </div>
+                  <span className="text-[10px] font-medium text-ink-muted whitespace-nowrap shrink-0">
+                    {isBottomBarFinished
+                      ? formatLastReadPillLabel(bottomBarBook.lastReadAt)
+                      : 'Reading'}
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
           </button>
 
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleToggleBottomBarRead}
-              aria-pressed={isBottomBarFinished}
-              aria-label={
-                isBottomBarFinished
-                  ? `${bottomBarBook.title} finished. Tap to mark as reading again`
-                  : `Mark ${bottomBarBook.title} as read`
-              }
-              title={
-                isBottomBarFinished
-                  ? 'Finished · Tap to mark as reading'
-                  : 'Mark as read'
-              }
-              className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                isBottomBarFinished
-                  ? 'text-success bg-success/12 hover:bg-success/20'
-                  : 'text-ink-secondary hover:text-primary hover:bg-surface-elevated'
-              }`}
-            >
-              <Icon name="check" className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleCurrentBookLoved}
-              aria-pressed={Boolean(bottomBarBook.loved)}
-              aria-label={bottomBarBook.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-              title={bottomBarBook.loved ? 'Loved' : 'Mark as Loved'}
-              className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                bottomBarBook.loved
-                  ? 'text-loved hover:bg-surface-elevated'
-                  : 'text-ink-secondary hover:text-loved hover:bg-surface-elevated'
-              }`}
-            >
-              <Icon
-                name={bottomBarBook.loved ? 'heartFilled' : 'heart'}
-                className="w-4 h-4"
-              />
-            </button>
-          </div>
+          {(!isReadingBarCollapsed || isDesktop) && (
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleBottomBarRead}
+                aria-pressed={isBottomBarFinished}
+                aria-label={
+                  isBottomBarFinished
+                    ? `${bottomBarBook.title} finished. Tap to mark as reading again`
+                    : `Mark ${bottomBarBook.title} as read`
+                }
+                title={
+                  isBottomBarFinished
+                    ? 'Finished · Tap to mark as reading'
+                    : 'Mark as read'
+                }
+                className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                  isBottomBarFinished
+                    ? 'text-success bg-success/12 hover:bg-success/20'
+                    : 'text-ink-secondary hover:text-primary hover:bg-surface-elevated'
+                }`}
+              >
+                <Icon name="check" className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleCurrentBookLoved}
+                aria-pressed={Boolean(bottomBarBook.loved)}
+                aria-label={bottomBarBook.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+                title={bottomBarBook.loved ? 'Loved' : 'Mark as Loved'}
+                className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                  bottomBarBook.loved
+                    ? 'text-loved hover:bg-surface-elevated'
+                    : 'text-ink-secondary hover:text-loved hover:bg-surface-elevated'
+                }`}
+              >
+                <Icon
+                  name={bottomBarBook.loved ? 'heartFilled' : 'heart'}
+                  className="w-4 h-4"
+                />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
