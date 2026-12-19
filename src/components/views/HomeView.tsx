@@ -1807,7 +1807,7 @@ export const HomeView: React.FC = () => {
                 <BookCoverSlide
                   itemCount={items.length + 1}
                   ariaLabel={shelf.title}
-                  showPagination
+                  showPagination={false}
                   fullBleed
                 >
                   {items.map((entry, idx) =>
@@ -1927,7 +1927,7 @@ export const HomeView: React.FC = () => {
                 (shelf.kind === 'config-shelf' ? 0 : 1)
               }
               ariaLabel={shelf.title}
-              showPagination
+              showPagination={false}
               fullBleed
             >
               {shelf.items.map(({ book, matchReasons }, idx) =>

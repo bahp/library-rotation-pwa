@@ -214,10 +214,8 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   const [scrollBounds, setScrollBounds] = useState({
     canScrollLeft: false,
     canScrollRight: false,
-    dotCount: 1,
-    activeDot: 0,
   });
-  const { canScrollLeft, canScrollRight, dotCount, activeDot } = scrollBounds;
+  const { canScrollLeft, canScrollRight } = scrollBounds;
 
   const inlineItems = items.slice(0, maxInline);
   const hasMore = items.length > maxInline;
@@ -229,30 +227,10 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
     const hasOverflow = maxScroll > 12 && (inlineItems.length > 1 || hasMore);
     const nextLeft = hasOverflow && el.scrollLeft > 8;
     const nextRight = hasOverflow && el.scrollLeft < maxScroll - 8;
-
-    let nextDotCount = 1;
-    let nextActiveDot = 0;
-    if (hasOverflow) {
-      nextDotCount = Math.min(
-        7,
-        Math.max(2, Math.round(el.scrollWidth / Math.max(1, el.clientWidth * 0.72)))
-      );
-      const ratio = Math.min(1, Math.max(0, el.scrollLeft / maxScroll));
-      nextActiveDot = Math.min(nextDotCount - 1, Math.round(ratio * (nextDotCount - 1)));
-    }
-
     setScrollBounds((prev) =>
-      prev.canScrollLeft === nextLeft &&
-      prev.canScrollRight === nextRight &&
-      prev.dotCount === nextDotCount &&
-      prev.activeDot === nextActiveDot
+      prev.canScrollLeft === nextLeft && prev.canScrollRight === nextRight
         ? prev
-        : {
-            canScrollLeft: nextLeft,
-            canScrollRight: nextRight,
-            dotCount: nextDotCount,
-            activeDot: nextActiveDot,
-          }
+        : { canScrollLeft: nextLeft, canScrollRight: nextRight }
     );
   }, [inlineItems.length, hasMore]);
 
@@ -301,14 +279,6 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
     if (!el) return;
     const step = Math.max(240, Math.round(el.clientWidth * 0.72));
     el.scrollBy({ left: direction * step, behavior: 'smooth' });
-  };
-
-  const handleDotClick = (index: number) => {
-    const el = scrollerRef.current;
-    if (!el || dotCount <= 1) return;
-    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-    const targetLeft = (index / (dotCount - 1)) * maxScroll;
-    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
   };
 
   if (!items || items.length === 0) return null;
@@ -408,35 +378,6 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
             </button>
           )}
         </div>
-
-        {dotCount > 1 && (
-          <div
-            aria-label="Carousel progress"
-            className="relative z-10 mt-0.5 flex items-center justify-center gap-1"
-          >
-            {Array.from({ length: dotCount }).map((_, idx) => {
-              const isActive = idx === activeDot;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => handleDotClick(idx)}
-                  aria-label={`Scroll to section ${idx + 1} of ${dotCount}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  className="min-h-[24px] px-1 flex items-center justify-center cursor-pointer"
-                >
-                  <span
-                    className={`block w-1.5 h-1.5 rounded-full transition-colors duration-200 ${
-                      isActive
-                        ? 'bg-primary dark:bg-accent scale-110'
-                        : 'bg-edge hover:bg-ink-muted'
-                    }`}
-                  />
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
     </section>
   );

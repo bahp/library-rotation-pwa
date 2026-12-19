@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
 import { BunkoIllustration } from './BunkoIllustration.js';
 import {
   formatBookBinding,
-  formatReadingStage,
   normalizeBookTags,
 } from '../../types/models.js';
 import type {
@@ -13,7 +12,244 @@ import type {
   CoverAspectRatio,
   LibrarianBookPick,
   LibrarianMessage,
+  LibrarianProgressStep,
 } from '../../types/models.js';
+
+const formatStepLabel = (label: string) => label.replace(/(?:\.\.\.|…)+$/, '').trim();
+
+export interface LibrarianStepsAccordionProps {
+  steps: ReadonlyArray<Pick<LibrarianProgressStep, 'phase' | 'label' | 'detail'>>;
+  isLoading?: boolean;
+  upcomingSteps?: ReadonlyArray<{ phase: string; label: string; detail?: string }>;
+}
+
+/**
+ * Unified collapsible steps row used for both live thinking progress and completed replies.
+ * Shows the active spinning step in the header while running, then flips to a tick and
+ * "Completed N steps" once finished. Expanding reveals completed, active, and upcoming steps.
+ */
+export const LibrarianStepsAccordion: React.FC<LibrarianStepsAccordionProps> = ({
+  steps,
+  isLoading = false,
+  upcomingSteps = [],
+}) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  if (!isLoading && steps.length === 0) return null;
+
+  const currentStep = isLoading ? steps[steps.length - 1] : null;
+  const completedSteps = isLoading ? steps.slice(0, Math.max(0, steps.length - 1)) : steps;
+  const visibleUpcoming = isLoading
+    ? upcomingSteps.filter((u) => !steps.some((s) => s.phase === u.phase))
+    : [];
+
+  const headerLabel = isLoading
+    ? currentStep?.label || 'Thinking…'
+    : `Completed ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`;
+
+  return (
+    <div className="rounded-xl bg-surface/80 border border-edge-subtle overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setIsExpanded((prev) => !prev)}
+        aria-expanded={isExpanded}
+        className="w-full min-h-[36px] px-3 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-surface-subtle/70 transition-colors cursor-pointer"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          {isLoading ? (
+            <span
+              aria-hidden="true"
+              className="w-4 h-4 rounded-full border-2 border-primary/25 border-t-primary animate-spin shrink-0"
+            />
+          ) : (
+            <span className="w-4 h-4 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
+              <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
+            </span>
+          )}
+          <span
+            className={`text-xs truncate ${
+              isLoading ? 'font-medium text-ink' : 'font-medium text-ink-secondary'
+            }`}
+          >
+            {headerLabel}
+          </span>
+        </span>
+        <span className="flex items-center gap-1 text-[11px] font-medium text-ink-muted shrink-0">
+          <span>{isExpanded ? 'Hide' : 'Steps'}</span>
+          <Icon
+            name="chevronDown"
+            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+              isExpanded ? 'rotate-180' : ''
+            }`}
+          />
+        </span>
+      </button>
+
+      {isExpanded && (
+        <ul className="px-3 pb-2.5 pt-2 border-t border-edge-subtle/80 space-y-1.5 bg-surface/50">
+          {completedSteps.map((step, idx) => (
+            <li
+              key={`done-${step.phase}-${idx}`}
+              className="flex items-start gap-2 text-xs leading-snug"
+            >
+              <span className="w-4 h-4 mt-0.5 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
+                <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-ink-secondary">{formatStepLabel(step.label)}</p>
+                {step.detail && <p className="text-[11px] text-ink-muted">{step.detail}</p>}
+              </div>
+            </li>
+          ))}
+
+          {currentStep && (
+            <li className="flex items-start gap-2 text-xs leading-snug">
+              <span
+                aria-hidden="true"
+                className="w-4 h-4 mt-0.5 rounded-full border-2 border-primary/25 border-t-primary animate-spin shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-ink">{currentStep.label}</p>
+                {currentStep.detail && (
+                  <p className="text-[11px] text-ink-muted">{currentStep.detail}</p>
+                )}
+              </div>
+            </li>
+          )}
+
+          {visibleUpcoming.map((step, idx) => (
+            <li
+              key={`next-${step.phase}-${idx}`}
+              className="flex items-start gap-2 text-xs leading-snug"
+            >
+              <span
+                aria-hidden="true"
+                className="w-4 h-4 mt-0.5 rounded-full border border-edge bg-surface-subtle shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-ink-muted">{step.label}</p>
+                {step.detail && <p className="text-[11px] text-ink-muted/80">{step.detail}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
+
+interface LibrarianBookCarouselProps {
+  itemCount: number;
+  ariaLabel: string;
+  children: React.ReactNode;
+}
+
+const LibrarianBookCarousel: React.FC<LibrarianBookCarouselProps> = ({
+  itemCount,
+  ariaLabel,
+  children,
+}) => {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const [pagination, setPagination] = useState({ dotCount: 1, activeDot: 0 });
+  const { dotCount, activeDot } = pagination;
+
+  const recalc = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const hasOverflow = maxScroll > 12 && itemCount > 1;
+    let nextDotCount = 1;
+    let nextActiveDot = 0;
+    if (hasOverflow) {
+      nextDotCount = Math.min(
+        7,
+        Math.max(2, Math.round(el.scrollWidth / Math.max(1, el.clientWidth * 0.78)))
+      );
+      const ratio = Math.min(1, Math.max(0, el.scrollLeft / maxScroll));
+      nextActiveDot = Math.min(nextDotCount - 1, Math.round(ratio * (nextDotCount - 1)));
+    }
+    setPagination((prev) =>
+      prev.dotCount === nextDotCount && prev.activeDot === nextActiveDot
+        ? prev
+        : { dotCount: nextDotCount, activeDot: nextActiveDot }
+    );
+  }, [itemCount]);
+
+  const scheduleRecalc = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      recalc();
+    });
+  }, [recalc]);
+
+  useEffect(() => {
+    recalc();
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => scheduleRecalc());
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, [recalc, scheduleRecalc]);
+
+  const handleDotClick = (index: number) => {
+    const el = scrollerRef.current;
+    if (!el || dotCount <= 1) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const targetLeft = (index / (dotCount - 1)) * maxScroll;
+    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="min-w-0 space-y-1">
+      <div
+        ref={scrollerRef}
+        role="region"
+        aria-label={ariaLabel}
+        onScroll={scheduleRecalc}
+        className="flex gap-2 sm:gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory scroll-smooth no-scrollbar"
+      >
+        {children}
+      </div>
+
+      {dotCount > 1 && (
+        <div
+          aria-label={`${ariaLabel} pages`}
+          className="flex items-center justify-center gap-1 pt-0.5"
+        >
+          {Array.from({ length: dotCount }).map((_, idx) => {
+            const isActive = idx === activeDot;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => handleDotClick(idx)}
+                aria-label={`Scroll to page ${idx + 1} of ${dotCount}`}
+                aria-current={isActive ? 'true' : undefined}
+                className="min-h-[20px] px-0.5 flex items-center justify-center cursor-pointer"
+              >
+                <span
+                  className={`block rounded-full transition-all duration-200 ${
+                    isActive
+                      ? 'w-3.5 h-1.5 bg-primary dark:bg-accent'
+                      : 'w-1.5 h-1.5 bg-edge hover:bg-ink-muted'
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface LibrarianMessageCardProps {
   message: LibrarianMessage;
@@ -83,7 +319,6 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   const [expandedWhyKeys, setExpandedWhyKeys] = useState<Record<string, boolean>>({});
   const [addedWishlistKeys, setAddedWishlistKeys] = useState<Record<string, boolean>>({});
   const [expandedCards, setExpandedCards] = useState(false);
-  const [isStepsExpanded, setIsStepsExpanded] = useState(false);
 
   const toggleWhy = (key: string) => {
     setExpandedWhyKeys((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -136,8 +371,8 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
       <article
         key={pick.key}
         className={`${
-          compact ? 'w-[148px] sm:w-[162px]' : 'w-[164px] sm:w-[178px]'
-        } shrink-0 snap-start rounded-2xl bg-surface border border-edge hover:border-primary/35 overflow-hidden flex flex-col justify-between shadow-2xs transition-colors`}
+          compact ? 'w-[112px] sm:w-[126px]' : 'w-[122px] sm:w-[138px]'
+        } shrink-0 snap-start rounded-xl bg-surface border border-edge hover:border-primary/35 overflow-hidden flex flex-col justify-between shadow-2xs transition-colors`}
       >
         <div className="flex flex-col flex-1">
           <button
@@ -155,18 +390,20 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                 className="transition-transform duration-200 group-hover:scale-[1.02]"
               />
             </div>
-            <div className="px-2.5 sm:px-3 pt-2.5 space-y-0.5">
-              <h4 className="font-display text-[13px] font-semibold text-ink leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+            <div className="px-2 pt-1.5 space-y-0.5">
+              <h4 className="font-display text-[12px] font-semibold text-ink leading-tight line-clamp-2 group-hover:text-primary transition-colors">
                 {pick.title}
               </h4>
-              <p className="text-[11px] text-ink-secondary truncate">
+              <p className="text-[10px] text-ink-secondary truncate">
                 {pick.authors.join(', ')}
               </p>
-              <p className="text-[10px] text-ink-muted truncate">
-                {[statusLabel, formatBookBinding(pseudo.format)].filter(Boolean).join(' · ')}
-              </p>
+              {(isExternal || pick.matchSource === 'wishlist' || pick.matchSource === 'library') && (
+                <p className="text-[10px] text-ink-muted truncate">
+                  {[statusLabel, formatBookBinding(pseudo.format)].filter(Boolean).join(' · ')}
+                </p>
+              )}
               {pick.restingLabel && (
-                <p className="text-[10px] font-medium text-primary/90 truncate pt-0.5">
+                <p className="text-[10px] font-medium text-primary/90 truncate">
                   {pick.restingLabel}
                 </p>
               )}
@@ -174,18 +411,18 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
           </button>
 
           {/* Ask Bunko Why */}
-          <div className="px-2.5 sm:px-3 pt-1.5 pb-2 space-y-1.5 mt-auto">
+          <div className="px-2 pt-1 pb-1.5 space-y-1 mt-auto">
             <button
               type="button"
               onClick={() => toggleWhy(pick.key)}
               aria-expanded={isWhyOpen}
-              className="text-[11px] font-medium text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="text-[10px] font-medium text-primary hover:underline inline-flex items-center gap-0.5 cursor-pointer"
             >
-              <Icon name="info" className="w-3 h-3 shrink-0" />
-              <span>{isWhyOpen ? 'Hide why' : 'Ask Bunko why'}</span>
+              <Icon name="info" className="w-2.5 h-2.5 shrink-0" />
+              <span>{isWhyOpen ? 'Hide why' : 'Why?'}</span>
             </button>
             {isWhyOpen && (
-              <p className="text-[11px] text-ink-secondary leading-snug rounded-lg bg-surface-subtle/80 border border-edge-subtle px-2 py-1.5">
+              <p className="text-[10px] text-ink-secondary leading-snug rounded-md bg-surface-subtle/80 border border-edge-subtle px-1.5 py-1">
                 {pick.whyText}
               </p>
             )}
@@ -194,7 +431,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
 
         {/* Bottom Card Actions */}
         <div
-          className={`px-2 py-1.5 border-t border-edge-subtle flex items-center gap-1 ${
+          className={`px-1 py-1 border-t border-edge-subtle flex items-center gap-0.5 ${
             isExternal ? 'justify-between' : 'justify-around'
           }`}
         >
@@ -206,14 +443,15 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                 setAddedWishlistKeys((prev) => ({ ...prev, [pick.key]: true }));
                 onAddExternalToWishlist(pick);
               }}
-              className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              aria-label={isWishlistSaved ? 'Added to wishlist' : `Add ${pick.title} to wishlist`}
+              className={`min-h-[28px] px-1.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-0.5 transition-colors cursor-pointer ${
                 isWishlistSaved
                   ? 'bg-success/12 text-success border border-success/25'
                   : 'bg-primary/10 hover:bg-primary/18 text-primary border border-primary/25'
               }`}
             >
-              <Icon name={isWishlistSaved ? 'check' : 'plus'} className="w-3 h-3" />
-              <span>{isWishlistSaved ? 'Wishlisted' : 'Wishlist'}</span>
+              <Icon name={isWishlistSaved ? 'check' : 'plus'} className="w-2.5 h-2.5" />
+              <span>{isWishlistSaved ? 'Saved' : 'Save'}</span>
             </button>
           )}
 
@@ -224,10 +462,10 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
               aria-label={`Chat about ${pick.title}`}
               onClick={() => onChatAboutBook(pick)}
               className={`${
-                isExternal ? 'min-w-[34px]' : 'flex-1'
-              } min-h-[34px] rounded-lg flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer`}
+                isExternal ? 'min-w-[26px]' : 'flex-1'
+              } min-h-[28px] rounded-md flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer`}
             >
-              <Icon name="messageCircle" className="w-3.5 h-3.5" />
+              <Icon name="messageCircle" className="w-3 h-3" />
             </button>
           )}
           <button
@@ -237,14 +475,14 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
             aria-pressed={pick.feedback === 'liked'}
             onClick={() => onFeedback(pick, 'like', message.id)}
             className={`${
-              isExternal ? 'min-w-[34px]' : 'flex-1'
-            } min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              isExternal ? 'min-w-[26px]' : 'flex-1'
+            } min-h-[28px] rounded-md flex items-center justify-center transition-colors cursor-pointer ${
               pick.feedback === 'liked'
                 ? 'bg-primary/15 text-primary'
                 : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
             }`}
           >
-            <Icon name="thumbsUp" className="w-3.5 h-3.5" />
+            <Icon name="thumbsUp" className="w-3 h-3" />
           </button>
           <button
             type="button"
@@ -253,14 +491,14 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
             aria-pressed={pick.feedback === 'disliked'}
             onClick={() => onFeedback(pick, 'dislike', message.id)}
             className={`${
-              isExternal ? 'min-w-[34px]' : 'flex-1'
-            } min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              isExternal ? 'min-w-[26px]' : 'flex-1'
+            } min-h-[28px] rounded-md flex items-center justify-center transition-colors cursor-pointer ${
               pick.feedback === 'disliked'
                 ? 'bg-danger/15 text-danger'
                 : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
             }`}
           >
-            <Icon name="thumbsDown" className="w-3.5 h-3.5" />
+            <Icon name="thumbsDown" className="w-3 h-3" />
           </button>
         </div>
       </article>
@@ -268,7 +506,6 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   };
 
   const progressSteps = Array.isArray(message.progressTrace) ? message.progressTrace : [];
-  const formatStepLabel = (label: string) => label.replace(/(?:\.\.\.|…)+$/, '').trim();
 
   return (
     <div className="flex items-start gap-2.5 sm:gap-3">
@@ -276,59 +513,9 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
         <BunkoIllustration variant="avatar" className="w-8 h-8 sm:w-9 sm:h-9" />
       </div>
 
-      <div className="flex-1 min-w-0 space-y-3">
-        {/* Completed Steps Trace (Minimized by default once result arrives; click to expand) */}
-        {progressSteps.length > 0 && (
-          <div className="rounded-xl bg-surface/80 border border-edge-subtle overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setIsStepsExpanded((prev) => !prev)}
-              aria-expanded={isStepsExpanded}
-              className="w-full min-h-[36px] px-3 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-surface-subtle/70 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <span className="w-4 h-4 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
-                  <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
-                </span>
-                <span className="text-xs font-medium text-ink-secondary truncate">
-                  {progressSteps.length === 1
-                    ? formatStepLabel(progressSteps[0].label)
-                    : `Completed ${progressSteps.length} steps`}
-                </span>
-              </span>
-              <span className="flex items-center gap-1 text-[11px] font-medium text-ink-muted shrink-0">
-                <span>{isStepsExpanded ? 'Hide' : 'Steps'}</span>
-                <Icon
-                  name="chevronDown"
-                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                    isStepsExpanded ? 'rotate-180' : ''
-                  }`}
-                />
-              </span>
-            </button>
-
-            {isStepsExpanded && (
-              <ul className="px-3 pb-2.5 pt-2 border-t border-edge-subtle/80 space-y-1.5 bg-surface/50">
-                {progressSteps.map((step, idx) => (
-                  <li
-                    key={`${step.phase}-${idx}`}
-                    className="flex items-start gap-2 text-xs leading-snug"
-                  >
-                    <span className="w-4 h-4 mt-0.5 rounded-full bg-success/12 text-success flex items-center justify-center shrink-0">
-                      <Icon name="check" className="w-2.5 h-2.5" strokeWidth={2.6} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-ink-secondary">{formatStepLabel(step.label)}</p>
-                      {step.detail && (
-                        <p className="text-[11px] text-ink-muted">{step.detail}</p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+      <div className="flex-1 min-w-0 space-y-2.5">
+        {/* Completed Steps Trace (same component as live thinking state; click to expand) */}
+        {progressSteps.length > 0 && <LibrarianStepsAccordion steps={progressSteps} />}
 
         {/* Main Spoken Reply (clean unboxed prose like Gemini/ChatGPT; redundant source pill omitted since steps trace shows sources) */}
         <div className="px-0.5 py-0.5 space-y-2.5">
@@ -367,9 +554,12 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
             </div>
 
             {message.bookCards && message.bookCards.length > 0 && (
-              <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
+              <LibrarianBookCarousel
+                itemCount={message.bookCards.length}
+                ariaLabel={message.rotationProposal.title}
+              >
                 {message.bookCards.map((pick) => renderPickCard(pick, true))}
-              </div>
+              </LibrarianBookCarousel>
             )}
 
             {message.rotationProposal.appliedRotationId ? (
@@ -452,7 +642,10 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                 </div>
               )}
 
-              <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
+              <LibrarianBookCarousel
+                itemCount={visibleCards.length + (hasMoreCards && !expandedCards ? 1 : 0)}
+                ariaLabel="Recommended books"
+              >
                 {visibleCards.map((pick) => renderPickCard(pick))}
 
                 {hasMoreCards && !expandedCards && (
@@ -460,22 +653,22 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                     type="button"
                     data-action="expand-librarian-picks"
                     onClick={() => setExpandedCards(true)}
-                    className="w-[146px] sm:w-[158px] shrink-0 snap-start rounded-2xl bg-surface-subtle/75 hover:bg-surface-elevated border border-dashed border-edge hover:border-primary/45 p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-colors cursor-pointer group"
+                    className="w-[112px] sm:w-[126px] shrink-0 snap-start rounded-xl bg-surface-subtle/75 hover:bg-surface-elevated border border-dashed border-edge hover:border-primary/45 p-3 flex flex-col items-center justify-center gap-2 text-center transition-colors cursor-pointer group"
                   >
-                    <span className="w-10 h-10 rounded-full bg-surface border border-edge group-hover:border-primary/40 text-primary flex items-center justify-center shadow-2xs">
-                      <Icon name="plus" className="w-4 h-4" />
+                    <span className="w-8 h-8 rounded-full bg-surface border border-edge group-hover:border-primary/40 text-primary flex items-center justify-center shadow-2xs">
+                      <Icon name="plus" className="w-3.5 h-3.5" />
                     </span>
                     <div className="space-y-0.5">
-                      <p className="text-xs font-semibold text-ink group-hover:text-primary">
-                        See +{remainingCount} more
+                      <p className="text-[11px] font-semibold text-ink group-hover:text-primary">
+                        +{remainingCount} more
                       </p>
-                      <p className="text-[10px] text-ink-muted leading-snug">
-                        Load remaining picks from {displayTotal} matches
+                      <p className="text-[10px] text-ink-muted leading-tight">
+                        of {displayTotal}
                       </p>
                     </div>
                   </button>
                 )}
-              </div>
+              </LibrarianBookCarousel>
             </div>
           );
         })()}
@@ -486,9 +679,12 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
             <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
               {message.wishlistProposal.title}
             </p>
-            <div className="flex gap-3 overflow-x-auto pb-1.5 snap-x">
-              {message.wishlistProposal.books.map((pick) => renderPickCard(pick))}
-            </div>
+            <LibrarianBookCarousel
+              itemCount={message.wishlistProposal.books.length}
+              ariaLabel={message.wishlistProposal.title}
+            >
+              {message.wishlistProposal.books.map((pick) => renderPickCard(pick, true))}
+            </LibrarianBookCarousel>
           </section>
         )}
 
@@ -503,9 +699,12 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                 {message.unexpectedPairing.explanation}
               </p>
             </div>
-            <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
+            <LibrarianBookCarousel
+              itemCount={message.unexpectedPairing.books.length}
+              ariaLabel={message.unexpectedPairing.sharedThread}
+            >
               {message.unexpectedPairing.books.map((pick) => renderPickCard(pick, true))}
-            </div>
+            </LibrarianBookCarousel>
           </section>
         )}
 

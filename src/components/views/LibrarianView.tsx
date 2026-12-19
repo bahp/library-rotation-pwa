@@ -5,7 +5,10 @@ import { BookCover } from '../common/BookCover.js';
 import { FoundBookSheet } from '../modals/FoundBookSheet.js';
 import type { FoundBookIntakeOptions } from '../modals/FoundBookSheet.js';
 import { BunkoIllustration } from '../librarian/BunkoIllustration.js';
-import { LibrarianMessageCard } from '../librarian/LibrarianMessageCard.js';
+import {
+  LibrarianMessageCard,
+  LibrarianStepsAccordion,
+} from '../librarian/LibrarianMessageCard.js';
 import {
   LibrarianHistoryDrawer,
   LibrarianMemorySheet,
@@ -1826,58 +1829,33 @@ export const LibrarianView: React.FC = () => {
                     <div className="hidden sm:block shrink-0 mt-0.5">
                       <BunkoIllustration variant="avatar" className="w-8 h-8 sm:w-9 sm:h-9" />
                     </div>
-                    <div className="flex-1 min-w-0 max-w-lg py-1 space-y-2">
-                      {(() => {
-                        const currentStep = thinkingSteps[thinkingSteps.length - 1];
-                        const priorSteps = thinkingSteps.slice(0, -1);
-                        return (
-                          <>
-                            <div className="flex items-center gap-2.5">
-                              <span
-                                aria-hidden="true"
-                                className="relative inline-flex items-center justify-center w-6 h-6 shrink-0 text-primary"
-                              >
-                                <span className="absolute inset-0 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
-                                <Icon name="sparkles" className="w-3 h-3 animate-pulse" />
-                              </span>
-                              <div className="min-w-0 flex items-center gap-2">
-                                <p className="text-sm font-medium text-ink truncate">
-                                  {currentStep ? currentStep.label : 'Thinking…'}
-                                </p>
-                                <span aria-hidden="true" className="inline-flex items-center gap-0.5 shrink-0">
-                                  <span className="w-1 h-1 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
-                                  <span className="w-1 h-1 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
-                                  <span className="w-1 h-1 rounded-full bg-primary animate-bounce" />
-                                </span>
-                              </div>
-                            </div>
-                            {currentStep?.detail && (
-                              <p className="text-xs text-ink-muted pl-8 truncate">
-                                {currentStep.detail}
-                              </p>
-                            )}
-                            {priorSteps.length > 0 && (
-                              <ul className="pl-8 space-y-1">
-                                {priorSteps.map((step, idx) => (
-                                  <li
-                                    key={`${step.phase}-${idx}`}
-                                    className="flex items-center gap-1.5 text-xs text-ink-muted"
-                                  >
-                                    <Icon
-                                      name="check"
-                                      className="w-3 h-3 text-success shrink-0"
-                                      strokeWidth={2.5}
-                                    />
-                                    <span className="truncate">
-                                      {step.label.replace(/(?:\.\.\.|…)+$/, '').trim()}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </>
-                        );
-                      })()}
+                    <div className="flex-1 min-w-0">
+                      <LibrarianStepsAccordion
+                        steps={thinkingSteps}
+                        isLoading
+                        upcomingSteps={[
+                          ...(llmAgentStatus?.connected
+                            ? [
+                                {
+                                  phase: 'agent',
+                                  label: `Consulting ${llmAgentStatus.providerLabel || 'Gemini Agent'}…`,
+                                },
+                              ]
+                            : []),
+                          ...(pwaStatus.isOnline
+                            ? [
+                                {
+                                  phase: 'catalog',
+                                  label: 'Checking matching catalog titles…',
+                                },
+                              ]
+                            : []),
+                          {
+                            phase: 'compose',
+                            label: 'Preparing picks for you…',
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
                 )}
