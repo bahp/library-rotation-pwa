@@ -127,12 +127,12 @@ export const LibrarianMobileSidebar: React.FC<LibrarianMobileSidebarProps> = ({
       aria-label="Librarian menu and conversations"
       aria-hidden={!isOpen}
       data-librarian-mobile-sidebar={isOpen ? 'open' : 'closed'}
-      className={`lg:hidden fixed inset-0 z-40 bg-canvas flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
+      className={`lg:hidden fixed inset-0 z-40 lr-canvas-atmosphere flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
         isOpen ? 'translate-x-0 pointer-events-auto' : '-translate-x-full pointer-events-none'
       }`}
     >
       {/* Top Bar */}
-      <div className="shrink-0 pt-safe px-3.5 pb-1 bg-canvas">
+      <div className="shrink-0 pt-safe px-3.5 pb-1 bg-transparent">
         <div className="h-13 flex items-center justify-between gap-2">
           {isSearchOpen ? (
             <div className="flex-1 min-w-0 flex items-center gap-2">
@@ -335,7 +335,7 @@ export const LibrarianMobileSidebar: React.FC<LibrarianMobileSidebarProps> = ({
       </div>
 
       {/* Subtle Bottom Bar with Exit Home (left) + Distinct Colored New Chat CTA (right) */}
-      <div className="shrink-0 border-t border-edge-subtle bg-canvas px-3.5 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom,0px))] flex items-center justify-between gap-3">
+      <div className="shrink-0 border-t border-edge-subtle bg-transparent px-3.5 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom,0px))] flex items-center justify-between gap-3">
         <button
           type="button"
           data-librarian-sidebar-home="true"

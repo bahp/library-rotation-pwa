@@ -1401,13 +1401,13 @@ export const LibrarianView: React.FC = () => {
       >
         {/* Minimal Top Bar */}
         <div
-          className={`shrink-0 -mx-4 sm:-mx-6 lg:-mx-8 pt-safe lg:pt-0 bg-canvas lg:border-b ${
+          className={`shrink-0 pt-safe lg:pt-0 bg-transparent lg:border-b ${
             translucentTopBar
               ? 'lg:lr-top-bar-translucent lg:border-edge/70'
               : 'lg:bg-surface lg:border-edge-subtle'
           }`}
         >
-          <div className="h-14 px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2">
+          <div className="h-14 flex items-center justify-between gap-2">
           {(() => {
             const renderAgentControl = (placement: 'mobile' | 'desktop') => {
               if (!pwaStatus.isOnline) {
