@@ -302,13 +302,26 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  const [isMobileHeaderScrolled, setIsMobileHeaderScrolled] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      setIsMobileHeaderScrolled(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const renderMobileTopBar = (section: SettingsSectionId | null) => {
     const isRoot = section === null;
     const title = isRoot ? t('settings.heading') : getMobileSectionTitle(section);
     return (
       <header
         data-settings-mobile-bar="true"
-        className="lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-1.5 lr-canvas-atmosphere"
+        className={`lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-1.5 transition-colors duration-200 ${
+          isMobileHeaderScrolled ? 'bg-canvas' : 'bg-transparent'
+        }`}
       >
         <div className="grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2">
           <div className="flex items-center justify-start">

@@ -21,9 +21,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     <div
       className={`${
         isLockedScrollRoute
-          ? 'h-screen h-[100dvh] overflow-hidden overscroll-none'
-          : 'min-h-screen min-h-[100dvh]'
-      } flex flex-col lr-canvas-atmosphere text-ink transition-colors selection:bg-primary selection:text-primary-fg overflow-x-clip`}
+          ? 'fixed inset-0 overflow-hidden overscroll-none'
+          : 'min-h-screen min-h-[100dvh] overflow-x-clip'
+      } flex flex-col lr-canvas-atmosphere text-ink transition-colors selection:bg-primary selection:text-primary-fg`}
     >
       {/* Skip to Main Content Link */}
       <a

@@ -819,12 +819,12 @@ export const LibrarianView: React.FC = () => {
 
   const suggestionMaskClass =
     suggestionScrollEdges.left && suggestionScrollEdges.right
-      ? '[mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_88%,transparent_100%)]'
+      ? '[mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_88%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_88%,transparent_100%)]'
       : suggestionScrollEdges.left
-        ? '[mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_100%)]'
+        ? '[mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_100%)]'
         : suggestionScrollEdges.right
-          ? '[mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)]'
-          : '[mask-image:none]';
+          ? '[mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)]'
+          : '[mask-image:none] [-webkit-mask-image:none]';
 
   const executeTurn = async (params: {
     userText: string;

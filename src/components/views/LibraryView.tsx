@@ -130,6 +130,43 @@ export const LibraryView: React.FC = () => {
   const [visibleBookLimit, setVisibleBookLimit] = useState(72);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const libraryScrollRef = useRef<HTMLDivElement | null>(null);
+  const pillsScrollRef = useRef<HTMLDivElement | null>(null);
+  const pillsRafRef = useRef<number | null>(null);
+  const [pillScrollEdges, setPillScrollEdges] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
+
+  const updatePillScrollEdges = useCallback(() => {
+    const el = pillsScrollRef.current;
+    if (!el) {
+      setPillScrollEdges((prev) => (prev.left || prev.right ? { left: false, right: false } : prev));
+      return;
+    }
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const left = el.scrollLeft > 2;
+    const right = maxScroll > 2 && el.scrollLeft < maxScroll - 2;
+    setPillScrollEdges((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
+
+  const handlePillsScroll = useCallback(() => {
+    if (pillsRafRef.current !== null) return;
+    pillsRafRef.current = window.requestAnimationFrame(() => {
+      pillsRafRef.current = null;
+      updatePillScrollEdges();
+    });
+  }, [updatePillScrollEdges]);
+
+  const pillsMaskClass =
+    pillScrollEdges.left && pillScrollEdges.right
+      ? '[mask-image:linear-gradient(to_right,transparent_0px,black_48px,black_calc(100%-48px),transparent_100%)]'
+      : pillScrollEdges.left
+        ? '[mask-image:linear-gradient(to_right,transparent_0px,black_48px,black_100%)]'
+        : pillScrollEdges.right
+          ? '[mask-image:linear-gradient(to_right,black_0px,black_calc(100%-48px),transparent_100%)]'
+          : '[mask-image:none]';
 
   const routeHubKind = routeParams.get('hubKind') as HomeEntityHubKind | null;
   const routeHubId = routeParams.get('hubId') || '';
@@ -486,6 +523,43 @@ export const LibraryView: React.FC = () => {
     () => libBooks.filter((b) => Boolean(b.loved)).length,
     [libBooks]
   );
+
+  useEffect(() => {
+    updatePillScrollEdges();
+    const rafId = window.requestAnimationFrame(() => updatePillScrollEdges());
+    const el = pillsScrollRef.current;
+    const observer =
+      el && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => updatePillScrollEdges())
+        : null;
+    if (observer && el) observer.observe(el);
+    window.addEventListener('resize', updatePillScrollEdges, { passive: true });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('resize', updatePillScrollEdges);
+      if (pillsRafRef.current !== null) {
+        window.cancelAnimationFrame(pillsRafRef.current);
+        pillsRafRef.current = null;
+      }
+    };
+  }, [
+    updatePillScrollEdges,
+    selectedOwners,
+    selectedFormats,
+    selectedInteractive,
+    catalogFilter,
+    viewMode,
+    activeHubFilter,
+    hubKindCounts.character,
+    hubKindCounts.author,
+    hubKindCounts.illustrator,
+    hubKindCounts.series,
+    ownedLibraryCount,
+    wishlistCount,
+    suggestionsCount,
+    lovedCount,
+  ]);
 
   // Effective unified owners list
   const effectiveOwners = useMemo(() => {
@@ -1343,8 +1417,14 @@ export const LibraryView: React.FC = () => {
               }
             />
 
-            {/* Thin Horizontal Scrolling Pills Row */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {/* Thin Horizontal Scrolling Pills Row (mask anchored on non-scrolling wrapper for crisp Safari edges) */}
+            <div className={`-mx-4 sm:-mx-6 lg:mx-0 overflow-hidden ${pillsMaskClass}`}>
+              <div
+                ref={pillsScrollRef}
+                onScroll={handlePillsScroll}
+                className="overflow-x-auto no-scrollbar"
+              >
+                <div className="flex items-center gap-2 min-w-full w-max px-4 sm:px-6 lg:px-0 pb-0.5">
               {/* Multi-Select Readers Dropdown Pill */}
               <button
                 type="button"
@@ -1561,6 +1641,8 @@ export const LibraryView: React.FC = () => {
                   <Icon name="list" className="w-3.5 h-3.5" />
                 </button>
               </SlidingSegmented>
+                </div>
+              </div>
             </div>
 
             {/* Active Removable Filter Controls */}
