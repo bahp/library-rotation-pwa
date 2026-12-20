@@ -551,9 +551,11 @@ export const LibrarianView: React.FC = () => {
   const [inspectedPickCandidate, setInspectedPickCandidate] = useState<BookCandidate | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const threadScrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachmentMenuContainerRef = useRef<HTMLDivElement>(null);
-  const agentMenuContainerRef = useRef<HTMLDivElement>(null);
+  const mobileAgentMenuRef = useRef<HTMLDivElement>(null);
+  const desktopAgentMenuRef = useRef<HTMLDivElement>(null);
   const suggestionsHoverTimeoutRef = useRef<number | null>(null);
 
   const openSuggestions = () => {
@@ -622,8 +624,9 @@ export const LibrarianView: React.FC = () => {
         setIsAttachmentMenuOpen(false);
         setShowSuggestionsBar(false);
       }
-      const agentContainer = agentMenuContainerRef.current;
-      if (agentContainer && !agentContainer.contains(event.target as Node)) {
+      const inMobileAgent = mobileAgentMenuRef.current?.contains(event.target as Node);
+      const inDesktopAgent = desktopAgentMenuRef.current?.contains(event.target as Node);
+      if (!inMobileAgent && !inDesktopAgent) {
         setIsAgentMenuOpen(false);
       }
     };
@@ -674,7 +677,10 @@ export const LibrarianView: React.FC = () => {
 
   useEffect(() => {
     if (mode === 'chat') {
-      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      const scroller = threadScrollRef.current;
+      if (scroller) {
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+      }
     }
   }, [messages.length, isThinking, mode]);
 
@@ -1194,14 +1200,14 @@ export const LibrarianView: React.FC = () => {
       {/* Adaptive Composer: Inline between + and Send while 1 line, expanding above to full width when multi-line */}
       <div
         ref={attachmentMenuContainerRef}
-        className={`relative ${!inputText && focusedBook ? 'mt-8' : ''}`}
+        className={`relative ${!inputText && focusedBook ? 'md:mt-8' : ''}`}
       >
-        {/* Subtle floating Lamp + AI silhouette on desktop (hover/click reveals pills); pills shown directly on phones */}
+        {/* Subtle floating Lamp + AI silhouette on desktop (hover/click reveals pills); in-flow above composer on phones so messages never overlap pills */}
         {!inputText && (
           <div
             onMouseEnter={openSuggestions}
             onMouseLeave={scheduleCloseSuggestions}
-            className="absolute bottom-full left-0 right-0 pt-2 pb-2 z-20 flex items-center"
+            className="static pb-2 pt-1 md:pt-2 md:absolute md:bottom-full md:left-0 md:right-0 z-20 flex items-center"
           >
             <button
               type="button"
@@ -1384,10 +1390,10 @@ export const LibrarianView: React.FC = () => {
   );
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col w-full">
+    <div className="relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none">
       {/* Main Chat Canvas (Slides fully right on mobile when sidebar opens; untouched on desktop lg+) */}
       <div
-        className={`flex-1 min-h-0 flex flex-col w-full pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:pb-2 transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
+        className={`flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:pb-2 transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
           isMobileSidebarOpen
             ? 'translate-x-full pointer-events-none lg:translate-x-0 lg:pointer-events-auto'
             : ''
@@ -1402,207 +1408,232 @@ export const LibrarianView: React.FC = () => {
           }`}
         >
           <div className="h-14 px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            {/* Mobile Circular Top-Left Sidebar Trigger (slides whole chat right) */}
-            {mode !== 'submenu' ? (
-              <button
-                type="button"
-                data-librarian-mobile-menu="true"
-                onClick={() => setIsMobileSidebarOpen(true)}
-                aria-label="Open Bunko menu and conversations"
-                className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
-              >
-                <Icon name="panelLeft" className="w-[18px] h-[18px]" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('landing');
-                  setPickerMode('none');
-                }}
-                aria-label="Back to Bunko home"
-                className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
-              >
-                <Icon name="arrowLeft" className="w-[18px] h-[18px]" />
-              </button>
-            )}
-
-            {/* Desktop Top-Left Controls (unchanged) */}
-            {mode !== 'landing' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (mode === 'chat' && pickerMode === 'none') {
-                    setMode('landing');
-                  } else {
-                    setMode('landing');
-                    setPickerMode('none');
-                  }
-                }}
-                aria-label="Back to Bunko home"
-                className="hidden lg:flex min-h-[44px] min-w-[44px] -ml-2 rounded-full text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer shrink-0"
-              >
-                <Icon name="arrowLeft" className="w-5 h-5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsMeetBunkoOpen(true)}
-                aria-label="About Bunko"
-                className="hidden lg:flex min-h-[44px] items-center gap-2.5 rounded-xl pr-2 hover:bg-surface-subtle transition-colors cursor-pointer shrink-0"
-              >
-                <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
-                <div className="text-left">
-                  <span className="font-display text-lg font-semibold text-ink leading-none block">
-                    Bunko
-                  </span>
-                  <span className="text-[10px] font-medium text-ink-secondary leading-tight block">
-                    {activeProfile ? `For ${activeProfile.name}` : 'Personal Librarian'}
-                  </span>
-                </div>
-              </button>
-            )}
-
-            {mode !== 'landing' && (
-              <div className="min-w-0">
-                <h1 className="font-display text-base sm:text-lg font-semibold text-ink truncate">
-                  {headerTitle}
-                </h1>
-                {activeProfile && (
-                  <p className="hidden sm:block text-[10px] text-ink-secondary truncate">
-                    Reader: {activeProfile.name}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           {(() => {
-            if (!pwaStatus.isOnline) {
-              return (
-                <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-ink-muted mr-0.5">
-                  Offline
-                </span>
-              );
-            }
+            const renderAgentControl = (placement: 'mobile' | 'desktop') => {
+              if (!pwaStatus.isOnline) {
+                return (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-ink-muted">
+                    Offline
+                  </span>
+                );
+              }
 
-            if (!llmAgentStatus.connected) {
-              return (
-                <div ref={agentMenuContainerRef} className="relative mr-0.5">
-                  <button
-                    type="button"
-                    data-librarian-agent-menu-trigger="true"
-                    onClick={() => setIsAgentMenuOpen((prev) => !prev)}
-                    aria-expanded={isAgentMenuOpen}
-                    aria-haspopup="menu"
-                    className="inline-flex items-center gap-1 min-h-[36px] pl-2 pr-1.5 py-1 rounded-lg text-xs sm:text-[13px] font-medium text-ink-secondary hover:text-ink hover:bg-surface-elevated/70 transition-colors cursor-pointer"
+              if (!llmAgentStatus.connected) {
+                return (
+                  <div
+                    ref={placement === 'mobile' ? mobileAgentMenuRef : desktopAgentMenuRef}
+                    className="relative"
                   >
-                    <span className="truncate max-w-[140px] sm:max-w-[190px]">
-                      No agent connected
-                    </span>
+                    <button
+                      type="button"
+                      data-librarian-agent-menu-trigger="true"
+                      onClick={() => setIsAgentMenuOpen((prev) => !prev)}
+                      aria-expanded={isAgentMenuOpen}
+                      aria-haspopup="menu"
+                      className="inline-flex items-center gap-1 min-h-[36px] pl-1.5 pr-1.5 py-1 rounded-lg text-[13px] font-medium text-ink-secondary hover:text-ink hover:bg-surface-elevated/70 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate max-w-[175px] sm:max-w-[210px]">
+                        No agent connected
+                      </span>
+                      <Icon
+                        name="chevronDown"
+                        className={`w-3.5 h-3.5 text-ink-muted shrink-0 transition-transform duration-150 ${
+                          isAgentMenuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {isAgentMenuOpen && (
+                      <div
+                        role="menu"
+                        data-librarian-agent-menu="true"
+                        className={`absolute ${
+                          placement === 'mobile' ? 'left-0' : 'right-0'
+                        } top-full mt-1.5 w-64 rounded-2xl bg-surface border border-edge shadow-lg p-3 space-y-2.5 z-50`}
+                      >
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-semibold text-ink">
+                            No AI agent connected
+                          </p>
+                          <p className="text-[11px] text-ink-secondary leading-snug">
+                            Replies currently use your local household shelves. Connect an agent to unlock AI chat models.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsAgentMenuOpen(false);
+                            navigate('settings', { section: 'ai' });
+                          }}
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Icon name="settings" className="w-3.5 h-3.5" />
+                          <span>Connect an agent</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const llmProvider = state.settings?.llmProvider || 'server-gemini';
+              const rawModel = state.settings?.llmModel?.trim() || 'gemini-4-hydrogen';
+              const activeModel =
+                rawModel === 'gemini-2.5-flash' || rawModel === 'gemini-3.8-flash'
+                  ? 'gemini-4-hydrogen'
+                  : rawModel;
+
+              if (llmProvider === 'byok-openai') {
+                return (
+                  <span
+                    title="Configured custom OpenAI-compatible model"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[13px] font-medium text-ink-secondary truncate max-w-[180px]"
+                  >
+                    <span className="truncate">{activeModel}</span>
+                  </span>
+                );
+              }
+
+              const selectedModelLabel =
+                LIBRARIAN_GEMINI_MODELS.find((m) => m.id === activeModel)?.label || activeModel;
+
+              return (
+                <div className="relative inline-flex items-center min-w-0 rounded-lg hover:bg-surface-elevated/70 transition-colors focus-within:ring-2 focus-within:ring-primary/40">
+                  <span className="inline-flex items-center gap-1 min-h-[36px] pl-1.5 pr-1.5 py-1 text-[13px] font-medium text-ink-secondary hover:text-ink max-w-[190px] sm:max-w-[240px] pointer-events-none select-none">
+                    <span className="truncate">{selectedModelLabel}</span>
                     <Icon
                       name="chevronDown"
-                      className={`w-3.5 h-3.5 text-ink-muted shrink-0 transition-transform duration-150 ${
-                        isAgentMenuOpen ? 'rotate-180' : ''
-                      }`}
+                      className="w-3.5 h-3.5 text-ink-muted shrink-0"
                     />
-                  </button>
+                  </span>
+                  <select
+                    value={activeModel}
+                    onChange={(e) => {
+                      void store.updateSettings({ llmModel: e.target.value });
+                    }}
+                    aria-label="Select AI model"
+                    title="AI model used by Bunko"
+                    className="absolute inset-0 w-full h-full opacity-0 bg-none cursor-pointer focus:outline-none"
+                  >
+                    {LIBRARIAN_GEMINI_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                    {!LIBRARIAN_GEMINI_MODELS.some((m) => m.id === activeModel) && (
+                      <option value={activeModel}>{activeModel}</option>
+                    )}
+                  </select>
+                </div>
+              );
+            };
 
-                  {isAgentMenuOpen && (
-                    <div
-                      role="menu"
-                      data-librarian-agent-menu="true"
-                      className="absolute right-0 top-full mt-1.5 w-64 rounded-2xl bg-surface border border-edge shadow-lg p-3 space-y-2.5 z-50"
+            return (
+              <>
+                <div className="flex items-center gap-2 min-w-0">
+                  {/* Mobile Circular Top-Left Sidebar Trigger (slides whole chat right) */}
+                  {mode !== 'submenu' ? (
+                    <button
+                      type="button"
+                      data-librarian-mobile-menu="true"
+                      onClick={() => setIsMobileSidebarOpen(true)}
+                      aria-label="Open Bunko menu and conversations"
+                      className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
                     >
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-semibold text-ink">
-                          No AI agent connected
-                        </p>
-                        <p className="text-[11px] text-ink-secondary leading-snug">
-                          Replies currently use your local household shelves. Connect an agent to unlock AI chat models.
-                        </p>
+                      <Icon name="panelLeft" className="w-[18px] h-[18px]" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('landing');
+                        setPickerMode('none');
+                      }}
+                      aria-label="Back to Bunko home"
+                      className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                    >
+                      <Icon name="arrowLeft" className="w-[18px] h-[18px]" />
+                    </button>
+                  )}
+
+                  {/* Mobile Agent / Model Control on Left (replaces conversation title) */}
+                  <div className="lg:hidden min-w-0">{renderAgentControl('mobile')}</div>
+
+                  {/* Desktop Top-Left Controls (unchanged) */}
+                  {mode !== 'landing' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (mode === 'chat' && pickerMode === 'none') {
+                          setMode('landing');
+                        } else {
+                          setMode('landing');
+                          setPickerMode('none');
+                        }
+                      }}
+                      aria-label="Back to Bunko home"
+                      className="hidden lg:flex min-h-[44px] min-w-[44px] -ml-2 rounded-full text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      <Icon name="arrowLeft" className="w-5 h-5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsMeetBunkoOpen(true)}
+                      aria-label="About Bunko"
+                      className="hidden lg:flex min-h-[44px] items-center gap-2.5 rounded-xl pr-2 hover:bg-surface-subtle transition-colors cursor-pointer shrink-0"
+                    >
+                      <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
+                      <div className="text-left">
+                        <span className="font-display text-lg font-semibold text-ink leading-none block">
+                          Bunko
+                        </span>
+                        <span className="text-[10px] font-medium text-ink-secondary leading-tight block">
+                          {activeProfile ? `For ${activeProfile.name}` : 'Personal Librarian'}
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setIsAgentMenuOpen(false);
-                          navigate('settings', { section: 'ai' });
-                        }}
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Icon name="settings" className="w-3.5 h-3.5" />
-                        <span>Connect an agent</span>
-                      </button>
+                    </button>
+                  )}
+
+                  {mode !== 'landing' && (
+                    <div className="hidden lg:block min-w-0">
+                      <h1 className="font-display text-base sm:text-lg font-semibold text-ink truncate">
+                        {headerTitle}
+                      </h1>
+                      {activeProfile && (
+                        <p className="text-[10px] text-ink-secondary truncate">
+                          Reader: {activeProfile.name}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
-              );
-            }
 
-            const llmProvider = state.settings?.llmProvider || 'server-gemini';
-            const rawModel = state.settings?.llmModel?.trim() || 'gemini-4-hydrogen';
-            const activeModel =
-              rawModel === 'gemini-2.5-flash' || rawModel === 'gemini-3.8-flash'
-                ? 'gemini-4-hydrogen'
-                : rawModel;
+                <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                  {/* Mobile Circular Top-Right Close Button (matches Settings) */}
+                  <button
+                    type="button"
+                    data-librarian-mobile-close="true"
+                    onClick={() => navigate('home', undefined, { preserveScroll: true })}
+                    aria-label="Close Librarian"
+                    className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                  >
+                    <Icon name="close" className="w-5 h-5" />
+                  </button>
 
-            if (llmProvider === 'byok-openai') {
-              return (
-                <span
-                  title="Configured custom OpenAI-compatible model"
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-ink-secondary truncate max-w-[160px] mr-0.5"
-                >
-                  <span className="truncate">{activeModel}</span>
-                </span>
-              );
-            }
+                  {/* Desktop Agent / Model Control & Toolbar (unchanged) */}
+                  <div className="hidden lg:block mr-0.5">{renderAgentControl('desktop')}</div>
 
-            const selectedModelLabel =
-              LIBRARIAN_GEMINI_MODELS.find((m) => m.id === activeModel)?.label || activeModel;
-
-            return (
-              <div className="relative inline-flex items-center min-w-0 mr-0.5 rounded-lg hover:bg-surface-elevated/70 transition-colors focus-within:ring-2 focus-within:ring-primary/40">
-                <span className="inline-flex items-center gap-1 min-h-[36px] pl-2 pr-1.5 py-1 text-xs sm:text-[13px] font-medium text-ink-secondary hover:text-ink max-w-[156px] sm:max-w-[220px] pointer-events-none select-none">
-                  <span className="truncate">{selectedModelLabel}</span>
-                  <Icon
-                    name="chevronDown"
-                    className="w-3.5 h-3.5 text-ink-muted shrink-0"
-                  />
-                </span>
-                <select
-                  value={activeModel}
-                  onChange={(e) => {
-                    void store.updateSettings({ llmModel: e.target.value });
-                  }}
-                  aria-label="Select AI model"
-                  title="AI model used by Bunko"
-                  className="absolute inset-0 w-full h-full opacity-0 bg-none cursor-pointer focus:outline-none"
-                >
-                  {LIBRARIAN_GEMINI_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                  {!LIBRARIAN_GEMINI_MODELS.some((m) => m.id === activeModel) && (
-                    <option value={activeModel}>{activeModel}</option>
-                  )}
-                </select>
-              </div>
-            );
-          })()}
-
-          {mode === 'chat' && (
-            <button
-              type="button"
-              onClick={handleStartNewChat}
-              aria-label="New conversation"
-              title="New conversation"
-              className="hidden lg:flex min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer"
-            >
-              <Icon name="plus" className="w-5 h-5" />
+                  {mode === 'chat' && (
+                    <button
+                      type="button"
+                      onClick={handleStartNewChat}
+                      aria-label="New conversation"
+                      title="New conversation"
+                      className="hidden lg:flex min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Icon name="plus" className="w-5 h-5" />
             </button>
           )}
           <button
@@ -1637,7 +1668,10 @@ export const LibrarianView: React.FC = () => {
           >
             <Icon name="panelRight" className="w-5 h-5" />
           </button>
-        </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
       </div>
 
@@ -1684,8 +1718,8 @@ export const LibrarianView: React.FC = () => {
           )}
 
           {mode === 'landing' ? (
-            <div className="flex-1 min-h-0 flex flex-col md:overflow-y-auto">
-              <div className="flex-1 min-h-0 flex flex-col md:flex-none md:my-auto w-full max-w-2xl mx-auto py-2 md:py-8">
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden lg:overflow-y-auto">
+              <div className="flex-1 min-h-0 flex flex-col lg:flex-none lg:my-auto w-full max-w-2xl mx-auto py-2 lg:py-8">
                 {/* 1. Calm Greeting (Top on mobile, centered above composer on desktop) */}
                 <section className="order-1 shrink-0 text-center space-y-2.5 pt-3 pb-4 md:pt-0 md:pb-10">
                   <button
@@ -1708,7 +1742,7 @@ export const LibrarianView: React.FC = () => {
                 </section>
 
                 {/* 2. Compact Action Grid (Scrollable middle on mobile; neatly below centered composer on desktop) */}
-                <div className="order-2 flex-1 min-h-0 overflow-y-auto py-1 md:order-3 md:flex-none md:overflow-visible md:py-0 md:mt-5">
+                <div className="order-2 flex-1 min-h-0 overflow-y-auto overscroll-y-contain py-1 pb-3 md:order-3 md:flex-none md:overflow-visible md:py-0 md:mt-5">
                   <section aria-label="Librarian capabilities" className="grid grid-cols-2 gap-2">
                     {LANDING_ACTION_CARDS.map((item) => (
                       <button
@@ -1745,8 +1779,11 @@ export const LibrarianView: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* Scrollable Submenu / Chat Thread */}
-              <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 pb-3">
+              {/* Scrollable Submenu / Chat Thread (only this region scrolls; top bar & bottom composer stay fixed) */}
+              <div
+                ref={threadScrollRef}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pr-0.5 pb-6 sm:pb-5"
+              >
                 <div
                   className={`space-y-5 pt-1 ${
                     isInsightsOpen

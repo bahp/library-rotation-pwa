@@ -109,7 +109,7 @@ const AppContent: React.FC = () => {
         key={routeTransitionKey}
         className={
           isLockedScrollRoute
-            ? `flex-1 min-h-0 flex flex-col w-full min-w-0 ${routeTransitionClass}`
+            ? `flex-1 min-h-0 flex flex-col w-full min-w-0 overflow-hidden overscroll-none ${routeTransitionClass}`
             : `w-full min-w-0 ${routeTransitionClass}`
         }
       >

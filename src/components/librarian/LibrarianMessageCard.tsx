@@ -222,7 +222,7 @@ const LibrarianBookCarousel: React.FC<LibrarianBookCarouselProps> = ({
       {dotCount > 1 && (
         <div
           aria-label={`${ariaLabel} pages`}
-          className="flex items-center justify-center gap-1 pt-0.5"
+          className="flex items-center justify-center gap-1.5 pt-1"
         >
           {Array.from({ length: dotCount }).map((_, idx) => {
             const isActive = idx === activeDot;
@@ -236,10 +236,10 @@ const LibrarianBookCarousel: React.FC<LibrarianBookCarouselProps> = ({
                 className="min-h-[20px] px-0.5 flex items-center justify-center cursor-pointer"
               >
                 <span
-                  className={`block rounded-full transition-all duration-200 ${
+                  className={`block w-1.5 h-1.5 rounded-full transition-colors duration-200 ${
                     isActive
-                      ? 'w-3.5 h-1.5 bg-primary dark:bg-accent'
-                      : 'w-1.5 h-1.5 bg-edge hover:bg-ink-muted'
+                      ? 'bg-primary dark:bg-accent'
+                      : 'bg-edge hover:bg-ink-muted'
                   }`}
                 />
               </button>
