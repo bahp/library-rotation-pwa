@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { BookCover } from '../common/BookCover.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { ToggleSwitch } from '../common/ToggleSwitch.js';
@@ -846,9 +847,12 @@ export const OnboardingWizard: React.FC = () => {
               </label>
 
               {/* Landing Mode Switcher (Interactive Tour | Overview) */}
-              <div
+              <SlidingSegmented
                 role="group"
                 aria-label="Intro view style"
+                activeKey={landingMode}
+                thumbRadiusClass="rounded-md"
+                thumbClassName="bg-primary shadow-2xs"
                 className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge"
               >
                 <button
@@ -856,9 +860,9 @@ export const OnboardingWizard: React.FC = () => {
                   data-action="landing-mode-slideshow"
                   aria-pressed={landingMode === 'slideshow'}
                   onClick={() => store.updateSettings({ onboardingLandingMode: 'slideshow' })}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                     landingMode === 'slideshow'
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'text-primary-fg'
                       : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
@@ -869,15 +873,15 @@ export const OnboardingWizard: React.FC = () => {
                   data-action="landing-mode-compact"
                   aria-pressed={landingMode === 'compact'}
                   onClick={() => store.updateSettings({ onboardingLandingMode: 'compact' })}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                     landingMode === 'compact'
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'text-primary-fg'
                       : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
                   {t('onboarding.landingSummaryLabel')}
                 </button>
-              </div>
+              </SlidingSegmented>
 
               {!wizard.confirmSkipOpen ? (
                 <button

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
@@ -769,6 +769,63 @@ export const LibrarianView: React.FC = () => {
     ];
   }, [focusedBook, activeProfile, mode, messages, activeSubmenu]);
 
+  // Dynamic edge fade mask for the suggestion pills strip (left fade only appears once scrolled right)
+  const suggestionsScrollRef = useRef<HTMLDivElement | null>(null);
+  const suggestionsRafRef = useRef<number | null>(null);
+  const [suggestionScrollEdges, setSuggestionScrollEdges] = useState<{
+    left: boolean;
+    right: boolean;
+  }>({ left: false, right: false });
+
+  const updateSuggestionScrollEdges = useCallback(() => {
+    const el = suggestionsScrollRef.current;
+    if (!el) {
+      setSuggestionScrollEdges((prev) =>
+        prev.left || prev.right ? { left: false, right: false } : prev
+      );
+      return;
+    }
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const left = el.scrollLeft > 4;
+    const right = maxScroll > 4 && el.scrollLeft < maxScroll - 4;
+    setSuggestionScrollEdges((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
+
+  const handleSuggestionsScroll = useCallback(() => {
+    if (suggestionsRafRef.current !== null) return;
+    suggestionsRafRef.current = window.requestAnimationFrame(() => {
+      suggestionsRafRef.current = null;
+      updateSuggestionScrollEdges();
+    });
+  }, [updateSuggestionScrollEdges]);
+
+  useEffect(() => {
+    if (inputText) return;
+    updateSuggestionScrollEdges();
+    const el = suggestionsScrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => updateSuggestionScrollEdges());
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (suggestionsRafRef.current !== null) {
+        window.cancelAnimationFrame(suggestionsRafRef.current);
+        suggestionsRafRef.current = null;
+      }
+    };
+  }, [contextualSuggestions, inputText, showSuggestionsBar, updateSuggestionScrollEdges]);
+
+  const suggestionMaskClass =
+    suggestionScrollEdges.left && suggestionScrollEdges.right
+      ? '[mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_88%,transparent_100%)]'
+      : suggestionScrollEdges.left
+        ? '[mask-image:linear-gradient(to_right,transparent_0%,black_12%,black_100%)]'
+        : suggestionScrollEdges.right
+          ? '[mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)]'
+          : '[mask-image:none]';
+
   const executeTurn = async (params: {
     userText: string;
     intentOverride?: string;
@@ -1233,13 +1290,15 @@ export const LibrarianView: React.FC = () => {
             </button>
 
             <div
-              className={`flex-1 min-w-0 md:pl-1.5 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_0%,black_88%,transparent_100%)] transition-all duration-200 origin-left ${
+              ref={suggestionsScrollRef}
+              onScroll={handleSuggestionsScroll}
+              className={`flex-1 min-w-0 md:pl-1.5 overflow-x-auto no-scrollbar ${suggestionMaskClass} transition-all duration-200 origin-left ${
                 showSuggestionsBar
                   ? 'opacity-100 translate-x-0 pointer-events-auto'
                   : 'opacity-100 translate-x-0 pointer-events-auto md:opacity-0 md:-translate-x-2 md:pointer-events-none'
               }`}
             >
-              <div className="flex items-center justify-start gap-1.5 py-0.5 pr-6 w-max">
+              <div className="flex items-center justify-start gap-1.5 py-0.5 pr-4 w-max">
                 {contextualSuggestions.map((label) => (
                   <button
                     key={label}

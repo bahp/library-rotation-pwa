@@ -7,6 +7,7 @@ import {
   BookCoverList,
 } from '../common/BookCoverCard.js';
 import { Icon } from '../common/Icon.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { RotationShelfEditorModal } from '../modals/RotationShelfEditorModal.js';
 import { ShelfPlacementModal } from '../modals/ShelfPlacementModal.js';
 import { RefreshRotationFromLibraryModal } from '../modals/RefreshRotationFromLibraryModal.js';
@@ -250,9 +251,12 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
 
           {/* Right Actions: View Toggle + Primary Action + Unified Actions Menu */}
           <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-            <div
+            <SlidingSegmented
               role="group"
               aria-label="Shelf books layout"
+              activeKey={viewMode}
+              thumbRadiusClass="rounded-md"
+              thumbClassName="bg-primary shadow-2xs"
               className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge"
             >
               <button
@@ -261,9 +265,9 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
                 aria-label="Grid view"
                 title="Grid view"
                 onClick={() => store.updateSettings({ bookViewMode: 'grid' })}
-                className={`min-h-[36px] min-w-[36px] px-1.5 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer ${
+                className={`relative z-10 min-h-[36px] min-w-[36px] px-1.5 rounded-md inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                   viewMode === 'grid'
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'text-primary-fg'
                     : 'text-ink-secondary hover:text-ink'
                 }`}
               >
@@ -275,15 +279,15 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
                 aria-label="List view"
                 title="List view"
                 onClick={() => store.updateSettings({ bookViewMode: 'list' })}
-                className={`min-h-[36px] min-w-[36px] px-1.5 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer ${
+                className={`relative z-10 min-h-[36px] min-w-[36px] px-1.5 rounded-md inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                   viewMode === 'list'
-                    ? 'bg-primary text-primary-fg shadow-2xs'
+                    ? 'text-primary-fg'
                     : 'text-ink-secondary hover:text-ink'
                 }`}
               >
                 <Icon name="list" className="w-3.5 h-3.5" />
               </button>
-            </div>
+            </SlidingSegmented>
 
             <div className="flex items-center gap-2">
               {!isActive && onActivate ? (

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../common/Icon.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import {
   ALL_ARTWORK_LIBRARY,
@@ -217,18 +218,21 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
                 />
               </div>
 
-              <div
+              <SlidingSegmented
                 role="group"
                 aria-label="Preview background surface"
+                activeKey={previewSurface}
+                thumbRadiusClass="rounded-md"
+                thumbClassName="bg-primary shadow-2xs"
                 className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-surface border border-edge"
               >
                 <button
                   type="button"
                   onClick={() => setPreviewSurface('light')}
                   aria-pressed={previewSurface === 'light'}
-                  className={`min-h-[28px] rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
+                  className={`relative z-10 min-h-[28px] rounded-md text-[10px] font-semibold transition-colors duration-150 cursor-pointer ${
                     previewSurface === 'light'
-                      ? 'bg-primary text-primary-fg'
+                      ? 'text-primary-fg'
                       : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
@@ -238,15 +242,15 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
                   type="button"
                   onClick={() => setPreviewSurface('dark')}
                   aria-pressed={previewSurface === 'dark'}
-                  className={`min-h-[28px] rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
+                  className={`relative z-10 min-h-[28px] rounded-md text-[10px] font-semibold transition-colors duration-150 cursor-pointer ${
                     previewSurface === 'dark'
-                      ? 'bg-primary text-primary-fg'
+                      ? 'text-primary-fg'
                       : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
                   Dark Surface
                 </button>
-              </div>
+              </SlidingSegmented>
             </div>
 
             <div className="min-w-0 flex-1 space-y-1.5">

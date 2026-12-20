@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { formatProfileAgeLabel, formatReadingStage } from '../../types/models.js';
 
@@ -27,6 +28,7 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
 
   const [householdDraft, setHouseholdDraft] = useState(state.settings.householdName || '');
   const [isEditingHousehold, setIsEditingHousehold] = useState(false);
+  const householdInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmDeleteProfileId, setConfirmDeleteProfileId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
@@ -42,6 +44,13 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
   useEffect(() => {
     setHouseholdDraft(state.settings.householdName || '');
   }, [state.settings.householdName]);
+
+  useEffect(() => {
+    if (isEditingHousehold) {
+      householdInputRef.current?.focus();
+      householdInputRef.current?.select();
+    }
+  }, [isEditingHousehold]);
 
   const handleSetViewMode = (mode: 'grid' | 'list') => {
     setViewMode(mode);
@@ -88,12 +97,13 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
     store.setActiveProfile(id);
   };
 
-  const totalOwnedBooks = state.books.filter((b) => b.collectionStatus !== 'wishlist').length;
-
   const viewToggleButtons = (
-    <div
+    <SlidingSegmented
       role="group"
       aria-label="Reader profiles layout"
+      activeKey={viewMode}
+      thumbRadiusClass="rounded-md"
+      thumbClassName="bg-primary shadow-2xs"
       className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge shrink-0"
     >
       <button
@@ -104,9 +114,9 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
         aria-label="Grid cards view"
         title="Grid cards view"
         onClick={() => handleSetViewMode('grid')}
-        className={`min-h-[36px] min-w-[36px] px-2 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer ${
+        className={`relative z-10 min-h-[36px] min-w-[36px] px-2 rounded-md inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
           viewMode === 'grid'
-            ? 'bg-primary text-primary-fg shadow-2xs'
+            ? 'text-primary-fg'
             : 'text-ink-secondary hover:text-ink'
         }`}
       >
@@ -120,19 +130,19 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
         aria-label="Compact list view"
         title="Compact list view"
         onClick={() => handleSetViewMode('list')}
-        className={`min-h-[36px] min-w-[36px] px-2 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer ${
+        className={`relative z-10 min-h-[36px] min-w-[36px] px-2 rounded-md inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
           viewMode === 'list'
-            ? 'bg-primary text-primary-fg shadow-2xs'
+            ? 'text-primary-fg'
             : 'text-ink-secondary hover:text-ink'
         }`}
       >
         <Icon name="list" className="w-3.5 h-3.5" />
       </button>
-    </div>
+    </SlidingSegmented>
   );
 
   return (
-    <div className="w-full space-y-5 text-left">
+    <div className="w-full space-y-5 text-left pb-20">
       {/* Header or Compact Toolbar */}
       {!compactHeader ? (
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -149,106 +159,102 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
               {t('profiles.heading')}
             </h1>
             <p className="text-xs sm:text-sm text-ink-secondary mt-1">
-              {state.profiles.length} {state.profiles.length === 1 ? 'reader' : 'readers'} ·{' '}
-              {totalOwnedBooks} owned books · {state.rotations.length} saved shelves
+              {state.profiles.length} {state.profiles.length === 1 ? 'reader' : 'readers'}
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
             {viewToggleButtons}
-            <button
-              type="button"
-              data-action="open-add-profile-sheet"
-              onClick={handleAddProfile}
-              aria-label="Add new reader profile"
-              className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.98] shrink-0 cursor-pointer"
-            >
-              <Icon name="plus" className="w-4 h-4" />
-              <span>Add Reader Profile</span>
-            </button>
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-ink-secondary">
-            {state.profiles.length} {state.profiles.length === 1 ? 'reader' : 'readers'} ·{' '}
-            {totalOwnedBooks} owned books · {state.rotations.length} saved shelves
+            {state.profiles.length} {state.profiles.length === 1 ? 'reader' : 'readers'}
           </p>
           <div className="flex items-center gap-2 shrink-0 ml-auto">
             {viewToggleButtons}
-            <button
-              type="button"
-              data-action="open-add-profile-sheet"
-              onClick={handleAddProfile}
-              aria-label="Add new reader profile"
-              className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
-            >
-              <Icon name="plus" className="w-3.5 h-3.5" />
-              <span>{t('profiles.newReader')}</span>
-            </button>
           </div>
         </div>
       )}
 
-      {/* Household Banner & Editor */}
-      <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs">
-        <div className="flex items-start gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-lg bg-surface-elevated border border-edge-subtle text-primary flex items-center justify-center shrink-0">
-            <Icon name="home" className="w-5 h-5" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-              Household or Family Name
-            </p>
-            <p className="font-display text-lg font-semibold text-ink truncate mt-0.5">
-              {state.settings.householdName?.trim() || 'Not set yet (shown on Home shelf)'}
-            </p>
+      {/* Household Banner with inline edit icon on top-right */}
+      <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-2xs">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <Icon name="home" className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+                Household or Family Name
+              </p>
+              {isEditingHousehold ? (
+                <form
+                  onSubmit={handleSaveHousehold}
+                  className="flex items-center gap-1.5 mt-1"
+                >
+                  <input
+                    ref={householdInputRef}
+                    type="text"
+                    value={householdDraft}
+                    onChange={(e) => setHouseholdDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setHouseholdDraft(state.settings.householdName || '');
+                        setIsEditingHousehold(false);
+                      }
+                    }}
+                    placeholder={t('onboarding.householdNamePlaceholder')}
+                    aria-label="Household or family name"
+                    className="flex-1 min-w-0 px-0 py-0.5 bg-transparent border-0 border-b border-primary font-display text-lg font-semibold text-ink focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Save household name"
+                    title="Save"
+                    className="min-h-[36px] min-w-[36px] rounded-full text-primary hover:bg-primary/10 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Icon name="check" className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cancel editing household name"
+                    title="Cancel"
+                    onClick={() => {
+                      setHouseholdDraft(state.settings.householdName || '');
+                      setIsEditingHousehold(false);
+                    }}
+                    className="min-h-[36px] min-w-[36px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Icon name="close" className="w-4 h-4" />
+                  </button>
+                </form>
+              ) : (
+                <p className="font-display text-lg font-semibold text-ink truncate mt-0.5">
+                  {state.settings.householdName?.trim() || 'Not set yet (shown on Home shelf)'}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
 
-        {isEditingHousehold ? (
-          <form onSubmit={handleSaveHousehold} className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full md:w-auto">
-            <input
-              type="text"
-              value={householdDraft}
-              onChange={(e) => setHouseholdDraft(e.target.value)}
-              placeholder={t('onboarding.householdNamePlaceholder')}
-              aria-label="Household or family name"
-              className="flex-1 md:w-56 px-3.5 py-2 rounded-lg bg-surface-subtle border border-edge text-xs sm:text-sm font-medium text-ink focus:border-primary"
-            />
-            <button
-              type="submit"
-              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold transition-all active:scale-[0.98] cursor-pointer"
-            >
-              Save
-            </button>
+          {!isEditingHousehold && (
             <button
               type="button"
-              onClick={() => {
-                setHouseholdDraft(state.settings.householdName || '');
-                setIsEditingHousehold(false);
-              }}
-              className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold text-ink-secondary hover:bg-surface-elevated transition-all active:scale-[0.98] cursor-pointer"
+              onClick={() => setIsEditingHousehold(true)}
+              aria-label={state.settings.householdName ? 'Edit household name' : 'Set household name'}
+              title={state.settings.householdName ? 'Edit household name' : 'Set household name'}
+              className="min-h-[36px] min-w-[36px] -mt-1 -mr-1 rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
-              Cancel
+              <Icon name="edit" className="w-4 h-4" />
             </button>
-          </form>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setIsEditingHousehold(true)}
-            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 self-start md:self-center transition-all active:scale-[0.98] shrink-0 cursor-pointer"
-          >
-            <Icon name="edit" className="w-3.5 h-3.5" />
-            <span>{state.settings.householdName ? 'Edit Household Name' : 'Set Household Name'}</span>
-          </button>
-        )}
+          )}
+        </div>
       </section>
 
       {/* Profiles Grid or Compact List */}
       {state.profiles.length === 0 ? (
         <section className="rounded-xl bg-surface border border-edge p-5 text-xs text-ink-secondary shadow-xs">
-          No child reader profiles yet. Tap “Add Reader Profile” above to add your first reader.
+          No child reader profiles yet. Tap “+” to add your first reader.
         </section>
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
@@ -258,8 +264,6 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
             const toneClass = AVATAR_TONES[profile.avatarTone || 'teal'] || AVATAR_TONES.teal;
             const initial = (profile.name || '?').slice(0, 1).toUpperCase();
             const ageLabel = formatProfileAgeLabel(profile);
-            const savedCount = state.rotations.filter((r) => r.profileId === profile.id).length;
-            const readCount = profile.readHistoryBookIds?.length || 0;
 
             return (
               <article
@@ -344,11 +348,6 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
                       {profile.favoriteTopics && profile.favoriteTopics.length > 0
                         ? profile.favoriteTopics.join(' · ')
                         : 'All topics'}
-                    </p>
-
-                    <p className="text-[11px] text-ink-muted font-mono-tabular">
-                      {profile.defaultRotationSize || 5} books/shelf · {profile.cooldownDays ?? 14}d cooldown ·{' '}
-                      {savedCount} {savedCount === 1 ? 'shelf' : 'shelves'} · {readCount} read
                     </p>
                   </div>
 
@@ -531,6 +530,22 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
           </div>
         </section>
       )}
+
+      {/* Floating + New Reader Button */}
+      <button
+        type="button"
+        data-action="open-add-profile-sheet"
+        onClick={handleAddProfile}
+        aria-label={t('profiles.newReader')}
+        title={t('profiles.newReader')}
+        className={`fixed ${
+          compactHeader
+            ? 'bottom-[max(1.25rem,env(safe-area-inset-bottom,0px))] md:bottom-6'
+            : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6'
+        } right-4 md:right-6 z-30 w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-primary hover:bg-primary-hover text-primary-fg shadow-xl active:scale-95 flex items-center justify-center border border-primary-fg/20 transition-transform cursor-pointer`}
+      >
+        <Icon name="plus" className="w-6 h-6" strokeWidth={2.2} />
+      </button>
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../../context/AppContext.js';
 import { Icon } from '../../common/Icon.js';
+import { SlidingSegmented } from '../../common/SlidingSegmented.js';
 import { ToggleSwitch } from '../../common/ToggleSwitch.js';
 import { SettingsSubViewHeader } from './SettingsPrimitives.js';
 import {
@@ -611,9 +612,12 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
       />
 
       {/* Subsection Switcher */}
-      <div
+      <SlidingSegmented
         role="tablist"
         aria-label="Matching rules and weights sections"
+        activeKey={activeTab}
+        thumbRadiusClass="rounded-lg"
+        thumbClassName="bg-primary shadow-xs"
         className="flex items-center gap-1 p-1 rounded-xl bg-surface border border-edge shadow-2xs"
       >
         {[
@@ -629,10 +633,10 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
               aria-selected={selected}
               data-matching-tab={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex-1 min-h-[44px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`relative z-10 flex-1 min-h-[44px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
                 selected
-                  ? 'bg-primary text-primary-fg shadow-xs'
-                  : 'text-ink-secondary hover:text-ink hover:bg-surface-subtle'
+                  ? 'text-primary-fg'
+                  : 'text-ink-secondary hover:text-ink hover:bg-surface-subtle/60'
               }`}
             >
               <Icon name={tab.icon} className="w-4 h-4 shrink-0" />
@@ -640,7 +644,7 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
             </button>
           );
         })}
-      </div>
+      </SlidingSegmented>
 
       {/* TAB 1: SCORING WEIGHTS */}
       {activeTab === 'weights' && (

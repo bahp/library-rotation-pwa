@@ -164,6 +164,7 @@ settings:
   activeReader: "Activo"
   appearanceHeading: "Apariencia"
   appearanceDesc: "Elige una paleta editorial, tipografía, estilo de ficha de libro y vista de estantes."
+  languageHeading: "Idioma de la Aplicación"
   themeLabel: "Paleta de Color y Tema"
   themeSystem: "Sistema"
   themeAutoSystem: "Auto (Sistema)"

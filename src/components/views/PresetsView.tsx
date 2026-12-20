@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { PresetCard } from '../cards/PresetCard.js';
 import { Icon } from '../common/Icon.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import {
@@ -688,9 +689,14 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
                   <label className="block font-semibold text-ink mb-1">
                     Preset Status
                   </label>
-                  <div
+                  <SlidingSegmented
                     role="radiogroup"
                     aria-label="Preset alert active status"
+                    activeKey={formIsActive}
+                    thumbRadiusClass="rounded-md"
+                    thumbClassName={
+                      formIsActive ? 'bg-primary shadow-2xs' : 'bg-surface shadow-2xs'
+                    }
                     className="grid grid-cols-2 p-0.5 rounded-lg bg-surface-subtle border border-edge h-11"
                   >
                     <button
@@ -698,9 +704,9 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
                       role="radio"
                       aria-checked={formIsActive}
                       onClick={() => setFormIsActive(true)}
-                      className={`rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`relative z-10 rounded-md text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
                         formIsActive
-                          ? 'bg-primary text-primary-fg shadow-2xs'
+                          ? 'text-primary-fg'
                           : 'text-ink-secondary hover:text-ink'
                       }`}
                     >
@@ -711,15 +717,15 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
                       role="radio"
                       aria-checked={!formIsActive}
                       onClick={() => setFormIsActive(false)}
-                      className={`rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`relative z-10 rounded-md text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
                         !formIsActive
-                          ? 'bg-surface text-ink shadow-2xs'
+                          ? 'text-ink'
                           : 'text-ink-secondary hover:text-ink'
                       }`}
                     >
                       Paused
                     </button>
-                  </div>
+                  </SlidingSegmented>
                 </div>
               </div>
 
@@ -903,18 +909,21 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
                         }`}
                       />
                     </div>
-                    <div
+                    <SlidingSegmented
                       role="group"
                       aria-label="Illustration preview background"
+                      activeKey={previewSurface}
+                      thumbRadiusClass="rounded"
+                      thumbClassName="bg-primary shadow-2xs"
                       className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-surface border border-edge"
                     >
                       <button
                         type="button"
                         onClick={() => setPreviewSurface('light')}
                         aria-pressed={previewSurface === 'light'}
-                        className={`min-h-[26px] rounded text-[10px] font-semibold transition-colors cursor-pointer ${
+                        className={`relative z-10 min-h-[26px] rounded text-[10px] font-semibold transition-colors duration-150 cursor-pointer ${
                           previewSurface === 'light'
-                            ? 'bg-primary text-primary-fg'
+                            ? 'text-primary-fg'
                             : 'text-ink-secondary hover:text-ink'
                         }`}
                       >
@@ -924,15 +933,15 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
                         type="button"
                         onClick={() => setPreviewSurface('dark')}
                         aria-pressed={previewSurface === 'dark'}
-                        className={`min-h-[26px] rounded text-[10px] font-semibold transition-colors cursor-pointer ${
+                        className={`relative z-10 min-h-[26px] rounded text-[10px] font-semibold transition-colors duration-150 cursor-pointer ${
                           previewSurface === 'dark'
-                            ? 'bg-primary text-primary-fg'
+                            ? 'text-primary-fg'
                             : 'text-ink-secondary hover:text-ink'
                         }`}
                       >
                         Dark
                       </button>
-                    </div>
+                    </SlidingSegmented>
                   </div>
 
                   {/* Artwork Info & Clear Action Buttons */}

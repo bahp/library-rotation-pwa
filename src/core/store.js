@@ -279,15 +279,26 @@ export function createAppStore(storage, deps = {}) {
       return;
     }
     const engine = state.settings?.discoverySettings?.embeddingEngine || 'gemini-with-fallback';
-    Promise.resolve()
-      .then(() =>
+    if (typeof setTimeout === 'function') {
+      const timer = setTimeout(() => {
         ensureBookVectors({
           books: booksToIndex.slice(0, 60),
           engine,
           settings: state.settings,
-        })
-      )
-      .catch(() => {});
+        }).catch(() => {});
+      }, 180);
+      /** @type {any} */ (timer)?.unref?.();
+    } else {
+      Promise.resolve()
+        .then(() =>
+          ensureBookVectors({
+            books: booksToIndex.slice(0, 60),
+            engine,
+            settings: state.settings,
+          })
+        )
+        .catch(() => {});
+    }
   }
 
   /**
@@ -385,21 +396,60 @@ export function createAppStore(storage, deps = {}) {
     return catalogCacheRecords;
   }
 
+  /** @type {string | null} */
+  let lastAppliedDomThemeKey = null;
+  /** @type {Promise<void> | null} */
+  let pendingPersistPromise = null;
+  /** @type {import('../types/models.js').AppState | null} */
+  let pendingPersistState = null;
+
   /**
-   * Commits a state update and persists asynchronously.
+   * Commits a state update and persists asynchronously after the current frame paints.
+   * @param {import('../types/models.js').AppState} next
+   * @param {{ skipMigrate?: boolean }} [options]
+   */
+  async function commit(next, options) {
+    state = options?.skipMigrate ? next : migrateState(next);
+    const domThemeKey = `${state.settings.theme}|${state.settings.language}|${state.settings.themePreset || ''}|${state.settings.bookCardShadow || ''}|${state.settings.coverCorners || ''}`;
+    if (domThemeKey !== lastAppliedDomThemeKey) {
+      lastAppliedDomThemeKey = domThemeKey;
+      applyThemeToDom(
+        state.settings.theme,
+        state.settings.language,
+        state.settings.themePreset,
+        state.settings.bookCardShadow,
+        state.settings.coverCorners
+      );
+    }
+    emit();
+    pendingPersistState = state;
+    if (!pendingPersistPromise) {
+      pendingPersistPromise = (async () => {
+        // Yield once so React paints button toggles before IndexedDB serialization runs
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          await new Promise((resolve) => {
+            window.requestAnimationFrame(() => setTimeout(resolve, 0));
+          });
+        }
+        while (pendingPersistState) {
+          const snapshot = pendingPersistState;
+          pendingPersistState = null;
+          await storage.save(snapshot, { skipMigrate: true });
+        }
+      })().finally(() => {
+        pendingPersistPromise = null;
+      });
+    }
+    await pendingPersistPromise;
+  }
+
+  /**
+   * Fast structural-sharing commit for hot single-item mutations where the caller
+   * already updated only the affected slice(s) from the already-migrated `state`.
    * @param {import('../types/models.js').AppState} next
    */
-  async function commit(next) {
-    state = migrateState(next);
-    applyThemeToDom(
-      state.settings.theme,
-      state.settings.language,
-      state.settings.themePreset,
-      state.settings.bookCardShadow,
-      state.settings.coverCorners
-    );
-    emit();
-    await storage.save(state);
+  async function commitFast(next) {
+    await commit(next, { skipMigrate: true });
   }
 
   let backfillInFlight = false;
@@ -574,8 +624,9 @@ export function createAppStore(storage, deps = {}) {
    * @param {string} profileId
    */
   async function setActiveProfile(profileId) {
+    if (state.activeProfileId === profileId) return;
     if (!state.profiles.some((p) => p.id === profileId)) return;
-    await commit({ ...state, activeProfileId: profileId });
+    await commitFast({ ...state, activeProfileId: profileId });
   }
 
   /**
@@ -1685,7 +1736,7 @@ export function createAppStore(storage, deps = {}) {
     if (!target) return null;
     const nextLoved = !target.loved;
     const updatedBook = { ...target, loved: nextLoved };
-    await commit({
+    await commitFast({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
     });
@@ -1734,7 +1785,7 @@ export function createAppStore(storage, deps = {}) {
     /** @type {import('../types/models.js').Book} */
     const updatedBook = { ...target, userRatings: nextRatings };
 
-    await commit({
+    await commitFast({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
     });
@@ -2029,11 +2080,13 @@ export function createAppStore(storage, deps = {}) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) return null;
     const nextExcluded = !target.excludeFromRotations;
-    const updatedBook = {
-      ...target,
-      excludeFromRotations: nextExcluded ? true : undefined,
-    };
-    await commit({
+    const updatedBook = { ...target };
+    if (nextExcluded) {
+      updatedBook.excludeFromRotations = true;
+    } else {
+      delete updatedBook.excludeFromRotations;
+    }
+    await commitFast({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
     });
@@ -2977,7 +3030,7 @@ export function createAppStore(storage, deps = {}) {
         ...(nextProfiles.length > 0 ? { discardedByProfileIds: nextProfiles } : {}),
       };
 
-      await commit({
+      await commitFast({
         ...state,
         books: state.books.map((b) => (b.id === existing.id ? updatedBook : b)),
       });
@@ -3009,7 +3062,7 @@ export function createAppStore(storage, deps = {}) {
       ...(effectiveProfileId ? { discardedByProfileIds: [effectiveProfileId] } : {}),
     };
 
-    await commit({
+    await commitFast({
       ...state,
       books: [...state.books, createdDiscarded],
     });
@@ -3064,7 +3117,7 @@ export function createAppStore(storage, deps = {}) {
       delete restoredBook.discardedByProfileIds;
     }
 
-    await commit({
+    await commitFast({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? restoredBook : b)),
     });
@@ -4255,6 +4308,7 @@ export function createAppStore(storage, deps = {}) {
       };
     });
 
+    let rotationsChanged = false;
     const nextRotations = state.rotations.map((r) => {
       if (r.profileId !== profile.id) return r;
       if (cleanStatus === 'read') {
@@ -4263,6 +4317,7 @@ export function createAppStore(storage, deps = {}) {
           r.bookIds.includes(bookId) &&
           !r.completedBookIds.includes(bookId)
         ) {
+          rotationsChanged = true;
           return {
             ...r,
             completedBookIds: [...r.completedBookIds, bookId],
@@ -4272,6 +4327,7 @@ export function createAppStore(storage, deps = {}) {
         return r;
       }
       if (r.completedBookIds.includes(bookId)) {
+        rotationsChanged = true;
         return {
           ...r,
           completedBookIds: r.completedBookIds.filter((id) => id !== bookId),
@@ -4285,23 +4341,26 @@ export function createAppStore(storage, deps = {}) {
       (p) => Array.isArray(p.readHistoryBookIds) && p.readHistoryBookIds.includes(bookId)
     );
 
+    let booksChanged = false;
     const nextBooks = state.books.map((b) => {
       if (b.id !== bookId) return b;
       if (cleanStatus === 'read') {
+        booksChanged = true;
         return { ...b, lastReadAt: now };
       }
-      if (!anyProfileStillRead) {
+      if (!anyProfileStillRead && b.lastReadAt) {
+        booksChanged = true;
         const { lastReadAt: _cleared, ...rest } = b;
         return rest;
       }
       return b;
     });
 
-    await commit({
+    await commitFast({
       ...state,
-      books: nextBooks,
+      books: booksChanged ? nextBooks : state.books,
       profiles: nextProfiles,
-      rotations: nextRotations,
+      rotations: rotationsChanged ? nextRotations : state.rotations,
     });
     const targetBook = nextBooks.find((b) => b.id === bookId);
     if (targetBook) {
@@ -5623,7 +5682,7 @@ export function createAppStore(storage, deps = {}) {
         patchById.has(n.id) ? { ...n, ...patchById.get(n.id) } : n
       );
       const nextList = [...added, ...updatedExisting].slice(0, 80);
-      await commit({
+      await commitFast({
         ...state,
         notifications: nextList,
       });
@@ -5705,17 +5764,20 @@ export function createAppStore(storage, deps = {}) {
       ...state.settings,
       ...patch,
     });
-    await commit({
+    await commitFast({
       ...state,
       settings: nextSettings,
     });
     const nextTintMode = normalizeTintMode(nextSettings.dynamicCoverTintMode);
     if (nextTintMode !== prevTintMode && typeof document !== 'undefined') {
-      for (const b of state.books) {
-        if (b.coverUrl && b.dominantColorSource !== 'manual') {
-          resolveAndPersistBookCoverTint(b.id, b.coverUrl, { mode: nextTintMode });
+      const booksSnapshot = state.books;
+      setTimeout(() => {
+        for (const b of booksSnapshot) {
+          if (b.coverUrl && b.dominantColorSource !== 'manual') {
+            resolveAndPersistBookCoverTint(b.id, b.coverUrl, { mode: nextTintMode });
+          }
         }
-      }
+      }, 200);
     }
   }
 

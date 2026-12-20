@@ -1842,7 +1842,36 @@ export function createStorageAdapter(options = {}) {
   let activeBackend = 'memory';
   /** @type {Map<string, string>} */
   const persistedBookJsonById = new Map();
+  /** @type {Map<string, any>} */
+  const persistedBookRefById = new Map();
   let hasHydratedPersistedBooksMap = false;
+  /** @type {Promise<IDBDatabase> | null} */
+  let cachedDbPromise = null;
+
+  function getCachedDb() {
+    if (!cachedDbPromise) {
+      cachedDbPromise = openIndexedDb()
+        .then((db) => {
+          if (db) {
+            db.onversionchange = () => {
+              try {
+                db.close();
+              } catch (_) {}
+              cachedDbPromise = null;
+            };
+            db.onclose = () => {
+              cachedDbPromise = null;
+            };
+          }
+          return db;
+        })
+        .catch((err) => {
+          cachedDbPromise = null;
+          throw err;
+        });
+    }
+    return cachedDbPromise;
+  }
 
   const createInitialState = () => migrateState(createEmptyOnboardingState());
 
@@ -1903,6 +1932,7 @@ export function createStorageAdapter(options = {}) {
                 storedState.books.length === 0);
             if (hasDedicatedIdbBooks) {
               persistedBookJsonById.clear();
+              persistedBookRefById.clear();
               for (const rec of idbBooks) {
                 if (rec && rec.id) {
                   persistedBookJsonById.set(String(rec.id), JSON.stringify(rec));
@@ -1911,6 +1941,7 @@ export function createStorageAdapter(options = {}) {
               hasHydratedPersistedBooksMap = true;
             } else {
               persistedBookJsonById.clear();
+              persistedBookRefById.clear();
               hasHydratedPersistedBooksMap = false;
             }
             return migrated;
@@ -1921,6 +1952,7 @@ export function createStorageAdapter(options = {}) {
         return initial;
       } catch (_) {
         persistedBookJsonById.clear();
+        persistedBookRefById.clear();
         hasHydratedPersistedBooksMap = false;
         // Fall through to localStorage
       }
@@ -1957,10 +1989,11 @@ export function createStorageAdapter(options = {}) {
   /**
    * Persists the complete application state atomically across `app_state` and the indexed `books` store.
    * @param {import('../types/models.js').AppState} nextState
+   * @param {{ skipMigrate?: boolean }} [saveOptions]
    * @returns {Promise<void>}
    */
-  async function save(nextState) {
-    const normalized = migrateState(nextState);
+  async function save(nextState, saveOptions) {
+    const normalized = saveOptions?.skipMigrate ? nextState : migrateState(nextState);
     const stamped = {
       ...normalized,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1984,69 +2017,112 @@ export function createStorageAdapter(options = {}) {
     } catch (_) {}
 
     try {
-      const nextBookEntries = stamped.books.map((book) => {
+      const books = Array.isArray(stamped.books) ? stamped.books : [];
+      /** @type {Array<{ id: string, bookRef: any, record: any, json: string }>} */
+      const changedEntries = [];
+      /** @type {Set<string>} */
+      const nextBookIds = new Set();
+      const canDiffByRef = hasHydratedPersistedBooksMap;
+
+      for (const book of books) {
+        if (!book || typeof book !== 'object') continue;
+        const id = String(book.id);
+        nextBookIds.add(id);
+        if (canDiffByRef && persistedBookRefById.get(id) === book) {
+          continue;
+        }
         const record = toIndexedDbBookRecord(book);
-        return {
-          id: String(record.id),
-          record,
-          json: JSON.stringify(record),
-        };
-      });
-      const nextBookIds = new Set(nextBookEntries.map((entry) => entry.id));
+        const json = JSON.stringify(record);
+        if (!canDiffByRef || persistedBookJsonById.get(id) !== json) {
+          changedEntries.push({ id, bookRef: book, record, json });
+        } else {
+          persistedBookRefById.set(id, book);
+        }
+      }
 
-      const db = await openIndexedDb();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction([STORE_NAME, BOOKS_STORE_NAME], 'readwrite');
-        const stateStore = tx.objectStore(STORE_NAME);
-        const booksStore = tx.objectStore(BOOKS_STORE_NAME);
+      /** @type {string[]} */
+      const deletedIds = [];
+      if (canDiffByRef) {
+        for (const prevId of persistedBookJsonById.keys()) {
+          if (!nextBookIds.has(prevId)) {
+            deletedIds.push(prevId);
+          }
+        }
+      }
 
-        // Store non-book metadata in `app_state` + preserve exact book order via `bookOrderIds`
-        const compactAppState = {
-          ...stamped,
-          books: [],
-          bookOrderIds: stamped.books.map((b) => b.id),
-        };
-        stateStore.put(compactAppState, RECORD_KEY);
+      const runSaveTx = async (/** @type {IDBDatabase} */ db) => {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_NAME, BOOKS_STORE_NAME], 'readwrite');
+          const stateStore = tx.objectStore(STORE_NAME);
+          const booksStore = tx.objectStore(BOOKS_STORE_NAME);
 
-        if (hasHydratedPersistedBooksMap) {
-          for (const prevId of persistedBookJsonById.keys()) {
-            if (!nextBookIds.has(prevId)) {
+          // Store non-book metadata in `app_state` + preserve exact book order via `bookOrderIds`
+          const compactAppState = {
+            ...stamped,
+            books: [],
+            bookOrderIds: books.map((b) => b.id),
+          };
+          stateStore.put(compactAppState, RECORD_KEY);
+
+          if (canDiffByRef) {
+            for (const prevId of deletedIds) {
               booksStore.delete(prevId);
             }
-          }
-          for (const entry of nextBookEntries) {
-            if (persistedBookJsonById.get(entry.id) !== entry.json) {
+            for (const entry of changedEntries) {
               booksStore.put(entry.record);
             }
-          }
-        } else {
-          const keysReq = booksStore.getAllKeys();
-          keysReq.onsuccess = () => {
-            const existingKeys = Array.isArray(keysReq.result) ? keysReq.result : [];
-            for (const key of existingKeys) {
-              if (!nextBookIds.has(String(key))) {
-                booksStore.delete(key);
+          } else {
+            const keysReq = booksStore.getAllKeys();
+            keysReq.onsuccess = () => {
+              const existingKeys = Array.isArray(keysReq.result) ? keysReq.result : [];
+              for (const key of existingKeys) {
+                if (!nextBookIds.has(String(key))) {
+                  booksStore.delete(key);
+                }
               }
-            }
-            for (const entry of nextBookEntries) {
-              booksStore.put(entry.record);
-            }
-          };
-        }
+              for (const entry of changedEntries) {
+                booksStore.put(entry.record);
+              }
+            };
+          }
 
-        tx.oncomplete = () => resolve(undefined);
-        tx.onerror = () => reject(tx.error);
-      });
-      db.close();
-      persistedBookJsonById.clear();
-      for (const entry of nextBookEntries) {
+          tx.oncomplete = () => resolve(undefined);
+          tx.onerror = () => reject(tx.error);
+        });
+      };
+
+      let db = await getCachedDb();
+      try {
+        await runSaveTx(db);
+      } catch (_) {
+        cachedDbPromise = null;
+        try {
+          db.close();
+        } catch (__) {}
+        db = await getCachedDb();
+        await runSaveTx(db);
+      }
+
+      if (!canDiffByRef) {
+        persistedBookJsonById.clear();
+        persistedBookRefById.clear();
+      } else {
+        for (const prevId of deletedIds) {
+          persistedBookJsonById.delete(prevId);
+          persistedBookRefById.delete(prevId);
+        }
+      }
+      for (const entry of changedEntries) {
         persistedBookJsonById.set(entry.id, entry.json);
+        persistedBookRefById.set(entry.id, entry.bookRef);
       }
       hasHydratedPersistedBooksMap = true;
       activeBackend = 'indexeddb';
       return;
     } catch (_) {
+      cachedDbPromise = null;
       persistedBookJsonById.clear();
+      persistedBookRefById.clear();
       hasHydratedPersistedBooksMap = false;
       // Fallback to localStorage
     }

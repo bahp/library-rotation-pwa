@@ -177,6 +177,7 @@ export const HomeView: React.FC = () => {
     homeVisibleShelfCountRef,
     homeCarouselScrollRef,
     homeScrollAnchorRef,
+    inspectedBookId,
     setInspectedBookId,
     setAiRecsModal,
     setIsSearchOpen,
@@ -184,6 +185,21 @@ export const HomeView: React.FC = () => {
     openTasteCalibration,
     t,
   } = useApp();
+
+  // Keep expensive Home discovery shelves frozen while BookInspectorModal covers Home so
+  // clicking Reading/Read/Loved/Reader inside Book Details paints instantaneously.
+  const isCoveredByInspector = Boolean(inspectedBookId);
+  const stableHomeBooksRef = useRef(state.books);
+  const stableHomeRotationsRef = useRef(state.rotations);
+  const stableHomeProfileRef = useRef(activeProfile);
+  if (!isCoveredByInspector) {
+    stableHomeBooksRef.current = state.books;
+    stableHomeRotationsRef.current = state.rotations;
+    stableHomeProfileRef.current = activeProfile;
+  }
+  const homeBooks = stableHomeBooksRef.current;
+  const homeRotations = stableHomeRotationsRef.current;
+  const homeActiveProfile = stableHomeProfileRef.current;
 
   const isDesktop = useIsDesktop();
   const [sheetRotationId, setSheetRotationId] = useState<string | null>(null);
@@ -280,13 +296,13 @@ export const HomeView: React.FC = () => {
   }, [getSavedRouteScroll, homeScrollAnchorRef]);
 
   const bookMap = useMemo(() => {
-    return new Map(state.books.map((b: Book) => [b.id, b]));
-  }, [state.books]);
+    return new Map(homeBooks.map((b: Book) => [b.id, b]));
+  }, [homeBooks]);
 
   const activeRotations = useMemo(() => {
-    if (!activeProfile) return [];
-    const list = state.rotations
-      .filter((r) => r.profileId === activeProfile.id && r.status === 'active')
+    if (!homeActiveProfile) return [];
+    const list = homeRotations
+      .filter((r) => r.profileId === homeActiveProfile.id && r.status === 'active')
       .slice()
       .sort((a, b) => {
         const aTime = new Date(a.activatedAt || a.updatedAt || a.createdAt || 0).getTime();
@@ -295,14 +311,14 @@ export const HomeView: React.FC = () => {
       });
     if (list.length === 0 && activeRotation) return [activeRotation];
     return list;
-  }, [state.rotations, activeProfile, activeRotation]);
+  }, [homeRotations, homeActiveProfile, activeRotation]);
 
   const primaryActiveRotation: RotationShelf | null = activeRotations[0] || null;
 
   const sheetRotation: RotationShelf | null = useMemo(() => {
     if (!sheetRotationId) return null;
-    return state.rotations.find((r) => r.id === sheetRotationId) || null;
-  }, [state.rotations, sheetRotationId]);
+    return homeRotations.find((r) => r.id === sheetRotationId) || null;
+  }, [homeRotations, sheetRotationId]);
 
   useEffect(() => {
     if (sheetRotationId && !sheetRotation) {
@@ -324,76 +340,76 @@ export const HomeView: React.FC = () => {
 
   // 1. Add to active rotation
   const rotationSuggestions = useMemo(() => {
-    if (!activeProfile || !primaryActiveRotation) return [];
+    if (!homeActiveProfile || !primaryActiveRotation) return [];
     return getRotationLibrarySuggestions({
-      books: state.books,
-      profile: activeProfile,
+      books: homeBooks,
+      profile: homeActiveProfile,
       rotation: primaryActiveRotation,
-      rotations: state.rotations,
+      rotations: homeRotations,
       weights: state.settings?.matchingWeights,
       limit: 12,
     });
-  }, [state.books, activeProfile, primaryActiveRotation, state.rotations, state.settings?.matchingWeights]);
+  }, [homeBooks, homeActiveProfile, primaryActiveRotation, homeRotations, state.settings?.matchingWeights]);
 
   // 2. Overall Suggested for [Profile]
   const recommendations = useMemo(() => {
-    if (!activeProfile) return [];
+    if (!homeActiveProfile) return [];
     return getProfileRecommendations({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       weights: state.settings?.matchingWeights,
       limit: 20,
     });
-  }, [state.books, activeProfile, state.rotations, state.settings?.matchingWeights]);
+  }, [homeBooks, homeActiveProfile, homeRotations, state.settings?.matchingWeights]);
 
   // 3. Wind-down & Bedtime mood shelf (boosted up after 18:30)
   const bedtimeShelf = useMemo(() => {
-    if (!activeProfile) return [];
+    if (!homeActiveProfile) return [];
     return getBedtimeWindDownShelf({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       limit: 18,
     });
-  }, [state.books, activeProfile, state.rotations]);
+  }, [homeBooks, homeActiveProfile, homeRotations]);
 
   // 4. Ready for a re-read (loved / high-rated not read in 30+ days)
   const rereadShelf = useMemo(() => {
-    if (!activeProfile) return [];
+    if (!homeActiveProfile) return [];
     return getReadyForRereadShelf({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       limit: 18,
     });
-  }, [state.books, activeProfile, state.rotations]);
+  }, [homeBooks, homeActiveProfile, homeRotations]);
 
   // 5. Because you loved [Book]
   const lovedShelves = useMemo(() => {
-    if (!activeProfile) return [];
+    if (!homeActiveProfile) return [];
     return getLovedBookSimilarityShelves({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       weights: state.settings?.matchingWeights,
       maxAnchors: 2,
       itemsPerAnchor: 16,
       minItems: 1,
     });
-  }, [state.books, activeProfile, state.rotations, state.settings?.matchingWeights]);
+  }, [homeBooks, homeActiveProfile, homeRotations, state.settings?.matchingWeights]);
 
   // 6. Because you like [Genre/Topic]
   const genreShelf = useMemo(() => {
-    if (!activeProfile) return null;
+    if (!homeActiveProfile) return null;
     return getFavoriteGenreRecommendationShelf({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       limit: 18,
       minItems: 2,
     });
-  }, [state.books, activeProfile, state.rotations]);
+  }, [homeBooks, homeActiveProfile, homeRotations]);
 
   const allPresets = useMemo(
     () => getAllRotationPresets(state),
@@ -402,63 +418,63 @@ export const HomeView: React.FC = () => {
 
   // 7. Seasonal / Holiday Preset Picks
   const seasonalShelf = useMemo(() => {
-    if (!activeProfile) return null;
+    if (!homeActiveProfile) return null;
     return getSeasonalPresetShelf({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       presets: allPresets,
       limit: 18,
       minItems: 2,
     });
-  }, [state.books, activeProfile, state.rotations, allPresets]);
+  }, [homeBooks, homeActiveProfile, homeRotations, allPresets]);
 
   // 8. Dusty Gems on Your Shelf (unrotated 3+ months)
   const dustyGemsShelf = useMemo(() => {
-    if (!activeProfile) return [];
+    if (!homeActiveProfile) return [];
     return getDustyGemsShelf({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       limit: 18,
     });
-  }, [state.books, activeProfile, state.rotations]);
+  }, [homeBooks, homeActiveProfile, homeRotations]);
 
   // 9. More by [Author]
   const authorShelf = useMemo(() => {
-    if (!activeProfile) return null;
+    if (!homeActiveProfile) return null;
     return getMoreByAuthorShelf({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       limit: 18,
       minItems: 2,
     });
-  }, [state.books, activeProfile, state.rotations]);
+  }, [homeBooks, homeActiveProfile, homeRotations]);
 
   // 10. Multilingual shelf ("In [Language] Today")
   const languageShelf = useMemo(() => {
-    if (!activeProfile) return null;
+    if (!homeActiveProfile) return null;
     return getLanguageShelf({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       limit: 18,
       minItems: 2,
     });
-  }, [state.books, activeProfile, state.rotations]);
+  }, [homeBooks, homeActiveProfile, homeRotations]);
 
   // 11. From Your Wishlist
   const wishlistSpotlight = useMemo(() => {
     return getWishlistSpotlightShelf({
-      books: state.books,
-      profileId: activeProfile?.id,
+      books: homeBooks,
+      profileId: homeActiveProfile?.id,
       limit: 14,
     });
-  }, [state.books, activeProfile?.id]);
+  }, [homeBooks, homeActiveProfile?.id]);
 
   const discoverySettingsKey = JSON.stringify({
-    profileId: activeProfile?.id || '',
+    profileId: homeActiveProfile?.id || '',
     hasCatalog: catalogBooks.length > 0,
     pool: state.settings?.discoverySettings?.candidatePoolSize ?? 60,
     engine: state.settings?.discoverySettings?.embeddingEngine || 'gemini-with-fallback',
@@ -477,24 +493,24 @@ export const HomeView: React.FC = () => {
 
   const { poolEntries, hubs } = useMemo(() => {
     return buildCatalogEntityHubs({
-      userBooks: state.books,
+      userBooks: homeBooks,
       catalogBooks,
       clientConfig,
-      profile: activeProfile,
+      profile: homeActiveProfile,
       filterByAge: filterHomeHubsByAge,
       minBooks: 2,
     });
-  }, [state.books, catalogBooks, clientConfig, activeProfile, filterHomeHubsByAge]);
+  }, [homeBooks, catalogBooks, clientConfig, homeActiveProfile, filterHomeHubsByAge]);
 
   const configShelves = useMemo(() => {
     return evaluateClientConfigShelves({
       poolEntries,
       hubs,
       clientConfig,
-      profile: activeProfile,
+      profile: homeActiveProfile,
       discoverySettings: state.settings?.discoverySettings,
     });
-  }, [poolEntries, hubs, clientConfig, activeProfile, state.settings?.discoverySettings]);
+  }, [poolEntries, hubs, clientConfig, homeActiveProfile, state.settings?.discoverySettings]);
 
   const handleSelectEntityHub = (item: HomeEntityHubItem, shelfKey?: string) => {
     homeVisibleShelfCountRef.current = Math.max(5, visibleShelfCount);
@@ -532,9 +548,9 @@ export const HomeView: React.FC = () => {
 
   const discoveryShelves = useMemo<DiscoveryShelfDescriptor[]>(() => {
     return planHomeDiscoveryShelves({
-      books: state.books,
-      profile: activeProfile,
-      rotations: state.rotations,
+      books: homeBooks,
+      profile: homeActiveProfile,
+      rotations: homeRotations,
       presets: allPresets,
       primaryActiveRotation,
       rotationSuggestions,
@@ -553,11 +569,11 @@ export const HomeView: React.FC = () => {
       discoverySettings: state.settings?.discoverySettings,
     }) as DiscoveryShelfDescriptor[];
   }, [
-    state.books,
-    state.rotations,
+    homeBooks,
+    homeRotations,
     allPresets,
     state.settings?.discoverySettings,
-    activeProfile,
+    homeActiveProfile,
     primaryActiveRotation,
     rotationSuggestions,
     recommendations,
@@ -599,13 +615,14 @@ export const HomeView: React.FC = () => {
 
   // Lazy-load Two-Stage External Discovery shelves: prefer stored unreviewed Suggestions and honor per-profile cooldown
   useEffect(() => {
+    if (isCoveredByInspector) return;
     const refreshHours = state.settings?.discoverySettings?.refreshIntervalHours ?? 24;
     if (
       !sessionRefreshDecisionRef.current ||
       sessionRefreshDecisionRef.current.key !== discoverySettingsKey
     ) {
-      const lastAutoQueryAt = activeProfile?.id
-        ? state.discoveryQueryStateByProfile?.[activeProfile.id]?.lastAutoQueryAt
+      const lastAutoQueryAt = homeActiveProfile?.id
+        ? state.discoveryQueryStateByProfile?.[homeActiveProfile.id]?.lastAutoQueryAt
         : undefined;
       const parsedLast = lastAutoQueryAt ? Date.parse(lastAutoQueryAt) : NaN;
       const msSinceLast = Number.isFinite(parsedLast) ? Date.now() - parsedLast : Infinity;
@@ -779,15 +796,16 @@ export const HomeView: React.FC = () => {
       });
     }
   }, [
+    isCoveredByInspector,
     discoveryShelves,
     visibleShelfCount,
     catalogService,
     store,
     externalFeeds,
     discoverySettingsKey,
-    activeProfile,
+    homeActiveProfile,
     bookMap,
-    state.books,
+    homeBooks,
     catalogBooks,
     state.settings?.discoverySettings?.recencyPreference,
     state.settings?.discoverySettings?.refreshIntervalHours,
@@ -938,9 +956,9 @@ export const HomeView: React.FC = () => {
       const unique: ExternalDiscoveryItem[] = [];
       for (const entry of items) {
         const cand = entry.candidate;
-        const matchInfo = matchCandidateInLibrary(cand, state.books, activeProfile?.id);
+        const matchInfo = matchCandidateInLibrary(cand, homeBooks, homeActiveProfile?.id);
         if (matchInfo.isDiscarded || matchInfo.alreadyInLibrary) continue;
-        if (isBookDiscardedForProfile(matchInfo.matchedBook, activeProfile?.id)) continue;
+        if (isBookDiscardedForProfile(matchInfo.matchedBook, homeActiveProfile?.id)) continue;
 
         const taKey = normalizeTA(cand.title, cand.authors?.[0]);
         const keys = [
@@ -958,29 +976,29 @@ export const HomeView: React.FC = () => {
       result[shelf.key] = unique;
     }
     return result;
-  }, [discoveryShelves, externalFeeds, state.books, activeProfile?.id]);
+  }, [discoveryShelves, externalFeeds, homeBooks, homeActiveProfile?.id]);
 
   const wishlistCount = useMemo(() => {
-    return state.books.filter(
+    return homeBooks.filter(
       (b) =>
         normalizeCollectionStatus(b.collectionStatus) === 'wishlist' &&
-        !isBookDiscardedForProfile(b, activeProfile?.id)
+        !isBookDiscardedForProfile(b, homeActiveProfile?.id)
     ).length;
-  }, [state.books, activeProfile?.id]);
+  }, [homeBooks, homeActiveProfile?.id]);
 
   const currentReadingBook: Book | null = useMemo(() => {
-    const readingIds = activeProfile?.currentlyReadingBookIds;
+    const readingIds = homeActiveProfile?.currentlyReadingBookIds;
     if (!Array.isArray(readingIds) || readingIds.length === 0) return null;
     for (let i = readingIds.length - 1; i >= 0; i -= 1) {
       const candidate = bookMap.get(readingIds[i]);
       if (candidate) return candidate;
     }
     return null;
-  }, [activeProfile?.currentlyReadingBookIds, bookMap]);
+  }, [homeActiveProfile?.currentlyReadingBookIds, bookMap]);
 
   const lastReadBook: Book | null = useMemo(() => {
     if (currentReadingBook) return null;
-    const historyIds = activeProfile?.readHistoryBookIds;
+    const historyIds = homeActiveProfile?.readHistoryBookIds;
     if (!Array.isArray(historyIds) || historyIds.length === 0) return null;
     let bestBook: Book | null = null;
     let bestTime = -1;
@@ -995,7 +1013,7 @@ export const HomeView: React.FC = () => {
       }
     }
     return bestBook;
-  }, [currentReadingBook, activeProfile?.readHistoryBookIds, bookMap]);
+  }, [currentReadingBook, homeActiveProfile?.readHistoryBookIds, bookMap]);
 
   const bottomBarBook = currentReadingBook || lastReadBook;
   const isBottomBarFinished = !currentReadingBook && Boolean(lastReadBook);

@@ -2,6 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { Icon } from '../common/Icon.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { FilterDrawer, LibraryFilterControls } from '../modals/FilterDrawer.js';
 import type { DescriptionFilterMode, RatingSourceFilterMode } from '../modals/FilterDrawer.js';
@@ -88,6 +89,7 @@ export const LibraryView: React.FC = () => {
     pwaStatus,
     activeProfile,
     routeParams,
+    inspectedBookId,
     setInspectedBookId,
     setIsSearchOpen,
     openManualAddModal,
@@ -169,24 +171,42 @@ export const LibraryView: React.FC = () => {
   const staleBookDays = state.settings?.staleBookDays ?? 10;
   const referenceDate = useMemo(() => new Date(), []);
 
+  // Freeze Library catalog, entity hubs, facets, filtering, and card props while BookInspectorModal
+  // covers Library so clicking To Read/Reading/Read, ratings, rotation toggles, or Not interested paints instantly.
+  const isCoveredByInspector = Boolean(inspectedBookId);
+  const stableLibBooksRef = useRef(state.books);
+  const stableLibRotationsRef = useRef(state.rotations);
+  const stableLibProfilesRef = useRef(state.profiles);
+  const stableLibProfileRef = useRef(activeProfile);
+  if (!isCoveredByInspector) {
+    stableLibBooksRef.current = state.books;
+    stableLibRotationsRef.current = state.rotations;
+    stableLibProfilesRef.current = state.profiles;
+    stableLibProfileRef.current = activeProfile;
+  }
+  const libBooks = stableLibBooksRef.current;
+  const libRotations = stableLibRotationsRef.current;
+  const libProfiles = stableLibProfilesRef.current;
+  const libActiveProfile = stableLibProfileRef.current;
+
   const activeRotation = useMemo(() => {
-    if (!activeProfile) return null;
+    if (!libActiveProfile) return null;
     return (
-      state.rotations.find(
-        (r) => r.profileId === activeProfile.id && r.status === 'active'
+      libRotations.find(
+        (r) => r.profileId === libActiveProfile.id && r.status === 'active'
       ) || null
     );
-  }, [state.rotations, activeProfile]);
+  }, [libRotations, libActiveProfile]);
 
   const usageByBookId = useMemo(() => {
-    const map = new Map();
-    for (const book of state.books) {
+    const map = new Map<string, ReturnType<typeof computeBookUsageSummary>>();
+    for (const book of libBooks) {
       map.set(
         book.id,
         computeBookUsageSummary(book, {
-          profiles: state.profiles,
-          rotations: state.rotations,
-          activeProfile,
+          profiles: libProfiles,
+          rotations: libRotations,
+          activeProfile: libActiveProfile,
           activeRotation,
           staleBookDays,
           referenceDate,
@@ -195,10 +215,10 @@ export const LibraryView: React.FC = () => {
     }
     return map;
   }, [
-    state.books,
-    state.profiles,
-    state.rotations,
-    activeProfile,
+    libBooks,
+    libProfiles,
+    libRotations,
+    libActiveProfile,
     activeRotation,
     staleBookDays,
     referenceDate,
@@ -238,7 +258,7 @@ export const LibraryView: React.FC = () => {
     };
 
     const savedSuggestions: Book[] = [];
-    for (const b of state.books) {
+    for (const b of libBooks) {
       registerKeys(b);
       if (normalizeCollectionStatus(b.collectionStatus) === 'interested') {
         savedSuggestions.push(b);
@@ -268,15 +288,15 @@ export const LibraryView: React.FC = () => {
       discoveryPoolBooks: [...savedSuggestions, ...virtualCatalogBooks],
       catalogRecordByVirtualId: recordMap,
     };
-  }, [state.books, catalogBooks]);
+  }, [libBooks, catalogBooks]);
 
   // Unified deduplicated catalog + household pool used when viewing a Character/Author/Illustrator/Series hub
   const unifiedHubPool = useMemo(() => {
-    const ownedAndWishlist = state.books.filter(
+    const ownedAndWishlist = libBooks.filter(
       (b) => normalizeCollectionStatus(b.collectionStatus) !== 'interested'
     );
     return [...ownedAndWishlist, ...discoveryPoolBooks];
-  }, [state.books, discoveryPoolBooks]);
+  }, [libBooks, discoveryPoolBooks]);
 
   const activeHubFilter = useMemo(() => {
     if (
@@ -368,7 +388,7 @@ export const LibraryView: React.FC = () => {
   const hubStats = useMemo(() => {
     if (!activeHubFilter) return null;
     const allMatches = unifiedHubPool.filter((b) => {
-      if (isBookDiscardedForProfile(b, activeProfile?.id)) return false;
+      if (isBookDiscardedForProfile(b, libActiveProfile?.id)) return false;
       return bookMatchesEntityHub(b, activeHubFilter);
     });
     let libraryCount = 0;
@@ -380,7 +400,7 @@ export const LibraryView: React.FC = () => {
       const st = normalizeCollectionStatus(b.collectionStatus);
       if (st === 'interested') discoveryCount += 1;
       else libraryCount += 1;
-      if (activeProfile && doesBookMatchProfileAge(b, activeProfile)) {
+      if (libActiveProfile && doesBookMatchProfileAge(b, libActiveProfile)) {
         ageMatchCount += 1;
       }
       if (b.coverUrl && fallbackCoverUrls.length < 4 && !fallbackCoverUrls.includes(b.coverUrl)) {
@@ -395,22 +415,22 @@ export const LibraryView: React.FC = () => {
       ageMatchCount,
       fallbackCoverUrls,
     };
-  }, [activeHubFilter, unifiedHubPool, activeProfile]);
+  }, [activeHubFilter, unifiedHubPool, libActiveProfile]);
 
   const builtEntityHubs = useMemo(() => {
     return buildCatalogEntityHubs({
-      userBooks: state.books,
+      userBooks: libBooks,
       catalogBooks,
       clientConfig,
-      profile: activeProfile,
+      profile: libActiveProfile,
       filterByAge: Boolean(state.settings?.discoverySettings?.filterHomeHubsByAge),
       minBooks: 2,
     }).hubs;
   }, [
-    state.books,
+    libBooks,
     catalogBooks,
     clientConfig,
-    activeProfile,
+    libActiveProfile,
     state.settings?.discoverySettings?.filterHomeHubsByAge,
   ]);
 
@@ -426,45 +446,45 @@ export const LibraryView: React.FC = () => {
 
   const ownedLibraryCount = useMemo(
     () =>
-      state.books.filter((b) => {
+      libBooks.filter((b) => {
         const status = normalizeCollectionStatus(b.collectionStatus);
         return (
           (status === 'owned' || status === 'library') &&
-          !isBookDiscardedForProfile(b, activeProfile?.id)
+          !isBookDiscardedForProfile(b, libActiveProfile?.id)
         );
       }).length,
-    [state.books, activeProfile?.id]
+    [libBooks, libActiveProfile?.id]
   );
 
   const wishlistCount = useMemo(
     () =>
-      state.books.filter(
+      libBooks.filter(
         (b) => normalizeCollectionStatus(b.collectionStatus) === 'wishlist'
       ).length,
-    [state.books]
+    [libBooks]
   );
 
   const suggestionsCount = useMemo(
     () =>
       discoveryPoolBooks.filter(
-        (b) => !isBookDiscardedForProfile(b, activeProfile?.id)
+        (b) => !isBookDiscardedForProfile(b, libActiveProfile?.id)
       ).length,
-    [discoveryPoolBooks, activeProfile?.id]
+    [discoveryPoolBooks, libActiveProfile?.id]
   );
 
   const discardedSuggestionsCount = useMemo(
     () =>
-      state.books.filter(
+      libBooks.filter(
         (b) =>
           normalizeCollectionStatus(b.collectionStatus) === 'interested' &&
-          isBookDiscardedForProfile(b, activeProfile?.id)
+          isBookDiscardedForProfile(b, libActiveProfile?.id)
       ).length,
-    [state.books, activeProfile?.id]
+    [libBooks, libActiveProfile?.id]
   );
 
   const lovedCount = useMemo(
-    () => state.books.filter((b) => Boolean(b.loved)).length,
-    [state.books]
+    () => libBooks.filter((b) => Boolean(b.loved)).length,
+    [libBooks]
   );
 
   // Effective unified owners list
@@ -472,22 +492,22 @@ export const LibraryView: React.FC = () => {
     if (selectedOwners.length > 0) {
       return normalizeOwnersList(selectedOwners);
     }
-    if (ownerFilter === 'active-reader' && activeProfile) {
-      return normalizeOwnersList([activeProfile.id, 'shared']);
+    if (ownerFilter === 'active-reader' && libActiveProfile) {
+      return normalizeOwnersList([libActiveProfile.id, 'shared']);
     }
     if (ownerFilter && ownerFilter !== 'all' && ownerFilter !== 'custom') {
       return normalizeOwnersList([ownerFilter]);
     }
     return [];
-  }, [selectedOwners, ownerFilter, activeProfile]);
+  }, [selectedOwners, ownerFilter, libActiveProfile]);
 
   // Available themes, languages & custom owners (includes Discovery catalog when browsing Discovery)
   const { availableThemes, availableLanguages, ownerChoices } = useMemo(() => {
     const themeCounts = new Map<string, number>();
     const languageCounts = new Map<string, number>();
     const customOwnerMap = new Map<string, string>();
-    const profileIdsLower = new Set(state.profiles.map((p) => p.id.toLowerCase()));
-    const facetSourceBooks = catalogFilter === 'interested' ? discoveryPoolBooks : state.books;
+    const profileIdsLower = new Set(libProfiles.map((p) => p.id.toLowerCase()));
+    const facetSourceBooks = catalogFilter === 'interested' ? discoveryPoolBooks : libBooks;
 
     for (const book of facetSourceBooks) {
       const langs = normalizeBookLanguageList(book.language);
@@ -522,7 +542,7 @@ export const LibraryView: React.FC = () => {
       }));
 
     const owners = [
-      ...state.profiles.map((p) => ({
+      ...libProfiles.map((p) => ({
         key: p.id,
         label: p.name,
         initial: computeOwnerInitials(p.name),
@@ -538,7 +558,7 @@ export const LibraryView: React.FC = () => {
     ];
 
     return { availableThemes: themes, availableLanguages: languages, ownerChoices: owners };
-  }, [state.books, discoveryPoolBooks, catalogFilter, state.profiles]);
+  }, [libBooks, discoveryPoolBooks, catalogFilter, libProfiles]);
 
   // Filter books
   const filteredBooks = useMemo(() => {
@@ -549,13 +569,13 @@ export const LibraryView: React.FC = () => {
       ? unifiedHubPool
       : catalogFilter === 'interested'
         ? discoveryPoolBooks
-        : state.books;
+        : libBooks;
 
     const result = candidatePool.filter((book) => {
       const status = normalizeCollectionStatus(book.collectionStatus);
       const condition = normalizeBookCondition(book.condition);
 
-      const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
+      const isDiscarded = isBookDiscardedForProfile(book, libActiveProfile?.id);
 
       if (activeHubFilter) {
         if (!bookMatchesEntityHub(book, activeHubFilter)) return false;
@@ -573,7 +593,7 @@ export const LibraryView: React.FC = () => {
           if (hubScope === 'discovery' && status !== 'interested') return false;
           if (isDiscarded && !(hubScope === 'discovery' && showDiscardedSuggestions)) return false;
         }
-        if (hubAgeOnly && activeProfile && !doesBookMatchProfileAge(book, activeProfile)) {
+        if (hubAgeOnly && libActiveProfile && !doesBookMatchProfileAge(book, libActiveProfile)) {
           return false;
         }
       } else {
@@ -639,7 +659,7 @@ export const LibraryView: React.FC = () => {
           !matchesStarRatingFilter(book, {
             minStars,
             ratingSource,
-            profileId: activeProfile?.id,
+            profileId: libActiveProfile?.id,
           })
         ) {
           return false;
@@ -672,7 +692,7 @@ export const LibraryView: React.FC = () => {
             case 'missing-cover':
               return !book.coverUrl || !book.coverUrl.trim();
             case 'unrated-by-us':
-              return getBookUserRating(book, activeProfile?.id) <= 0;
+              return getBookUserRating(book, libActiveProfile?.id) <= 0;
             default:
               return true;
           }
@@ -755,8 +775,8 @@ export const LibraryView: React.FC = () => {
 
     if (sortBy === 'highest-rated') {
       result.sort((a, b) => {
-        const ra = resolveSortableBookRating(a, activeProfile?.id);
-        const rb = resolveSortableBookRating(b, activeProfile?.id);
+        const ra = resolveSortableBookRating(a, libActiveProfile?.id);
+        const rb = resolveSortableBookRating(b, libActiveProfile?.id);
         if (rb !== ra) return rb - ra;
         const ca = a.ratingsCount || 0;
         const cb = b.ratingsCount || 0;
@@ -798,12 +818,12 @@ export const LibraryView: React.FC = () => {
 
     return result;
   }, [
-    state.books,
+    libBooks,
     discoveryPoolBooks,
     deferredSearchQuery,
     catalogFilter,
     showDiscardedSuggestions,
-    activeProfile?.id,
+    libActiveProfile?.id,
     selectedFormats,
     selectedInteractive,
     selectedMediaFilters,
@@ -823,7 +843,7 @@ export const LibraryView: React.FC = () => {
     unifiedHubPool,
     hubScope,
     hubAgeOnly,
-    activeProfile,
+    libActiveProfile,
   ]);
 
   useEffect(() => {
@@ -1500,9 +1520,12 @@ export const LibraryView: React.FC = () => {
                 );
               })}
 
-              <div
+              <SlidingSegmented
                 role="group"
                 aria-label="Catalog layout"
+                activeKey={viewMode}
+                thumbRadiusClass="rounded-full"
+                thumbClassName="bg-primary shadow-2xs"
                 className="inline-flex items-center p-0.5 rounded-full bg-surface-subtle border border-edge shrink-0 ml-auto"
               >
                 <button
@@ -1513,9 +1536,9 @@ export const LibraryView: React.FC = () => {
                   aria-label="Grid view"
                   title="Grid view"
                   onClick={() => store.updateSettings({ bookViewMode: 'grid' })}
-                  className={`min-h-[30px] min-w-[30px] px-2 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`relative z-10 min-h-[30px] min-w-[30px] px-2 rounded-full inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                     viewMode === 'grid'
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'text-primary-fg'
                       : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
@@ -1529,15 +1552,15 @@ export const LibraryView: React.FC = () => {
                   aria-label="List view"
                   title="List view"
                   onClick={() => store.updateSettings({ bookViewMode: 'list' })}
-                  className={`min-h-[30px] min-w-[30px] px-2 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`relative z-10 min-h-[30px] min-w-[30px] px-2 rounded-full inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                     viewMode === 'list'
-                      ? 'bg-primary text-primary-fg shadow-2xs'
+                      ? 'text-primary-fg'
                       : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
                   <Icon name="list" className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              </SlidingSegmented>
             </div>
 
             {/* Active Removable Filter Controls */}
@@ -1851,9 +1874,18 @@ export const LibraryView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-edge-subtle">
-                  <div
+                  <SlidingSegmented
                     role="group"
                     aria-label="Hub scope"
+                    activeKey={
+                      catalogFilter === 'interested'
+                        ? 'discovery'
+                        : catalogFilter === 'all'
+                          ? hubScope
+                          : ''
+                    }
+                    thumbRadiusClass="rounded-md"
+                    thumbClassName="bg-primary shadow-2xs"
                     className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge-subtle"
                   >
                     {(
@@ -1884,9 +1916,9 @@ export const LibraryView: React.FC = () => {
                               setCatalogFilter('all');
                             }
                           }}
-                          className={`h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+                          className={`relative z-10 h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                             isScopeSelected
-                              ? 'bg-primary text-primary-fg shadow-2xs'
+                              ? 'text-primary-fg'
                               : 'text-ink-secondary hover:text-ink'
                           }`}
                         >
@@ -1895,7 +1927,7 @@ export const LibraryView: React.FC = () => {
                         </button>
                       );
                     })}
-                  </div>
+                  </SlidingSegmented>
 
                   {activeProfile && (
                     <button
@@ -1966,15 +1998,15 @@ export const LibraryView: React.FC = () => {
               {viewMode === 'list' ? (
                 <BookCoverList className="relative z-0">
                   {displayedBooks.map((book, idx) => {
-                    const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
+                    const isDiscarded = isBookDiscardedForProfile(book, libActiveProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
                     return (
                       <BookCoverCard
                         key={book.id}
                         book={book}
-                        activeProfile={activeProfile}
-                        profiles={state.profiles}
+                        activeProfile={libActiveProfile}
+                        profiles={libProfiles}
                         layout="list"
                         size={libraryCardConfig.size}
                         customWidth={libraryCardConfig.customWidth}
@@ -2159,8 +2191,8 @@ export const LibraryView: React.FC = () => {
                       <BookCoverCard
                         key={book.id}
                         book={book}
-                        activeProfile={activeProfile}
-                        profiles={state.profiles}
+                        activeProfile={libActiveProfile}
+                        profiles={libProfiles}
                         layout="grid"
                         size={libraryCardConfig.size}
                         customWidth={libraryCardConfig.customWidth}

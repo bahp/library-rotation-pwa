@@ -164,6 +164,7 @@ settings:
   activeReader: "Active"
   appearanceHeading: "Appearance"
   appearanceDesc: "Choose an editorial palette, typography pairing, book detail style, and shelf layout."
+  languageHeading: "App Language"
   themeLabel: "Theme Palette"
   themeSystem: "System"
   themeAutoSystem: "Auto (System)"

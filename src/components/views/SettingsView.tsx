@@ -3,6 +3,7 @@ import { useApp, pwaManager } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { ToggleSwitch } from '../common/ToggleSwitch.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { testLlmConnection } from '../../features/llm/llm-client.js';
 import {
   getDeviceBooksProxyUrl,
@@ -307,7 +308,7 @@ export const SettingsView: React.FC = () => {
     return (
       <header
         data-settings-mobile-bar="true"
-        className="lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-3 sm:px-5 pt-safe pb-1 bg-canvas"
+        className="lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-1.5 lr-canvas-atmosphere"
       >
         <div className="grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2">
           <div className="flex items-center justify-start">
@@ -484,14 +485,65 @@ export const SettingsView: React.FC = () => {
   const [appearanceTab, setAppearanceTab] = useState<'themes' | 'cards' | 'details' | 'chrome'>(
     'themes'
   );
+  const [appearanceTabDir, setAppearanceTabDir] = useState<'initial' | 'forward' | 'back'>(
+    'initial'
+  );
+  const handleSelectAppearanceTab = (next: 'themes' | 'cards' | 'details' | 'chrome') => {
+    const order = ['themes', 'cards', 'details', 'chrome'] as const;
+    const prevIdx = order.indexOf(appearanceTab);
+    const nextIdx = order.indexOf(next);
+    if (nextIdx === prevIdx) return;
+    setAppearanceTabDir(nextIdx > prevIdx ? 'forward' : 'back');
+    setAppearanceTab(next);
+  };
   const [cardConfigScope, setCardConfigScope] = useState<'global' | BookCardSectionKey>('global');
   const [cardPreviewLayout, setCardPreviewLayout] = useState<SectionBookLayout>('grid');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Storage and sync metrics
-  const storageUsage = useMemo(() => estimateAppStorageUsage(state), [state]);
+  // Storage and sync metrics — computed lazily outside render so Settings toggles stay instant
   const [storageRefreshTick, setStorageRefreshTick] = useState(0);
+  const [storageUsage, setStorageUsage] = useState<{
+    stateBytes: number;
+    auxBytes: number;
+    totalBytes: number;
+    coverDataUrlBytes: number;
+    notePhotoDataUrlBytes: number;
+    formatted: string;
+  }>({
+    stateBytes: 0,
+    auxBytes: 0,
+    totalBytes: 0,
+    coverDataUrlBytes: 0,
+    notePhotoDataUrlBytes: 0,
+    formatted: '—',
+  });
+  const stateRefForStorage = useRef(state);
+  stateRefForStorage.current = state;
+  const storageCacheKey = `${state.books.length}|${state.profiles.length}|${state.rotations.length}|${state.notifications?.length || 0}|${storageRefreshTick}`;
+
+  useEffect(() => {
+    if (activeSection !== null && activeSection !== 'offline-storage') return;
+    let cancelled = false;
+    const run = () => {
+      if (cancelled) return;
+      setStorageUsage(estimateAppStorageUsage(stateRefForStorage.current));
+    };
+    const idleTimer =
+      typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+        ? window.requestIdleCallback(run, { timeout: 600 })
+        : null;
+    const fallbackTimer =
+      idleTimer === null ? setTimeout(run, 120) : null;
+    return () => {
+      cancelled = true;
+      if (idleTimer !== null && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleTimer);
+      }
+      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+    };
+  }, [activeSection, storageCacheKey]);
+
   const [storageMediaMode, setStorageMediaMode] = useState<StorageMediaMode>(null);
   const [detailedStorage, setDetailedStorage] = useState<Awaited<
     ReturnType<typeof getDetailedStorageBreakdown>
@@ -500,7 +552,7 @@ export const SettingsView: React.FC = () => {
   useEffect(() => {
     if (activeSection !== 'offline-storage') return;
     let cancelled = false;
-    getDetailedStorageBreakdown(state)
+    getDetailedStorageBreakdown(stateRefForStorage.current)
       .then((res) => {
         if (!cancelled) setDetailedStorage(res);
       })
@@ -510,10 +562,22 @@ export const SettingsView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeSection, state, storageRefreshTick]);
+  }, [activeSection, storageCacheKey]);
+
   const adapterDiagnostics = useMemo(
-    () => store.getTaggingService().getAdapterDiagnostics(state.settings),
-    [store, state.settings]
+    () =>
+      activeSection === 'ai' || activeSection === null || activeSection === 'dev-tools'
+        ? store.getTaggingService().getAdapterDiagnostics(state.settings)
+        : [],
+    [
+      store,
+      activeSection,
+      state.settings.aiAdapterId,
+      state.settings.aiEndpointUrl,
+      state.settings.llmProvider,
+      state.settings.llmCloudflareUrl,
+      state.settings.llmBaseUrl,
+    ]
   );
   const selectedAdapter = useMemo(
     () =>
@@ -524,13 +588,14 @@ export const SettingsView: React.FC = () => {
   );
 
   const booksNeedingGoogleSyncCount = useMemo(() => {
+    if (activeSection !== 'catalog') return 0;
     return state.books.filter((b) => {
       const hasGoogle = b.sources.some(
         (s) => String(s?.provider || '').toLowerCase() === 'google-books'
       );
       return !hasGoogle || !b.coverUrl || !b.pageCount || !b.publishedYear || !getBookSynopsis(b);
     }).length;
-  }, [state.books]);
+  }, [activeSection, state.books]);
 
   // Appearance handlers
   const handleSelectThemePreset = async (presetId: ThemePresetId) => {
@@ -1472,7 +1537,7 @@ export const SettingsView: React.FC = () => {
                           type="button"
                           role="tab"
                           aria-selected={selected}
-                          onClick={() => setAppearanceTab(tab.id)}
+                          onClick={() => handleSelectAppearanceTab(tab.id)}
                           className={`relative min-h-[52px] sm:min-h-[44px] px-1 sm:px-3 py-2 text-[11px] sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-primary ${
                             selected
                               ? 'text-primary'
@@ -1502,7 +1567,16 @@ export const SettingsView: React.FC = () => {
 
               {/* SUBSECTION 1: THEMES */}
               {appearanceTab === 'themes' && (
-                <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5">
+                <section
+                  key="appearance-themes"
+                  className={`rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5 ${
+                    appearanceTabDir === 'forward'
+                      ? 'animate-slide-in-right'
+                      : appearanceTabDir === 'back'
+                        ? 'animate-slide-in-left'
+                        : ''
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-semibold text-ink">
@@ -1595,7 +1669,16 @@ export const SettingsView: React.FC = () => {
 
               {/* SUBSECTION 2: BOOK CARDS & COVER DISPLAY */}
               {appearanceTab === 'cards' && (
-                <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5">
+                <section
+                  key="appearance-cards"
+                  className={`rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5 ${
+                    appearanceTabDir === 'forward'
+                      ? 'animate-slide-in-right'
+                      : appearanceTabDir === 'back'
+                        ? 'animate-slide-in-left'
+                        : ''
+                  }`}
+                >
                   {/* Global Shelf & Catalog View Mode */}
                   <div className="max-w-md">
                     <p className="text-sm font-semibold text-ink">
@@ -1604,7 +1687,14 @@ export const SettingsView: React.FC = () => {
                     <p className="text-xs text-ink-secondary mt-0.5">
                       Show book cards in a visual cover grid or scannable list rows.
                     </p>
-                    <div className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge">
+                    <SlidingSegmented
+                      activeKey={state.settings.bookViewMode || 'grid'}
+                      thumbRadiusClass="rounded-md"
+                      thumbClassName="bg-primary shadow-xs"
+                      role="group"
+                      aria-label={t('settings.bookViewModeLabel')}
+                      className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge"
+                    >
                       {[
                         { id: 'grid' as const, label: t('settings.bookViewGrid'), icon: 'grid' },
                         { id: 'list' as const, label: t('settings.bookViewList'), icon: 'list' },
@@ -1616,9 +1706,9 @@ export const SettingsView: React.FC = () => {
                             type="button"
                             onClick={() => handleBookViewModeChange(item.id)}
                             aria-pressed={active}
-                            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors duration-100 whitespace-nowrap cursor-pointer ${
                               active
-                                ? 'bg-primary text-primary-fg shadow-xs'
+                                ? 'text-primary-fg'
                                 : 'text-ink-secondary hover:text-ink'
                             }`}
                           >
@@ -1627,7 +1717,7 @@ export const SettingsView: React.FC = () => {
                           </button>
                         );
                       })}
-                    </div>
+                    </SlidingSegmented>
                   </div>
 
                   {/* Unified BookCoverCard Configuration (Global Default or Per-Section) */}
@@ -1653,7 +1743,10 @@ export const SettingsView: React.FC = () => {
                     </div>
 
                     {/* Section Scope Pills */}
-                    <div
+                    <SlidingSegmented
+                      activeKey={cardConfigScope}
+                      thumbRadiusClass="rounded-full"
+                      thumbClassName="bg-primary shadow-2xs"
                       role="tablist"
                       aria-label="Configure book card scope"
                       className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
@@ -1673,9 +1766,9 @@ export const SettingsView: React.FC = () => {
                             role="tab"
                             aria-selected={selected}
                             onClick={() => setCardConfigScope(tab.id)}
-                            className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                            className={`relative z-10 min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer border ${
                               selected
-                                ? 'bg-primary text-primary-fg border-primary shadow-2xs'
+                                ? 'text-primary-fg border-transparent'
                                 : 'bg-surface-subtle text-ink-secondary hover:text-ink border-edge'
                             }`}
                           >
@@ -1691,9 +1784,9 @@ export const SettingsView: React.FC = () => {
                           </button>
                         );
                       })}
-                    </div>
+                    </SlidingSegmented>
 
-                    <div className="rounded-xl bg-surface-subtle/60 border border-edge p-3.5 sm:p-4 space-y-4">
+                    <div className="space-y-4">
                       {cardConfigScope !== 'global' && !scopedConfig.hasCustomOverride && (
                         <p className="text-[11px] font-medium text-ink-secondary">
                           Currently inheriting <span className="font-semibold text-ink">All Views (Default)</span>. Changing any setting below saves a custom rule for this section.
@@ -1793,7 +1886,10 @@ export const SettingsView: React.FC = () => {
                                   · {widthBadge}
                                 </span>
                               </div>
-                              <div
+                              <SlidingSegmented
+                                activeKey={cardPreviewLayout}
+                                thumbRadiusClass="rounded-md"
+                                thumbClassName="bg-primary shadow-2xs"
                                 role="group"
                                 aria-label="Preview layout mode"
                                 className="inline-flex items-center p-0.5 rounded-lg bg-surface border border-edge"
@@ -1813,9 +1909,9 @@ export const SettingsView: React.FC = () => {
                                       onClick={() => setCardPreviewLayout(mode.id)}
                                       aria-pressed={selected}
                                       aria-label={`Preview in ${mode.label} layout`}
-                                      className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                      className={`relative z-10 min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer ${
                                         selected
-                                          ? 'bg-primary text-primary-fg shadow-2xs'
+                                          ? 'text-primary-fg'
                                           : 'text-ink-secondary hover:text-ink'
                                       }`}
                                     >
@@ -1824,7 +1920,7 @@ export const SettingsView: React.FC = () => {
                                     </button>
                                   );
                                 })}
-                              </div>
+                              </SlidingSegmented>
                             </div>
 
                             {cardPreviewLayout === 'list' ? (
@@ -1926,7 +2022,12 @@ export const SettingsView: React.FC = () => {
                             <p className="text-xs font-semibold text-ink">
                               {t('settings.bookCardSizeLabel')}
                             </p>
-                            <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-surface border border-edge">
+                            <SlidingSegmented
+                              activeKey={scopedConfig.size}
+                              thumbRadiusClass="rounded-md"
+                              thumbClassName="bg-primary shadow-xs"
+                              className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-surface border border-edge"
+                            >
                               {[
                                 { id: 'compact' as const, label: t('settings.bookCardCompact') },
                                 { id: 'regular' as const, label: t('settings.bookCardRegular') },
@@ -1941,9 +2042,9 @@ export const SettingsView: React.FC = () => {
                                     data-card-size-option={item.id}
                                     onClick={() => void updateScopedBookCardConfig({ size: item.id })}
                                     aria-pressed={active}
-                                    className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                    className={`relative z-10 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                       active
-                                        ? 'bg-primary text-primary-fg shadow-xs'
+                                        ? 'text-primary-fg'
                                         : 'text-ink-secondary hover:text-ink'
                                     }`}
                                   >
@@ -1951,14 +2052,19 @@ export const SettingsView: React.FC = () => {
                                   </button>
                                 );
                               })}
-                            </div>
+                            </SlidingSegmented>
                           </div>
 
                           <div>
                             <p className="text-xs font-semibold text-ink">
                               {t('settings.coverAspectLabel')}
                             </p>
-                            <div className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge">
+                            <SlidingSegmented
+                              activeKey={scopedConfig.aspectRatio}
+                              thumbRadiusClass="rounded-md"
+                              thumbClassName="bg-primary shadow-xs"
+                              className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge"
+                            >
                               {[
                                 { id: 'square' as const, label: t('settings.coverAspectSquare') },
                                 { id: 'portrait' as const, label: t('settings.coverAspectPortrait') },
@@ -1973,9 +2079,9 @@ export const SettingsView: React.FC = () => {
                                       void updateScopedBookCardConfig({ aspectRatio: item.id })
                                     }
                                     aria-pressed={active}
-                                    className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                    className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                       active
-                                        ? 'bg-primary text-primary-fg shadow-xs'
+                                        ? 'text-primary-fg'
                                         : 'text-ink-secondary hover:text-ink'
                                     }`}
                                   >
@@ -1983,12 +2089,17 @@ export const SettingsView: React.FC = () => {
                                   </button>
                                 );
                               })}
-                            </div>
+                            </SlidingSegmented>
                           </div>
 
                           <div>
                             <p className="text-xs font-semibold text-ink">Cover Corners</p>
-                            <div className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge">
+                            <SlidingSegmented
+                              activeKey={scopedConfig.coverCorners}
+                              thumbRadiusClass="rounded-md"
+                              thumbClassName="bg-primary shadow-xs"
+                              className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge"
+                            >
                               {[
                                 { id: 'sharp' as const, label: 'Sharp' },
                                 { id: 'rounded' as const, label: 'Rounded' },
@@ -2003,9 +2114,9 @@ export const SettingsView: React.FC = () => {
                                       void updateScopedBookCardConfig({ coverCorners: item.id })
                                     }
                                     aria-pressed={active}
-                                    className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                    className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                       active
-                                        ? 'bg-primary text-primary-fg shadow-xs'
+                                        ? 'text-primary-fg'
                                         : 'text-ink-secondary hover:text-ink'
                                     }`}
                                   >
@@ -2013,7 +2124,7 @@ export const SettingsView: React.FC = () => {
                                   </button>
                                 );
                               })}
-                            </div>
+                            </SlidingSegmented>
                           </div>
                         </div>
 
@@ -2106,7 +2217,12 @@ export const SettingsView: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge max-w-xl">
+                        <SlidingSegmented
+                          activeKey={scopedConfig.cardFrame}
+                          thumbRadiusClass="rounded-md"
+                          thumbClassName="bg-primary shadow-xs"
+                          className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge max-w-xl"
+                        >
                           {(
                             [
                               { id: 'framed' as BookCardFrame, label: t('settings.bookCardFrameFramed') },
@@ -2124,9 +2240,9 @@ export const SettingsView: React.FC = () => {
                                 onClick={() =>
                                   void updateScopedBookCardConfig({ cardFrame: opt.id })
                                 }
-                                className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                   active
-                                    ? 'bg-primary text-primary-fg shadow-xs'
+                                    ? 'text-primary-fg'
                                     : 'text-ink-secondary hover:text-ink'
                                 }`}
                               >
@@ -2134,7 +2250,7 @@ export const SettingsView: React.FC = () => {
                               </button>
                             );
                           })}
-                        </div>
+                        </SlidingSegmented>
                       </div>
 
                       {/* Corner Badges & Icons Over Cover */}
@@ -2214,7 +2330,12 @@ export const SettingsView: React.FC = () => {
                         {t('settings.bookCardShadowHint')}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md">
+                    <SlidingSegmented
+                      activeKey={state.settings.bookCardShadow || 'subtle'}
+                      thumbRadiusClass="rounded-md"
+                      thumbClassName="bg-primary shadow-xs"
+                      className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
+                    >
                       {(
                         [
                           { id: 'none' as const, label: t('settings.bookCardShadowNone') },
@@ -2230,9 +2351,9 @@ export const SettingsView: React.FC = () => {
                             data-card-shadow-option={opt.id}
                             onClick={() => handleBookCardShadowChange(opt.id)}
                             aria-pressed={active}
-                            className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`relative z-10 flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                               active
-                                ? 'bg-primary text-primary-fg shadow-xs'
+                                ? 'text-primary-fg'
                                 : 'text-ink-secondary hover:text-ink'
                             }`}
                           >
@@ -2240,7 +2361,7 @@ export const SettingsView: React.FC = () => {
                           </button>
                         );
                       })}
-                    </div>
+                    </SlidingSegmented>
                   </div>
 
                   {/* Cover Badge & Overlay Reference Gallery */}
@@ -2261,7 +2382,12 @@ export const SettingsView: React.FC = () => {
                         {t('settings.homeActiveRotationHint')}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md">
+                    <SlidingSegmented
+                      activeKey={state.settings.homeActiveRotationStyle || 'card'}
+                      thumbRadiusClass="rounded-md"
+                      thumbClassName="bg-primary shadow-xs"
+                      className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
+                    >
                       {(
                         [
                           { id: 'card' as const, label: t('settings.homeActiveRotationCard') },
@@ -2276,9 +2402,9 @@ export const SettingsView: React.FC = () => {
                             data-home-rotation-style-option={opt.id}
                             onClick={() => handleHomeActiveRotationStyleChange(opt.id)}
                             aria-pressed={active}
-                            className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`relative z-10 flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                               active
-                                ? 'bg-primary text-primary-fg shadow-xs'
+                                ? 'text-primary-fg'
                                 : 'text-ink-secondary hover:text-ink'
                             }`}
                           >
@@ -2286,14 +2412,23 @@ export const SettingsView: React.FC = () => {
                           </button>
                         );
                       })}
-                    </div>
+                    </SlidingSegmented>
                   </div>
                 </section>
               )}
 
               {/* SUBSECTION 3: BOOK DETAILS & DYNAMIC COVER TINT */}
               {appearanceTab === 'details' && (
-                <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5">
+                <section
+                  key="appearance-details"
+                  className={`rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5 ${
+                    appearanceTabDir === 'forward'
+                      ? 'animate-slide-in-right'
+                      : appearanceTabDir === 'back'
+                        ? 'animate-slide-in-left'
+                        : ''
+                  }`}
+                >
                   {/* Book Detail Layout: Compact vs. Editorial */}
                   <div>
                     <p className="text-sm font-semibold text-ink">
@@ -2302,7 +2437,12 @@ export const SettingsView: React.FC = () => {
                     <p className="text-xs text-ink-secondary mt-0.5">
                       Compare the information-dense Compact inspector with the ambient, bento-grid Editorial book view.
                     </p>
-                    <div className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm">
+                    <SlidingSegmented
+                      activeKey={state.settings.bookDetailStyle || 'editorial'}
+                      thumbRadiusClass="rounded-md"
+                      thumbClassName="bg-primary shadow-xs"
+                      className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                    >
                       {[
                         { id: 'compact' as const, label: t('settings.bookDetailCompact') },
                         { id: 'editorial' as const, label: t('settings.bookDetailEditorial') },
@@ -2314,9 +2454,9 @@ export const SettingsView: React.FC = () => {
                             type="button"
                             onClick={() => handleBookDetailStyleChange(item.id)}
                             aria-pressed={active}
-                            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                               active
-                                ? 'bg-primary text-primary-fg shadow-xs'
+                                ? 'text-primary-fg'
                                 : 'text-ink-secondary hover:text-ink'
                             }`}
                           >
@@ -2324,7 +2464,7 @@ export const SettingsView: React.FC = () => {
                           </button>
                         );
                       })}
-                    </div>
+                    </SlidingSegmented>
                   </div>
 
                   {/* Detail Cover Size: Standard vs Large · Scroll-Shrink */}
@@ -2335,7 +2475,12 @@ export const SettingsView: React.FC = () => {
                     <p className="text-xs text-ink-secondary mt-0.5">
                       {t('settings.bookDetailCoverSizeHint')}
                     </p>
-                    <div className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm">
+                    <SlidingSegmented
+                      activeKey={state.settings.bookDetailCoverMode || 'large'}
+                      thumbRadiusClass="rounded-md"
+                      thumbClassName="bg-primary shadow-xs"
+                      className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                    >
                       {[
                         { id: 'standard' as const, label: t('settings.bookDetailCoverStandard') },
                         { id: 'large' as const, label: t('settings.bookDetailCoverLarge') },
@@ -2348,9 +2493,9 @@ export const SettingsView: React.FC = () => {
                             data-book-detail-cover-mode={item.id}
                             onClick={() => handleBookDetailCoverModeChange(item.id)}
                             aria-pressed={active}
-                            className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                               active
-                                ? 'bg-primary text-primary-fg shadow-xs'
+                                ? 'text-primary-fg'
                                 : 'text-ink-secondary hover:text-ink'
                             }`}
                           >
@@ -2358,7 +2503,7 @@ export const SettingsView: React.FC = () => {
                           </button>
                         );
                       })}
-                    </div>
+                    </SlidingSegmented>
                   </div>
 
                   {/* Show Book Description Toggle */}
@@ -2433,7 +2578,12 @@ export const SettingsView: React.FC = () => {
                             <p className="text-xs font-semibold text-ink">
                               {t('settings.dynamicTintStyleLabel')}
                             </p>
-                            <div className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge">
+                            <SlidingSegmented
+                              activeKey={state.settings.dynamicCoverTintStyle || 'circular'}
+                              thumbRadiusClass="rounded-md"
+                              thumbClassName="bg-primary shadow-xs"
+                              className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge"
+                            >
                               {[
                                 {
                                   id: 'circular' as const,
@@ -2452,9 +2602,9 @@ export const SettingsView: React.FC = () => {
                                     type="button"
                                     onClick={() => handleDynamicTintStyleChange(item.id)}
                                     aria-pressed={active}
-                                    className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                    className={`relative z-10 flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                       active
-                                        ? 'bg-primary text-primary-fg shadow-xs'
+                                        ? 'text-primary-fg'
                                         : 'text-ink-secondary hover:text-ink'
                                     }`}
                                   >
@@ -2462,14 +2612,19 @@ export const SettingsView: React.FC = () => {
                                   </button>
                                 );
                               })}
-                            </div>
+                            </SlidingSegmented>
                           </div>
 
                           <div>
                             <p className="text-xs font-semibold text-ink">
                               {t('settings.dynamicTintBehaviorLabel')}
                             </p>
-                            <div className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge">
+                            <SlidingSegmented
+                              activeKey={state.settings.dynamicCoverTintBehavior || 'fixed'}
+                              thumbRadiusClass="rounded-md"
+                              thumbClassName="bg-primary shadow-xs"
+                              className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge"
+                            >
                               {[
                                 {
                                   id: 'fixed' as const,
@@ -2488,9 +2643,9 @@ export const SettingsView: React.FC = () => {
                                     type="button"
                                     onClick={() => handleDynamicTintBehaviorChange(item.id)}
                                     aria-pressed={active}
-                                    className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                    className={`relative z-10 flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                       active
-                                        ? 'bg-primary text-primary-fg shadow-xs'
+                                        ? 'text-primary-fg'
                                         : 'text-ink-secondary hover:text-ink'
                                     }`}
                                   >
@@ -2498,7 +2653,7 @@ export const SettingsView: React.FC = () => {
                                   </button>
                                 );
                               })}
-                            </div>
+                            </SlidingSegmented>
                           </div>
                         </div>
 
@@ -2510,7 +2665,12 @@ export const SettingsView: React.FC = () => {
                           <p className="text-[11px] text-ink-secondary mt-0.5">
                             Prominent highlights vivid artwork hues; Dominant uses the largest cover field; Soft Tone keeps the wash muted. You can also pick from any cover’s palette in Book Details.
                           </p>
-                          <div className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md">
+                          <SlidingSegmented
+                            activeKey={state.settings.dynamicCoverTintMode || 'prominent'}
+                            thumbRadiusClass="rounded-md"
+                            thumbClassName="bg-primary shadow-xs"
+                            className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
+                          >
                             {[
                               {
                                 id: 'prominent' as const,
@@ -2534,9 +2694,9 @@ export const SettingsView: React.FC = () => {
                                   data-tint-mode-option={item.id}
                                   onClick={() => handleDynamicTintModeChange(item.id)}
                                   aria-pressed={active}
-                                  className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                  className={`relative z-10 flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                     active
-                                      ? 'bg-primary text-primary-fg shadow-xs'
+                                      ? 'text-primary-fg'
                                       : 'text-ink-secondary hover:text-ink'
                                   }`}
                                 >
@@ -2544,7 +2704,7 @@ export const SettingsView: React.FC = () => {
                                 </button>
                               );
                             })}
-                          </div>
+                          </SlidingSegmented>
                         </div>
 
                         {/* Independent Fade Distance Controls for Circular vs Linear */}
@@ -2649,7 +2809,16 @@ export const SettingsView: React.FC = () => {
 
               {/* SUBSECTION 4: CHROME, SIDEBAR ART & PRESET ILLUSTRATIONS */}
               {appearanceTab === 'chrome' && (
-                <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5">
+                <section
+                  key="appearance-chrome"
+                  className={`rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5 ${
+                    appearanceTabDir === 'forward'
+                      ? 'animate-slide-in-right'
+                      : appearanceTabDir === 'back'
+                        ? 'animate-slide-in-left'
+                        : ''
+                  }`}
+                >
                   {/* Granular Navigation Chrome Controls */}
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-4">
@@ -2711,7 +2880,12 @@ export const SettingsView: React.FC = () => {
                           {t('settings.bottomNavStyleHint')}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm">
+                      <SlidingSegmented
+                        activeKey={state.settings.bottomNavStyle || 'floating'}
+                        thumbRadiusClass="rounded-md"
+                        thumbClassName="bg-primary shadow-xs"
+                        className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                      >
                         {(
                           [
                             { id: 'floating' as const, label: t('settings.bottomNavStyleFloating') },
@@ -2726,9 +2900,9 @@ export const SettingsView: React.FC = () => {
                               data-bottom-nav-option={opt.id}
                               onClick={() => handleBottomNavStyleChange(opt.id)}
                               aria-pressed={active}
-                              className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                              className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                 active
-                                  ? 'bg-primary text-primary-fg shadow-xs'
+                                  ? 'text-primary-fg'
                                   : 'text-ink-secondary hover:text-ink'
                               }`}
                             >
@@ -2736,7 +2910,7 @@ export const SettingsView: React.FC = () => {
                             </button>
                           );
                         })}
-                      </div>
+                      </SlidingSegmented>
                     </div>
                   </div>
 
@@ -2787,7 +2961,12 @@ export const SettingsView: React.FC = () => {
                           </p>
                         </div>
 
-                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-lg">
+                        <SlidingSegmented
+                          activeKey={activeMode}
+                          thumbRadiusClass="rounded-md"
+                          thumbClassName="bg-primary shadow-xs"
+                          className="flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-lg"
+                        >
                           {[
                             { id: 'theme' as const, label: t('settings.sidebarArtworkTheme') },
                             { id: 'engraving' as const, label: t('settings.sidebarArtworkEngraving') },
@@ -2802,9 +2981,9 @@ export const SettingsView: React.FC = () => {
                                 data-sidebar-artwork-option={item.id}
                                 onClick={() => handleSidebarArtworkChange(item.id)}
                                 aria-pressed={active}
-                                className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                   active
-                                    ? 'bg-primary text-primary-fg shadow-xs'
+                                    ? 'text-primary-fg'
                                     : 'text-ink-secondary hover:text-ink'
                                 }`}
                               >
@@ -2812,7 +2991,7 @@ export const SettingsView: React.FC = () => {
                               </button>
                             );
                           })}
-                        </div>
+                        </SlidingSegmented>
 
                         {activeMode !== 'none' && (
                           <>
@@ -2820,7 +2999,12 @@ export const SettingsView: React.FC = () => {
                               <p className="text-xs font-semibold text-ink">
                                 {t('settings.sidebarArtworkStyleLabel')}
                               </p>
-                              <div className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md">
+                              <SlidingSegmented
+                                activeKey={activeArtworkStyle}
+                                thumbRadiusClass="rounded-md"
+                                thumbClassName="bg-primary shadow-xs"
+                                className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
+                              >
                                 {[
                                   {
                                     id: 'integrated' as const,
@@ -2842,9 +3026,9 @@ export const SettingsView: React.FC = () => {
                                       type="button"
                                       onClick={() => handleSidebarArtworkStyleChange(item.id)}
                                       aria-pressed={active}
-                                      className={`flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      className={`relative z-10 flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                         active
-                                          ? 'bg-primary text-primary-fg shadow-xs'
+                                          ? 'text-primary-fg'
                                           : 'text-ink-secondary hover:text-ink'
                                       }`}
                                     >
@@ -2852,7 +3036,7 @@ export const SettingsView: React.FC = () => {
                                     </button>
                                   );
                                 })}
-                              </div>
+                              </SlidingSegmented>
                             </div>
 
                             <div className="rounded-xl bg-surface-subtle/75 border border-edge p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3058,7 +3242,12 @@ export const SettingsView: React.FC = () => {
                         <p className="text-[11px] text-ink-secondary mt-0.5">
                           Adjust the size of top-right corner illustrations on Collections cards.
                         </p>
-                        <div className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-xs">
+                        <SlidingSegmented
+                          activeKey={state.settings.presetCornerArtSize || 'sm'}
+                          thumbRadiusClass="rounded-md"
+                          thumbClassName="bg-primary shadow-xs"
+                          className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-xs"
+                        >
                           {[
                             { id: 'sm' as const, label: t('settings.presetArtSmall') },
                             { id: 'md' as const, label: t('settings.presetArtMedium') },
@@ -3071,9 +3260,9 @@ export const SettingsView: React.FC = () => {
                                 type="button"
                                 onClick={() => handlePresetCornerArtSizeChange(item.id)}
                                 aria-pressed={active}
-                                className={`flex-1 min-h-[38px] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                className={`relative z-10 flex-1 min-h-[38px] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                   active
-                                    ? 'bg-primary text-primary-fg shadow-xs'
+                                    ? 'text-primary-fg'
                                     : 'text-ink-secondary hover:text-ink'
                                 }`}
                               >
@@ -3081,7 +3270,7 @@ export const SettingsView: React.FC = () => {
                               </button>
                             );
                           })}
-                        </div>
+                        </SlidingSegmented>
                       </div>
                     )}
 
@@ -3169,7 +3358,7 @@ export const SettingsView: React.FC = () => {
                       <div className="flex items-center gap-3.5 min-w-0">
                         <span
                           aria-hidden="true"
-                          className="text-xs font-bold font-mono-tabular uppercase tracking-wider text-primary leading-none select-none w-9 h-9 rounded-lg bg-surface-subtle border border-edge-subtle flex items-center justify-center shrink-0"
+                          className="text-xs font-bold font-mono-tabular uppercase tracking-wider text-primary leading-none select-none w-7 text-center shrink-0"
                         >
                           {opt.code}
                         </span>
@@ -5167,7 +5356,10 @@ export const SettingsView: React.FC = () => {
                         Choose whether Library opens all matching books or starts filtered to the active reader’s age.
                       </p>
                     </div>
-                    <div
+                    <SlidingSegmented
+                      activeKey={discoverySettings.homeHubClickScope || 'all-books'}
+                      thumbRadiusClass="rounded-md"
+                      thumbClassName="bg-primary shadow-2xs"
                       role="group"
                       aria-label="Home hub click scope"
                       className="inline-flex rounded-lg border border-edge bg-surface p-0.5 shrink-0"
@@ -5179,9 +5371,9 @@ export const SettingsView: React.FC = () => {
                         onClick={() => {
                           void updateDiscoverySettings({ homeHubClickScope: 'all-books' });
                         }}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
                           (discoverySettings.homeHubClickScope || 'all-books') === 'all-books'
-                            ? 'bg-primary text-primary-fg shadow-2xs'
+                            ? 'text-primary-fg'
                             : 'text-ink-secondary hover:text-ink'
                         }`}
                       >
@@ -5194,15 +5386,15 @@ export const SettingsView: React.FC = () => {
                         onClick={() => {
                           void updateDiscoverySettings({ homeHubClickScope: 'target-age-only' });
                         }}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
                           discoverySettings.homeHubClickScope === 'target-age-only'
-                            ? 'bg-primary text-primary-fg shadow-2xs'
+                            ? 'text-primary-fg'
                             : 'text-ink-secondary hover:text-ink'
                         }`}
                       >
                         Target age only
                       </button>
-                    </div>
+                    </SlidingSegmented>
                   </div>
                 </div>
 
@@ -6356,11 +6548,13 @@ export const SettingsView: React.FC = () => {
     return (
       <>
         {renderMobileTopBar(activeSection)}
-        <div
-          key={`subview-${activeSection}`}
-          className="w-full space-y-5 text-left pt-4 lg:pt-0 pb-12 animate-slide-in-right"
-        >
-          {renderSubViewBody()}
+        <div className="w-full overflow-x-clip">
+          <div
+            key={`subview-${activeSection}`}
+            className="w-full space-y-5 text-left pt-4 lg:pt-0 pb-12 animate-slide-in-right"
+          >
+            {renderSubViewBody()}
+          </div>
         </div>
 
         <ArtworkPickerModal
@@ -6421,11 +6615,13 @@ export const SettingsView: React.FC = () => {
   const rootAnimClass = navDirection === 'back' ? 'animate-slide-in-left' : '';
 
   return (
-    <div
-      key="settings-root"
-      className={`w-full space-y-5 lg:space-y-6 text-left pb-12 ${rootAnimClass}`}
-    >
+    <>
       {renderMobileTopBar(null)}
+      <div className="w-full overflow-x-clip">
+      <div
+        key="settings-root"
+        className={`w-full space-y-5 lg:space-y-6 text-left pb-12 ${rootAnimClass}`}
+      >
 
       {/* Desktop Header & Eyebrow */}
       <div className="hidden lg:flex flex-col sm:flex-row sm:items-end justify-between gap-2">
@@ -6705,5 +6901,7 @@ export const SettingsView: React.FC = () => {
         </button>
       </div>
     </div>
+    </div>
+    </>
   );
 };

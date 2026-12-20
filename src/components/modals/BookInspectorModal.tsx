@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { StarRating } from '../common/StarRating.js';
 import { Icon } from '../common/Icon.js';
 import { ToggleSwitch } from '../common/ToggleSwitch.js';
+import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { ProviderAttribution } from '../common/ProviderAttribution.js';
 import {
   EditorialFieldSheet,
@@ -243,8 +244,56 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     primary: null,
     swatches: [],
   });
+  const [isClosing, setIsClosing] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const [optimisticReadingStatus, setOptimisticReadingStatus] =
+    useState<BookReadingStatus | null>(null);
+  const statusDispatchTimerRef = useRef<number | null>(null);
+  const pendingStatusRef = useRef<{
+    readerId: string | undefined;
+    bookId: string;
+    status: BookReadingStatus;
+  } | null>(null);
+
+  const flushPendingReadingStatus = useCallback(() => {
+    if (statusDispatchTimerRef.current !== null) {
+      window.clearTimeout(statusDispatchTimerRef.current);
+      statusDispatchTimerRef.current = null;
+    }
+    const pending = pendingStatusRef.current;
+    if (!pending) return;
+    pendingStatusRef.current = null;
+    void store.setProfileBookReadingStatus(pending.readerId, pending.bookId, pending.status);
+  }, [store]);
+
+  const requestClose = useCallback(() => {
+    flushPendingReadingStatus();
+    if (closeTimerRef.current !== null) return;
+    // Skip waiting if swipe-to-dismiss already animated the sheet & backdrop off-screen
+    if (backdropRef.current && backdropRef.current.style.opacity === '0') {
+      onClose();
+      return;
+    }
+    setIsClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setIsClosing(false);
+      onClose();
+    }, 240);
+  }, [onClose, flushPendingReadingStatus]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      flushPendingReadingStatus();
+    };
+  }, [flushPendingReadingStatus]);
 
   const existingPublishers = useMemo<PublisherOption[]>(() => {
+    if (activeEditorialField !== 'publisher') return [];
     const counts = new Map<string, { name: string; count: number }>();
     for (const item of state.books) {
       const raw = String(item.publisher || '').trim();
@@ -260,10 +309,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     return Array.from(counts.values()).sort(
       (a, b) => b.count - a.count || a.name.localeCompare(b.name)
     );
-  }, [state.books]);
+  }, [activeEditorialField, state.books]);
 
   // Reset transient modal state whenever inspected book changes
   useEffect(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setIsClosing(false);
+    setOptimisticReadingStatus(null);
     setIsCoverPickerOpen(false);
     setConfirmDelete(false);
     setQuickRulesFeedback('');
@@ -302,12 +357,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        requestClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [bookId, hasOpenSubSheet, onClose]);
+  }, [bookId, hasOpenSubSheet, requestClose]);
 
   useEffect(() => {
     if (!useLargeDetailCover && editorialScrollRef.current) {
@@ -337,10 +392,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     });
   };
 
+  const hasLibraryBook = Boolean(libraryBook);
   // Load raw archived payloads from `book_payloads` store on open / updates
   useEffect(() => {
     let cancelled = false;
-    if (!bookId || !libraryBook) {
+    if (!bookId || !hasLibraryBook) {
       setPayloadArchive(null);
       return;
     }
@@ -355,22 +411,26 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [bookId, libraryBook, book?.sources?.length, book?.tags?.length, book?.wikidataQid, store]);
+  }, [bookId, hasLibraryBook, book?.sources?.length, book?.tags?.length, book?.wikidataQid, store]);
 
+  const overrideTargetKey = useMemo(
+    () => (book ? resolveCanonicalBookKey(book) || book.id : ''),
+    [book?.id, book?.isbn13, book?.isbn10, book?.openLibraryWorkKey, book?.wikidataQid]
+  );
   const [pendingOverrides, setPendingOverrides] = useState<BookOverrideRecord[]>([]);
   useEffect(() => {
     let cancelled = false;
     const repos = store.getRepositories?.();
     const syncSvc = store.getSyncService?.();
-    if (!book || !repos?.overrides) {
+    if (!bookId || !repos?.overrides) {
       setPendingOverrides([]);
       return;
     }
-    const targetKey = resolveCanonicalBookKey(book) || book.id;
+    const targetKey = overrideTargetKey || bookId;
     const refreshOverrides = () => {
       Promise.all([
         repos.overrides.listForBook(targetKey),
-        book.id && book.id !== targetKey ? repos.overrides.listForBook(book.id) : Promise.resolve([]),
+        bookId !== targetKey ? repos.overrides.listForBook(bookId) : Promise.resolve([]),
       ])
         .then(([byKey, byId]) => {
           if (cancelled) return;
@@ -389,8 +449,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       cancelled = true;
       unsubSync?.();
     };
-  }, [book, store]);
+  }, [bookId, overrideTargetKey, store]);
 
+  const recordingsKey = (book?.recordings || []).map((r) => r.id).join('|');
   // Lazy-load IndexedDB audio blobs for playback & revoke stale object URLs
   useEffect(() => {
     let cancelled = false;
@@ -438,7 +499,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [bookId, book?.recordings]);
+  }, [bookId, recordingsKey]);
 
   // Revoke audio blob object URLs on unmount
   useEffect(() => {
@@ -466,6 +527,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setDescriptionHidden(!showBookDescriptionSetting);
   }, [bookId, showBookDescriptionSetting]);
 
+  const swatchesKey = Array.isArray(book?.dominantColorSwatches)
+    ? book.dominantColorSwatches.join(',')
+    : '';
   // Hydrate immediately from persisted tint/swatches on the Book record; extract only if missing or tint mode changed
   useEffect(() => {
     let cancelled = false;
@@ -559,7 +623,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     book?.dominantColor,
     book?.dominantColorSource,
     book?.dominantColorMode,
-    book?.dominantColorSwatches,
+    swatchesKey,
     dynamicCoverTint,
     dynamicCoverTintMode,
     store,
@@ -582,12 +646,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     [activeProfile, activeRot, state.profiles]
   );
 
+  // Keep similarity scoring stable across reading-status/loved/owner clicks that don't alter book identity or tags
+  const latestBooksRef = useRef(state.books);
+  latestBooksRef.current = state.books;
+  const bookSimilarityKey = book
+    ? `${book.id}|${book.title}|${(book.authors || []).join(',')}|${(book.series && (typeof book.series === 'string' ? book.series : book.series.name)) || ''}|${(book.tags || []).map((t) => (typeof t === 'string' ? t : t.slug)).join(',')}|${(book.subjects || []).join(',')}|${book.ageMin ?? ''}|${book.ageMax ?? ''}`
+    : '';
+  const booksCount = state.books.length;
+  const catalogCount = catalogBooks.length;
+
   const relatedLookupPool = useMemo(() => {
-    if (!book) return [];
-    if (!isCatalogPreview && catalogBooks.length === 0) return state.books;
+    if (!bookSimilarityKey) return [];
+    const books = latestBooksRef.current;
+    if (!isCatalogPreview && catalogCount === 0) return books;
     const seenKeys = new Set<string>();
-    const pool = [...state.books];
-    for (const b of state.books) {
+    const pool = [...books];
+    for (const b of books) {
       const k = resolveCanonicalBookKey(b);
       if (k) seenKeys.add(k);
       if (b.isbn13) seenKeys.add(b.isbn13);
@@ -605,18 +679,101 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       pool.push(catalogBookRecordToBook(rec));
     }
     return pool;
-  }, [book, state.books, catalogBooks, isCatalogPreview]);
+  }, [bookSimilarityKey, booksCount, catalogCount, catalogBooks, isCatalogPreview]);
 
   const seriesAndSimilar = useMemo(() => {
-    if (!book) {
+    if (!book || !bookSimilarityKey) {
       return { seriesName: '', seriesBooks: [], similarBooks: [] };
     }
     return getSeriesAndSimilarBooksForBook(book, relatedLookupPool, effectiveReader, 8);
-  }, [book, relatedLookupPool, effectiveReader]);
+  }, [bookSimilarityKey, relatedLookupPool, effectiveReader?.id]);
+
+  const activeThemePreset =
+    state.settings?.themePreset || (state.settings?.theme === 'dark' ? 'forest-brass' : 'bunko');
+  const isDarkTheme =
+    state.settings?.theme === 'dark' || DARK_THEME_PRESET_IDS.includes(activeThemePreset);
+  const activeTintSourceHex =
+    book && dynamicCoverTint
+      ? coverPalette.primary || normalizeHexColor(book.dominantColor) || null
+      : null;
+  const coverAccentTokens = useMemo(
+    () =>
+      dynamicCoverTint && state.settings?.dynamicCoverTintAccent && activeTintSourceHex
+        ? resolveAccessibleAccentTokens(activeTintSourceHex, isDarkTheme)
+        : null,
+    [dynamicCoverTint, state.settings?.dynamicCoverTintAccent, activeTintSourceHex, isDarkTheme]
+  );
+
+  const usageSummary = useMemo(
+    () =>
+      book
+        ? computeBookUsageSummary(book, {
+            profiles: state.profiles,
+            rotations: state.rotations,
+            activeProfile: effectiveReader,
+            activeRotation: activeRot || null,
+            staleBookDays: state.settings?.staleBookDays ?? 10,
+          })
+        : null,
+    [
+      book,
+      state.profiles,
+      state.rotations,
+      effectiveReader,
+      activeRot,
+      state.settings?.staleBookDays,
+    ]
+  );
+
+  const cleanDesc = book ? getBookSynopsis(book).trim() : '';
+  const descriptionHighlightsKey =
+    book && Array.isArray(book.descriptionHighlights) ? book.descriptionHighlights.join('|') : '';
+  const { descriptionParagraphs, descriptionTakeaways, isLongDesc } = useMemo(() => {
+    if (!book) {
+      return { descriptionParagraphs: [] as string[], descriptionTakeaways: [] as string[], isLongDesc: false };
+    }
+    const paragraphs = splitDescriptionParagraphs(cleanDesc);
+    const rawTakeaways =
+      Array.isArray(book.descriptionHighlights) && book.descriptionHighlights.length > 0
+        ? book.descriptionHighlights
+        : cleanDesc
+          ? extractLocalDescriptionHighlights(cleanDesc, book)
+          : [];
+    const takeaways = filterNonRedundantHighlights(rawTakeaways, cleanDesc);
+    return {
+      descriptionParagraphs: paragraphs,
+      descriptionTakeaways: takeaways,
+      isLongDesc: cleanDesc.length > 280 || paragraphs.length > 2,
+    };
+  }, [cleanDesc, descriptionHighlightsKey, book?.id, book?.title]);
+
+  const computedReadingStatus: BookReadingStatus = useMemo(() => {
+    if (!book || !usageSummary) return 'to-read';
+    const isReadInActiveNow = Boolean(activeRot && activeRot.completedBookIds?.includes(book.id));
+    const isReadByReaderNow = isReadInActiveNow || usageSummary.isReadByActiveProfile;
+    const isCurrentlyReadingNow = Boolean(
+      effectiveReader &&
+        Array.isArray(effectiveReader.currentlyReadingBookIds) &&
+        effectiveReader.currentlyReadingBookIds.includes(book.id)
+    );
+    return isReadByReaderNow ? 'read' : isCurrentlyReadingNow ? 'reading' : 'to-read';
+  }, [book, usageSummary, activeRot, effectiveReader]);
+
+  useEffect(() => {
+    const pending = pendingStatusRef.current;
+    if (pending && (pending.bookId !== book?.id || pending.readerId !== effectiveReader?.id)) {
+      flushPendingReadingStatus();
+      setOptimisticReadingStatus(null);
+      return;
+    }
+    if (!pending) {
+      setOptimisticReadingStatus(null);
+    }
+  }, [computedReadingStatus, book?.id, effectiveReader?.id, flushPendingReadingStatus]);
 
   useBodyScrollLock(Boolean(book));
 
-  if (!book) return null;
+  if (!book || !usageSummary) return null;
 
   const handleRatingChange = async (rating: number, targetProfileId?: string) => {
     await store.setUserRating(book.id, rating, targetProfileId || effectiveReader?.id);
@@ -880,17 +1037,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     }
   };
 
-  const handleDiscardBook = async () => {
+  const handleDiscardBook = () => {
     if (isCatalogPreview && matchedCatalogRecord) {
-      await store.discardSuggestedBook(
-        catalogBookRecordToCandidate(matchedCatalogRecord),
-        discardProfileId
-      );
-      onClose();
+      const candidate = catalogBookRecordToCandidate(matchedCatalogRecord);
+      requestClose();
+      window.setTimeout(() => {
+        void store.discardSuggestedBook(candidate, discardProfileId);
+      }, 240);
       return;
     }
-    await store.discardSuggestedBook(book, discardProfileId);
-    onClose();
+    const targetBook = book;
+    requestClose();
+    window.setTimeout(() => {
+      void store.discardSuggestedBook(targetBook, discardProfileId);
+    }, 240);
   };
 
   const handleRestoreDiscardedBook = async () => {
@@ -941,17 +1101,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const tintLayerClass =
     dynamicCoverTintStyle === 'linear' ? 'lr-tint-layer-linear' : 'lr-tint-layer-circular';
   const tintHex = resolveBookCardTintHex(book);
-  const activeTintSourceHex = dynamicCoverTint
-    ? coverPalette.primary || normalizeHexColor(book.dominantColor) || null
-    : null;
-  const activeThemePreset =
-    state.settings?.themePreset || (state.settings?.theme === 'dark' ? 'forest-brass' : 'bunko');
-  const isDarkTheme =
-    state.settings?.theme === 'dark' || DARK_THEME_PRESET_IDS.includes(activeThemePreset);
-  const coverAccentTokens =
-    dynamicCoverTint && state.settings?.dynamicCoverTintAccent && activeTintSourceHex
-      ? resolveAccessibleAccentTokens(activeTintSourceHex, isDarkTheme)
-      : null;
 
   const dialogTintStyle =
     dynamicCoverTint || coverAccentTokens
@@ -989,14 +1138,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const inActiveShelf = Boolean(activeRot && activeRot.bookIds.includes(book.id));
   const isReadInActive = Boolean(activeRot && activeRot.completedBookIds?.includes(book.id));
   const isPickedInActive = Boolean(activeRot && activeRot.pickedBookIds?.includes(book.id));
-
-  const usageSummary = computeBookUsageSummary(book, {
-    profiles: state.profiles,
-    rotations: state.rotations,
-    activeProfile: effectiveReader,
-    activeRotation: activeRot || null,
-    staleBookDays: state.settings?.staleBookDays ?? 10,
-  });
 
   const usageSegments: string[] = [];
   if (usageSummary.isCurrentlyOnActiveShelf) {
@@ -1242,17 +1383,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   }
 
   const totalNotesAndVoiceCount = displayedNotes.length + recordingsList.length;
-
-  const cleanDesc = getBookSynopsis(book).trim();
-  const descriptionParagraphs = splitDescriptionParagraphs(cleanDesc);
-  const rawTakeaways =
-    Array.isArray(book.descriptionHighlights) && book.descriptionHighlights.length > 0
-      ? book.descriptionHighlights
-      : cleanDesc
-        ? extractLocalDescriptionHighlights(cleanDesc, book)
-        : [];
-  const descriptionTakeaways = filterNonRedundantHighlights(rawTakeaways, cleanDesc);
-  const isLongDesc = cleanDesc.length > 280 || descriptionParagraphs.length > 2;
 
   const renderCatalogBrandLogo = (id: string) => {
     if (id === 'google-books') {
@@ -2079,17 +2209,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         Array.isArray(effectiveReader.currentlyReadingBookIds) &&
         effectiveReader.currentlyReadingBookIds.includes(book.id)
     );
-    const readingStatus: BookReadingStatus = isReadByReader
-      ? 'read'
-      : isCurrentlyReading
-        ? 'reading'
-        : 'to-read';
+    const readingStatus: BookReadingStatus = optimisticReadingStatus ?? computedReadingStatus;
 
     return (
       <div
+        ref={backdropRef}
         data-backdrop-action="close-inspect-book"
-        className="sheet-backdrop fixed inset-0 z-[60] bg-scrim-dense backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
-        onClick={onClose}
+        className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim-dense flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+          isClosing ? ' is-closing' : ''
+        }`}
+        onClick={requestClose}
       >
         <div
           role="dialog"
@@ -2159,7 +2288,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                               ? `Back to ${previousBookTitle}`
                               : 'Back to previous book'
                           }
-                          className="pointer-events-auto h-10 px-3.5 rounded-full bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center gap-1.5 max-w-[165px] sm:max-w-[220px] transition-transform active:scale-95 cursor-pointer"
+                          className="pointer-events-auto h-10 px-3.5 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center gap-1.5 max-w-[165px] sm:max-w-[220px] transition-transform active:scale-95 cursor-pointer"
                         >
                           <Icon name="arrowLeft" className="w-4 h-4 shrink-0" />
                           <span className="text-xs font-semibold truncate">
@@ -2169,10 +2298,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         <button
                           type="button"
                           data-action="close-all-inspect-book"
-                          onClick={onClose}
+                          onClick={requestClose}
                           aria-label="Close all book details"
                           title="Close all (Esc)"
-                          className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border border-edge/80 shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                          className="pointer-events-auto w-10 h-10 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated border border-edge/80 shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
                         >
                           <Icon name="close" className="w-4 h-4" />
                         </button>
@@ -2181,10 +2310,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       <button
                         type="button"
                         data-action="close-inspect-book"
-                        onClick={onClose}
+                        onClick={requestClose}
                         aria-label="Close book details"
                         title="Close book details (Esc)"
-                        className="pointer-events-auto w-10 h-10 rounded-full bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                        className="pointer-events-auto w-10 h-10 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
                       >
                         <Icon name="close" className="w-4 h-4" />
                       </button>
@@ -2197,10 +2326,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     onClick={handleToggleLoved}
                     aria-pressed={book.loved ? 'true' : 'false'}
                     aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-                    className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer ${
+                    className={`pointer-events-auto w-10 h-10 rounded-full border shadow-float flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer ${
                       book.loved
                         ? 'bg-loved border-loved text-loved-fg'
-                        : 'bg-glass-surface backdrop-blur-xs hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
+                        : 'bg-surface-elevated/95 hover:bg-surface-elevated border-edge/80 text-ink-secondary hover:text-ink'
                     }`}
                   >
                     <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-4 h-4" />
@@ -2255,7 +2384,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     priority
                   />
                   <span
-                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-canvas/85 backdrop-blur-xs border border-edge/70 text-ink flex items-center justify-center shadow-sm opacity-90 group-hover:opacity-100 transition-opacity"
+                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-canvas/95 border border-edge/70 text-ink flex items-center justify-center shadow-sm opacity-90 group-hover:opacity-100 transition-opacity"
                     aria-hidden="true"
                   >
                     <Icon name="edit" className="w-3.5 h-3.5" />
@@ -2362,7 +2491,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </div>
                 ) : (
                   <>
-                    <div
+                    <SlidingSegmented
+                      activeKey={readingStatus}
+                      thumbRadiusClass="rounded-full"
+                      thumbClassName="bg-primary shadow-xs"
                       role="group"
                       aria-label="Reading status"
                       className="inline-flex items-center p-1 rounded-full bg-surface-subtle/90 border border-edge/85 shadow-2xs"
@@ -2381,13 +2513,32 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                             type="button"
                             aria-pressed={active}
                             data-reading-status-option={opt.id}
-                            onClick={() =>
-                              store.setProfileBookReadingStatus(effectiveReader?.id, book.id, opt.id)
-                            }
-                            className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                            onClick={() => {
+                              setOptimisticReadingStatus(opt.id);
+                              pendingStatusRef.current = {
+                                readerId: effectiveReader?.id,
+                                bookId: book.id,
+                                status: opt.id,
+                              };
+                              if (statusDispatchTimerRef.current !== null) {
+                                window.clearTimeout(statusDispatchTimerRef.current);
+                              }
+                              statusDispatchTimerRef.current = window.setTimeout(() => {
+                                statusDispatchTimerRef.current = null;
+                                const pending = pendingStatusRef.current;
+                                if (!pending) return;
+                                pendingStatusRef.current = null;
+                                void store.setProfileBookReadingStatus(
+                                  pending.readerId,
+                                  pending.bookId,
+                                  pending.status
+                                );
+                              }, 260);
+                            }}
+                            className={`relative z-10 min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                               active
-                                ? 'bg-primary text-primary-fg shadow-xs'
-                                : 'text-ink-secondary hover:text-ink'
+                                ? 'text-primary-fg transition-none'
+                                : 'text-ink-secondary hover:text-ink transition-colors duration-100'
                             }`}
                           >
                             <Icon name={opt.icon} className="w-3.5 h-3.5 shrink-0" />
@@ -2395,7 +2546,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                           </button>
                         );
                       })}
-                    </div>
+                    </SlidingSegmented>
 
                     <div className="flex flex-wrap items-center justify-center gap-2">
                       {activeRot && (inActiveShelf || rotatable) && (
@@ -3089,9 +3240,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   // =========================================================================
   return (
     <div
+      ref={backdropRef}
       data-backdrop-action="close-inspect-book"
-      className="sheet-backdrop fixed inset-0 z-[60] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
-      onClick={onClose}
+      className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
+      onClick={requestClose}
     >
       <div
         role="dialog"
@@ -3192,7 +3346,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             <button
               type="button"
               data-action="close-inspect-book"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="Close book details"
               className="min-h-[48px] min-w-[48px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-all active:scale-95"
             >
