@@ -27,6 +27,7 @@ export {
   DEFAULT_DISCOVERY_SETTINGS,
   normalizePositiveBookCount,
   normalizeSidebarDividerStyle,
+  normalizeTopNavStyle,
   normalizeBottomNavStyle,
   normalizeBookCardShadow,
   normalizeHomeActiveRotationStyle,

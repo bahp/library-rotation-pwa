@@ -88,6 +88,10 @@
  */
 
 /**
+ * @typedef {'minimal' | 'classic'} TopNavStyle
+ */
+
+/**
  * @typedef {'none' | 'subtle' | 'elevated'} BookCardShadowMode
  */
 
@@ -663,6 +667,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {OnboardingLandingMode} [onboardingLandingMode] - Onboarding Step 0 layout ('slideshow' | 'compact')
  * @property {boolean} [nativeAppStyle] - Legacy combined native mobile chrome flag (default: true)
  * @property {boolean} [translucentTopBar] - Frosted translucent top app bar (default: true)
+ * @property {TopNavStyle} [topNavStyle] - Mobile top navigation bar style ('minimal' | 'classic', default: 'minimal')
  * @property {boolean} [translucentBottomBar] - Frosted translucent bottom navigation bar (default: true)
  * @property {BottomNavStyle} [bottomNavStyle] - Mobile bottom dock geometry ('floating' | 'full', default: 'floating')
  * @property {BookCardShadowMode} [bookCardShadow] - Card & cover elevation shadow intensity ('none' | 'subtle' | 'elevated', default: 'subtle')

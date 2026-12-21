@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
@@ -36,7 +36,7 @@ import {
   catalogBookRecordToCandidate,
   searchCatalogRecords,
 } from '../../features/catalog/catalog-loader.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { consumeSearchIconOrigin } from '../navigation/searchLaunchOrigin.js';
 import type { Book, ScanMode } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 
@@ -102,7 +102,6 @@ export const SearchModal: React.FC = () => {
     activeProfile,
     isSearchOpen,
     setIsSearchOpen,
-    setIsProfileSwitcherOpen,
     setInspectedBookId,
     openManualAddModal,
   } = useApp();
@@ -132,10 +131,12 @@ export const SearchModal: React.FC = () => {
   const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const leadingIconRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const decoderRef = useRef<ReturnType<typeof createBarcodeDecoder> | null>(null);
   const ocrRef = useRef<ReturnType<typeof createOcrEngine> | null>(null);
   const searchNonceRef = useRef(0);
+  const [launchAnimated, setLaunchAnimated] = useState(false);
 
   const getDecoder = () => {
     if (!decoderRef.current) decoderRef.current = createBarcodeDecoder();
@@ -161,9 +162,63 @@ export const SearchModal: React.FC = () => {
       }, 60);
       return () => window.clearTimeout(timer);
     } else {
+      setLaunchAnimated(false);
       setScannerModalOpen(false);
       setPrewarmedStreamPromise(null);
     }
+  }, [isSearchOpen]);
+
+  // Choreographed magnifying glass FLIP transition from the minimal top bar into the input pill
+  useLayoutEffect(() => {
+    if (!isSearchOpen) return;
+    const origin = consumeSearchIconOrigin();
+    const el = leadingIconRef.current;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!origin || !origin.animated || !el || prefersReduced) {
+      setLaunchAnimated(false);
+      return;
+    }
+
+    const destRect = el.getBoundingClientRect();
+    if (destRect.width === 0 && destRect.height === 0) {
+      setLaunchAnimated(false);
+      return;
+    }
+
+    const destCenterX = destRect.left + destRect.width / 2;
+    const destCenterY = destRect.top + destRect.height / 2;
+    const dx = origin.centerX - destCenterX;
+    const dy = origin.centerY - destCenterY;
+    const scale = Math.max(0.85, Math.min(1.4, origin.size / destRect.width));
+
+    setLaunchAnimated(true);
+    el.style.transition = 'none';
+    el.style.willChange = 'transform';
+    el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+
+    let innerRaf = 0;
+    const outerRaf = window.requestAnimationFrame(() => {
+      innerRaf = window.requestAnimationFrame(() => {
+        el.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
+        el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      });
+    });
+
+    const cleanupTimer = window.setTimeout(() => {
+      el.style.transition = '';
+      el.style.willChange = '';
+      el.style.transform = '';
+    }, 430);
+
+    return () => {
+      window.cancelAnimationFrame(outerRaf);
+      if (innerRaf) window.cancelAnimationFrame(innerRaf);
+      window.clearTimeout(cleanupTimer);
+    };
   }, [isSearchOpen]);
 
   // Escape key closes modal (unless sub-modals are open)
@@ -709,9 +764,6 @@ export const SearchModal: React.FC = () => {
 
   const trimmedQuery = query.trim();
   const showResults = trimmedQuery.length > 0;
-  const avatarTone = activeProfile?.avatarTone || 'teal';
-  const avatarToneClass = AVATAR_TONES[avatarTone] || AVATAR_TONES.teal;
-  const avatarInitial = activeProfile?.name ? activeProfile.name.charAt(0).toUpperCase() : 'R';
 
   return (
     <>
@@ -721,7 +773,9 @@ export const SearchModal: React.FC = () => {
         aria-label="Search and add books"
         data-search-window="true"
         style={{ backgroundColor: 'var(--search-overlay-bg)' }}
-        className="fixed inset-0 z-50 backdrop-blur-md sm:backdrop-blur-lg sm:flex sm:items-start sm:justify-center sm:pt-12 sm:p-4"
+        className={`fixed inset-0 z-50 backdrop-blur-md sm:backdrop-blur-lg sm:flex sm:items-start sm:justify-center sm:pt-12 sm:p-4 ${
+          launchAnimated ? 'animate-scrim-in' : ''
+        }`}
         onClick={closeSearch}
       >
         <div
@@ -729,62 +783,76 @@ export const SearchModal: React.FC = () => {
           style={{
             borderColor: 'var(--search-glass-border)',
           }}
-          className="animate-search-sheet-up w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-xl bg-transparent sm:bg-surface/92 sm:rounded-3xl sm:border sm:shadow-2xl flex flex-col overflow-hidden pt-safe pb-safe sm:pt-0 sm:pb-0"
+          className={`${
+            launchAnimated ? '' : 'animate-search-sheet-down '
+          }w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-xl bg-transparent sm:bg-surface/92 sm:rounded-3xl sm:border sm:shadow-2xl flex flex-col overflow-hidden pt-safe pb-safe sm:pt-0 sm:pb-0`}
         >
-          {/* Sticky Top Frosted Bar + Full-Width Search Input */}
+          {/* Sticky Top Bar (Settings-consistent circular close X, no profile icon) + Full-Width Search Input */}
           <form
             onSubmit={handleSubmit}
-            className="shrink-0 px-3.5 sm:px-5 pt-2.5 pb-3 flex flex-col gap-2"
+            className="shrink-0 px-3 sm:px-5 pt-2 sm:pt-3 pb-3 flex flex-col gap-2"
           >
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={closeSearch}
-                aria-label="Close search"
-                className="min-h-[44px] px-2 -ml-1 rounded-full text-sm font-semibold text-secondary hover:text-ink hover:bg-surface/45 active:scale-95 inline-flex items-center justify-center transition-all cursor-pointer shrink-0"
-              >
-                Close
-              </button>
+            <div
+              className={`grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2 ${
+                launchAnimated ? 'animate-search-reveal-top' : ''
+              }`}
+            >
+              <div aria-hidden="true" />
 
-              {activeProfile && (
+              <h1 className="font-sans text-[15px] font-semibold text-ink text-center truncate px-1">
+                Search
+              </h1>
+
+              <div className="flex items-center justify-end">
                 <button
                   type="button"
-                  onClick={() => {
-                    closeSearch();
-                    setIsProfileSwitcherOpen(true);
-                  }}
-                  aria-label={`Switch reader profile, current reader is ${activeProfile.name}`}
-                  className="sm:hidden min-h-[44px] min-w-[44px] -mr-1.5 flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0"
+                  data-search-close="true"
+                  onClick={closeSearch}
+                  aria-label="Close search"
+                  className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
                 >
-                  <span
-                    className={`w-[26px] h-[26px] rounded-full flex items-center justify-center text-[11px] font-semibold ring-1 ring-inset ring-ink/10 ${avatarToneClass}`}
-                  >
-                    {avatarInitial}
-                  </span>
+                  <Icon name="close" className="w-5 h-5" />
                 </button>
-              )}
+              </div>
             </div>
 
-            <ClearableInput
-              ref={inputRef}
-              id="search-window-input"
-              value={query}
-              onValueChange={setQuery}
-              leadingIcon={<Icon name="search" className="w-4 h-4 text-ink-secondary" />}
-              placeholder="Search books, authors, genres…"
-              aria-label="Search books, authors, genres, or ISBN"
-              enterKeyHint="search"
-              containerClassName="w-full"
-              style={{
-                backgroundColor: 'var(--search-glass-input)',
-                borderColor: 'var(--search-glass-border)',
-              }}
-              className="h-11 rounded-full border text-base sm:text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary shadow-xs transition-colors"
-            />
+            <div className="relative w-full px-0.5 sm:px-0">
+              <span
+                ref={leadingIconRef}
+                data-search-flying-icon="true"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-4 sm:left-3.5 z-20 flex items-center justify-center text-ink-secondary"
+              >
+                <Icon name="search" className="w-4 h-4" strokeWidth={2} />
+              </span>
+
+              <div className={launchAnimated ? 'animate-search-input-fade' : ''}>
+                <ClearableInput
+                  ref={inputRef}
+                  id="search-window-input"
+                  value={query}
+                  onValueChange={setQuery}
+                  leadingIcon={<span className="w-4 h-4 block" aria-hidden="true" />}
+                  placeholder="Search books, authors, genres…"
+                  aria-label="Search books, authors, genres, or ISBN"
+                  enterKeyHint="search"
+                  containerClassName="w-full"
+                  style={{
+                    backgroundColor: 'var(--search-glass-input)',
+                    borderColor: 'var(--search-glass-border)',
+                  }}
+                  className="h-11 rounded-full border text-base sm:text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary shadow-xs transition-colors"
+                />
+              </div>
+            </div>
           </form>
 
           {/* Scrollable Frosted Body */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-5 pt-1 pb-6 space-y-6 text-left">
+          <div
+            className={`flex-1 overflow-y-auto px-4 sm:px-5 pt-1 pb-6 space-y-6 text-left ${
+              launchAnimated ? 'animate-search-reveal-body' : ''
+            }`}
+          >
             {!showResults ? (
               <div className="space-y-6 pb-2">
                 {/* Frosted Glass Scan & Entry Cards */}

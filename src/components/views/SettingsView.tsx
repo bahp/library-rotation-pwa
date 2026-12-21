@@ -61,6 +61,7 @@ import {
   type BookCardShadowMode,
   type HomeActiveRotationStyle,
   type BottomNavStyle,
+  type TopNavStyle,
   type SidebarArtworkMode,
   type SidebarArtworkStyle,
   type SidebarDividerStyle,
@@ -771,6 +772,10 @@ export const SettingsView: React.FC = () => {
     const current =
       state.settings.translucentBottomBar ?? (state.settings.nativeAppStyle !== false);
     await store.updateSettings({ translucentBottomBar: !current });
+  };
+
+  const handleTopNavStyleChange = async (topNavStyle: TopNavStyle) => {
+    await store.updateSettings({ topNavStyle });
   };
 
   const handleBottomNavStyleChange = async (bottomNavStyle: BottomNavStyle) => {
@@ -2931,6 +2936,48 @@ export const SettingsView: React.FC = () => {
                         onLabel={t('common.on')}
                         offLabel={t('common.off')}
                       />
+                    </div>
+
+                    <div className="pt-3 border-t border-edge-subtle space-y-2.5">
+                      <div>
+                        <p className="text-sm font-semibold text-ink">
+                          {t('settings.topNavStyleLabel')}
+                        </p>
+                        <p className="text-xs text-ink-secondary mt-0.5">
+                          {t('settings.topNavStyleHint')}
+                        </p>
+                      </div>
+                      <SlidingSegmented
+                        activeKey={state.settings.topNavStyle || 'minimal'}
+                        thumbRadiusClass="rounded-md"
+                        thumbClassName="bg-primary shadow-xs"
+                        className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                      >
+                        {(
+                          [
+                            { id: 'minimal' as const, label: t('settings.topNavStyleMinimal') },
+                            { id: 'classic' as const, label: t('settings.topNavStyleClassic') },
+                          ]
+                        ).map((opt) => {
+                          const active = (state.settings.topNavStyle || 'minimal') === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-top-nav-option={opt.id}
+                              onClick={() => handleTopNavStyleChange(opt.id)}
+                              aria-pressed={active}
+                              className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                active
+                                  ? 'text-primary-fg'
+                                  : 'text-ink-secondary hover:text-ink'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </SlidingSegmented>
                     </div>
 
                     <div className="flex items-center justify-between gap-4 pt-3 border-t border-edge-subtle">

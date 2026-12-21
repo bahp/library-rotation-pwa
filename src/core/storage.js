@@ -45,6 +45,7 @@ import {
   normalizeSidebarDividerStyle,
   normalizeTaggingRulesConfig,
   normalizeThemePresetId,
+  normalizeTopNavStyle,
 } from '../config/index.js';
 import { getVectorCacheStorageStats } from '../features/tagging/vector-store.js';
 import {
@@ -644,6 +645,7 @@ export function createSafeDefaultSettings(overrides = {}) {
         typeof overrides.translucentTopBar === 'boolean'
           ? overrides.translucentTopBar
           : overrides.nativeAppStyle !== false,
+      topNavStyle: normalizeTopNavStyle(overrides.topNavStyle),
       translucentBottomBar:
         typeof overrides.translucentBottomBar === 'boolean'
           ? overrides.translucentBottomBar

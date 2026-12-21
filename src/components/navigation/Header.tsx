@@ -2,6 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
+import { captureSearchIconOrigin } from './searchLaunchOrigin.js';
 import { BookCover } from '../common/BookCover.js';
 import { ProviderAttribution } from '../common/ProviderAttribution.js';
 import { SearchResultsSkeleton } from '../common/SkeletonLoaders.js';
@@ -70,11 +71,13 @@ export const Header: React.FC = () => {
   const isOffline = !pwaStatus.isOnline;
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchIconRef = useRef<HTMLSpanElement>(null);
   const desktopSearchWrapperRef = useRef<HTMLDivElement>(null);
   const searchNonceRef = useRef(0);
 
   // Desktop live search & scanner states
   const [isDesktopDropdownOpen, setIsDesktopDropdownOpen] = useState(false);
+  const [isMobileHeaderScrolled, setIsMobileHeaderScrolled] = useState(false);
   const [isSearchingOnline, setIsSearchingOnline] = useState(false);
   const [onlineError, setOnlineError] = useState('');
   const [onlineCandidates, setOnlineCandidates] = useState<BookCandidate[]>([]);
@@ -86,6 +89,17 @@ export const Header: React.FC = () => {
   const [desktopPrewarmedStream, setDesktopPrewarmedStream] =
     useState<Promise<MediaStream> | null>(null);
   const [desktopFoundCandidate, setDesktopFoundCandidate] = useState<BookCandidate | null>(null);
+
+  // Track window scroll for calm borderless minimal mobile header
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      setIsMobileHeaderScrolled(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Keyboard "/" shortcut focuses global search on desktop when not typing in another field
   useEffect(() => {
@@ -569,49 +583,608 @@ export const Header: React.FC = () => {
 
   const translucentTopBar =
     state.settings?.translucentTopBar ?? (state.settings?.nativeAppStyle !== false);
+  const topNavStyle = state.settings?.topNavStyle === 'classic' ? 'classic' : 'minimal';
+  const isMinimalTopBar = topNavStyle === 'minimal';
   const wordmark = resolveBrandWordmark(effectiveTheme.id);
   const subtitle = state.settings?.householdName?.trim() || 'READ · EXPLORE · GROW';
   const trimmedDesktopQuery = globalSearchQuery.trim();
   const showDesktopPopover = isDesktopDropdownOpen && trimmedDesktopQuery.length > 0;
 
+  const isHomeRoute = currentRoute === 'home';
+  const minimalPageTitle = (() => {
+    switch (currentRoute) {
+      case 'library':
+        return t('nav.library');
+      case 'rotations':
+        return t('nav.rotations');
+      case 'presets':
+        return t('nav.presets');
+      case 'play':
+        return t('nav.play');
+      case 'profiles':
+        return t('profiles.heading');
+      case 'scan':
+        return t('nav.addBookDesktop');
+      case 'librarian':
+        return t('nav.librarian');
+      case 'settings':
+        return t('settings.heading');
+      default:
+        return '';
+    }
+  })();
+
+  const handleClearSearch = (focusRef?: React.RefObject<HTMLInputElement | null>) => {
+    setGlobalSearchQuery('');
+    setOnlineCandidates([]);
+    setOnlineError('');
+    setHasSearchedOnline(false);
+    if (currentRoute === 'library') {
+      navigate('library');
+    }
+    focusRef?.current?.focus();
+  };
+
+  const headerSurfaceClasses = isMinimalTopBar
+    ? `${
+        isMobileHeaderScrolled
+          ? 'bg-canvas border-b border-transparent'
+          : 'bg-transparent border-b border-transparent'
+      } ${
+        translucentTopBar
+          ? 'lg:lr-top-bar-translucent lg:border-b lg:border-edge/70 lg:shadow-2xs'
+          : 'lg:bg-surface lg:border-b lg:border-edge-subtle lg:shadow-2xs'
+      }`
+    : translucentTopBar
+      ? 'lr-top-bar-translucent border-b border-edge/70 shadow-2xs'
+      : 'bg-surface border-b border-edge-subtle';
+
+  const renderSearchResultsContent = (
+    keyPrefix: string,
+    closeDropdown: () => void
+  ) => (
+    <div className="overflow-y-auto overscroll-contain p-4 space-y-5 text-left">
+      {/* Matches in Saved Library */}
+      <section aria-label="Matches in your library" className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+            In Your Library ({libraryMatches.length})
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              closeDropdown();
+              submitGlobalSearch(trimmedDesktopQuery);
+            }}
+            className="text-xs font-semibold text-primary hover:underline whitespace-nowrap cursor-pointer"
+          >
+            Filter in Library
+          </button>
+        </div>
+
+        {libraryMatches.length > 0 ? (
+          <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle overflow-hidden">
+            {libraryMatches.map((book) => (
+              <button
+                key={book.id}
+                type="button"
+                onClick={() => {
+                  closeDropdown();
+                  setInspectedBookId(book.id);
+                }}
+                className="w-full p-2.5 hover:bg-surface-elevated flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <BookCover
+                    book={book}
+                    size="xs"
+                    aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
+                  />
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-semibold text-ink truncate">
+                      {book.title}
+                    </p>
+                    <p className="text-xs text-ink-secondary truncate mt-0.5">
+                      {book.authors.join(', ')}
+                    </p>
+                    <p className="text-[11px] text-ink-muted mt-0.5">
+                      {formatCollectionStatus(book.collectionStatus)}
+                      {book.publishedYear ? ` · ${book.publishedYear}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-ink-secondary px-1">
+            No books matching “{trimmedDesktopQuery}” in your saved library.
+          </p>
+        )}
+      </section>
+
+      {/* Instant Bunko Catalog Results */}
+      {catalogMatchEntries.length > 0 && (
+        <section aria-label="Bunko catalog results" className="space-y-2 pt-2 border-t border-edge-subtle">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+              Bunko Catalog ({catalogMatchEntries.length})
+            </h2>
+            <span className="text-[10px] font-medium text-ink-muted">
+              Instant offline catalog
+            </span>
+          </div>
+          <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle px-3">
+            {catalogMatchEntries.map(
+              ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
+                const pseudoBook = {
+                  ...cand,
+                  id: `${keyPrefix}_cat_${cand.book_key || idx}`,
+                  addedAt: '',
+                };
+                const matchedBadgeLabel =
+                  matchedStatus === 'wishlist'
+                    ? 'Wishlist'
+                    : matchedStatus === 'library'
+                      ? 'Loan'
+                      : matchedStatus === 'interested'
+                        ? 'Discovery'
+                        : 'In Library';
+                const openEntry = () => {
+                  closeDropdown();
+                  if (isInPersonalLibrary && matchedBook) {
+                    setInspectedBookId(matchedBook.id);
+                  } else {
+                    setDesktopFoundCandidate(cand);
+                  }
+                };
+
+                return (
+                  <article
+                    key={`${keyPrefix}-cat-${cand.book_key || cand.isbn13 || idx}`}
+                    className="py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={openEntry}
+                      className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <BookCover
+                        book={pseudoBook as unknown as Book}
+                        size="xs"
+                        aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h3 className="font-display font-semibold text-sm text-ink leading-snug line-clamp-1 min-w-0">
+                            {cand.title}
+                          </h3>
+                          {matchedBook && (
+                            <span
+                              data-online-match-status={matchedStatus || 'owned'}
+                              className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                matchedStatus === 'wishlist'
+                                  ? 'bg-accent/12 text-accent border-accent/35'
+                                  : 'bg-primary/12 text-primary border-primary/30'
+                              }`}
+                            >
+                              <Icon
+                                name={matchedStatus === 'wishlist' ? 'wishlist' : 'check'}
+                                className="w-2.5 h-2.5"
+                              />
+                              <span>{matchedBadgeLabel}</span>
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-ink-secondary truncate mt-0.5">
+                          {cand.authors.join(', ')}
+                        </p>
+                        {(() => {
+                          const metaParts = [
+                            formatBookAgeLabel(cand.ageMin, cand.ageMax),
+                            formatBookBinding(cand.format),
+                            cand.publishedYear ? String(cand.publishedYear) : '',
+                          ].filter(Boolean);
+                          if (metaParts.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-muted mt-0.5">
+                              {metaParts.map((part, pIdx) => (
+                                <React.Fragment key={`${part}-${pIdx}`}>
+                                  {pIdx > 0 && <span aria-hidden="true">·</span>}
+                                  <span
+                                    className={
+                                      cand.publishedYear && part === String(cand.publishedYear)
+                                        ? 'font-mono-tabular'
+                                        : undefined
+                                    }
+                                  >
+                                    {part}
+                                  </span>
+                                </React.Fragment>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                        {cand.sources && cand.sources.length > 0 && (
+                          <div className="mt-1">
+                            <ProviderAttribution sources={cand.sources} />
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openEntry}
+                      className={`min-h-[34px] px-3 py-1.5 rounded-lg font-semibold text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
+                        isInPersonalLibrary
+                          ? 'bg-surface hover:bg-surface-elevated border border-edge text-ink'
+                          : 'bg-primary hover:bg-primary-hover text-primary-fg'
+                      }`}
+                    >
+                      {isInPersonalLibrary ? 'Open' : 'Add'}
+                    </button>
+                  </article>
+                );
+              }
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Live Online Catalog Results */}
+      <section aria-label="Online catalog results" className="space-y-2.5 pt-2 border-t border-edge-subtle">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
+              Online Catalog
+            </h2>
+            {isOffline ? (
+              <span className="text-[10px] font-medium text-accent truncate">
+                · Offline
+              </span>
+            ) : (
+              hasSearchedOnline &&
+              !isSearchingOnline &&
+              isGoogleBooksEnabled &&
+              !lastOnlineProviderIds.includes('google-books') && (
+                <span className="text-[10px] font-medium text-ink-muted truncate">
+                  · Open Library live
+                </span>
+              )
+            )}
+            {hiddenOwnedCount > 0 && (
+              <span className="text-[10px] font-medium text-ink-muted truncate">
+                · {hiddenOwnedCount} in library hidden
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onlineMatchEntries.some((e) => e.isInPersonalLibrary) && (
+              <button
+                type="button"
+                onClick={() => setHideOwnedOnline((v) => !v)}
+                aria-pressed={hideOwnedOnline}
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors cursor-pointer whitespace-nowrap ${
+                  hideOwnedOnline
+                    ? 'bg-primary/12 text-primary border-primary/40'
+                    : 'bg-surface text-ink-secondary border-edge hover:text-ink'
+                }`}
+              >
+                {hideOwnedOnline ? 'Showing new only' : 'Hide in library'}
+              </button>
+            )}
+            {!isOffline && (
+              <button
+                type="button"
+                onClick={() =>
+                  void runOnlineSearch(trimmedDesktopQuery, {
+                    providerIds: configuredProviders,
+                  })
+                }
+                disabled={isSearchingOnline}
+                className="text-xs font-semibold text-primary hover:underline disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                {isSearchingOnline
+                  ? 'Searching…'
+                  : isGoogleBooksEnabled &&
+                      hasSearchedOnline &&
+                      !lastOnlineProviderIds.includes('google-books')
+                    ? 'Include Google Books'
+                    : 'Search online'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isSearchingOnline ? (
+          <div className="rounded-xl border border-edge bg-surface-subtle/40 p-3">
+            <SearchResultsSkeleton rows={3} />
+          </div>
+        ) : isOffline && visibleOnlineEntries.length === 0 ? (
+          <div
+            data-offline-provider-notice="true"
+            className="rounded-xl border border-edge bg-surface-subtle/60 p-3 space-y-2.5"
+          >
+            <div className="flex items-start gap-2.5">
+              <Icon name="info" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+              <div className="space-y-1 min-w-0">
+                <p className="text-xs font-semibold text-ink">
+                  No internet connection — external providers unavailable
+                </p>
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  Google Books and Open Library cannot be reached offline. Matches above come from your saved library and offline Bunko catalog.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                closeDropdown();
+                openManualAddModal({ title: trimmedDesktopQuery });
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Icon name="edit" className="w-3.5 h-3.5" />
+              <span>Type details manually</span>
+            </button>
+          </div>
+        ) : visibleOnlineEntries.length > 0 ? (
+          <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle px-3">
+            {visibleOnlineEntries.map(
+              ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
+                const pseudoBook = {
+                  ...cand,
+                  id: `${keyPrefix}_search_cand_${idx}`,
+                  addedAt: '',
+                };
+                const matchedBadgeLabel =
+                  matchedStatus === 'wishlist'
+                    ? 'Wishlist'
+                    : matchedStatus === 'library'
+                      ? 'Loan'
+                      : matchedStatus === 'interested'
+                        ? 'Discovery'
+                        : 'In Library';
+                const openEntry = () => {
+                  closeDropdown();
+                  if (isInPersonalLibrary && matchedBook) {
+                    setInspectedBookId(matchedBook.id);
+                  } else {
+                    setDesktopFoundCandidate(cand);
+                  }
+                };
+
+                return (
+                  <article
+                    key={`${keyPrefix}-${cand.isbn13 || cand.title}-${idx}`}
+                    className="py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={openEntry}
+                      className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <BookCover
+                        book={pseudoBook as unknown as Book}
+                        size="xs"
+                        aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h3 className="font-display font-semibold text-sm text-ink leading-snug line-clamp-1 min-w-0">
+                            {cand.title}
+                          </h3>
+                          {matchedBook && (
+                            <span
+                              data-online-match-status={matchedStatus || 'owned'}
+                              className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                matchedStatus === 'wishlist'
+                                  ? 'bg-accent/12 text-accent border-accent/35'
+                                  : 'bg-primary/12 text-primary border-primary/30'
+                              }`}
+                            >
+                              <Icon
+                                name={matchedStatus === 'wishlist' ? 'wishlist' : 'check'}
+                                className="w-2.5 h-2.5"
+                              />
+                              <span>{matchedBadgeLabel}</span>
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-ink-secondary truncate mt-0.5">
+                          {cand.authors.join(', ')}
+                        </p>
+                        {(() => {
+                          const metaParts = [
+                            formatBookAgeLabel(cand.ageMin, cand.ageMax),
+                            formatBookBinding(cand.format),
+                            cand.publishedYear ? String(cand.publishedYear) : '',
+                          ].filter(Boolean);
+                          if (metaParts.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-muted mt-0.5">
+                              {metaParts.map((part, pIdx) => (
+                                <React.Fragment key={`${part}-${pIdx}`}>
+                                  {pIdx > 0 && <span aria-hidden="true">·</span>}
+                                  <span
+                                    className={
+                                      cand.publishedYear && part === String(cand.publishedYear)
+                                        ? 'font-mono-tabular'
+                                        : undefined
+                                    }
+                                  >
+                                    {part}
+                                  </span>
+                                </React.Fragment>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                        {cand.sources && cand.sources.length > 0 && (
+                          <div className="mt-1">
+                            <ProviderAttribution sources={cand.sources} />
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                    {isInPersonalLibrary ? (
+                      <button
+                        type="button"
+                        onClick={openEntry}
+                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-ink font-semibold text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Open
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={openEntry}
+                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Add
+                      </button>
+                    )}
+                  </article>
+                );
+              }
+            )}
+          </div>
+        ) : onlineMatchEntries.length > 0 && hideOwnedOnline ? (
+          <div className="rounded-xl border border-edge bg-surface-subtle/50 p-3 flex items-center justify-between gap-3">
+            <p className="text-xs text-ink-secondary">
+              All {onlineMatchEntries.length} online matches are already in your library.
+            </p>
+            <button
+              type="button"
+              onClick={() => setHideOwnedOnline(false)}
+              className="text-xs font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+            >
+              Show all
+            </button>
+          </div>
+        ) : hasSearchedOnline && onlineError ? (
+          <div className="rounded-xl border border-edge bg-surface-subtle/50 p-3 space-y-2">
+            <p className="text-xs text-ink-secondary">{onlineError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                closeDropdown();
+                openManualAddModal({ title: trimmedDesktopQuery });
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Icon name="edit" className="w-3.5 h-3.5" />
+              <span>Type details manually</span>
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-edge bg-surface-subtle/40 p-3 flex items-center justify-between gap-3">
+            <p className="text-xs text-ink-secondary">
+              {isOpenLibraryEnabled
+                ? 'Live typing queries Open Library to save Google Books quota. Press Enter for both.'
+                : 'Press Enter to search your enabled online book providers.'}
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                void runOnlineSearch(trimmedDesktopQuery, {
+                  providerIds: configuredProviders,
+                })
+              }
+              className="min-h-[34px] px-3 py-1 rounded-lg bg-primary text-primary-fg text-xs font-semibold shrink-0 cursor-pointer whitespace-nowrap"
+            >
+              Search
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+
   return (
     <>
       <header
         data-top-header="true"
+        data-top-nav-style={topNavStyle}
         data-translucent-top={translucentTopBar ? 'true' : 'false'}
         className={`${
           currentRoute === 'librarian' || currentRoute === 'settings' ? 'hidden lg:block ' : ''
         }fixed top-0 left-0 right-0 ${
           sidebarCollapsed ? 'lg:left-[76px]' : 'lg:left-64'
-        } z-30 ${
-          translucentTopBar
-            ? 'lr-top-bar-translucent border-b border-edge/70 shadow-2xs'
-            : 'bg-surface border-b border-edge-subtle'
-        } pt-safe px-safe transition-[left,background-color,border-color] duration-200 ease-out`}
+        } z-30 ${headerSurfaceClasses} pt-safe px-safe transition-[left,background-color,border-color,box-shadow] duration-200 ease-out`}
       >
-        <div className="w-full px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-4">
-          {/* Zone 1 (Mobile/Tablet): Bunko / Theme Emblem + Wordmark + Tagline or Household */}
+        <div
+          className={`w-full ${
+            isMinimalTopBar
+              ? 'px-3 sm:px-5 lg:px-8 h-14 lg:h-16'
+              : 'px-4 sm:px-6 lg:px-8 h-14 sm:h-16'
+          } flex items-center justify-between gap-2.5 sm:gap-4`}
+        >
+          {/* Zone 1 (Mobile/Tablet): Minimal (emblem + page title, branding on Home) or Classic */}
           <a
             href="#/home"
-            className="flex lg:hidden items-center gap-2.5 text-ink focus-visible:outline-2 focus-visible:outline-primary rounded-xl whitespace-nowrap shrink-0 min-w-0"
+            onClick={(e) => {
+              if (isHomeRoute && typeof window !== 'undefined') {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
+            className={`flex lg:hidden items-center ${
+              isMinimalTopBar ? 'gap-2' : 'gap-2.5'
+            } text-ink focus-visible:outline-2 focus-visible:outline-primary rounded-xl whitespace-nowrap shrink-0 min-w-0`}
           >
-            <BrandEmblem presetId={effectiveTheme.id} size="md" />
-            <span className="flex flex-col min-w-0">
-              <span
-                style={{
-                  textTransform: 'var(--brand-wordmark-transform)' as React.CSSProperties['textTransform'],
-                  letterSpacing: 'var(--brand-wordmark-tracking)',
-                  color: 'var(--brand-wordmark-color)',
-                  fontWeight: 'var(--brand-wordmark-weight)',
-                }}
-                className="font-display text-[22px] sm:text-[24px] leading-none whitespace-nowrap"
-              >
-                {wordmark}
-              </span>
-              <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-ink-secondary leading-tight truncate max-w-[170px] mt-0.5">
-                {subtitle}
-              </span>
-            </span>
+            {isMinimalTopBar ? (
+              <>
+                <BrandEmblem
+                  presetId={effectiveTheme.id}
+                  size="sm"
+                  className="!w-7 !h-7 !rounded-lg shadow-none"
+                />
+                {isHomeRoute ? (
+                  <span className="flex flex-col min-w-0">
+                    <span
+                      style={{
+                        textTransform: 'var(--brand-wordmark-transform)' as React.CSSProperties['textTransform'],
+                        letterSpacing: 'var(--brand-wordmark-tracking)',
+                        color: 'var(--brand-wordmark-color)',
+                        fontWeight: 'var(--brand-wordmark-weight)',
+                      }}
+                      className="font-display text-[20px] leading-none whitespace-nowrap"
+                    >
+                      {wordmark}
+                    </span>
+                    <span className="text-[8.5px] font-semibold uppercase tracking-[0.16em] text-ink-secondary/85 leading-tight truncate max-w-[160px] mt-0.5">
+                      {subtitle}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="font-sans text-[15px] font-semibold text-ink tracking-tight truncate max-w-[180px]">
+                    {minimalPageTitle}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <BrandEmblem presetId={effectiveTheme.id} size="md" />
+                <span className="flex flex-col min-w-0">
+                  <span
+                    style={{
+                      textTransform: 'var(--brand-wordmark-transform)' as React.CSSProperties['textTransform'],
+                      letterSpacing: 'var(--brand-wordmark-tracking)',
+                      color: 'var(--brand-wordmark-color)',
+                      fontWeight: 'var(--brand-wordmark-weight)',
+                    }}
+                    className="font-display text-[22px] sm:text-[24px] leading-none whitespace-nowrap"
+                  >
+                    {wordmark}
+                  </span>
+                  <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-ink-secondary leading-tight truncate max-w-[170px] mt-0.5">
+                    {subtitle}
+                  </span>
+                </span>
+              </>
+            )}
           </a>
 
           {/* Zone 1 (Desktop lg+): Global Live Search Bar + QR Scanner + Manual Add */}
@@ -641,16 +1214,7 @@ export const Header: React.FC = () => {
               {globalSearchQuery ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setGlobalSearchQuery('');
-                    setOnlineCandidates([]);
-                    setOnlineError('');
-                    setHasSearchedOnline(false);
-                    if (currentRoute === 'library') {
-                      navigate('library');
-                    }
-                    searchInputRef.current?.focus();
-                  }}
+                  onClick={() => handleClearSearch(searchInputRef)}
                   aria-label="Clear search"
                   className="absolute right-2.5 p-1 rounded text-ink-muted hover:text-ink cursor-pointer"
                 >
@@ -699,462 +1263,7 @@ export const Header: React.FC = () => {
                 data-desktop-search-dropdown="true"
                 className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-50 rounded-2xl bg-surface/95 backdrop-blur-xl border border-edge shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
               >
-                <div className="overflow-y-auto p-4 space-y-5 text-left">
-                  {/* Matches in Saved Library */}
-                  <section aria-label="Matches in your library" className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-                        In Your Library ({libraryMatches.length})
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsDesktopDropdownOpen(false);
-                          submitGlobalSearch(trimmedDesktopQuery);
-                        }}
-                        className="text-xs font-semibold text-primary hover:underline whitespace-nowrap cursor-pointer"
-                      >
-                        Filter in Library
-                      </button>
-                    </div>
-
-                    {libraryMatches.length > 0 ? (
-                      <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle overflow-hidden">
-                        {libraryMatches.map((book) => (
-                          <button
-                            key={book.id}
-                            type="button"
-                            onClick={() => {
-                              setIsDesktopDropdownOpen(false);
-                              setInspectedBookId(book.id);
-                            }}
-                            className="w-full p-2.5 hover:bg-surface-elevated flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <BookCover
-                                book={book}
-                                size="xs"
-                                aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
-                              />
-                              <div className="min-w-0">
-                                <p className="font-display text-sm font-semibold text-ink truncate">
-                                  {book.title}
-                                </p>
-                                <p className="text-xs text-ink-secondary truncate mt-0.5">
-                                  {book.authors.join(', ')}
-                                </p>
-                                <p className="text-[11px] text-ink-muted mt-0.5">
-                                  {formatCollectionStatus(book.collectionStatus)}
-                                  {book.publishedYear ? ` · ${book.publishedYear}` : ''}
-                                </p>
-                              </div>
-                            </div>
-                            <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-ink-secondary px-1">
-                        No books matching “{trimmedDesktopQuery}” in your saved library.
-                      </p>
-                    )}
-                  </section>
-
-                  {/* Instant Bunko Catalog Results */}
-                  {catalogMatchEntries.length > 0 && (
-                    <section aria-label="Bunko catalog results" className="space-y-2 pt-2 border-t border-edge-subtle">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-                          Bunko Catalog ({catalogMatchEntries.length})
-                        </h2>
-                        <span className="text-[10px] font-medium text-ink-muted">
-                          Instant offline catalog
-                        </span>
-                      </div>
-                      <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle px-3">
-                        {catalogMatchEntries.map(
-                          ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
-                            const pseudoBook = {
-                              ...cand,
-                              id: `desktop_cat_${cand.book_key || idx}`,
-                              addedAt: '',
-                            };
-                            const matchedBadgeLabel =
-                              matchedStatus === 'wishlist'
-                                ? 'Wishlist'
-                                : matchedStatus === 'library'
-                                  ? 'Loan'
-                                  : matchedStatus === 'interested'
-                                    ? 'Discovery'
-                                    : 'In Library';
-                            const openEntry = () => {
-                              setIsDesktopDropdownOpen(false);
-                              if (isInPersonalLibrary && matchedBook) {
-                                setInspectedBookId(matchedBook.id);
-                              } else {
-                                setDesktopFoundCandidate(cand);
-                              }
-                            };
-
-                            return (
-                              <article
-                                key={`desktop-cat-${cand.book_key || cand.isbn13 || idx}`}
-                                className="py-2.5 flex items-center justify-between gap-3"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={openEntry}
-                                  className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                                >
-                                  <BookCover
-                                    book={pseudoBook as unknown as Book}
-                                    size="xs"
-                                    aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <h3 className="font-display font-semibold text-sm text-ink leading-snug line-clamp-1 min-w-0">
-                                        {cand.title}
-                                      </h3>
-                                      {matchedBook && (
-                                        <span
-                                          data-online-match-status={matchedStatus || 'owned'}
-                                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${
-                                            matchedStatus === 'wishlist'
-                                              ? 'bg-accent/12 text-accent border-accent/35'
-                                              : 'bg-primary/12 text-primary border-primary/30'
-                                          }`}
-                                        >
-                                          <Icon
-                                            name={matchedStatus === 'wishlist' ? 'wishlist' : 'check'}
-                                            className="w-2.5 h-2.5"
-                                          />
-                                          <span>{matchedBadgeLabel}</span>
-                                        </span>
-                                      )}
-                                    </div>
-                                    <p className="text-xs text-ink-secondary truncate mt-0.5">
-                                      {cand.authors.join(', ')}
-                                    </p>
-                                    {(() => {
-                                      const metaParts = [
-                                        formatBookAgeLabel(cand.ageMin, cand.ageMax),
-                                        formatBookBinding(cand.format),
-                                        cand.publishedYear ? String(cand.publishedYear) : '',
-                                      ].filter(Boolean);
-                                      if (metaParts.length === 0) return null;
-                                      return (
-                                        <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-muted mt-0.5">
-                                          {metaParts.map((part, idx) => (
-                                            <React.Fragment key={`${part}-${idx}`}>
-                                              {idx > 0 && <span aria-hidden="true">·</span>}
-                                              <span
-                                                className={
-                                                  cand.publishedYear && part === String(cand.publishedYear)
-                                                    ? 'font-mono-tabular'
-                                                    : undefined
-                                                }
-                                              >
-                                                {part}
-                                              </span>
-                                            </React.Fragment>
-                                          ))}
-                                        </div>
-                                      );
-                                    })()}
-                                    {cand.sources && cand.sources.length > 0 && (
-                                      <div className="mt-1">
-                                        <ProviderAttribution sources={cand.sources} />
-                                      </div>
-                                    )}
-                                  </div>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={openEntry}
-                                  className={`min-h-[34px] px-3 py-1.5 rounded-lg font-semibold text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
-                                    isInPersonalLibrary
-                                      ? 'bg-surface hover:bg-surface-elevated border border-edge text-ink'
-                                      : 'bg-primary hover:bg-primary-hover text-primary-fg'
-                                  }`}
-                                >
-                                  {isInPersonalLibrary ? 'Open' : 'Add'}
-                                </button>
-                              </article>
-                            );
-                          }
-                        )}
-                      </div>
-                    </section>
-                  )}
-
-                  {/* Live Online Catalog Results */}
-                  <section aria-label="Online catalog results" className="space-y-2.5 pt-2 border-t border-edge-subtle">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-                          Online Catalog
-                        </h2>
-                        {isOffline ? (
-                          <span className="text-[10px] font-medium text-accent truncate">
-                            · Offline
-                          </span>
-                        ) : (
-                          hasSearchedOnline &&
-                          !isSearchingOnline &&
-                          isGoogleBooksEnabled &&
-                          !lastOnlineProviderIds.includes('google-books') && (
-                            <span className="text-[10px] font-medium text-ink-muted truncate">
-                              · Open Library live
-                            </span>
-                          )
-                        )}
-                        {hiddenOwnedCount > 0 && (
-                          <span className="text-[10px] font-medium text-ink-muted truncate">
-                            · {hiddenOwnedCount} in library hidden
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {onlineMatchEntries.some((e) => e.isInPersonalLibrary) && (
-                          <button
-                            type="button"
-                            onClick={() => setHideOwnedOnline((v) => !v)}
-                            aria-pressed={hideOwnedOnline}
-                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors cursor-pointer whitespace-nowrap ${
-                              hideOwnedOnline
-                                ? 'bg-primary/12 text-primary border-primary/40'
-                                : 'bg-surface text-ink-secondary border-edge hover:text-ink'
-                            }`}
-                          >
-                            {hideOwnedOnline ? 'Showing new only' : 'Hide in library'}
-                          </button>
-                        )}
-                        {!isOffline && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void runOnlineSearch(trimmedDesktopQuery, {
-                                providerIds: configuredProviders,
-                              })
-                            }
-                            disabled={isSearchingOnline}
-                            className="text-xs font-semibold text-primary hover:underline disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                          >
-                            {isSearchingOnline
-                              ? 'Searching…'
-                              : isGoogleBooksEnabled &&
-                                  hasSearchedOnline &&
-                                  !lastOnlineProviderIds.includes('google-books')
-                                ? 'Include Google Books'
-                                : 'Search online'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {isSearchingOnline ? (
-                      <div className="rounded-xl border border-edge bg-surface-subtle/40 p-3">
-                        <SearchResultsSkeleton rows={3} />
-                      </div>
-                    ) : isOffline && visibleOnlineEntries.length === 0 ? (
-                      <div
-                        data-offline-provider-notice="true"
-                        className="rounded-xl border border-edge bg-surface-subtle/60 p-3 space-y-2.5"
-                      >
-                        <div className="flex items-start gap-2.5">
-                          <Icon name="info" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                          <div className="space-y-1 min-w-0">
-                            <p className="text-xs font-semibold text-ink">
-                              No internet connection — external providers unavailable
-                            </p>
-                            <p className="text-xs text-ink-secondary leading-relaxed">
-                              Google Books and Open Library cannot be reached offline. Matches above come from your saved library and offline Bunko catalog.
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsDesktopDropdownOpen(false);
-                            openManualAddModal({ title: trimmedDesktopQuery });
-                          }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Icon name="edit" className="w-3.5 h-3.5" />
-                          <span>Type details manually</span>
-                        </button>
-                      </div>
-                    ) : visibleOnlineEntries.length > 0 ? (
-                      <div className="rounded-xl border border-edge bg-surface-subtle/60 divide-y divide-edge-subtle px-3">
-                        {visibleOnlineEntries.map(
-                          ({ candidate: cand, matchedBook, matchedStatus, isInPersonalLibrary }, idx) => {
-                            const pseudoBook = {
-                              ...cand,
-                              id: `desktop_search_cand_${idx}`,
-                              addedAt: '',
-                            };
-                            const matchedBadgeLabel =
-                              matchedStatus === 'wishlist'
-                                ? 'Wishlist'
-                                : matchedStatus === 'library'
-                                  ? 'Loan'
-                                  : matchedStatus === 'interested'
-                                    ? 'Discovery'
-                                    : 'In Library';
-                            const openEntry = () => {
-                              setIsDesktopDropdownOpen(false);
-                              if (isInPersonalLibrary && matchedBook) {
-                                setInspectedBookId(matchedBook.id);
-                              } else {
-                                setDesktopFoundCandidate(cand);
-                              }
-                            };
-
-                          return (
-                            <article
-                              key={`${cand.isbn13 || cand.title}-${idx}`}
-                              className="py-2.5 flex items-center justify-between gap-3"
-                            >
-                              <button
-                                type="button"
-                                onClick={openEntry}
-                                className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                              >
-                                <BookCover
-                                  book={pseudoBook as unknown as Book}
-                                  size="xs"
-                                  aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    <h3 className="font-display font-semibold text-sm text-ink leading-snug line-clamp-1 min-w-0">
-                                      {cand.title}
-                                    </h3>
-                                    {matchedBook && (
-                                      <span
-                                        data-online-match-status={matchedStatus || 'owned'}
-                                        className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${
-                                          matchedStatus === 'wishlist'
-                                            ? 'bg-accent/12 text-accent border-accent/35'
-                                            : 'bg-primary/12 text-primary border-primary/30'
-                                        }`}
-                                      >
-                                        <Icon
-                                          name={matchedStatus === 'wishlist' ? 'wishlist' : 'check'}
-                                          className="w-2.5 h-2.5"
-                                        />
-                                        <span>{matchedBadgeLabel}</span>
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-xs text-ink-secondary truncate mt-0.5">
-                                    {cand.authors.join(', ')}
-                                  </p>
-                                  {(() => {
-                                    const metaParts = [
-                                      formatBookAgeLabel(cand.ageMin, cand.ageMax),
-                                      formatBookBinding(cand.format),
-                                      cand.publishedYear ? String(cand.publishedYear) : '',
-                                    ].filter(Boolean);
-                                    if (metaParts.length === 0) return null;
-                                    return (
-                                      <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-muted mt-0.5">
-                                        {metaParts.map((part, idx) => (
-                                          <React.Fragment key={`${part}-${idx}`}>
-                                            {idx > 0 && <span aria-hidden="true">·</span>}
-                                            <span
-                                              className={
-                                                cand.publishedYear && part === String(cand.publishedYear)
-                                                  ? 'font-mono-tabular'
-                                                  : undefined
-                                              }
-                                            >
-                                              {part}
-                                            </span>
-                                          </React.Fragment>
-                                        ))}
-                                      </div>
-                                    );
-                                  })()}
-                                  {cand.sources && cand.sources.length > 0 && (
-                                    <div className="mt-1">
-                                      <ProviderAttribution sources={cand.sources} />
-                                    </div>
-                                  )}
-                                </div>
-                              </button>
-                              {isInPersonalLibrary ? (
-                                <button
-                                  type="button"
-                                  onClick={openEntry}
-                                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-ink font-semibold text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap"
-                                >
-                                  Open
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={openEntry}
-                                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap"
-                                >
-                                  Add
-                                </button>
-                              )}
-                            </article>
-                          );
-                        })}
-                      </div>
-                    ) : onlineMatchEntries.length > 0 && hideOwnedOnline ? (
-                      <div className="rounded-xl border border-edge bg-surface-subtle/50 p-3 flex items-center justify-between gap-3">
-                        <p className="text-xs text-ink-secondary">
-                          All {onlineMatchEntries.length} online matches are already in your library.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setHideOwnedOnline(false)}
-                          className="text-xs font-semibold text-primary hover:underline shrink-0 cursor-pointer"
-                        >
-                          Show all
-                        </button>
-                      </div>
-                    ) : hasSearchedOnline && onlineError ? (
-                      <div className="rounded-xl border border-edge bg-surface-subtle/50 p-3 space-y-2">
-                        <p className="text-xs text-ink-secondary">{onlineError}</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsDesktopDropdownOpen(false);
-                            openManualAddModal({ title: trimmedDesktopQuery });
-                          }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Icon name="edit" className="w-3.5 h-3.5" />
-                          <span>Type details manually</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-edge bg-surface-subtle/40 p-3 flex items-center justify-between gap-3">
-                        <p className="text-xs text-ink-secondary">
-                          {isOpenLibraryEnabled
-                            ? 'Live typing queries Open Library to save Google Books quota. Press Enter for both.'
-                            : 'Press Enter to search your enabled online book providers.'}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void runOnlineSearch(trimmedDesktopQuery, {
-                              providerIds: configuredProviders,
-                            })
-                          }
-                          className="min-h-[34px] px-3 py-1 rounded-lg bg-primary text-primary-fg text-xs font-semibold shrink-0 cursor-pointer whitespace-nowrap"
-                        >
-                          Search
-                        </button>
-                      </div>
-                    )}
-                  </section>
-                </div>
+                {renderSearchResultsContent('desktop', () => setIsDesktopDropdownOpen(false))}
               </div>
             )}
           </div>
@@ -1186,8 +1295,8 @@ export const Header: React.FC = () => {
             })}
           </nav>
 
-          {/* Zone 3: Mobile (Search, Notifications, Clean Avatar) & Desktop Utilities */}
-          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+          {/* Zone 3: Mobile (Search, Notifications, Avatar) & Desktop Utilities */}
+          <div className={`flex items-center ${isMinimalTopBar ? 'gap-1.5' : 'gap-0.5 sm:gap-1.5'} shrink-0`}>
             <button
               type="button"
               onClick={handleToggleTheme}
@@ -1198,16 +1307,34 @@ export const Header: React.FC = () => {
               <Icon name={isCurrentlyDark ? 'moon' : 'sun'} className="w-4 h-4" />
             </button>
 
-            {/* Mobile & Tablet Search Trigger -> Opens Search & Add Window */}
+            {/* Mobile & Tablet Search Trigger -> Opens SearchModal (slides down with flying magnifying glass in Minimal mode) */}
             <button
               type="button"
               data-action="open-search-window"
-              onClick={() => setIsSearchOpen(true)}
+              onClick={() => {
+                if (isMinimalTopBar) {
+                  captureSearchIconOrigin(mobileSearchIconRef.current, true);
+                }
+                setIsSearchOpen(true);
+              }}
               aria-label="Search and add books"
               title="Search and add books"
-              className="lg:hidden min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+              className={
+                isMinimalTopBar
+                  ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                  : 'lg:hidden min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+              }
             >
-              <Icon name="search" className="w-5 h-5" strokeWidth={1.9} />
+              <span
+                ref={mobileSearchIconRef}
+                className="inline-flex items-center justify-center"
+              >
+                <Icon
+                  name="search"
+                  className={isMinimalTopBar ? 'w-[18px] h-[18px]' : 'w-5 h-5'}
+                  strokeWidth={1.9}
+                />
+              </span>
             </button>
 
             {/* Mobile & Tablet Notifications Trigger */}
@@ -1220,30 +1347,46 @@ export const Header: React.FC = () => {
                   ? `Notifications (${unreadNotificationCount} unread)`
                   : 'Notifications'
               }
-              className="lg:hidden relative min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+              className={
+                isMinimalTopBar
+                  ? 'lg:hidden relative w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                  : 'lg:hidden relative min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+              }
             >
-              <Icon name="bell" className="w-5 h-5" strokeWidth={1.9} />
+              <Icon
+                name="bell"
+                className={isMinimalTopBar ? 'w-[18px] h-[18px]' : 'w-5 h-5'}
+                strokeWidth={1.9}
+              />
               {unreadNotificationCount > 0 && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-accent text-accent-fg text-[9px] font-bold font-mono-tabular flex items-center justify-center ring-2 ring-surface"
+                  className={`absolute ${
+                    isMinimalTopBar ? 'top-1 right-1' : 'top-2 right-2'
+                  } min-w-[16px] h-4 px-1 rounded-full bg-accent text-accent-fg text-[9px] font-bold font-mono-tabular flex items-center justify-center ring-2 ring-surface`}
                 >
                   {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
                 </span>
               )}
             </button>
 
-            {/* Mobile & Tablet Clean User Avatar */}
+            {/* Mobile & Tablet User Avatar */}
             {activeProfile ? (
               <button
                 type="button"
                 data-action="open-profile-switcher"
                 onClick={() => setIsProfileSwitcherOpen(true)}
                 aria-label={`Reader profile and settings, current reader is ${activeProfile.name}`}
-                className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0"
+                className={
+                  isMinimalTopBar
+                    ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                    : 'lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0'
+                }
               >
                 <span
-                  className={`w-[26px] h-[26px] rounded-full flex items-center justify-center text-[11px] font-semibold ring-1 ring-inset ring-ink/10 ${toneClass}`}
+                  className={`${
+                    isMinimalTopBar ? 'w-7 h-7' : 'w-[26px] h-[26px]'
+                  } rounded-full flex items-center justify-center text-[11px] font-semibold ring-1 ring-inset ring-ink/10 ${toneClass}`}
                 >
                   {initial}
                 </span>
@@ -1254,9 +1397,13 @@ export const Header: React.FC = () => {
                 data-action="open-profile-switcher"
                 onClick={() => setIsProfileSwitcherOpen(true)}
                 aria-label="Reader profiles and settings"
-                className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0"
+                className={
+                  isMinimalTopBar
+                    ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                    : 'lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0'
+                }
               >
-                <span className="w-[26px] h-[26px] rounded-full bg-surface-elevated text-ink-secondary ring-1 ring-inset ring-ink/10 flex items-center justify-center">
+                <span className="w-7 h-7 rounded-full bg-surface-elevated text-ink-secondary ring-1 ring-inset ring-ink/10 flex items-center justify-center">
                   <Icon name="profiles" className="w-3.5 h-3.5" />
                 </span>
               </button>

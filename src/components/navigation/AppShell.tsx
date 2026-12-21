@@ -14,8 +14,9 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
-  const { pwaStatus, sidebarCollapsed, currentRoute } = useApp();
+  const { state, pwaStatus, sidebarCollapsed, currentRoute } = useApp();
   const isLockedScrollRoute = currentRoute === 'library' || currentRoute === 'librarian';
+  const isMinimalTopBar = state.settings?.topNavStyle !== 'classic';
 
   return (
     <div
@@ -53,7 +54,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             currentRoute === 'librarian' || currentRoute === 'settings' ? 'hidden lg:block ' : ''
           }w-full shrink-0 pt-safe`}
         >
-          <div className="h-14 sm:h-16" />
+          <div className={isMinimalTopBar ? 'h-14 lg:h-16' : 'h-14 sm:h-16'} />
         </div>
 
         {/* Offline Status Banner */}

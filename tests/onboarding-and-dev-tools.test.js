@@ -31,6 +31,7 @@ import {
   normalizeBookCardSize,
   normalizeBottomNavStyle,
   normalizeThemePresetId,
+  normalizeTopNavStyle,
   resolveBookCardDisplayConfig,
   resolveEffectiveThemeConfig,
 } from '../src/config/index.js';
@@ -502,6 +503,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(safeDefaults.nativeAppStyle, false);
     assert.equal(safeDefaults.translucentTopBar, false);
     assert.equal(safeDefaults.translucentBottomBar, false);
+    assert.equal(safeDefaults.topNavStyle, 'minimal');
     assert.equal(safeDefaults.bottomNavStyle, 'floating');
     assert.equal(safeDefaults.bookCardShadow, 'subtle');
     assert.equal(safeDefaults.presetCornerArtSize, 'lg');
@@ -509,6 +511,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(
       createSafeDefaultSettings({
         presetCornerArtSize: /** @type {any} */ ('giant'),
+        topNavStyle: /** @type {any} */ ('floating-invalid'),
         bottomNavStyle: /** @type {any} */ ('pill-invalid'),
         bookCardShadow: /** @type {any} */ ('ultra'),
       }).presetCornerArtSize,
@@ -518,13 +521,18 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
       nativeAppStyle: false,
       translucentTopBar: true,
       translucentBottomBar: false,
+      topNavStyle: 'classic',
       bottomNavStyle: 'full',
       bookCardShadow: 'elevated',
     });
     assert.equal(explicitChromeDefaults.translucentTopBar, true);
     assert.equal(explicitChromeDefaults.translucentBottomBar, false);
+    assert.equal(explicitChromeDefaults.topNavStyle, 'classic');
     assert.equal(explicitChromeDefaults.bottomNavStyle, 'full');
     assert.equal(explicitChromeDefaults.bookCardShadow, 'elevated');
+    assert.equal(normalizeTopNavStyle('classic'), 'classic');
+    assert.equal(normalizeTopNavStyle('minimal'), 'minimal');
+    assert.equal(normalizeTopNavStyle('invalid'), 'minimal');
     assert.equal(normalizeBottomNavStyle('full'), 'full');
     assert.equal(normalizeBottomNavStyle('floating'), 'floating');
     assert.equal(normalizeBottomNavStyle('invalid'), 'floating');
@@ -547,6 +555,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     assert.equal(globalFallback.nativeAppStyle, true);
     assert.equal(globalFallback.translucentTopBar, true);
     assert.equal(globalFallback.translucentBottomBar, true);
+    assert.equal(globalFallback.topNavStyle, 'minimal');
     assert.equal(globalFallback.bottomNavStyle, 'floating');
     assert.equal(globalFallback.bookCardShadow, 'subtle');
     assert.equal(globalFallback.bookCardCustomWidth, 136);

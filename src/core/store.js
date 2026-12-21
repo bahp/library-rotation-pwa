@@ -5964,6 +5964,7 @@ export function createAppStore(storage, deps = {}) {
       onboardingLandingMode: state.settings.onboardingLandingMode,
       nativeAppStyle: state.settings.nativeAppStyle,
       translucentTopBar: state.settings.translucentTopBar,
+      topNavStyle: state.settings.topNavStyle,
       translucentBottomBar: state.settings.translucentBottomBar,
       bottomNavStyle: state.settings.bottomNavStyle,
       bookCardShadow: state.settings.bookCardShadow,

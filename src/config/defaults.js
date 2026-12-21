@@ -441,6 +441,7 @@ export function createDefaultAppSettings() {
     onboardingLandingMode: 'slideshow',
     nativeAppStyle: true,
     translucentTopBar: true,
+    topNavStyle: 'minimal',
     translucentBottomBar: true,
     bottomNavStyle: 'floating',
     bookCardShadow: 'subtle',
@@ -514,6 +515,17 @@ export function normalizeSidebarDividerStyle(raw) {
     return /** @type {import('../types/models.js').SidebarDividerStyle} */ (val);
   }
   return 'laurel';
+}
+
+/**
+ * Normalizes mobile top navigation bar style ('minimal' | 'classic').
+ * @param {unknown} raw
+ * @returns {import('../types/models.js').TopNavStyle}
+ */
+export function normalizeTopNavStyle(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'classic') return 'classic';
+  return 'minimal';
 }
 
 /**
