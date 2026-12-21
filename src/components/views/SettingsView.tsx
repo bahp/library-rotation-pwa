@@ -42,6 +42,7 @@ import {
   getBookCardWidthTokens,
 } from '../common/BookCoverCard.js';
 import { CoverOverlayGallery } from '../settings/CoverOverlayGallery.js';
+import { CoverTintModePreview } from '../settings/CoverTintModePreview.js';
 import type { SectionBookLayout } from '../common/BookSectionViewToggle.js';
 import {
   getBookSynopsis,
@@ -644,6 +645,10 @@ export const SettingsView: React.FC = () => {
 
   const handleBookDetailCoverModeChange = async (bookDetailCoverMode: 'standard' | 'large') => {
     await store.updateSettings({ bookDetailCoverMode });
+  };
+
+  const handleBookDetailSectionStyleChange = async (bookDetailSectionStyle: 'cards' | 'flat') => {
+    await store.updateSettings({ bookDetailSectionStyle });
   };
 
   const handleBookViewModeChange = async (bookViewMode: BookViewMode) => {
@@ -2519,6 +2524,47 @@ export const SettingsView: React.FC = () => {
                     </SlidingSegmented>
                   </div>
 
+                  {/* Book Detail Sections: Cards vs Flat */}
+                  <div className="pt-4 border-t border-edge-subtle">
+                    <p className="text-sm font-semibold text-ink">
+                      Book Detail Sections
+                    </p>
+                    <p className="text-xs text-ink-secondary mt-0.5">
+                      Choose between boxed cards for each section or a flatter layout with thin dividers directly on the sheet.
+                    </p>
+                    <SlidingSegmented
+                      activeKey={state.settings.bookDetailSectionStyle === 'cards' ? 'cards' : 'flat'}
+                      thumbRadiusClass="rounded-md"
+                      thumbClassName="bg-primary shadow-xs"
+                      className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                    >
+                      {[
+                        { id: 'flat' as const, label: 'Flat (Dividers)' },
+                        { id: 'cards' as const, label: 'Cards' },
+                      ].map((item) => {
+                        const active =
+                          (state.settings.bookDetailSectionStyle === 'cards' ? 'cards' : 'flat') ===
+                          item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-book-detail-section-style={item.id}
+                            onClick={() => handleBookDetailSectionStyleChange(item.id)}
+                            aria-pressed={active}
+                            className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                              active
+                                ? 'text-primary-fg'
+                                : 'text-ink-secondary hover:text-ink'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
+                    </SlidingSegmented>
+                  </div>
+
                   {/* Show Book Description Toggle */}
                   <div className="pt-4 border-t border-edge-subtle flex items-center justify-between gap-4">
                     <div className="min-w-0">
@@ -2718,6 +2764,34 @@ export const SettingsView: React.FC = () => {
                               );
                             })}
                           </SlidingSegmented>
+                          <CoverTintModePreview
+                            books={state.books}
+                            activeMode={state.settings.dynamicCoverTintMode || 'prominent'}
+                            tintStyle={
+                              state.settings.dynamicCoverTintStyle === 'linear'
+                                ? 'linear'
+                                : 'circular'
+                            }
+                            useCoverAccent={Boolean(state.settings.dynamicCoverTintAccent)}
+                            isDarkTheme={
+                              state.settings.theme === 'dark' ||
+                              DARK_THEME_PRESET_IDS.includes(
+                                state.settings.themePreset || 'bunko'
+                              )
+                            }
+                            onSelectMode={handleDynamicTintModeChange}
+                            onRefreshAllCovers={(onProgress) =>
+                              store.reextractAllCoverTints({
+                                mode: state.settings.dynamicCoverTintMode || 'prominent',
+                                onProgress,
+                              })
+                            }
+                            labels={{
+                              prominent: t('settings.dynamicTintModeProminent'),
+                              dominant: t('settings.dynamicTintModeDominant'),
+                              soft: t('settings.dynamicTintModeSoft'),
+                            }}
+                          />
                         </div>
 
                         {/* Independent Fade Distance Controls for Circular vs Linear */}

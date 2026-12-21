@@ -527,12 +527,99 @@ function sampleImageRgba(src, useCorsAnonymous) {
 }
 
 /**
- * Loads a cover URL (`data:image/...`, local asset, or `https://...`) into a 48x48 offscreen canvas
- * and extracts both a primary tint and up to 5 curated cover palette swatches.
- * Falls back cleanly to the same-origin `/api/books/cover-image` proxy if the remote CDN omits CORS headers.
+ * Loads and samples raw 48x48 RGBA pixels for a cover URL, automatically retrying via
+ * our same-origin `/api/books/cover-image` proxy when direct CORS reading fails.
+ *
+ * @param {string} key
+ * @returns {Promise<Uint8ClampedArray | null>}
+ */
+async function loadCoverSampleRgba(key) {
+  const isDataOrLocal =
+    key.startsWith('data:') || key.startsWith('/') || key.startsWith('./');
+
+  if (isDataOrLocal) {
+    return sampleImageRgba(key, false);
+  }
+
+  // Try direct CORS read first; if tainted/blocked (e.g. non-CORS browser cache entry),
+  // fall back cleanly to the same-origin proxy (upgrading http:// to https://).
+  let rgba = await sampleImageRgba(key, true);
+  if (!rgba && /^https?:\/\//i.test(key)) {
+    const safeHttpsUrl = key.replace(/^http:\/\//i, 'https://');
+    const proxyUrl = `/api/books/cover-image?url=${encodeURIComponent(safeHttpsUrl)}`;
+    rgba = await sampleImageRgba(proxyUrl, false);
+  }
+  return rgba;
+}
+
+/**
+ * Extracts palettes for all three modes (`prominent`, `dominant`, `soft`) from a single
+ * image download and caches each successful mode palette for instant switching.
+ * Failed (`null`) extractions are never cached so subsequent retries can succeed.
  *
  * @param {string | undefined | null} coverUrl
- * @param {{ mode?: 'prominent' | 'dominant' | 'soft' }} [options]
+ * @param {{ force?: boolean }} [options]
+ * @returns {Promise<Record<'prominent' | 'dominant' | 'soft', { primary: string | null, swatches: string[] }>>}
+ */
+export async function extractAllCoverPalettesFromUrl(coverUrl, options = {}) {
+  const empty = {
+    prominent: { primary: null, swatches: [] },
+    dominant: { primary: null, swatches: [] },
+    soft: { primary: null, swatches: [] },
+  };
+  if (
+    !coverUrl ||
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined'
+  ) {
+    return empty;
+  }
+
+  const key = coverUrl.trim();
+  if (!key) return empty;
+
+  const modes = /** @type {const} */ (['prominent', 'dominant', 'soft']);
+  if (!options.force) {
+    const cachedProm = runtimeUrlPaletteCache.get(`prominent::${key}`);
+    const cachedDom = runtimeUrlPaletteCache.get(`dominant::${key}`);
+    const cachedSoft = runtimeUrlPaletteCache.get(`soft::${key}`);
+    if (cachedProm?.primary && cachedDom?.primary && cachedSoft?.primary) {
+      return {
+        prominent: cachedProm,
+        dominant: cachedDom,
+        soft: cachedSoft,
+      };
+    }
+  }
+
+  const rgba = await loadCoverSampleRgba(key);
+  if (!rgba) return empty;
+
+  const result = {
+    prominent: extractCoverPaletteFromRgba(rgba, 48, 48, { mode: 'prominent', maxSwatches: 5 }),
+    dominant: extractCoverPaletteFromRgba(rgba, 48, 48, { mode: 'dominant', maxSwatches: 5 }),
+    soft: extractCoverPaletteFromRgba(rgba, 48, 48, { mode: 'soft', maxSwatches: 5 }),
+  };
+
+  for (const mode of modes) {
+    const palette = result[mode];
+    if (palette.primary) {
+      const cacheKey = `${mode}::${key}`;
+      runtimeUrlPaletteCache.set(cacheKey, palette);
+      runtimeUrlColorCache.set(cacheKey, palette.primary);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Loads a cover URL (`data:image/...`, local asset, or `https://...`) into a 48x48 offscreen canvas
+ * and extracts both a primary tint and up to 5 curated cover palette swatches.
+ * Computes and caches all 3 modes in a single download so switching modes is instant.
+ *
+ * @param {string | undefined | null} coverUrl
+ * @param {{ mode?: 'prominent' | 'dominant' | 'soft', force?: boolean }} [options]
  * @returns {Promise<{ primary: string | null, swatches: string[] }>}
  */
 export async function extractCoverPaletteFromUrl(coverUrl, options = {}) {
@@ -550,34 +637,20 @@ export async function extractCoverPaletteFromUrl(coverUrl, options = {}) {
     options.mode === 'dominant' || options.mode === 'soft' ? options.mode : 'prominent';
   const cacheKey = `${mode}::${key}`;
 
-  if (runtimeUrlPaletteCache.has(cacheKey)) {
-    return runtimeUrlPaletteCache.get(cacheKey) || { primary: null, swatches: [] };
+  if (!options.force && runtimeUrlPaletteCache.has(cacheKey)) {
+    const cached = runtimeUrlPaletteCache.get(cacheKey);
+    if (cached?.primary) return cached;
   }
 
-  const isDataOrLocal =
-    key.startsWith('data:') || key.startsWith('/') || key.startsWith('./');
-  let rgba = await sampleImageRgba(key, !isDataOrLocal);
-
-  // If direct CORS pixel read failed on a remote HTTPS cover URL, retry once via our same-origin cover proxy
-  if (!rgba && /^https:\/\//i.test(key)) {
-    const proxyUrl = `/api/books/cover-image?url=${encodeURIComponent(key)}`;
-    rgba = await sampleImageRgba(proxyUrl, false);
-  }
-
-  const palette = rgba
-    ? extractCoverPaletteFromRgba(rgba, 48, 48, { mode, maxSwatches: 5 })
-    : { primary: null, swatches: [] };
-
-  runtimeUrlPaletteCache.set(cacheKey, palette);
-  runtimeUrlColorCache.set(cacheKey, palette.primary);
-  return palette;
+  const all = await extractAllCoverPalettesFromUrl(key, { force: options.force });
+  return all[mode];
 }
 
 /**
  * Loads a cover URL and extracts its dominant `#RRGGBB` color according to the active tint mode.
  *
  * @param {string | undefined | null} coverUrl
- * @param {{ mode?: 'prominent' | 'dominant' | 'soft' }} [options]
+ * @param {{ mode?: 'prominent' | 'dominant' | 'soft', force?: boolean }} [options]
  * @returns {Promise<string | null>}
  */
 export async function extractCoverColorFromUrl(coverUrl, options = {}) {
@@ -586,9 +659,10 @@ export async function extractCoverColorFromUrl(coverUrl, options = {}) {
   const key = coverUrl ? coverUrl.trim() : '';
   if (!key) return null;
   const cacheKey = `${mode}::${key}`;
-  if (runtimeUrlColorCache.has(cacheKey)) {
-    return runtimeUrlColorCache.get(cacheKey) ?? null;
+  if (!options.force && runtimeUrlColorCache.has(cacheKey)) {
+    const cached = runtimeUrlColorCache.get(cacheKey);
+    if (cached) return cached;
   }
-  const palette = await extractCoverPaletteFromUrl(key, { mode });
+  const palette = await extractCoverPaletteFromUrl(key, { mode, force: options.force });
   return palette.primary;
 }

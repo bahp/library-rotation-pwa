@@ -51,6 +51,7 @@ import {
   sanitizeCoverUrl,
 } from '../features/catalog/normalizer.js';
 import {
+  extractAllCoverPalettesFromUrl,
   extractCoverPaletteFromUrl,
   normalizeHexColor,
 } from '../features/catalog/cover-color-extractor.js';
@@ -317,17 +318,25 @@ export function createAppStore(storage, deps = {}) {
       return;
     }
     const mode = normalizeTintMode(options.mode || state.settings?.dynamicCoverTintMode);
-    extractCoverPaletteFromUrl(coverUrl, { mode })
-      .then((palette) => {
+    extractAllCoverPalettesFromUrl(coverUrl)
+      .then((all) => {
+        const palette = all?.[mode];
         if (!palette || !palette.primary) return;
         const latest = state.books.find((b) => b.id === bookId);
         if (!latest || latest.coverUrl !== coverUrl) return;
         if (latest.dominantColorSource === 'manual') return;
         const swatches = normalizeSwatchList(palette.swatches);
+        const byMode = {
+          ...(latest.dominantColorByMode || {}),
+          ...(all.prominent?.primary ? { prominent: all.prominent.primary } : {}),
+          ...(all.dominant?.primary ? { dominant: all.dominant.primary } : {}),
+          ...(all.soft?.primary ? { soft: all.soft.primary } : {}),
+        };
         const alreadySame =
           normalizeHexColor(latest.dominantColor) === palette.primary &&
           latest.dominantColorMode === mode &&
-          JSON.stringify(latest.dominantColorSwatches || []) === JSON.stringify(swatches || []);
+          JSON.stringify(latest.dominantColorSwatches || []) === JSON.stringify(swatches || []) &&
+          JSON.stringify(latest.dominantColorByMode || {}) === JSON.stringify(byMode);
         if (alreadySame) return;
         return commit({
           ...state,
@@ -338,6 +347,7 @@ export function createAppStore(storage, deps = {}) {
                   dominantColor: palette.primary || undefined,
                   dominantColorSource: 'auto',
                   dominantColorMode: mode,
+                  dominantColorByMode: byMode,
                   ...(swatches ? { dominantColorSwatches: swatches } : {}),
                 }
               : b
@@ -345,6 +355,95 @@ export function createAppStore(storage, deps = {}) {
         });
       })
       .catch(() => {});
+  }
+
+  /**
+   * Forces re-extraction of cover colors across all non-manual books with covers,
+   * storing all three modes (`prominent`, `dominant`, `soft`) in one pass per cover.
+   *
+   * @param {{
+   *   mode?: import('../types/models.js').DynamicCoverTintMode,
+   *   onProgress?: (info: { done: number, total: number, updated: number, failed: number }) => void
+   * }} [options]
+   * @returns {Promise<{ total: number, updated: number, failed: number }>}
+   */
+  async function reextractAllCoverTints(options = {}) {
+    if (typeof document === 'undefined' || typeof Image === 'undefined') {
+      return { total: 0, updated: 0, failed: 0 };
+    }
+    const mode = normalizeTintMode(options.mode || state.settings?.dynamicCoverTintMode);
+    const targets = state.books.filter(
+      (b) => Boolean(b.coverUrl && b.coverUrl.trim()) && b.dominantColorSource !== 'manual'
+    );
+    const total = targets.length;
+    if (total === 0) return { total: 0, updated: 0, failed: 0 };
+
+    /** @type {Map<string, { primary: string, swatches?: string[], byMode: { prominent?: string, dominant?: string, soft?: string } }>} */
+    const patchById = new Map();
+    let done = 0;
+    let updated = 0;
+    let failed = 0;
+
+    // Small concurrency keeps downloads quick without overwhelming the proxy
+    const concurrency = 4;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < targets.length) {
+        const idx = cursor;
+        cursor += 1;
+        const target = targets[idx];
+        try {
+          const all = await extractAllCoverPalettesFromUrl(target.coverUrl, { force: true });
+          const active = all?.[mode];
+          if (active?.primary) {
+            const byMode = {
+              ...(all.prominent?.primary ? { prominent: all.prominent.primary } : {}),
+              ...(all.dominant?.primary ? { dominant: all.dominant.primary } : {}),
+              ...(all.soft?.primary ? { soft: all.soft.primary } : {}),
+            };
+            const swatches = normalizeSwatchList(active.swatches);
+            patchById.set(target.id, {
+              primary: active.primary,
+              ...(swatches ? { swatches } : {}),
+              byMode,
+            });
+            updated += 1;
+          } else {
+            failed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+        done += 1;
+        if (options.onProgress) {
+          options.onProgress({ done, total, updated, failed });
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, targets.length) }, () => worker())
+    );
+
+    if (patchById.size > 0) {
+      await commit({
+        ...state,
+        books: state.books.map((b) => {
+          const p = patchById.get(b.id);
+          if (!p || b.dominantColorSource === 'manual') return b;
+          return {
+            ...b,
+            dominantColor: p.primary,
+            dominantColorSource: 'auto',
+            dominantColorMode: mode,
+            dominantColorByMode: p.byMode,
+            ...(p.swatches ? { dominantColorSwatches: p.swatches } : {}),
+          };
+        }),
+      });
+    }
+
+    return { total, updated, failed };
   }
   let initialized = false;
 
@@ -473,7 +572,7 @@ export function createAppStore(storage, deps = {}) {
       const hasPrimary = Boolean(normalizeHexColor(b.dominantColor));
       const hasSwatches = Array.isArray(b.dominantColorSwatches) && b.dominantColorSwatches.length > 0;
       const isManual = b.dominantColorSource === 'manual';
-      const matchesMode = !b.dominantColorMode || b.dominantColorMode === mode;
+      const matchesMode = b.dominantColorMode === mode;
       return !hasPrimary || !hasSwatches || (!isManual && !matchesMode);
     });
     if (targets.length === 0) return 0;
@@ -2107,7 +2206,8 @@ export function createAppStore(storage, deps = {}) {
    * @param {{
    *   manual?: boolean,
    *   swatches?: string[],
-   *   mode?: import('../types/models.js').DynamicCoverTintMode
+   *   mode?: import('../types/models.js').DynamicCoverTintMode,
+   *   byMode?: { prominent?: string, dominant?: string, soft?: string }
    * }} [options]
    * @returns {Promise<import('../types/models.js').Book | null>}
    */
@@ -2119,7 +2219,8 @@ export function createAppStore(storage, deps = {}) {
         !target.dominantColor &&
         !target.dominantColorSource &&
         !target.dominantColorSwatches &&
-        !target.dominantColorMode
+        !target.dominantColorMode &&
+        !target.dominantColorByMode
       ) {
         return target;
       }
@@ -2128,6 +2229,7 @@ export function createAppStore(storage, deps = {}) {
         dominantColorSource: _removedSrc,
         dominantColorSwatches: _removedSwatches,
         dominantColorMode: _removedMode,
+        dominantColorByMode: _removedByMode,
         ...restRaw
       } = target;
       const rest = /** @type {import('../types/models.js').Book} */ (restRaw);
@@ -2146,11 +2248,15 @@ export function createAppStore(storage, deps = {}) {
       options.mode !== undefined
         ? normalizeTintMode(options.mode)
         : target.dominantColorMode || normalizeTintMode(state.settings?.dynamicCoverTintMode);
+    const nextByMode = options.byMode
+      ? { ...(target.dominantColorByMode || {}), ...options.byMode }
+      : target.dominantColorByMode;
     if (
       target.dominantColor === cleanHex &&
       target.dominantColorSource === nextSource &&
       target.dominantColorMode === nextMode &&
-      JSON.stringify(target.dominantColorSwatches || []) === JSON.stringify(nextSwatches || [])
+      JSON.stringify(target.dominantColorSwatches || []) === JSON.stringify(nextSwatches || []) &&
+      JSON.stringify(target.dominantColorByMode || {}) === JSON.stringify(nextByMode || {})
     ) {
       return target;
     }
@@ -2160,6 +2266,7 @@ export function createAppStore(storage, deps = {}) {
       dominantColor: cleanHex,
       dominantColorSource: nextSource,
       dominantColorMode: nextMode,
+      ...(nextByMode ? { dominantColorByMode: nextByMode } : {}),
       ...(nextSwatches ? { dominantColorSwatches: nextSwatches } : {}),
     };
     await commit({
@@ -5764,20 +5871,45 @@ export function createAppStore(storage, deps = {}) {
       ...state.settings,
       ...patch,
     });
+    const nextTintMode = normalizeTintMode(nextSettings.dynamicCoverTintMode);
+
+    // Swap cached mode colors immediately so switching between Prominent/Dominant/Soft is instant
+    let nextBooks = state.books;
+    /** @type {Array<{ id: string, coverUrl: string }>} */
+    const missingForMode = [];
+    if (nextTintMode !== prevTintMode) {
+      let anySwapped = false;
+      nextBooks = state.books.map((b) => {
+        if (b.dominantColorSource === 'manual') return b;
+        const cachedHex = normalizeHexColor(b.dominantColorByMode?.[nextTintMode]);
+        if (cachedHex) {
+          anySwapped = true;
+          return {
+            ...b,
+            dominantColor: cachedHex,
+            dominantColorMode: nextTintMode,
+          };
+        }
+        if (b.coverUrl) {
+          missingForMode.push({ id: b.id, coverUrl: b.coverUrl });
+        }
+        return b;
+      });
+      if (!anySwapped) nextBooks = state.books;
+    }
+
     await commitFast({
       ...state,
       settings: nextSettings,
+      books: nextBooks,
     });
-    const nextTintMode = normalizeTintMode(nextSettings.dynamicCoverTintMode);
-    if (nextTintMode !== prevTintMode && typeof document !== 'undefined') {
-      const booksSnapshot = state.books;
+
+    if (missingForMode.length > 0 && typeof document !== 'undefined') {
       setTimeout(() => {
-        for (const b of booksSnapshot) {
-          if (b.coverUrl && b.dominantColorSource !== 'manual') {
-            resolveAndPersistBookCoverTint(b.id, b.coverUrl, { mode: nextTintMode });
-          }
+        for (const item of missingForMode) {
+          resolveAndPersistBookCoverTint(item.id, item.coverUrl, { mode: nextTintMode });
         }
-      }, 200);
+      }, 150);
     }
   }
 
@@ -5816,6 +5948,7 @@ export function createAppStore(storage, deps = {}) {
       themePreset: state.settings.themePreset,
       bookDetailStyle: state.settings.bookDetailStyle,
       bookDetailCoverMode: state.settings.bookDetailCoverMode,
+      bookDetailSectionStyle: state.settings.bookDetailSectionStyle,
       bookViewMode: state.settings.bookViewMode,
       bookCardSize: state.settings.bookCardSize,
       bookCardCustomWidth: state.settings.bookCardCustomWidth,
@@ -5838,6 +5971,7 @@ export function createAppStore(storage, deps = {}) {
       coverAspectRatio: state.settings.coverAspectRatio,
       coverCorners: state.settings.coverCorners,
       dynamicCoverTint: state.settings.dynamicCoverTint,
+      dynamicCoverTintAccent: state.settings.dynamicCoverTintAccent,
       dynamicCoverTintStyle: state.settings.dynamicCoverTintStyle,
       dynamicCoverTintBehavior: state.settings.dynamicCoverTintBehavior,
       dynamicCoverTintMode: state.settings.dynamicCoverTintMode,
@@ -6875,6 +7009,7 @@ export function createAppStore(storage, deps = {}) {
     updateBook,
     toggleBookLoved,
     setBookDominantColor,
+    reextractAllCoverTints,
     setUserRating,
     addBookNote,
     updateBookNote,

@@ -1907,9 +1907,9 @@ export const LibraryView: React.FC = () => {
             {activeHubFilter && hubStats && (
               <div
                 data-active-hub-banner="true"
-                className="mb-3 rounded-2xl bg-surface border border-edge p-3 sm:p-3.5 lr-card space-y-2"
+                className="mb-3.5 rounded-2xl bg-surface border border-edge lr-card px-4 pt-3.5 pb-3 sm:px-5 sm:pt-4 sm:pb-3.5 space-y-3"
               >
-                <div className={`flex ${activeHubFilter.note ? 'items-start' : 'items-center'} gap-2.5`}>
+                <div className={`flex ${activeHubFilter.note ? 'items-start' : 'items-center'} gap-3`}>
                   <EntityHubCircleAvatar
                     item={{
                       name: activeHubFilter.name,
@@ -1920,9 +1920,9 @@ export const LibraryView: React.FC = () => {
                     sizeClass="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted leading-none">
+                        <p className="text-[11px] font-medium text-ink-muted leading-none">
                           {activeHubFilter.kind === 'character'
                             ? 'Character'
                             : activeHubFilter.kind === 'author'
@@ -1931,7 +1931,7 @@ export const LibraryView: React.FC = () => {
                                 ? 'Illustrator'
                                 : 'Series'}
                         </p>
-                        <h2 className="font-display text-base sm:text-lg font-semibold text-ink leading-tight truncate mt-0.5">
+                        <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight truncate mt-0.5">
                           {activeHubFilter.name}
                         </h2>
                       </div>
@@ -1941,9 +1941,9 @@ export const LibraryView: React.FC = () => {
                         onClick={clearHubFilter}
                         aria-label="Clear filter and show all Library books"
                         title="Remove filter and stay in Library"
-                        className="min-h-[34px] min-w-[34px] shrink-0 rounded-lg border border-edge bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-9 h-9 -mr-1.5 -mt-1 shrink-0 rounded-full text-ink-muted hover:text-ink hover:bg-surface-subtle/80 flex items-center justify-center transition-colors cursor-pointer"
                       >
-                        <Icon name="close" className="w-4 h-4" />
+                        <Icon name="close" className="w-[18px] h-[18px]" />
                       </button>
                     </div>
 
@@ -1955,20 +1955,11 @@ export const LibraryView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-edge-subtle">
-                  <SlidingSegmented
+                <div className="flex items-center justify-between gap-3 border-b border-edge-subtle">
+                  <div
                     role="group"
                     aria-label="Hub scope"
-                    activeKey={
-                      catalogFilter === 'interested'
-                        ? 'discovery'
-                        : catalogFilter === 'all'
-                          ? hubScope
-                          : ''
-                    }
-                    thumbRadiusClass="rounded-md"
-                    thumbClassName="bg-primary shadow-2xs"
-                    className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge-subtle"
+                    className="flex items-center gap-4 sm:gap-5 min-w-0 overflow-x-auto no-scrollbar -mb-px"
                   >
                     {(
                       [
@@ -1998,18 +1989,30 @@ export const LibraryView: React.FC = () => {
                               setCatalogFilter('all');
                             }
                           }}
-                          className={`relative z-10 h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                          className={`relative min-h-[38px] pb-2.5 pt-1 text-[13px] inline-flex items-baseline gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                             isScopeSelected
-                              ? 'text-primary-fg'
-                              : 'text-ink-secondary hover:text-ink'
+                              ? 'font-semibold text-ink'
+                              : 'font-medium text-ink-secondary hover:text-ink'
                           }`}
                         >
                           <span>{opt.label}</span>
-                          <span className="font-mono-tabular opacity-80">{opt.count}</span>
+                          <span
+                            className={`text-[11px] font-mono-tabular ${
+                              isScopeSelected ? 'text-primary' : 'text-ink-muted'
+                            }`}
+                          >
+                            {opt.count}
+                          </span>
+                          {isScopeSelected && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-primary"
+                            />
+                          )}
                         </button>
                       );
                     })}
-                  </SlidingSegmented>
+                  </div>
 
                   {activeProfile && (
                     <button
@@ -2017,14 +2020,19 @@ export const LibraryView: React.FC = () => {
                       data-action="toggle-hub-age-only"
                       aria-pressed={hubAgeOnly}
                       onClick={() => setHubAgeOnly((prev) => !prev)}
-                      className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`min-h-[36px] pb-2.5 pt-1 text-xs inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         hubAgeOnly
-                          ? 'bg-accent text-accent-fg border-accent'
-                          : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
+                          ? 'font-semibold text-primary'
+                          : 'font-medium text-ink-secondary hover:text-ink'
                       }`}
                     >
-                      <span>Age {activeProfile.age}y</span>
-                      <span className="font-mono-tabular opacity-80">{hubStats.ageMatchCount}</span>
+                      {hubAgeOnly && (
+                        <Icon name="check" className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>For {activeProfile.age}y</span>
+                      <span className="font-mono-tabular text-[11px] opacity-75">
+                        ({hubStats.ageMatchCount})
+                      </span>
                     </button>
                   )}
                 </div>

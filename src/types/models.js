@@ -285,6 +285,7 @@
  * @property {string} [dominantColor] - Optional #RRGGBB hex extracted from cover art for dynamic card tinting
  * @property {string[]} [dominantColorSwatches] - Pre-sampled #RRGGBB palette swatches
  * @property {DynamicCoverTintMode} [dominantColorMode] - Extraction mode used when sampling dominantColor
+ * @property {{ prominent?: string, dominant?: string, soft?: string }} [dominantColorByMode] - Pre-computed #RRGGBB tint per extraction mode for instant mode switching
  * @property {'auto' | 'manual'} [dominantColorSource] - Whether dominantColor was auto-extracted or manually chosen
  * @property {string} spineColor - Deterministic archival cloth palette key
  * @property {string} addedAt - ISO-8601 timestamp
@@ -645,6 +646,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {ThemePresetId} [themePreset] - Selected centralized theme preset
  * @property {BookDetailStyle} [bookDetailStyle] - Preferred Book Detail view ('compact' | 'editorial')
  * @property {'standard' | 'large'} [bookDetailCoverMode] - Cover size & scroll-shrink behavior in Book Details ('standard' | 'large')
+ * @property {'cards' | 'flat'} [bookDetailSectionStyle] - Section framing in Book Details ('cards' boxed panels or 'flat' hairline-divided sections)
  * @property {boolean} [showBookDescription] - Show the About This Book synopsis section expanded in Book Details (default: true)
  * @property {BookViewMode} [bookViewMode] - Default shelf & catalog view ('grid' | 'list')
  * @property {BookCardSize} [bookCardSize] - Grid card density ('compact' | 'regular' | 'large' | 'custom')

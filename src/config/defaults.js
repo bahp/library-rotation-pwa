@@ -424,6 +424,7 @@ export function createDefaultAppSettings() {
     themePreset: 'bunko',
     bookDetailStyle: 'editorial',
     bookDetailCoverMode: 'large',
+    bookDetailSectionStyle: 'flat',
     showBookDescription: true,
     bookViewMode: 'grid',
     bookCardSize: 'compact',

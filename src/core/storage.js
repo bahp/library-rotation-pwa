@@ -611,6 +611,7 @@ export function createSafeDefaultSettings(overrides = {}) {
         (overrides.theme === 'dark' ? DEFAULT_DARK_THEME_PRESET : DEFAULT_LIGHT_THEME_PRESET),
       bookDetailStyle: overrides.bookDetailStyle === 'compact' ? 'compact' : 'editorial',
       bookDetailCoverMode: overrides.bookDetailCoverMode === 'standard' ? 'standard' : 'large',
+      bookDetailSectionStyle: overrides.bookDetailSectionStyle === 'cards' ? 'cards' : 'flat',
       showBookDescription: overrides.showBookDescription !== false,
       bookViewMode: overrides.bookViewMode === 'list' ? 'list' : 'grid',
       bookCardSize: normalizeBookCardSize(overrides.bookCardSize),
