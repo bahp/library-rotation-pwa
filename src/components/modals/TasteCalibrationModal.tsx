@@ -26,7 +26,6 @@ const SWIPE_THRESHOLD_Y = 66;
 const VELOCITY_THRESHOLD = 0.38;
 const VELOCITY_SAMPLE_WINDOW_MS = 110;
 const EXIT_CLEANUP_MARGIN_MS = 80;
-const FLUSH_DEBOUNCE_MS = 550;
 const BATCH_SIZE = 12;
 const APPEND_LOOKAHEAD = 6;
 const SAMPLE_POOL_LIMIT = 120;
@@ -44,7 +43,6 @@ type PendingVoteItem = {
   profileId: string;
   book: Book;
   vote: 'like' | 'dislike';
-  resolveUndo: (val: unknown) => void;
 };
 
 type SwipeHistoryEntry = {
@@ -52,7 +50,6 @@ type SwipeHistoryEntry = {
   bookId: string;
   action: 'like' | 'dislike' | 'skip';
   pendingVoteId?: number;
-  undoPromise?: Promise<unknown>;
 };
 
 type ExitingCard = {
@@ -384,7 +381,6 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   const exitTimersRef = useRef<Map<number, number>>(new Map());
   const cancelAppendIdleRef = useRef<(() => void) | null>(null);
   const appendRetryTimerRef = useRef<number | null>(null);
-  const flushTimerRef = useRef<number | null>(null);
   const pendingVotesRef = useRef<PendingVoteItem[]>([]);
   const isAppendingRef = useRef(false);
   const isExhaustedRef = useRef(false);
@@ -443,10 +439,6 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   }, [currentIndex, enteringState, getActiveEl, getPeekEl]);
 
   const flushPendingVotes = useCallback(() => {
-    if (flushTimerRef.current !== null) {
-      window.clearTimeout(flushTimerRef.current);
-      flushTimerRef.current = null;
-    }
     const batch = pendingVotesRef.current;
     if (batch.length === 0) return;
     pendingVotesRef.current = [];
@@ -461,23 +453,10 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     const profileId = batch[0].profileId;
     saveQueueRef.current = saveQueueRef.current
       .then(async () => {
-        const result = await store.applyTasteCalibrationVotes(
+        await store.applyTasteCalibrationVotes(
           profileId,
           batch.map((item) => ({ book: item.book, vote: item.vote }))
         );
-        const undoBooks = result?.undoBooks || [];
-        for (let i = 0; i < batch.length; i++) {
-          const single = undoBooks[i];
-          batch[i].resolveUndo(
-            single
-              ? {
-                  profileId,
-                  undoBooks: [single],
-                  previousFavoriteTopics: result?.previousFavoriteTopics,
-                }
-              : null
-          );
-        }
         if (!dismissedNotifRef.current) {
           dismissedNotifRef.current = true;
           const calibNotif = latestNotifsRef.current.find(
@@ -489,21 +468,9 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         }
       })
       .catch(() => {
-        for (const item of batch) {
-          item.resolveUndo(null);
-        }
+        // Keep close transition non-blocking on background persistence error
       });
   }, [store]);
-
-  const scheduleFlush = useCallback(() => {
-    if (flushTimerRef.current !== null) {
-      window.clearTimeout(flushTimerRef.current);
-    }
-    flushTimerRef.current = window.setTimeout(() => {
-      flushTimerRef.current = null;
-      flushPendingVotes();
-    }, FLUSH_DEBOUNCE_MS);
-  }, [flushPendingVotes]);
 
   const clearTimers = useCallback(() => {
     for (const timer of exitTimersRef.current.values()) {
@@ -671,6 +638,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     !currentBook && (deck.length === 0 || isPoolExhausted || currentIndex >= deck.length);
   const votedCount = likedCount + passedCount;
 
+  // Flush votes automatically once every available book has been reviewed
+  useEffect(() => {
+    if (isOpen && isFinished) {
+      flushPendingVotes();
+    }
+  }, [isOpen, isFinished, flushPendingVotes]);
+
   // Preload upcoming cover images ahead of the visible peek card so swipes never flash fallbacks
   useEffect(() => {
     if (!isOpen || deck.length === 0) return;
@@ -834,26 +808,19 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         else setPassedCount((c) => c + 1);
 
         const voteId = ++voteIdRef.current;
-        let resolveUndo: (val: unknown) => void = () => {};
-        const undoPromise = new Promise<unknown>((resolve) => {
-          resolveUndo = resolve;
-        });
 
         pendingVotesRef.current.push({
           voteId,
           profileId: activeProfile.id,
           book: currentBook,
           vote: action,
-          resolveUndo,
         });
         historyRef.current.push({
           index: targetIndex,
           bookId: currentBook.id,
           action,
           pendingVoteId: voteId,
-          undoPromise,
         });
-        scheduleFlush();
       } else {
         setSkippedCount((c) => c + 1);
         historyRef.current.push({
@@ -872,7 +839,6 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       getPeekEl,
       removeExitingCard,
       resetStampsImperative,
-      scheduleFlush,
     ]
   );
 
@@ -956,33 +922,14 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     });
     setCurrentIndex(entry.index);
 
-    // Fast path: if vote hasn't flushed to store yet, cancel it in-memory with zero app re-render!
+    // Votes stay strictly in memory until close/background/finish, so Undo is always O(1) instant!
     if (entry.pendingVoteId !== undefined) {
       const pendingIdx = pendingVotesRef.current.findIndex((p) => p.voteId === entry.pendingVoteId);
       if (pendingIdx >= 0) {
-        const [cancelled] = pendingVotesRef.current.splice(pendingIdx, 1);
-        cancelled.resolveUndo(null);
-        return;
+        pendingVotesRef.current.splice(pendingIdx, 1);
       }
     }
-
-    // Committed path: revert asynchronously on the serialized queue without blocking frame 0
-    if (entry.undoPromise) {
-      const undoPromise = entry.undoPromise;
-      window.setTimeout(() => {
-        saveQueueRef.current = saveQueueRef.current
-          .then(async () => {
-            const record = await undoPromise;
-            if (record) {
-              await store.undoTasteCalibrationVote(record as any);
-            }
-          })
-          .catch(() => {
-            // Keep UI smooth on background undo error
-          });
-      }, 0);
-    }
-  }, [store, getActiveEl, getPeekEl, resetStampsImperative]);
+  }, [getActiveEl, getPeekEl, resetStampsImperative]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1181,7 +1128,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       aria-modal="true"
       aria-labelledby="taste-arena-title"
       onClick={handleClose}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
         isClosing ? ' is-closing' : ''
       }`}
     >
