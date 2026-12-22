@@ -43,6 +43,7 @@ import {
   normalizeBottomNavStyle,
   normalizeDiscoverySettings,
   normalizeHomeActiveRotationStyle,
+  normalizeHomeActiveRotationProgressStyle,
   normalizeLanguage,
   normalizeLlmPrompts,
   normalizeMatchingWeights,
@@ -763,6 +764,9 @@ export function createSafeDefaultSettings(overrides = {}) {
           ? overrides.customGiftStoreUrl.trim().slice(0, 300)
           : '',
       homeActiveRotationStyle: normalizeHomeActiveRotationStyle(overrides.homeActiveRotationStyle),
+      homeActiveRotationProgressStyle: normalizeHomeActiveRotationProgressStyle(
+        overrides.homeActiveRotationProgressStyle
+      ),
       matchingWeights: normalizeMatchingWeights(overrides.matchingWeights),
       taggingRules: normalizeTaggingRulesConfig(overrides.taggingRules),
       discoverySettings: normalizeDiscoverySettings(overrides.discoverySettings),

@@ -6020,6 +6020,7 @@ export function createAppStore(storage, deps = {}) {
       presetCornerArtSize: state.settings.presetCornerArtSize,
       preferredScanMode: state.settings.preferredScanMode,
       homeActiveRotationStyle: state.settings.homeActiveRotationStyle,
+      homeActiveRotationProgressStyle: state.settings.homeActiveRotationProgressStyle,
       matchingWeights: state.settings.matchingWeights,
       taggingRules: state.settings.taggingRules,
     });

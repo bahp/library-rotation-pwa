@@ -494,6 +494,7 @@ export function createDefaultAppSettings() {
     customGiftStoreName: '',
     customGiftStoreUrl: '',
     homeActiveRotationStyle: 'card',
+    homeActiveRotationProgressStyle: 'line',
     matchingWeights: createDefaultMatchingWeights(),
     taggingRules: createDefaultTaggingRulesConfig(),
     discoverySettings: createDefaultDiscoverySettings(),
@@ -569,6 +570,17 @@ export function normalizeHomeActiveRotationStyle(raw) {
   const val = String(raw || '').trim().toLowerCase();
   if (val === 'seamless') return 'seamless';
   return 'card';
+}
+
+/**
+ * Normalizes Home active rotation progress bar style ('line' | 'corner').
+ * @param {unknown} raw
+ * @returns {import('../types/models.js').HomeActiveRotationProgressStyle}
+ */
+export function normalizeHomeActiveRotationProgressStyle(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'corner') return 'corner';
+  return 'line';
 }
 
 /** @type {import('../types/models.js').MatchingWeightsConfig} */

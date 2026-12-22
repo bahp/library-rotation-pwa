@@ -415,6 +415,10 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
+ * @typedef {'line' | 'corner'} HomeActiveRotationProgressStyle
+ */
+
+/**
  * @typedef {Object} ProfileRecommendationWeights
  * @property {number} exactAge
  * @property {number} nearAge
@@ -718,6 +722,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {boolean} [dynamicCoverTintAccent] - Whether Book Details uses the extracted cover tint for accent buttons, pills, and highlights (default: false)
  * @property {boolean} [autoInferAgeRange] - Whether automatic ingestion/tagging estimates ageMin/ageMax from format/page heuristics when no explicit age cue is provided (default: false)
  * @property {HomeActiveRotationStyle} [homeActiveRotationStyle] - Home active rotation presentation ('card' | 'seamless')
+ * @property {HomeActiveRotationProgressStyle} [homeActiveRotationProgressStyle] - Home active rotation progress style ('line' | 'corner')
  * @property {MatchingWeightsConfig} [matchingWeights] - Customizable recommendation, similarity, and rotation scoring weights
  * @property {TaggingRulesConfig} [taggingRules] - Customizable local rule-tagging overrides, extra keywords, and custom rules
  * @property {DiscoverySettings} [discoverySettings] - External discovery pool, embedding engine, recency, and shelf curation preferences

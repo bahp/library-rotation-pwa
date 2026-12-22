@@ -118,6 +118,14 @@ export const router = createRouter();
 export const pwaManager = createPwaManager();
 export const catalogService = createCatalogService();
 
+export interface NavigationReturnTarget {
+  route: RouteId;
+  query?: Record<string, string>;
+  reopenSearch?: boolean;
+  reopenDesktopDropdown?: boolean;
+  label?: string;
+}
+
 export interface AppContextType {
   state: AppState;
   catalogBooks: CatalogBookRecord[];
@@ -131,6 +139,14 @@ export interface AppContextType {
     query?: Record<string, string>,
     options?: { replace?: boolean; preserveScroll?: boolean }
   ) => void;
+  navigateWithReturn: (
+    route: RouteId,
+    query?: Record<string, string>,
+    options?: { reopenSearch?: boolean; reopenDesktopDropdown?: boolean; label?: string }
+  ) => void;
+  returnToCallerOrNavigate: (fallbackRoute?: RouteId, fallbackQuery?: Record<string, string>) => void;
+  activeReturnTarget: NavigationReturnTarget | null;
+  desktopSearchRestoreNonce: number;
   goBackOrNavigate: (fallbackRoute?: RouteId, fallbackQuery?: Record<string, string>) => void;
   getSavedRouteScroll: (route: RouteId) => number;
   homeVisibleShelfCountRef: React.MutableRefObject<number>;
@@ -293,6 +309,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [activeReturnTarget, setActiveReturnTarget] = useState<NavigationReturnTarget | null>(null);
+  const [desktopSearchRestoreNonce, setDesktopSearchRestoreNonce] = useState(0);
+  const returnTargetRef = useRef<NavigationReturnTarget | null>(null);
+  const returnTargetDestinationRouteRef = useRef<RouteId | null>(null);
+  const suppressSearchCloseOnNextRouteRef = useRef(false);
   const [manualAddModal, setManualAddModal] = useState<{
     isOpen: boolean;
     prefill?: ManualAddPrefill;
@@ -397,7 +418,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInspectedBookStack([]);
       setIsFilterDrawerOpen(false);
       setIsProfileSwitcherOpen(false);
-      setIsSearchOpen(false);
+      if (suppressSearchCloseOnNextRouteRef.current) {
+        suppressSearchCloseOnNextRouteRef.current = false;
+        setIsSearchOpen(true);
+      } else {
+        setIsSearchOpen(false);
+      }
+      if (
+        returnTargetDestinationRouteRef.current &&
+        current.route !== returnTargetDestinationRouteRef.current
+      ) {
+        returnTargetDestinationRouteRef.current = null;
+        returnTargetRef.current = null;
+        setActiveReturnTarget(null);
+      }
       setManualAddModal({ isOpen: false });
     });
 
@@ -609,6 +643,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const navigateWithReturn = useCallback(
+    (
+      route: RouteId,
+      query?: Record<string, string>,
+      options?: { reopenSearch?: boolean; reopenDesktopDropdown?: boolean; label?: string }
+    ) => {
+      const current = router.getCurrent();
+      const currentQuery: Record<string, string> = {};
+      current.params.forEach((value, key) => {
+        currentQuery[key] = value;
+      });
+      const target: NavigationReturnTarget = {
+        route: current.route,
+        query: Object.keys(currentQuery).length > 0 ? currentQuery : undefined,
+        reopenSearch: Boolean(options?.reopenSearch),
+        reopenDesktopDropdown: Boolean(options?.reopenDesktopDropdown),
+        label: options?.label,
+      };
+      returnTargetRef.current = target;
+      returnTargetDestinationRouteRef.current = route;
+      setActiveReturnTarget(target);
+      router.navigate(route, query, { replace: false });
+    },
+    []
+  );
+
+  const returnToCallerOrNavigate = useCallback(
+    (fallbackRoute: RouteId = 'home', fallbackQuery?: Record<string, string>) => {
+      const target = returnTargetRef.current;
+      if (!target) {
+        router.goBackOrNavigate(fallbackRoute, fallbackQuery);
+        return;
+      }
+      returnTargetRef.current = null;
+      returnTargetDestinationRouteRef.current = null;
+      setActiveReturnTarget(null);
+      if (target.reopenSearch) {
+        suppressSearchCloseOnNextRouteRef.current = true;
+      }
+      router.navigate(target.route, target.query, { preserveScroll: true });
+      if (target.reopenDesktopDropdown) {
+        setDesktopSearchRestoreNonce((prev) => prev + 1);
+      }
+    },
+    []
+  );
+
   const getSavedRouteScroll = useCallback((route: RouteId) => {
     return router.getSavedScroll(route);
   }, []);
@@ -664,6 +745,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       routeParams: routeInfo.params,
       routeNavigationType: routeInfo.navigationType,
       navigate,
+      navigateWithReturn,
+      returnToCallerOrNavigate,
+      activeReturnTarget,
+      desktopSearchRestoreNonce,
       goBackOrNavigate,
       getSavedRouteScroll,
       homeVisibleShelfCountRef,
@@ -728,6 +813,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       routeInfo.params,
       routeInfo.navigationType,
       navigate,
+      navigateWithReturn,
+      returnToCallerOrNavigate,
+      activeReturnTarget,
+      desktopSearchRestoreNonce,
       goBackOrNavigate,
       getSavedRouteScroll,
       pwaStatus,

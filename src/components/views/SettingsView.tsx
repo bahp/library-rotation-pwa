@@ -61,6 +61,7 @@ import {
   type BookCardDisplayConfig,
   type BookCardShadowMode,
   type HomeActiveRotationStyle,
+  type HomeActiveRotationProgressStyle,
   type BottomNavStyle,
   type TopNavStyle,
   type SidebarArtworkMode,
@@ -86,7 +87,12 @@ import {
   FIELD_HELP_COPY,
   GOOGLE_CLOUD_CONSOLE_CREDENTIALS_URL,
 } from '../../config/help-copy.js';
-import { ReaderProfilesSection } from '../profiles/ReaderProfilesSection.js';
+import {
+  ProfilesViewToggle,
+  ReaderProfilesSection,
+  readSavedProfilesViewMode,
+  saveProfilesViewMode,
+} from '../profiles/ReaderProfilesSection.js';
 import {
   SettingsGroup,
   SettingsMenuRow,
@@ -215,6 +221,8 @@ export const SettingsView: React.FC = () => {
     routeParams,
     navigate,
     goBackOrNavigate,
+    activeReturnTarget,
+    returnToCallerOrNavigate,
     activeProfile,
     hasQaSnapshot,
     setInspectedBookId,
@@ -237,6 +245,14 @@ export const SettingsView: React.FC = () => {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [navDirection, setNavDirection] = useState<'initial' | 'forward' | 'back'>('initial');
   const [isMobileHeaderScrolled, setIsMobileHeaderScrolled] = useState(false);
+  const [profilesViewMode, setProfilesViewMode] = useState<'grid' | 'list'>(() =>
+    readSavedProfilesViewMode('grid')
+  );
+
+  const handleProfilesViewModeChange = (mode: 'grid' | 'list') => {
+    setProfilesViewMode(mode);
+    saveProfilesViewMode(mode);
+  };
 
   useEffect(() => {
     const prev = prevSectionRef.current;
@@ -260,6 +276,10 @@ export const SettingsView: React.FC = () => {
   };
 
   const goBackToRoot = () => {
+    if (activeReturnTarget) {
+      returnToCallerOrNavigate('settings');
+      return;
+    }
     setNavDirection('back');
     navigate('settings', undefined, { replace: true });
   };
@@ -320,6 +340,7 @@ export const SettingsView: React.FC = () => {
     const title = isRoot ? t('settings.heading') : getMobileSectionTitle(section);
     const translucentTopBar =
       state.settings.translucentTopBar ?? (state.settings.nativeAppStyle !== false);
+    const isProfilesSection = section === 'profiles';
     return (
       <header
         data-settings-mobile-bar="true"
@@ -333,14 +354,26 @@ export const SettingsView: React.FC = () => {
         }`}
       >
         <div className="px-safe">
-          <div className="px-3 sm:px-5 grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2">
+          <div
+            className={`px-3 sm:px-5 grid items-center h-14 gap-2 ${
+              isProfilesSection
+                ? 'grid-cols-[minmax(44px,1fr)_minmax(0,auto)_minmax(82px,1fr)]'
+                : 'grid-cols-[44px_1fr_44px]'
+            }`}
+          >
           <div className="flex items-center justify-start">
             {!isRoot && (
               <button
                 type="button"
                 data-settings-mobile-back="true"
                 onClick={goBackToRoot}
-                aria-label={t('settings.backToSettings')}
+                aria-label={
+                  activeReturnTarget?.label
+                    ? `Back to ${activeReturnTarget.label}`
+                    : activeReturnTarget
+                      ? 'Back'
+                      : t('settings.backToSettings')
+                }
                 className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer"
               >
                 <Icon name="chevronLeft" className="w-5 h-5" />
@@ -348,7 +381,7 @@ export const SettingsView: React.FC = () => {
             )}
           </div>
 
-          <h1 className="font-sans text-[15px] font-semibold text-ink text-center truncate px-1">
+          <h1 className="font-sans text-[15px] font-semibold text-ink text-center truncate px-1 min-w-0">
             {title}
           </h1>
 
@@ -363,6 +396,13 @@ export const SettingsView: React.FC = () => {
               >
                 <Icon name="close" className="w-5 h-5" />
               </button>
+            )}
+            {isProfilesSection && (
+              <ProfilesViewToggle
+                viewMode={profilesViewMode}
+                onChange={handleProfilesViewModeChange}
+                variant="header"
+              />
             )}
           </div>
           </div>
@@ -801,6 +841,12 @@ export const SettingsView: React.FC = () => {
     homeActiveRotationStyle: HomeActiveRotationStyle
   ) => {
     await store.updateSettings({ homeActiveRotationStyle });
+  };
+
+  const handleHomeActiveRotationProgressStyleChange = async (
+    homeActiveRotationProgressStyle: HomeActiveRotationProgressStyle
+  ) => {
+    await store.updateSettings({ homeActiveRotationProgressStyle });
   };
 
   const [presetPromptDraft, setPresetPromptDraft] = useState(
@@ -1448,7 +1494,11 @@ export const SettingsView: React.FC = () => {
   // SUB-VIEW RENDERER
   // ---------------------------------------------------------------------------
   if (activeSection !== null) {
-    const backLabel = t('nav.settings');
+    const backLabel = activeReturnTarget?.label
+      ? `Back to ${activeReturnTarget.label}`
+      : activeReturnTarget
+        ? 'Back'
+        : t('nav.settings');
 
     const renderSubViewBody = () => {
       switch (activeSection) {
@@ -1457,11 +1507,24 @@ export const SettingsView: React.FC = () => {
             <>
               <SettingsSubViewHeader
                 title={t('profiles.heading')}
-                subtitle={t('settings.profilesDesc')}
                 backLabel={backLabel}
                 onBack={goBackToRoot}
+                desktopOnlyRightSlot
+                rightSlot={
+                  <ProfilesViewToggle
+                    viewMode={profilesViewMode}
+                    onChange={handleProfilesViewModeChange}
+                    variant="inline"
+                  />
+                }
               />
-              <ReaderProfilesSection compactHeader defaultViewMode="list" />
+              <ReaderProfilesSection
+                compactHeader
+                hideViewToggle
+                defaultViewMode="grid"
+                viewMode={profilesViewMode}
+                onViewModeChange={handleProfilesViewModeChange}
+              />
             </>
           );
 
@@ -2466,6 +2529,55 @@ export const SettingsView: React.FC = () => {
                         );
                       })}
                     </SlidingSegmented>
+
+                    <div className="pt-3 space-y-2.5">
+                      <div>
+                        <p className="text-sm font-semibold text-ink">
+                          {t('settings.homeActiveRotationProgressLabel')}
+                        </p>
+                        <p className="text-xs text-ink-secondary mt-0.5">
+                          {t('settings.homeActiveRotationProgressHint')}
+                        </p>
+                      </div>
+                      <SlidingSegmented
+                        activeKey={state.settings.homeActiveRotationProgressStyle || 'line'}
+                        thumbRadiusClass="rounded-md"
+                        thumbClassName="bg-primary shadow-xs"
+                        className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
+                      >
+                        {(
+                          [
+                            {
+                              id: 'line' as const,
+                              label: t('settings.homeActiveRotationProgressLine'),
+                            },
+                            {
+                              id: 'corner' as const,
+                              label: t('settings.homeActiveRotationProgressCorner'),
+                            },
+                          ]
+                        ).map((opt) => {
+                          const active =
+                            (state.settings.homeActiveRotationProgressStyle || 'line') === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-home-rotation-progress-style-option={opt.id}
+                              onClick={() => handleHomeActiveRotationProgressStyleChange(opt.id)}
+                              aria-pressed={active}
+                              className={`relative z-10 flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                active
+                                  ? 'text-primary-fg'
+                                  : 'text-ink-secondary hover:text-ink'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </SlidingSegmented>
+                    </div>
                   </div>
                 </section>
               )}

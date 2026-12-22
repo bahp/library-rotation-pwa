@@ -116,6 +116,7 @@ interface SettingsSubViewHeaderProps {
   backLabel: string;
   onBack: () => void;
   rightSlot?: React.ReactNode;
+  desktopOnlyRightSlot?: boolean;
 }
 
 export const SettingsSubViewHeader: React.FC<SettingsSubViewHeaderProps> = ({
@@ -124,10 +125,14 @@ export const SettingsSubViewHeader: React.FC<SettingsSubViewHeaderProps> = ({
   backLabel,
   onBack,
   rightSlot,
+  desktopOnlyRightSlot = false,
 }) => {
+  const showMobileRightSlot = Boolean(rightSlot && !desktopOnlyRightSlot);
+  const showOnMobile = Boolean(subtitle || showMobileRightSlot);
+
   return (
-    <div className={subtitle || rightSlot ? 'space-y-2 pb-1' : 'hidden lg:block space-y-2 pb-1'}>
-      <div className={rightSlot ? 'flex items-center justify-end lg:justify-between gap-3' : 'hidden lg:flex items-center justify-between gap-3'}>
+    <div className={showOnMobile ? 'space-y-2 pb-1' : 'hidden lg:block space-y-2 pb-1'}>
+      <div className={showMobileRightSlot ? 'flex items-center justify-end lg:justify-between gap-3' : 'hidden lg:flex items-center justify-between gap-3'}>
         <button
           type="button"
           onClick={onBack}

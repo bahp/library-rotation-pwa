@@ -59,9 +59,12 @@ export const Header: React.FC = () => {
     setIsNotificationCenterOpen,
     unreadNotificationCount,
     setIsSearchOpen,
+    inspectedBookId,
     setInspectedBookId,
     openManualAddModal,
     navigate,
+    navigateWithReturn,
+    desktopSearchRestoreNonce,
     getSavedRouteScroll,
     sidebarCollapsed,
     t,
@@ -77,6 +80,9 @@ export const Header: React.FC = () => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mobileSearchIconRef = useRef<HTMLSpanElement>(null);
   const desktopSearchWrapperRef = useRef<HTMLDivElement>(null);
+  const desktopDropdownScrollRef = useRef<HTMLDivElement>(null);
+  const savedDesktopDropdownScrollRef = useRef(0);
+  const lastDesktopAutoSearchKeyRef = useRef('');
   const searchNonceRef = useRef(0);
 
   // Desktop live search & scanner states
@@ -145,17 +151,23 @@ export const Header: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Close desktop search dropdown on outside click or Escape
+  // Close desktop search dropdown on outside click or Escape (unless a book/scanner overlay is open above it)
   useEffect(() => {
     if (!isDesktopDropdownOpen) return;
     const onPointerDown = (e: MouseEvent) => {
+      if (desktopScannerOpen || desktopFoundCandidate || inspectedBookId) return;
       const target = e.target as Node | null;
       if (!target) return;
       if (desktopSearchWrapperRef.current?.contains(target)) return;
       setIsDesktopDropdownOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !desktopScannerOpen && !desktopFoundCandidate) {
+      if (
+        e.key === 'Escape' &&
+        !desktopScannerOpen &&
+        !desktopFoundCandidate &&
+        !inspectedBookId
+      ) {
         setIsDesktopDropdownOpen(false);
         searchInputRef.current?.blur();
       }
@@ -166,7 +178,22 @@ export const Header: React.FC = () => {
       document.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isDesktopDropdownOpen, desktopScannerOpen, desktopFoundCandidate]);
+  }, [isDesktopDropdownOpen, desktopScannerOpen, desktopFoundCandidate, inspectedBookId]);
+
+  // Restore desktop search dropdown when returning from a quick link (e.g. Configure Google Books)
+  const latestDesktopQueryRef = useRef(globalSearchQuery);
+  latestDesktopQueryRef.current = globalSearchQuery;
+  useEffect(() => {
+    if (desktopSearchRestoreNonce === 0) return;
+    if (!latestDesktopQueryRef.current.trim()) return;
+    setIsDesktopDropdownOpen(true);
+    const raf = window.requestAnimationFrame(() => {
+      if (desktopDropdownScrollRef.current && savedDesktopDropdownScrollRef.current > 0) {
+        desktopDropdownScrollRef.current.scrollTop = savedDesktopDropdownScrollRef.current;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [desktopSearchRestoreNonce]);
 
   const configuredProviders = useMemo(() => {
     const raw = state.settings?.enabledMetadataProviders;
@@ -343,6 +370,8 @@ export const Header: React.FC = () => {
     const trimmed = globalSearchQuery.trim();
     if (!trimmed || isOffline) {
       searchNonceRef.current += 1;
+      lastDesktopAutoSearchKeyRef.current = '';
+      if (!trimmed) savedDesktopDropdownScrollRef.current = 0;
       setOnlineCandidates([]);
       setOnlineError('');
       setHasSearchedOnline(false);
@@ -353,6 +382,7 @@ export const Header: React.FC = () => {
 
     const parsed = parseUnifiedCatalogQuery(trimmed, '');
     if (parsed.mode === 'search' && (trimmed.length < 3 || !isOpenLibraryEnabled)) {
+      lastDesktopAutoSearchKeyRef.current = '';
       setHasSearchedOnline(false);
       setOnlineCandidates([]);
       setOnlineError('');
@@ -362,8 +392,16 @@ export const Header: React.FC = () => {
 
     const liveProviderIds =
       parsed.mode === 'isbn' ? configuredProviders : ['open-library'];
+    const searchKey = `${trimmed}|${liveProviderIds.join(',')}`;
+    if (
+      lastDesktopAutoSearchKeyRef.current === searchKey &&
+      (hasSearchedOnline || onlineCandidates.length > 0 || Boolean(onlineError))
+    ) {
+      return;
+    }
 
     const timer = window.setTimeout(() => {
+      lastDesktopAutoSearchKeyRef.current = searchKey;
       void runOnlineSearch(trimmed, { providerIds: liveProviderIds });
     }, 550);
 
@@ -374,6 +412,9 @@ export const Header: React.FC = () => {
     isOffline,
     isOpenLibraryEnabled,
     configuredProviders,
+    hasSearchedOnline,
+    onlineCandidates.length,
+    onlineError,
     runOnlineSearch,
   ]);
 
@@ -662,7 +703,13 @@ export const Header: React.FC = () => {
     keyPrefix: string,
     closeDropdown: () => void
   ) => (
-    <div className="overflow-y-auto overscroll-contain p-4 space-y-5 text-left">
+    <div
+      ref={desktopDropdownScrollRef}
+      onScroll={(e) => {
+        savedDesktopDropdownScrollRef.current = e.currentTarget.scrollTop;
+      }}
+      className="overflow-y-auto overscroll-contain p-4 space-y-5 text-left"
+    >
       {/* Matches in Saved Library */}
       <section aria-label="Matches in your library" className="space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -688,7 +735,6 @@ export const Header: React.FC = () => {
                 key={book.id}
                 type="button"
                 onClick={() => {
-                  closeDropdown();
                   setInspectedBookId(book.id);
                 }}
                 className="w-full p-2.5 hover:bg-surface-elevated flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
@@ -757,7 +803,6 @@ export const Header: React.FC = () => {
                       ? 'Loan'
                       : 'In Library';
                 const openEntry = () => {
-                  closeDropdown();
                   if (isInPersonalLibrary && matchedBook) {
                     setInspectedBookId(matchedBook.id);
                   } else {
@@ -908,8 +953,13 @@ export const Header: React.FC = () => {
                   type="button"
                   data-action="search-configure-google-books"
                   onClick={() => {
+                    savedDesktopDropdownScrollRef.current =
+                      desktopDropdownScrollRef.current?.scrollTop || 0;
                     closeDropdown();
-                    navigate('settings', { section: 'catalog' });
+                    navigateWithReturn('settings', { section: 'catalog' }, {
+                      reopenDesktopDropdown: true,
+                      label: 'Search',
+                    });
                   }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-warning hover:underline whitespace-nowrap cursor-pointer"
                 >
@@ -990,7 +1040,6 @@ export const Header: React.FC = () => {
                       ? 'Loan'
                       : 'In Library';
                 const openEntry = () => {
-                  closeDropdown();
                   if (isInPersonalLibrary && matchedBook) {
                     setInspectedBookId(matchedBook.id);
                   } else {

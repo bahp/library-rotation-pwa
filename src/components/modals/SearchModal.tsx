@@ -105,9 +105,11 @@ export const SearchModal: React.FC = () => {
     activeProfile,
     isSearchOpen,
     setIsSearchOpen,
+    inspectedBookId,
     setInspectedBookId,
     openManualAddModal,
     navigate,
+    navigateWithReturn,
   } = useApp();
   const { submitGlobalSearch } = useGlobalSearch();
 
@@ -135,6 +137,9 @@ export const SearchModal: React.FC = () => {
   const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const resultsScrollRef = useRef<HTMLDivElement>(null);
+  const savedResultsScrollTopRef = useRef(0);
+  const lastAutoSearchKeyRef = useRef('');
   const leadingIconRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const decoderRef = useRef<ReturnType<typeof createBarcodeDecoder> | null>(null);
@@ -199,8 +204,14 @@ export const SearchModal: React.FC = () => {
     };
   }, []);
 
-  // Focus input on open & reset transient photo errors
+  // Focus input only when opening fresh with an empty query & restore scroll when returning to results
+  const wasSearchOpenRef = useRef(false);
+  const latestQueryRef = useRef(query);
+  latestQueryRef.current = query;
   useEffect(() => {
+    const justOpened = isSearchOpen && !wasSearchOpenRef.current;
+    wasSearchOpenRef.current = isSearchOpen;
+
     if (isSearchOpen) {
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
@@ -209,10 +220,24 @@ export const SearchModal: React.FC = () => {
       setIsClosing(false);
       setPhotoError('');
       setPhotoStatusText('');
-      const timer = window.setTimeout(() => {
-        inputRef.current?.focus();
-      }, 60);
-      return () => window.clearTimeout(timer);
+      const hasSavedScroll = savedResultsScrollTopRef.current > 0;
+      const restoreRaf = justOpened
+        ? window.requestAnimationFrame(() => {
+            if (resultsScrollRef.current && savedResultsScrollTopRef.current > 0) {
+              resultsScrollRef.current.scrollTop = savedResultsScrollTopRef.current;
+            }
+          })
+        : 0;
+      const timer =
+        justOpened && !hasSavedScroll && !latestQueryRef.current.trim()
+          ? window.setTimeout(() => {
+              inputRef.current?.focus();
+            }, 60)
+          : null;
+      return () => {
+        if (restoreRaf) window.cancelAnimationFrame(restoreRaf);
+        if (timer !== null) window.clearTimeout(timer);
+      };
     } else {
       setIsClosing(false);
       setLaunchAnimated(false);
@@ -277,9 +302,11 @@ export const SearchModal: React.FC = () => {
     };
   }, [isSearchOpen]);
 
-  // Escape key closes modal (unless sub-modals are open)
+  // Escape key closes modal (unless sub-modals or book inspector are open)
   useEffect(() => {
-    if (!isSearchOpen || scannerModalOpen || Boolean(foundCandidate)) return;
+    if (!isSearchOpen || scannerModalOpen || Boolean(foundCandidate) || Boolean(inspectedBookId)) {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeSearch();
@@ -287,7 +314,7 @@ export const SearchModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isSearchOpen, scannerModalOpen, foundCandidate, closeSearch]);
+  }, [isSearchOpen, scannerModalOpen, foundCandidate, inspectedBookId, closeSearch]);
 
   const recordRecentSearch = useCallback((term: string) => {
     const cleaned = term.trim();
@@ -491,6 +518,8 @@ export const SearchModal: React.FC = () => {
     const trimmed = query.trim();
     if (!trimmed || isOffline) {
       searchNonceRef.current += 1;
+      lastAutoSearchKeyRef.current = '';
+      if (!trimmed) savedResultsScrollTopRef.current = 0;
       setOnlineCandidates([]);
       setOnlineError('');
       setHasSearchedOnline(false);
@@ -501,6 +530,7 @@ export const SearchModal: React.FC = () => {
 
     const parsed = parseUnifiedCatalogQuery(trimmed, '');
     if (parsed.mode === 'search' && (trimmed.length < 3 || !isOpenLibraryEnabled)) {
+      lastAutoSearchKeyRef.current = '';
       setHasSearchedOnline(false);
       setOnlineCandidates([]);
       setOnlineError('');
@@ -510,13 +540,31 @@ export const SearchModal: React.FC = () => {
 
     const liveProviderIds =
       parsed.mode === 'isbn' ? configuredProviders : ['open-library'];
+    const searchKey = `${trimmed}|${liveProviderIds.join(',')}`;
+    if (
+      lastAutoSearchKeyRef.current === searchKey &&
+      (hasSearchedOnline || onlineCandidates.length > 0 || Boolean(onlineError))
+    ) {
+      return;
+    }
 
     const timer = window.setTimeout(() => {
+      lastAutoSearchKeyRef.current = searchKey;
       void runOnlineSearch(trimmed, { providerIds: liveProviderIds });
     }, 550);
 
     return () => window.clearTimeout(timer);
-  }, [query, isSearchOpen, isOffline, isOpenLibraryEnabled, configuredProviders, runOnlineSearch]);
+  }, [
+    query,
+    isSearchOpen,
+    isOffline,
+    isOpenLibraryEnabled,
+    configuredProviders,
+    hasSearchedOnline,
+    onlineCandidates.length,
+    onlineError,
+    runOnlineSearch,
+  ]);
 
   const deferredQuery = useDeferredValue(query);
 
@@ -916,6 +964,10 @@ export const SearchModal: React.FC = () => {
 
           {/* Scrollable Frosted Body */}
           <div
+            ref={resultsScrollRef}
+            onScroll={(e) => {
+              savedResultsScrollTopRef.current = e.currentTarget.scrollTop;
+            }}
             className={`flex-1 overflow-y-auto px-4 sm:px-5 pt-1 pb-6 space-y-6 text-left ${
               isClosing
                 ? 'animate-search-reveal-up-out'
@@ -1156,7 +1208,6 @@ export const SearchModal: React.FC = () => {
                           type="button"
                           onClick={() => {
                             recordRecentSearch(trimmedQuery);
-                            closeSearch();
                             setInspectedBookId(book.id);
                           }}
                           className="w-full p-3 hover:bg-surface/65 active:scale-[0.995] flex items-center justify-between gap-3 text-left transition-all cursor-pointer"
@@ -1233,7 +1284,6 @@ export const SearchModal: React.FC = () => {
                           const openEntry = () => {
                             recordRecentSearch(trimmedQuery);
                             if (isInPersonalLibrary && matchedBook) {
-                              closeSearch();
                               setInspectedBookId(matchedBook.id);
                             } else {
                               setFoundCandidate(cand);
@@ -1383,8 +1433,12 @@ export const SearchModal: React.FC = () => {
                             type="button"
                             data-action="search-configure-google-books"
                             onClick={() => {
-                              closeSearch();
-                              navigate('settings', { section: 'catalog' });
+                              savedResultsScrollTopRef.current =
+                                resultsScrollRef.current?.scrollTop || 0;
+                              navigateWithReturn('settings', { section: 'catalog' }, {
+                                reopenSearch: true,
+                                label: 'Search',
+                              });
                             }}
                             className="inline-flex items-center gap-1 text-xs font-medium text-warning hover:underline whitespace-nowrap cursor-pointer"
                           >
@@ -1479,7 +1533,6 @@ export const SearchModal: React.FC = () => {
                           const openEntry = () => {
                             recordRecentSearch(trimmedQuery);
                             if (isInPersonalLibrary && matchedBook) {
-                              closeSearch();
                               setInspectedBookId(matchedBook.id);
                             } else {
                               setFoundCandidate(cand);

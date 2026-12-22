@@ -60,6 +60,10 @@ export function createRouter() {
   const savedScrollByRoute = new Map();
   /** @type {import('../types/models.js').RouteId} */
   let currentRouteTracked = 'home';
+  /** @type {Record<string, string>} */
+  let currentQueryTracked = {};
+  /** @type {Array<{ route: import('../types/models.js').RouteId, query: Record<string, string> }>} */
+  const routeHistoryStack = [];
   /** @type {import('../types/models.js').RouteId | null} */
   let lastOriginRoute = null;
   let sessionHistoryDepth = 0;
@@ -122,7 +126,13 @@ export function createRouter() {
     pendingPreserveScroll = false;
 
     const prevRoute = currentRouteTracked;
+    const prevQuery = currentQueryTracked;
+    const nextQuery = Object.fromEntries(current.params.entries());
     if (prevRoute !== current.route && navType === 'forward') {
+      routeHistoryStack.push({ route: prevRoute, query: prevQuery });
+      if (routeHistoryStack.length > 25) {
+        routeHistoryStack.shift();
+      }
       lastOriginRoute = prevRoute;
       sessionHistoryDepth += 1;
       sameRouteSubNavCount = 0;
@@ -133,10 +143,14 @@ export function createRouter() {
         sameRouteSubNavCount -= 1;
       } else if (sessionHistoryDepth > 0) {
         sessionHistoryDepth -= 1;
+        if (routeHistoryStack.length > 0) {
+          routeHistoryStack.pop();
+        }
       }
     }
 
     currentRouteTracked = current.route;
+    currentQueryTracked = nextQuery;
 
     if (typeof window !== 'undefined' && navType === 'forward' && !preserveScroll) {
       saveScroll(current.route, 0);
@@ -196,26 +210,60 @@ export function createRouter() {
   function goBackOrNavigate(fallbackRoute = 'home', fallbackQuery) {
     clearBackFallbackTimer();
     const originRoute = currentRouteTracked;
+    const prevEntry =
+      routeHistoryStack.length > 0 ? routeHistoryStack[routeHistoryStack.length - 1] : null;
+    const resolvedFallbackRoute = prevEntry ? prevEntry.route : fallbackRoute;
+    const resolvedFallbackQuery = prevEntry
+      ? Object.keys(prevEntry.query).length > 0
+        ? prevEntry.query
+        : undefined
+      : fallbackQuery;
+
     if (
       typeof window !== 'undefined' &&
       sameRouteSubNavCount === 0 &&
       sessionHistoryDepth > 0 &&
-      lastOriginRoute === fallbackRoute &&
+      (lastOriginRoute === fallbackRoute || Boolean(prevEntry)) &&
       window.history &&
       typeof window.history.back === 'function'
     ) {
       window.history.back();
       backFallbackTimer = setTimeout(() => {
         backFallbackTimer = null;
-        if (currentRouteTracked === originRoute && originRoute !== fallbackRoute) {
-          sessionHistoryDepth = 0;
-          lastOriginRoute = null;
+        if (currentRouteTracked === originRoute && originRoute !== resolvedFallbackRoute) {
+          if (routeHistoryStack.length > 0) {
+            routeHistoryStack.pop();
+          }
+          sessionHistoryDepth = Math.max(0, sessionHistoryDepth - 1);
+          lastOriginRoute =
+            routeHistoryStack.length > 0
+              ? routeHistoryStack[routeHistoryStack.length - 1].route
+              : null;
           sameRouteSubNavCount = 0;
-          navigate(fallbackRoute, fallbackQuery, { replace: true, preserveScroll: true });
+          navigate(resolvedFallbackRoute, resolvedFallbackQuery, {
+            replace: true,
+            preserveScroll: true,
+          });
         }
       }, 160);
       return;
     }
+
+    if (prevEntry && prevEntry.route !== originRoute) {
+      routeHistoryStack.pop();
+      sessionHistoryDepth = Math.max(0, sessionHistoryDepth - 1);
+      lastOriginRoute =
+        routeHistoryStack.length > 0
+          ? routeHistoryStack[routeHistoryStack.length - 1].route
+          : null;
+      sameRouteSubNavCount = 0;
+      navigate(resolvedFallbackRoute, resolvedFallbackQuery, {
+        replace: true,
+        preserveScroll: true,
+      });
+      return;
+    }
+
     sessionHistoryDepth = 0;
     lastOriginRoute = null;
     sameRouteSubNavCount = 0;
@@ -237,7 +285,9 @@ export function createRouter() {
     if (!window.location.hash) {
       window.history.replaceState(null, '', '#/home');
     }
-    currentRouteTracked = getCurrent().route;
+    const initial = getCurrent();
+    currentRouteTracked = initial.route;
+    currentQueryTracked = Object.fromEntries(initial.params.entries());
     syncDocumentTitle();
     window.addEventListener('hashchange', handleHashChange);
     window.addEventListener(

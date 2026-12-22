@@ -31,6 +31,7 @@ export {
   normalizeBottomNavStyle,
   normalizeBookCardShadow,
   normalizeHomeActiveRotationStyle,
+  normalizeHomeActiveRotationProgressStyle,
   normalizeMatchingWeights,
   normalizeTaggingRulesConfig,
   normalizeDiscoverySettings,

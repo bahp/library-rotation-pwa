@@ -6,16 +6,116 @@ import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { formatProfileAgeLabel, formatReadingStage } from '../../types/models.js';
 
+export const PROFILES_VIEW_MODE_STORAGE_KEY = 'lr_profiles_view_mode';
+
+export function readSavedProfilesViewMode(fallback: 'grid' | 'list' = 'grid'): 'grid' | 'list' {
+  try {
+    const saved =
+      typeof localStorage !== 'undefined'
+        ? localStorage.getItem(PROFILES_VIEW_MODE_STORAGE_KEY)
+        : null;
+    if (saved === 'grid' || saved === 'list') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+export function saveProfilesViewMode(mode: 'grid' | 'list'): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PROFILES_VIEW_MODE_STORAGE_KEY, mode);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+interface ProfilesViewToggleProps {
+  viewMode: 'grid' | 'list';
+  onChange: (mode: 'grid' | 'list') => void;
+  variant?: 'header' | 'inline';
+}
+
+export const ProfilesViewToggle: React.FC<ProfilesViewToggleProps> = ({
+  viewMode,
+  onChange,
+  variant = 'inline',
+}) => {
+  const isHeader = variant === 'header';
+
+  return (
+    <SlidingSegmented
+      role="group"
+      aria-label="Reader profiles layout"
+      activeKey={viewMode}
+      thumbRadiusClass="rounded-full"
+      thumbClassName="bg-primary shadow-2xs"
+      className={
+        isHeader
+          ? 'inline-flex items-center h-11 p-1 rounded-full bg-surface border border-edge shadow-xs shrink-0 lr-top-pill-btn'
+          : 'inline-flex items-center p-0.5 rounded-full bg-surface-subtle border border-edge shrink-0'
+      }
+    >
+      <button
+        type="button"
+        data-action="set-profiles-view-mode"
+        data-view-mode="grid"
+        aria-pressed={viewMode === 'grid'}
+        aria-label="Grid cards view"
+        title="Grid cards view"
+        onClick={() => onChange('grid')}
+        className={`relative z-10 ${
+          isHeader ? 'h-[34px] w-[36px]' : 'min-h-[32px] min-w-[34px] px-2'
+        } rounded-full inline-flex items-center justify-center transition-[color,transform] duration-150 active:scale-95 [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] cursor-pointer ${
+          viewMode === 'grid'
+            ? 'text-primary-fg'
+            : 'text-ink-secondary hover:text-ink'
+        }`}
+      >
+        <Icon name="grid" className={isHeader ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
+      </button>
+      <button
+        type="button"
+        data-action="set-profiles-view-mode"
+        data-view-mode="list"
+        aria-pressed={viewMode === 'list'}
+        aria-label="Compact list view"
+        title="Compact list view"
+        onClick={() => onChange('list')}
+        className={`relative z-10 ${
+          isHeader ? 'h-[34px] w-[36px]' : 'min-h-[32px] min-w-[34px] px-2'
+        } rounded-full inline-flex items-center justify-center transition-[color,transform] duration-150 active:scale-95 [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] cursor-pointer ${
+          viewMode === 'list'
+            ? 'text-primary-fg'
+            : 'text-ink-secondary hover:text-ink'
+        }`}
+      >
+        <Icon name="list" className={isHeader ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
+      </button>
+    </SlidingSegmented>
+  );
+};
+
 interface ReaderProfilesSectionProps {
   /** Compact embeds smoothly inside Settings sub-view without duplicating the Settings header */
   compactHeader?: boolean;
   /** Default layout when user hasn't picked Grid vs List yet */
   defaultViewMode?: 'grid' | 'list';
+  /** Optional controlled view mode when the toggle lives in a parent header */
+  viewMode?: 'grid' | 'list';
+  /** Callback for controlled view mode changes */
+  onViewModeChange?: (mode: 'grid' | 'list') => void;
+  /** Hides the inline view toggle when rendered in a parent top header */
+  hideViewToggle?: boolean;
 }
 
 export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
   compactHeader = false,
   defaultViewMode = 'grid',
+  viewMode: controlledViewMode,
+  onViewModeChange,
+  hideViewToggle = false,
 }) => {
   const {
     state,
@@ -31,16 +131,10 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
   const [isEditingHousehold, setIsEditingHousehold] = useState(false);
   const householdInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmDeleteProfileId, setConfirmDeleteProfileId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
-    try {
-      const saved =
-        typeof localStorage !== 'undefined' ? localStorage.getItem('lr_profiles_view_mode') : null;
-      if (saved === 'grid' || saved === 'list') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return defaultViewMode;
-  });
+  const [internalViewMode, setInternalViewMode] = useState<'grid' | 'list'>(() =>
+    readSavedProfilesViewMode(defaultViewMode)
+  );
+  const viewMode = controlledViewMode ?? internalViewMode;
 
   useEffect(() => {
     setHouseholdDraft(state.settings.householdName || '');
@@ -54,14 +148,12 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
   }, [isEditingHousehold]);
 
   const handleSetViewMode = (mode: 'grid' | 'list') => {
-    setViewMode(mode);
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('lr_profiles_view_mode', mode);
-      }
-    } catch {
-      // ignore storage errors
+    if (onViewModeChange) {
+      onViewModeChange(mode);
+      return;
     }
+    setInternalViewMode(mode);
+    saveProfilesViewMode(mode);
   };
 
   const handleEditProfile = (id: string) => {
@@ -99,47 +191,7 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
   };
 
   const viewToggleButtons = (
-    <SlidingSegmented
-      role="group"
-      aria-label="Reader profiles layout"
-      activeKey={viewMode}
-      thumbRadiusClass="rounded-md"
-      thumbClassName="bg-primary shadow-2xs"
-      className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge shrink-0"
-    >
-      <button
-        type="button"
-        data-action="set-profiles-view-mode"
-        data-view-mode="grid"
-        aria-pressed={viewMode === 'grid'}
-        aria-label="Grid cards view"
-        title="Grid cards view"
-        onClick={() => handleSetViewMode('grid')}
-        className={`relative z-10 min-h-[36px] min-w-[36px] px-2 rounded-md inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-          viewMode === 'grid'
-            ? 'text-primary-fg'
-            : 'text-ink-secondary hover:text-ink'
-        }`}
-      >
-        <Icon name="grid" className="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        data-action="set-profiles-view-mode"
-        data-view-mode="list"
-        aria-pressed={viewMode === 'list'}
-        aria-label="Compact list view"
-        title="Compact list view"
-        onClick={() => handleSetViewMode('list')}
-        className={`relative z-10 min-h-[36px] min-w-[36px] px-2 rounded-md inline-flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-          viewMode === 'list'
-            ? 'text-primary-fg'
-            : 'text-ink-secondary hover:text-ink'
-        }`}
-      >
-        <Icon name="list" className="w-3.5 h-3.5" />
-      </button>
-    </SlidingSegmented>
+    <ProfilesViewToggle viewMode={viewMode} onChange={handleSetViewMode} variant="inline" />
   );
 
   return (
@@ -159,25 +211,19 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
             >
               {t('profiles.heading')}
             </h1>
-            <p className="text-xs sm:text-sm text-ink-secondary mt-1">
-              {state.profiles.length} {state.profiles.length === 1 ? 'reader' : 'readers'}
-            </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {viewToggleButtons}
-          </div>
+          {!hideViewToggle && (
+            <div className="flex items-center gap-2.5 shrink-0">
+              {viewToggleButtons}
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-ink-secondary">
-            {state.profiles.length} {state.profiles.length === 1 ? 'reader' : 'readers'}
-          </p>
-          <div className="flex items-center gap-2 shrink-0 ml-auto">
-            {viewToggleButtons}
-          </div>
+      ) : !hideViewToggle ? (
+        <div className="flex items-center justify-end gap-3">
+          {viewToggleButtons}
         </div>
-      )}
+      ) : null}
 
       {/* Household Banner with inline edit icon on top-right */}
       <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-2xs">
@@ -230,9 +276,13 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
                     <Icon name="close" className="w-4 h-4" />
                   </button>
                 </form>
-              ) : (
+              ) : state.settings.householdName?.trim() ? (
                 <p className="font-display text-lg font-semibold text-ink truncate mt-0.5">
-                  {state.settings.householdName?.trim() || 'Not set yet (shown on Home shelf)'}
+                  {state.settings.householdName.trim()}
+                </p>
+              ) : (
+                <p className="font-sans text-sm sm:text-[15px] font-normal text-ink-muted truncate mt-1">
+                  Not set yet
                 </p>
               )}
             </div>

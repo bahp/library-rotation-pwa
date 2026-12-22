@@ -1290,6 +1290,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
 
   const bottomNavStyle = state.settings?.bottomNavStyle === 'full' ? 'full' : 'floating';
   const useRotationCard = (state.settings?.homeActiveRotationStyle || 'card') === 'card';
+  const useRotationProgressLine =
+    (state.settings?.homeActiveRotationProgressStyle || 'line') === 'line';
   const shelfCardConfig = useMemo(
     () => resolveBookCardDisplayConfig(state.settings, 'homeShelf'),
     [state.settings]
@@ -1749,27 +1751,94 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                   <button
                     type="button"
                     data-action="open-home-rotation-sheet"
+                    data-home-progress-style={useRotationProgressLine ? 'line' : 'corner'}
                     onClick={() => setSheetRotationId(rot.id)}
                     aria-label={`Open ${rot.title} details (${completedCount} of ${rotBooks.length} read, ${progressPct}%${dueTagLabel ? `, ${dueTagLabel}` : ''})`}
                     className={
                       useRotationCard
-                        ? 'group w-full text-left flex items-center justify-between gap-3 pb-2.5 sm:pb-3 border-b border-edge-subtle cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary transition-colors'
-                        : 'group w-full text-left flex items-center justify-between gap-3 pb-1.5 sm:pb-3 sm:border-b sm:border-edge-subtle cursor-pointer rounded-xl px-2 -mx-2 py-1.5 hover:bg-surface-subtle/60 transition-colors'
+                        ? `group w-full text-left ${
+                            useRotationProgressLine
+                              ? 'relative flex flex-col gap-1.5 pb-2.5 sm:pb-3'
+                              : 'flex items-center justify-between gap-3 pb-2.5 sm:pb-3 border-b border-edge-subtle'
+                          } cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary transition-colors`
+                        : `group w-full text-left ${
+                            useRotationProgressLine
+                              ? 'relative flex flex-col gap-1.5 pb-2.5 sm:pb-3'
+                              : 'flex items-center justify-between gap-3 pb-2 sm:pb-3 sm:border-b sm:border-edge-subtle'
+                          } cursor-pointer rounded-xl px-2 -mx-2 py-1.5 hover:bg-surface-subtle/60 transition-colors`
                     }
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      {useRotationCard ? (
-                        <>
-                          <div className="flex items-center flex-wrap gap-2">
+                    <div className="flex items-center justify-between gap-3 w-full min-w-0">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {useRotationCard ? (
+                          <>
+                            <div className="flex items-center flex-wrap gap-2">
+                              <span
+                                aria-hidden="true"
+                                title={dueTagLabel || 'Active shelf'}
+                                className={`w-2 h-2 rounded-full lr-active-dot-pulse shrink-0 ${dotClass}`}
+                              />
+                              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+                                Active Rotation
+                              </span>
+                              {dueTagLabel && (
+                                <span
+                                  data-rotation-due-tag={
+                                    isOverdue ? 'overdue' : isDueToday ? 'due-today' : 'due-soon'
+                                  }
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-badge)] text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 font-mono-tabular ${dueTagClass}`}
+                                >
+                                  {dueTagLabel}
+                                </span>
+                              )}
+                            </div>
+                            {idx === 0 && activeRotations.length === 1 ? (
+                              <h1
+                                id="active-rotations-section-heading"
+                                className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-[1.1] tracking-tight min-w-0 group-hover:text-primary transition-colors"
+                              >
+                                {rot.title}
+                              </h1>
+                            ) : (
+                              <h2 className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.12] tracking-tight min-w-0 group-hover:text-primary transition-colors">
+                                {rot.title}
+                              </h2>
+                            )}
+                          </>
+                        ) : (
+                          <div className="flex items-start gap-2.5 min-w-0">
                             <span
                               aria-hidden="true"
                               title={dueTagLabel || 'Active shelf'}
-                              className={`w-2 h-2 rounded-full lr-active-dot-pulse shrink-0 ${dotClass}`}
+                              className={`w-2.5 h-2.5 rounded-full lr-active-dot-pulse shrink-0 mt-2 sm:mt-2.5 ${dotClass}`}
                             />
-                            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
-                              Active Rotation
-                            </span>
-                            {dueTagLabel && (
+                            {idx === 0 && activeRotations.length === 1 ? (
+                              <h1
+                                id="active-rotations-section-heading"
+                                className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-[1.1] tracking-tight min-w-0 group-hover:text-primary transition-colors"
+                              >
+                                {rot.title}
+                              </h1>
+                            ) : (
+                              <h2 className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.12] tracking-tight min-w-0 group-hover:text-primary transition-colors">
+                                {rot.title}
+                              </h2>
+                            )}
+                          </div>
+                        )}
+
+                        {!useRotationProgressLine && sched && (
+                          <div
+                            data-rotation-schedule="active"
+                            className={`${useRotationCard ? '' : 'pl-5 '}flex items-center gap-1.5 text-xs leading-tight min-w-0 ${
+                              isOverdue
+                                ? 'font-semibold text-danger'
+                                : isWarning
+                                  ? 'font-semibold text-warning'
+                                  : 'text-ink-secondary font-medium'
+                            }`}
+                          >
+                            {!useRotationCard && dueTagLabel && (
                               <span
                                 data-rotation-due-tag={
                                   isOverdue ? 'overdue' : isDueToday ? 'due-today' : 'due-soon'
@@ -1779,97 +1848,99 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                                 {dueTagLabel}
                               </span>
                             )}
-                          </div>
-                          {idx === 0 && activeRotations.length === 1 ? (
-                            <h1
-                              id="active-rotations-section-heading"
-                              className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-[1.1] tracking-tight min-w-0 group-hover:text-primary transition-colors"
-                            >
-                              {rot.title}
-                            </h1>
-                          ) : (
-                            <h2 className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.12] tracking-tight min-w-0 group-hover:text-primary transition-colors">
-                              {rot.title}
-                            </h2>
-                          )}
-                        </>
-                      ) : (
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <span
-                            aria-hidden="true"
-                            title={dueTagLabel || 'Active shelf'}
-                            className={`w-2.5 h-2.5 rounded-full lr-active-dot-pulse shrink-0 mt-2 sm:mt-2.5 ${dotClass}`}
-                          />
-                          {idx === 0 && activeRotations.length === 1 ? (
-                            <h1
-                              id="active-rotations-section-heading"
-                              className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-[1.1] tracking-tight min-w-0 group-hover:text-primary transition-colors"
-                            >
-                              {rot.title}
-                            </h1>
-                          ) : (
-                            <h2 className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.12] tracking-tight min-w-0 group-hover:text-primary transition-colors">
-                              {rot.title}
-                            </h2>
-                          )}
-                        </div>
-                      )}
-
-                      {sched && (
-                        <div
-                          data-rotation-schedule="active"
-                          className={`${useRotationCard ? '' : 'pl-5 '}flex items-center gap-1.5 text-xs leading-tight min-w-0 ${
-                            isOverdue
-                              ? 'font-semibold text-danger'
-                              : isWarning
-                                ? 'font-semibold text-warning'
-                                : 'text-ink-secondary font-medium'
-                          }`}
-                        >
-                          {!useRotationCard && dueTagLabel && (
-                            <span
-                              data-rotation-due-tag={
-                                isOverdue ? 'overdue' : isDueToday ? 'due-today' : 'due-soon'
-                              }
-                              className={`inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-badge)] text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 font-mono-tabular ${dueTagClass}`}
-                            >
-                              {dueTagLabel}
+                            <Icon name="calendar" className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                            <span className="truncate">
+                              {dueTagLabel ? scheduleDateRange : sched.activeScheduleLine}
                             </span>
-                          )}
-                          <Icon name="calendar" className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                          <span className="truncate">
-                            {dueTagLabel ? scheduleDateRange : sched.activeScheduleLine}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Top-Right Progress Readout + Integrated Chevron */}
-                    <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-                      <div
-                        data-home-progress-readout="true"
-                        className="text-right space-y-1 min-w-[74px]"
-                        title={`Reading progress: ${completedCount} of ${rotBooks.length} ${rotBooks.length === 1 ? 'book' : 'books'} (${progressPct}%)`}
-                      >
-                        <p className="font-display text-xl sm:text-2xl font-bold text-ink leading-none font-mono-tabular">
-                          {progressPct}%
-                        </p>
-                        <p className="font-serif-italic italic text-[11px] sm:text-xs text-ink-secondary leading-none whitespace-nowrap">
-                          {completedCount} of {rotBooks.length} read
-                        </p>
-                        <div className="h-[3px] w-full rounded-full lr-progress-track overflow-hidden">
-                          <div
-                            className="h-full rounded-full lr-progress-fill transition-all duration-300"
-                            style={{ width: `${progressPct}%` }}
-                          />
-                        </div>
+                          </div>
+                        )}
                       </div>
 
-                      <Icon
-                        name="chevronRight"
-                        className="w-5 h-5 text-ink-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0"
-                      />
+                      {/* Top-Right Progress Readout + Integrated Chevron */}
+                      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                        {useRotationProgressLine ? (
+                          <div
+                            data-home-progress-readout="true"
+                            className="text-right"
+                            title={`Reading progress: ${completedCount} of ${rotBooks.length} ${rotBooks.length === 1 ? 'book' : 'books'} (${progressPct}%)`}
+                          >
+                            <p className="font-display text-xl sm:text-2xl font-bold text-ink leading-none font-mono-tabular">
+                              {progressPct}%
+                            </p>
+                            <p className="text-[11px] font-medium text-ink-muted leading-tight mt-0.5 whitespace-nowrap font-mono-tabular">
+                              {completedCount}/{rotBooks.length} read
+                            </p>
+                          </div>
+                        ) : (
+                          <div
+                            data-home-progress-readout="true"
+                            className="text-right space-y-1 min-w-[74px]"
+                            title={`Reading progress: ${completedCount} of ${rotBooks.length} ${rotBooks.length === 1 ? 'book' : 'books'} (${progressPct}%)`}
+                          >
+                            <p className="font-display text-xl sm:text-2xl font-bold text-ink leading-none font-mono-tabular">
+                              {progressPct}%
+                            </p>
+                            <p className="font-serif-italic italic text-[11px] sm:text-xs text-ink-secondary leading-none whitespace-nowrap">
+                              {completedCount} of {rotBooks.length} read
+                            </p>
+                            <div className="h-[3px] w-full rounded-full lr-progress-track overflow-hidden">
+                              <div
+                                className="h-full rounded-full lr-progress-fill transition-all duration-300"
+                                style={{ width: `${progressPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <Icon
+                          name="chevronRight"
+                          className="w-5 h-5 text-ink-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0"
+                        />
+                      </div>
                     </div>
+
+                    {useRotationProgressLine && sched && (
+                      <div
+                        data-rotation-schedule="active"
+                        className={`${useRotationCard ? '' : 'pl-5 '}w-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-snug ${
+                          isOverdue
+                            ? 'font-semibold text-danger'
+                            : isWarning
+                              ? 'font-semibold text-warning'
+                              : 'text-ink-secondary font-medium'
+                        }`}
+                      >
+                        {!useRotationCard && dueTagLabel && (
+                          <span
+                            data-rotation-due-tag={
+                              isOverdue ? 'overdue' : isDueToday ? 'due-today' : 'due-soon'
+                            }
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-badge)] text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 font-mono-tabular ${dueTagClass}`}
+                          >
+                            {dueTagLabel}
+                          </span>
+                        )}
+                        <Icon name="calendar" className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        <span>
+                          {dueTagLabel ? scheduleDateRange : sched.activeScheduleLine}
+                        </span>
+                      </div>
+                    )}
+
+                    {useRotationProgressLine && (
+                      <div
+                        aria-hidden="true"
+                        data-home-progress-line="true"
+                        className={`pointer-events-none absolute bottom-0 h-[2.5px] rounded-full bg-edge-subtle/75 overflow-hidden ${
+                          useRotationCard ? 'inset-x-0' : 'inset-x-2'
+                        }`}
+                      >
+                        <div
+                          className="h-full rounded-full lr-progress-fill transition-all duration-300"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    )}
                   </button>
 
                   {rotBooks.length > 0 ? (

@@ -53,7 +53,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
   onRescan,
   onClose,
 }) => {
-  const { state, store, activeProfile, setInspectedBookId, setIsSearchOpen } = useApp();
+  const { state, store, activeProfile, setInspectedBookId } = useApp();
 
   const [intakeLoved, setIntakeLoved] = useState(false);
   const [intakeAlreadyRead, setIntakeAlreadyRead] = useState(false);
@@ -184,7 +184,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     if (isOpeningDetails) return;
     if (existingBook) {
       onClose();
-      setIsSearchOpen(false);
       setInspectedBookId(existingBook.id);
       return;
     }
@@ -195,7 +194,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     if (catalogKey) {
       const cleanKey = String(catalogKey).replace(/^cat_/, '');
       onClose();
-      setIsSearchOpen(false);
       setInspectedBookId(`cat_${cleanKey}`);
       return;
     }
@@ -209,7 +207,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
         ...precomputedTint,
       });
       onClose();
-      setIsSearchOpen(false);
       if (saved?.id) {
         setInspectedBookId(saved.id);
       }
