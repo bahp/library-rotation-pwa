@@ -343,7 +343,7 @@ export const LibrarianMobileSidebar: React.FC<LibrarianMobileSidebarProps> = ({
             onClose();
             onExitToHome();
           }}
-          className="min-h-[42px] px-3 rounded-full text-[13px] font-medium text-ink-secondary hover:text-ink hover:bg-surface active:scale-95 inline-flex items-center gap-2 transition-all cursor-pointer"
+          className="min-h-[42px] px-4 rounded-full bg-surface border border-edge shadow-xs text-[13px] font-medium text-ink-secondary hover:text-ink hover:bg-surface-subtle active:scale-95 inline-flex items-center gap-2 transition-[transform,background-color,color] cursor-pointer"
         >
           <Icon name="home" className="w-4 h-4" />
           <span>Home</span>

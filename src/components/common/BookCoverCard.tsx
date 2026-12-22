@@ -187,6 +187,7 @@ export interface BookCoverCardProps {
   cardFrame?: BookCardFrame;
   showCoverOverlays?: boolean;
   showUsageAdorno?: boolean;
+  hideOwnedBadge?: boolean;
   showRotationHistory?: boolean;
   fields?: readonly BookCardMetaField[];
   usage?: BookCardUsageMeta | null;
@@ -232,6 +233,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   cardFrame = 'borderless',
   showCoverOverlays = true,
   showUsageAdorno = true,
+  hideOwnedBadge = false,
   showRotationHistory = true,
   fields = DEFAULT_BOOK_CARD_FIELDS,
   usage = null,
@@ -357,6 +359,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               cornerStyle={cornerStyle}
               showBadges={showCoverOverlays && !hideBookCoverInternalBadges}
               hideRotationAdorno={!showCoverOverlays || !showUsageAdorno}
+              hideOwnedBadge={hideOwnedBadge}
               activeProfile={activeProfile}
               profiles={profiles}
               isOnActiveShelf={isOnShelf}
@@ -562,7 +565,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
       // interested books intentionally omit top-left catalog badge
     } else if (condition !== 'good') {
       pushBadge(condition === 'torn' ? 'torn' : 'broken');
-    } else if (status === 'owned') {
+    } else if (!hideOwnedBadge && status === 'owned') {
       pushBadge('owned');
     }
 
@@ -627,6 +630,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             cornerStyle={cornerStyle}
             showBadges={showCoverOverlays && !hideBookCoverInternalBadges}
             hideRotationAdorno={!showCoverOverlays || !showUsageAdorno || isOverlay}
+            hideOwnedBadge={hideOwnedBadge}
             activeProfile={activeProfile}
             profiles={profiles}
             isOnActiveShelf={isOnShelf}

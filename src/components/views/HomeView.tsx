@@ -1197,6 +1197,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         cardFrame={shelfCardConfig.cardFrame}
         showCoverOverlays={shelfCardConfig.showCoverOverlays}
         showUsageAdorno={false}
+        hideOwnedBadge={true}
         fields={shelfCardConfig.fields}
         isRead={isRead}
         isPicked={isPicked}

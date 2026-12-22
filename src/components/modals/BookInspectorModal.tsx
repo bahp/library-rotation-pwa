@@ -2743,7 +2743,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 {isCatalogPreview ? (
                   <span className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">
                     <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
-                    <span>Bunko Catalog · Discovery</span>
+                    <span>Bunko Catalog</span>
                     <span className="w-4 h-px bg-primary/50" aria-hidden="true" />
                   </span>
                 ) : (
@@ -3822,7 +3822,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               </>
             )}
             {isCatalogPreview ? (
-              <span className="font-semibold text-primary">Bunko Catalog · Discovery</span>
+              <span className="font-semibold text-primary">Bunko Catalog</span>
             ) : (
               <button
                 type="button"

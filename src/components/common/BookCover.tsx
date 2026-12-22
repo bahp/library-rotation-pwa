@@ -22,6 +22,7 @@ interface BookCoverProps {
   isPickedInRotation?: boolean;
   isOnActiveShelf?: boolean;
   hideRotationAdorno?: boolean;
+  hideOwnedBadge?: boolean;
   cooldownDaysRemaining?: number;
   isStaleUnread?: boolean;
   staleShelfDays?: number;
@@ -45,6 +46,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   isPickedInRotation = false,
   isOnActiveShelf = false,
   hideRotationAdorno = false,
+  hideOwnedBadge = false,
   cooldownDaysRemaining = 0,
   isStaleUnread = false,
   staleShelfDays = 0,
@@ -119,7 +121,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
       activeBadges.push({ key: 'torn' });
     } else if (book.condition === 'broken') {
       activeBadges.push({ key: 'broken' });
-    } else if (!book.collectionStatus || book.collectionStatus === 'owned') {
+    } else if (!hideOwnedBadge && (!book.collectionStatus || book.collectionStatus === 'owned')) {
       activeBadges.push({ key: 'owned' });
     }
 
