@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { Icon } from '../common/Icon.js';
@@ -21,17 +21,23 @@ interface TasteCalibrationModalProps {
   targetProfileId?: string | null;
 }
 
-const SWIPE_THRESHOLD_X = 76;
-const SWIPE_THRESHOLD_Y = 70;
-const VELOCITY_THRESHOLD = 0.42;
-const EXIT_CLEANUP_MS = 340;
-const FLUSH_DEBOUNCE_MS = 180;
+const SWIPE_THRESHOLD_X = 72;
+const SWIPE_THRESHOLD_Y = 66;
+const VELOCITY_THRESHOLD = 0.38;
+const VELOCITY_SAMPLE_WINDOW_MS = 110;
+const EXIT_CLEANUP_MARGIN_MS = 80;
+const FLUSH_DEBOUNCE_MS = 550;
 const BATCH_SIZE = 12;
-const APPEND_LOOKAHEAD = 4;
+const APPEND_LOOKAHEAD = 6;
 const SAMPLE_POOL_LIMIT = 120;
+
+const SPRING_BACK_EASE = 'cubic-bezier(0.2, 1.06, 0.34, 1)';
+const PROMOTE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 type SwipeExitDir = 'left' | 'right' | 'up';
 type DragLockAxis = 'none' | 'horizontal' | 'vertical-up';
+
+type VelocitySample = { x: number; y: number; t: number };
 
 type PendingVoteItem = {
   voteId: number;
@@ -55,14 +61,86 @@ type ExitingCard = {
   fromX: number;
   fromY: number;
   fromRot: number;
+  toX: number;
+  toY: number;
+  toRot: number;
+  toScale: number;
+  durationMs: number;
+  ease: string;
   seq: number;
 };
 
 type EnteringState = {
   bookId: string;
-  dir: SwipeExitDir;
+  fromX: string;
+  fromY: string;
+  fromRot: string;
+  durationMs: number;
   seq: number;
 };
+
+function clamp(val: number, min: number, max: number): number {
+  return val < min ? min : val > max ? max : val;
+}
+
+function computeReleaseVelocity(
+  samples: VelocitySample[],
+  now: number,
+  fallbackX: number,
+  fallbackY: number
+): { vx: number; vy: number } {
+  if (samples.length < 2) {
+    return { vx: 0, vy: 0 };
+  }
+  const cutoff = now - VELOCITY_SAMPLE_WINDOW_MS;
+  let anchor = samples[0];
+  for (let i = samples.length - 1; i >= 0; i--) {
+    if (samples[i].t <= cutoff) {
+      anchor = samples[i];
+      break;
+    }
+    anchor = samples[i];
+  }
+  const latest = samples[samples.length - 1];
+  const dt = Math.max(8, now - anchor.t);
+  // If user stopped moving well before lifting finger, velocity has decayed to 0
+  if (now - latest.t > 90) {
+    return { vx: 0, vy: 0 };
+  }
+  const dx = (samples.length > 0 ? latest.x : fallbackX) - anchor.x;
+  const dy = (samples.length > 0 ? latest.y : fallbackY) - anchor.y;
+  const effectiveDt = Math.max(8, latest.t - anchor.t || dt);
+  return {
+    vx: clamp(dx / effectiveDt, -4.5, 4.5),
+    vy: clamp(dy / effectiveDt, -4.5, 4.5),
+  };
+}
+
+function readCurrentTransform(el: HTMLDivElement | null): {
+  x: number;
+  y: number;
+  rot: number;
+} | null {
+  if (!el) return null;
+  const tf = window.getComputedStyle(el).transform;
+  if (!tf || tf === 'none') return null;
+  try {
+    const mat = new DOMMatrixReadOnly(tf);
+    const rot = (Math.atan2(mat.b, mat.a) * 180) / Math.PI;
+    return { x: mat.m41, y: mat.m42, rot };
+  } catch {
+    return null;
+  }
+}
+
+function clearCardImperativeStyles(el: HTMLDivElement | null) {
+  if (!el) return;
+  el.style.transform = '';
+  el.style.transition = '';
+  el.style.opacity = '';
+  el.style.animation = '';
+  el.style.cursor = '';
+}
 
 function shuffleInPlace<T>(arr: T[]): T[] {
   for (let i = arr.length - 1; i > 0; i--) {
@@ -72,6 +150,21 @@ function shuffleInPlace<T>(arr: T[]): T[] {
     arr[j] = tmp;
   }
   return arr;
+}
+
+function scheduleIdleWork(cb: () => void, timeoutMs: number): () => void {
+  const win = window as Window & {
+    requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  if (typeof win.requestIdleCallback === 'function') {
+    const id = win.requestIdleCallback(cb, { timeout: timeoutMs });
+    return () => {
+      if (typeof win.cancelIdleCallback === 'function') win.cancelIdleCallback(id);
+    };
+  }
+  const timer = window.setTimeout(cb, 180);
+  return () => window.clearTimeout(timer);
 }
 
 /**
@@ -264,24 +357,33 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   const [skippedCount, setSkippedCount] = useState(0);
   const [isPoolExhausted, setIsPoolExhausted] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
-
-  // Active card drag state & non-blocking flying/entering layers
-  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
   const [exitingCards, setExitingCards] = useState<ExitingCard[]>([]);
   const [enteringState, setEnteringState] = useState<EnteringState | null>(null);
+
+  // Direct DOM refs — ZERO React re-renders during drag or spring-back!
+  const stackContainerRef = useRef<HTMLDivElement | null>(null);
+  const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const activeBookIdRef = useRef<string | null>(null);
+  const peekBookIdRef = useRef<string | null>(null);
+  const likeStampElRef = useRef<HTMLSpanElement | null>(null);
+  const passStampElRef = useRef<HTMLSpanElement | null>(null);
+  const skipStampElRef = useRef<HTMLSpanElement | null>(null);
 
   const dragStartRef = useRef<{
     x: number;
     y: number;
-    time: number;
     pointerId: number;
     axis: DragLockAxis;
   } | null>(null);
+  const dragPosRef = useRef({ x: 0, y: 0, rot: 0 });
+  const isDraggingRef = useRef(false);
+  const velocitySamplesRef = useRef<VelocitySample[]>([]);
+
   const seqRef = useRef(0);
   const voteIdRef = useRef(0);
   const exitTimersRef = useRef<Map<number, number>>(new Map());
-  const appendTimerRef = useRef<number | null>(null);
+  const cancelAppendIdleRef = useRef<(() => void) | null>(null);
+  const appendRetryTimerRef = useRef<number | null>(null);
   const flushTimerRef = useRef<number | null>(null);
   const pendingVotesRef = useRef<PendingVoteItem[]>([]);
   const isAppendingRef = useRef(false);
@@ -306,6 +408,40 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   useBodyScrollLock(isOpen);
   const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(activeProfile));
 
+  const setCardRef = useCallback((bookId: string, el: HTMLDivElement | null) => {
+    if (el) {
+      cardElsRef.current.set(bookId, el);
+    } else {
+      cardElsRef.current.delete(bookId);
+    }
+  }, []);
+
+  const getActiveEl = useCallback(
+    () => (activeBookIdRef.current ? cardElsRef.current.get(activeBookIdRef.current) || null : null),
+    []
+  );
+
+  const getPeekEl = useCallback(
+    () => (peekBookIdRef.current ? cardElsRef.current.get(peekBookIdRef.current) || null : null),
+    []
+  );
+
+  // Clear any residual inline imperative drag overrides when the top card changes
+  useLayoutEffect(() => {
+    const activeEl = getActiveEl();
+    if (activeEl) {
+      activeEl.style.cursor = '';
+      if (!enteringState) {
+        activeEl.style.animation = '';
+      }
+    }
+    const peekEl = getPeekEl();
+    if (peekEl) {
+      peekEl.style.animation = '';
+      peekEl.style.cursor = '';
+    }
+  }, [currentIndex, enteringState, getActiveEl, getPeekEl]);
+
   const flushPendingVotes = useCallback(() => {
     if (flushTimerRef.current !== null) {
       window.clearTimeout(flushTimerRef.current);
@@ -315,7 +451,6 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     if (batch.length === 0) return;
     pendingVotesRef.current = [];
 
-    // Clear pendingVoteId markers on history entries so Undo knows these are committed/in-flight
     const batchIds = new Set(batch.map((item) => item.voteId));
     for (const entry of historyRef.current) {
       if (entry.pendingVoteId !== undefined && batchIds.has(entry.pendingVoteId)) {
@@ -375,9 +510,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       window.clearTimeout(timer);
     }
     exitTimersRef.current.clear();
-    if (appendTimerRef.current !== null) {
-      window.clearTimeout(appendTimerRef.current);
-      appendTimerRef.current = null;
+    if (cancelAppendIdleRef.current) {
+      cancelAppendIdleRef.current();
+      cancelAppendIdleRef.current = null;
+    }
+    if (appendRetryTimerRef.current !== null) {
+      window.clearTimeout(appendRetryTimerRef.current);
+      appendRetryTimerRef.current = null;
     }
   }, []);
 
@@ -386,7 +525,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     onClose();
   }, [flushPendingVotes, onClose]);
 
-  // Flush any pending votes if user leaves or hides the tab/page
+  // Flush any pending votes if user leaves, hides, or backgrounds the page
   useEffect(() => {
     if (!isOpen) return;
     const onVisibilityChange = () => {
@@ -394,9 +533,14 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         flushPendingVotes();
       }
     };
+    const onPageHide = () => {
+      flushPendingVotes();
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
       flushPendingVotes();
     };
   }, [isOpen, flushPendingVotes]);
@@ -416,8 +560,14 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     isExhaustedRef.current = false;
     dismissedNotifRef.current = false;
     dragStartRef.current = null;
+    isDraggingRef.current = false;
+    dragPosRef.current = { x: 0, y: 0, rot: 0 };
+    velocitySamplesRef.current = [];
     historyRef.current = [];
     pendingVotesRef.current = [];
+    cardElsRef.current.clear();
+    activeBookIdRef.current = null;
+    peekBookIdRef.current = null;
 
     const excludedIds = new Set<string>();
     const excludedIsbns = new Set<string>();
@@ -459,15 +609,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     setSkippedCount(0);
     setCanUndo(false);
     setIsPoolExhausted(initialBatch.length < BATCH_SIZE);
-    setDragOffset({ x: 0, y: 0 });
-    setIsDragging(false);
     setExitingCards([]);
     setEnteringState(null);
 
     return clearTimers;
   }, [isOpen, effectiveProfileId, clearTimers]);
 
-  // Seamlessly auto-append the next diverse batch when nearing the end of the loaded deck
+  // Seamlessly auto-append the next diverse batch during browser idle so fast swiping never hitches
   useEffect(() => {
     if (!isOpen || isExhaustedRef.current || isAppendingRef.current) return;
     if (deck.length === 0) return;
@@ -476,9 +624,16 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     const profile = latestProfileRef.current;
     if (!profile) return;
 
-    isAppendingRef.current = true;
-    appendTimerRef.current = window.setTimeout(() => {
-      appendTimerRef.current = null;
+    const runAppend = () => {
+      cancelAppendIdleRef.current = null;
+      if (isDraggingRef.current) {
+        appendRetryTimerRef.current = window.setTimeout(() => {
+          appendRetryTimerRef.current = null;
+          cancelAppendIdleRef.current = scheduleIdleWork(runAppend, 600);
+        }, 160);
+        return;
+      }
+
       const nextBatch = pickNextArenaBatch({
         libraryBooks: latestBooksRef.current,
         catalogRecords: latestCatalogRef.current,
@@ -502,11 +657,16 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         setDeck((prev) => [...prev, ...nextBatch]);
       }
       isAppendingRef.current = false;
-    }, 0);
+    };
+
+    isAppendingRef.current = true;
+    cancelAppendIdleRef.current = scheduleIdleWork(runAppend, 600);
   }, [isOpen, deck.length, currentIndex]);
 
   const currentBook = deck[currentIndex];
   const peekBook = deck[currentIndex + 1];
+  activeBookIdRef.current = currentBook?.id || null;
+  peekBookIdRef.current = peekBook?.id || null;
   const isFinished =
     !currentBook && (deck.length === 0 || isPoolExhausted || currentIndex >= deck.length);
   const votedCount = likedCount + passedCount;
@@ -514,7 +674,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   // Preload upcoming cover images ahead of the visible peek card so swipes never flash fallbacks
   useEffect(() => {
     if (!isOpen || deck.length === 0) return;
-    const upcoming = deck.slice(currentIndex, currentIndex + 6);
+    const upcoming = deck.slice(currentIndex, currentIndex + 7);
     for (const b of upcoming) {
       const url = b?.coverUrl;
       if (!url || preloadedUrlsRef.current.has(url)) continue;
@@ -532,34 +692,141 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       window.clearTimeout(timer);
       exitTimersRef.current.delete(seq);
     }
-    setExitingCards((prev) => (prev.some((c) => c.seq === seq) ? prev.filter((c) => c.seq !== seq) : prev));
+    setExitingCards((prev) =>
+      prev.some((c) => c.seq === seq) ? prev.filter((c) => c.seq !== seq) : prev
+    );
   }, []);
 
+  const resetStampsImperative = useCallback((animate: boolean) => {
+    const transition = animate ? 'opacity 160ms ease-out' : 'none';
+    const els = [likeStampElRef.current, passStampElRef.current, skipStampElRef.current];
+    for (const el of els) {
+      if (!el) continue;
+      el.style.transition = transition;
+      el.style.opacity = '0';
+    }
+  }, []);
+
+  const springBackActiveCard = useCallback(() => {
+    const activeEl = getActiveEl();
+    const peekEl = getPeekEl();
+    dragPosRef.current = { x: 0, y: 0, rot: 0 };
+    isDraggingRef.current = false;
+
+    if (activeEl) {
+      activeEl.style.transition = `transform 240ms ${SPRING_BACK_EASE}`;
+      activeEl.style.transform = 'translate3d(0px, 0px, 0) rotate(0deg)';
+      activeEl.style.cursor = '';
+    }
+    if (peekEl) {
+      peekEl.style.transition = `transform 240ms ${PROMOTE_EASE}, opacity 220ms ease-out`;
+      peekEl.style.transform = 'translate3d(0px, 10px, 0) scale(0.95)';
+      peekEl.style.opacity = '0.72';
+    }
+    resetStampsImperative(true);
+  }, [getActiveEl, getPeekEl, resetStampsImperative]);
+
   const advanceDeck = useCallback(
-    (action: 'like' | 'dislike' | 'skip', fromOffset?: { x: number; y: number }) => {
+    (
+      action: 'like' | 'dislike' | 'skip',
+      release?: { x: number; y: number; rot: number; vx: number; vy: number }
+    ) => {
       if (!currentBook || !activeProfile) return;
 
       const targetIndex = currentIndex;
       const dir: SwipeExitDir =
         action === 'like' ? 'right' : action === 'dislike' ? 'left' : 'up';
-      const fromX = fromOffset ? fromOffset.x : 0;
-      const fromY = fromOffset ? fromOffset.y : 0;
-      const fromRot = fromX * 0.045;
+
+      const fromX = release ? release.x : 0;
+      const fromY = release ? release.y : 0;
+      const fromRot = release ? release.rot : 0;
+      const vx = release ? release.vx : 0;
+      const vy = release ? release.vy : 0;
+
+      const containerEl = stackContainerRef.current;
+      const activeEl = getActiveEl();
+      const peekEl = getPeekEl();
+      const cardW = activeEl?.offsetWidth || containerEl?.offsetWidth || 360;
+      const containerH = containerEl?.offsetHeight || 520;
+
+      let toX = 0;
+      let toY = 0;
+      let toRot = 0;
+      let toScale = 1;
+      let remainingDist = cardW * 1.3;
+      let directionalSpeed = 0;
+
+      if (dir === 'right') {
+        toX = Math.max(cardW * 1.38, 500);
+        toY = fromY + clamp(vy * 170, -140, 140) - (release ? 0 : 18);
+        toRot = clamp(fromRot + (vx > 0.2 ? 9 + vx * 4.5 : 15), 11, 26);
+        remainingDist = Math.max(180, toX - fromX);
+        directionalSpeed = Math.max(0, vx);
+      } else if (dir === 'left') {
+        toX = -Math.max(cardW * 1.38, 500);
+        toY = fromY + clamp(vy * 170, -140, 140) - (release ? 0 : 18);
+        toRot = clamp(fromRot + (vx < -0.2 ? -9 + vx * 4.5 : -15), -26, -11);
+        remainingDist = Math.max(180, Math.abs(toX - fromX));
+        directionalSpeed = Math.max(0, -vx);
+      } else {
+        toX = fromX + clamp(vx * 160, -130, 130);
+        toY = -Math.max(containerH * 1.28, 560);
+        toRot = clamp(fromRot * 0.5 + vx * 4, -12, 12);
+        toScale = 0.94;
+        remainingDist = Math.max(200, Math.abs(toY - fromY));
+        directionalSpeed = Math.max(0, -vy);
+      }
+
+      const isFastFlick = directionalSpeed >= 0.75;
+      const durationMs =
+        directionalSpeed > 0.35
+          ? Math.round(clamp(remainingDist / Math.max(directionalSpeed * 1.25, 1.5), 145, 255))
+          : 265;
+      const ease = isFastFlick
+        ? 'cubic-bezier(0.16, 0.72, 0.32, 1)'
+        : 'cubic-bezier(0.22, 0.85, 0.32, 1)';
+
+      // Clear imperative drag overrides so React's CSS keyframe takes over from exact release coordinates
+      clearCardImperativeStyles(activeEl);
+      if (peekEl) {
+        peekEl.style.transform = '';
+        peekEl.style.opacity = '';
+        peekEl.style.transition = '';
+      }
+      resetStampsImperative(false);
+
+      dragStartRef.current = null;
+      isDraggingRef.current = false;
+      dragPosRef.current = { x: 0, y: 0, rot: 0 };
+      velocitySamplesRef.current = [];
+
       const seq = ++seqRef.current;
 
-      // Immediately launch exiting card on its own GPU keyframe layer — zero lockout, zero skipped transitions
       setExitingCards((prev) => [
         ...prev.filter((c) => c.book.id !== currentBook.id),
-        { book: currentBook, dir, fromX, fromY, fromRot, seq },
+        {
+          book: currentBook,
+          dir,
+          fromX,
+          fromY,
+          fromRot,
+          toX,
+          toY,
+          toRot,
+          toScale,
+          durationMs,
+          ease,
+          seq,
+        },
       ]);
-      const cleanupTimer = window.setTimeout(() => removeExitingCard(seq), EXIT_CLEANUP_MS);
+      const cleanupTimer = window.setTimeout(
+        () => removeExitingCard(seq),
+        durationMs + EXIT_CLEANUP_MARGIN_MS
+      );
       exitTimersRef.current.set(seq, cleanupTimer);
 
       // Promote next card & update counters instantaneously on frame 0
       setEnteringState(null);
-      setIsDragging(false);
-      setDragOffset({ x: 0, y: 0 });
-      dragStartRef.current = null;
       setCurrentIndex((prev) => prev + 1);
 
       if (action === 'like' || action === 'dislike') {
@@ -597,7 +864,16 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       }
       setCanUndo(true);
     },
-    [currentBook, currentIndex, activeProfile, removeExitingCard, scheduleFlush]
+    [
+      currentBook,
+      currentIndex,
+      activeProfile,
+      getActiveEl,
+      getPeekEl,
+      removeExitingCard,
+      resetStampsImperative,
+      scheduleFlush,
+    ]
   );
 
   const handleUndo = useCallback(() => {
@@ -605,7 +881,24 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     const entry = historyRef.current.pop()!;
     setCanUndo(historyRef.current.length > 0);
 
-    // Clear any in-flight exit copy of this same book so it glides smoothly back without doubling
+    // If the undone card is still mid-flight, catch it from its exact current rendered coordinates
+    const flyingEl = cardElsRef.current.get(entry.bookId) || null;
+    const caughtTransform = readCurrentTransform(flyingEl);
+    if (flyingEl) {
+      clearCardImperativeStyles(flyingEl);
+    }
+
+    // Clear active/peek drag overrides cleanly before restoring
+    clearCardImperativeStyles(getActiveEl());
+    clearCardImperativeStyles(getPeekEl());
+    resetStampsImperative(false);
+
+    dragStartRef.current = null;
+    isDraggingRef.current = false;
+    dragPosRef.current = { x: 0, y: 0, rot: 0 };
+    velocitySamplesRef.current = [];
+
+    // Remove exiting copy of this same book so it glides smoothly back without doubling
     setExitingCards((prev) => {
       const next = prev.filter((c) => {
         if (c.book.id === entry.bookId) {
@@ -632,10 +925,35 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     const fromDir: SwipeExitDir =
       entry.action === 'like' ? 'right' : entry.action === 'dislike' ? 'left' : 'up';
 
-    dragStartRef.current = null;
-    setIsDragging(false);
-    setDragOffset({ x: 0, y: 0 });
-    setEnteringState({ bookId: entry.bookId, dir: fromDir, seq: ++seqRef.current });
+    const fromX = caughtTransform
+      ? `${caughtTransform.x}px`
+      : fromDir === 'right'
+        ? '115%'
+        : fromDir === 'left'
+          ? '-115%'
+          : '0px';
+    const fromY = caughtTransform
+      ? `${caughtTransform.y}px`
+      : fromDir === 'up'
+        ? '-115%'
+        : '-18px';
+    const fromRot = caughtTransform
+      ? `${caughtTransform.rot}deg`
+      : fromDir === 'right'
+        ? '14deg'
+        : fromDir === 'left'
+          ? '-14deg'
+          : '0deg';
+    const durationMs = caughtTransform ? 190 : 230;
+
+    setEnteringState({
+      bookId: entry.bookId,
+      fromX,
+      fromY,
+      fromRot,
+      durationMs,
+      seq: ++seqRef.current,
+    });
     setCurrentIndex(entry.index);
 
     // Fast path: if vote hasn't flushed to store yet, cancel it in-memory with zero app re-render!
@@ -664,7 +982,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
           });
       }, 0);
     }
-  }, [store]);
+  }, [store, getActiveEl, getPeekEl, resetStampsImperative]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -699,96 +1017,148 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isFinished) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const now = performance.now();
     dragStartRef.current = {
       x: e.clientX,
       y: e.clientY,
-      time: performance.now(),
       pointerId: e.pointerId,
       axis: 'none',
     };
+    velocitySamplesRef.current = [{ x: e.clientX, y: e.clientY, t: now }];
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const start = dragStartRef.current;
     if (!start || start.pointerId !== e.pointerId) return;
 
+    const now = performance.now();
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
 
+    const samples = velocitySamplesRef.current;
+    samples.push({ x: e.clientX, y: e.clientY, t: now });
+    const trimBefore = now - VELOCITY_SAMPLE_WINDOW_MS - 30;
+    while (samples.length > 2 && samples[0].t < trimBefore) {
+      samples.shift();
+    }
+
     if (start.axis === 'none') {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      if (dy < 0 && Math.abs(dy) > Math.abs(dx)) {
-        start.axis = 'vertical-up';
-      } else if (Math.abs(dx) >= Math.abs(dy)) {
-        start.axis = 'horizontal';
-      } else {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+
+      // Forgiving thumb-arc lock: ignore only steep downward drags; require clear upward angle for Skip
+      if (dy > 0 && dy > Math.abs(dx) * 1.45) {
         dragStartRef.current = null;
+        velocitySamplesRef.current = [];
         return;
       }
+      if (dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.18) {
+        start.axis = 'vertical-up';
+      } else {
+        start.axis = 'horizontal';
+      }
+
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
         // Ignore pointer capture failures on synthetic events
       }
-      setEnteringState(null);
-      setIsDragging(true);
+
+      isDraggingRef.current = true;
+      const activeEl = getActiveEl();
+      const peekEl = getPeekEl();
+      if (activeEl) {
+        activeEl.style.animation = 'none';
+        activeEl.style.transition = 'none';
+        activeEl.style.cursor = 'grabbing';
+      }
+      if (peekEl) {
+        peekEl.style.transition = 'none';
+      }
+      if (likeStampElRef.current) likeStampElRef.current.style.transition = 'none';
+      if (passStampElRef.current) passStampElRef.current.style.transition = 'none';
+      if (skipStampElRef.current) skipStampElRef.current.style.transition = 'none';
     }
 
-    if (start.axis === 'vertical-up') {
-      setDragOffset({ x: dx * 0.22, y: Math.min(0, dy) });
-    } else {
-      setDragOffset({ x: dx, y: dy * 0.16 });
+    const x = start.axis === 'vertical-up' ? dx * 0.28 : dx;
+    const y = start.axis === 'vertical-up' ? Math.min(0, dy) : clamp(dy * 0.32, -75, 90);
+    const rot = clamp(x * 0.045, -18, 18);
+
+    dragPosRef.current = { x, y, rot };
+
+    // Direct GPU compositor updates — zero React reconciliation during drag!
+    const activeEl = getActiveEl();
+    if (activeEl) {
+      activeEl.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${rot}deg)`;
+    }
+
+    if (likeStampElRef.current) {
+      likeStampElRef.current.style.opacity =
+        x > 14 ? String(Math.min(1, (x - 14) / 50)) : '0';
+    }
+    if (passStampElRef.current) {
+      passStampElRef.current.style.opacity =
+        x < -14 ? String(Math.min(1, (-x - 14) / 50)) : '0';
+    }
+    if (skipStampElRef.current) {
+      skipStampElRef.current.style.opacity =
+        start.axis === 'vertical-up' && y < -14 ? String(Math.min(1, (-y - 14) / 46)) : '0';
+    }
+
+    const peekEl = getPeekEl();
+    if (peekEl) {
+      const progress = Math.min(
+        1,
+        Math.max(Math.abs(x) / SWIPE_THRESHOLD_X, y < 0 ? Math.abs(y) / SWIPE_THRESHOLD_Y : 0)
+      );
+      const peekScale = 0.95 + progress * 0.05;
+      const peekY = 10 - progress * 10;
+      const peekOpacity = 0.72 + progress * 0.28;
+      peekEl.style.transform = `translate3d(0px, ${peekY}px, 0) scale(${peekScale})`;
+      peekEl.style.opacity = String(peekOpacity);
     }
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const start = dragStartRef.current;
     if (!start || start.pointerId !== e.pointerId) return;
+
+    const now = performance.now();
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    const dt = Math.max(16, performance.now() - start.time);
-    const vx = dx / dt;
-    const vy = dy / dt;
     const axis = start.axis;
+    const isCancel = e.type === 'pointercancel';
+
+    const { vx, vy } = computeReleaseVelocity(velocitySamplesRef.current, now, e.clientX, e.clientY);
     dragStartRef.current = null;
+    velocitySamplesRef.current = [];
 
     if (axis === 'none') return;
 
-    const releaseOffset =
-      axis === 'vertical-up'
-        ? { x: dx * 0.22, y: Math.min(0, dy) }
-        : { x: dx, y: dy * 0.16 };
+    const { x, y, rot } = dragPosRef.current;
+    const release = { x, y, rot, vx, vy };
 
+    // On pointercancel, only dismiss if the user already pulled clearly past threshold
     const isSkipSwipe =
-      axis === 'vertical-up' && (dy <= -SWIPE_THRESHOLD_Y || (dy <= -32 && vy <= -VELOCITY_THRESHOLD));
+      axis === 'vertical-up' &&
+      (dy <= -SWIPE_THRESHOLD_Y || (!isCancel && dy <= -26 && vy <= -VELOCITY_THRESHOLD));
     const isLikeSwipe =
-      axis === 'horizontal' && (dx >= SWIPE_THRESHOLD_X || (dx >= 34 && vx >= VELOCITY_THRESHOLD));
+      axis === 'horizontal' &&
+      (dx >= SWIPE_THRESHOLD_X || (!isCancel && dx >= 26 && vx >= VELOCITY_THRESHOLD));
     const isPassSwipe =
-      axis === 'horizontal' && (dx <= -SWIPE_THRESHOLD_X || (dx <= -34 && vx <= -VELOCITY_THRESHOLD));
+      axis === 'horizontal' &&
+      (dx <= -SWIPE_THRESHOLD_X || (!isCancel && dx <= -26 && vx <= -VELOCITY_THRESHOLD));
 
     if (isSkipSwipe) {
-      advanceDeck('skip', releaseOffset);
+      advanceDeck('skip', release);
     } else if (isLikeSwipe) {
-      advanceDeck('like', releaseOffset);
+      advanceDeck('like', release);
     } else if (isPassSwipe) {
-      advanceDeck('dislike', releaseOffset);
+      advanceDeck('dislike', release);
     } else {
-      setIsDragging(false);
-      setDragOffset({ x: 0, y: 0 });
+      springBackActiveCard();
     }
   };
-
-  const dragProgressX = Math.abs(dragOffset.x) / SWIPE_THRESHOLD_X;
-  const dragProgressY = dragOffset.y < 0 ? Math.abs(dragOffset.y) / SWIPE_THRESHOLD_Y : 0;
-  const dragProgress = Math.min(1, Math.max(dragProgressX, dragProgressY));
-
-  const likeStampOpacity = dragOffset.x > 16 ? Math.min(1, (dragOffset.x - 16) / 52) : 0;
-  const passStampOpacity = dragOffset.x < -16 ? Math.min(1, (-dragOffset.x - 16) / 52) : 0;
-  const skipStampOpacity = dragOffset.y < -16 ? Math.min(1, (-dragOffset.y - 16) / 48) : 0;
-
-  const peekScale = 0.95 + dragProgress * 0.05;
-  const peekY = 10 - dragProgress * 10;
-  const peekOpacity = 0.72 + dragProgress * 0.28;
 
   // Render cards in stable order keyed strictly by book.id so peek -> active -> exit NEVER remounts <img>
   const stackItems: Array<{
@@ -878,31 +1248,39 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         </div>
 
         {/* Arena Body */}
-        <div className="flex-1 min-h-0 px-5 py-4 flex flex-col justify-center overflow-hidden">
+        <div className="flex-1 min-h-0 px-5 py-4 flex flex-col justify-center overflow-hidden overscroll-none">
           {!isFinished || exitingCards.length > 0 ? (
-            <div className="relative w-full flex-1 min-h-0 flex items-center justify-center">
+            <div
+              ref={stackContainerRef}
+              className="relative w-full flex-1 min-h-0 flex items-center justify-center touch-none overscroll-none"
+            >
               {stackItems.map(({ book, role, exiting }) => {
                 if (role === 'exit' && exiting) {
-                  const exitClass =
-                    exiting.dir === 'right'
-                      ? 'lr-swipe-exit-right'
-                      : exiting.dir === 'left'
-                        ? 'lr-swipe-exit-left'
-                        : 'lr-swipe-exit-up';
                   return (
                     <div
                       key={book.id}
+                      ref={(el) => setCardRef(book.id, el)}
                       aria-hidden="true"
-                      onAnimationEnd={() => removeExitingCard(exiting.seq)}
+                      onAnimationEnd={(e) => {
+                        if (e.target === e.currentTarget && e.animationName === 'lr-swipe-exit') {
+                          removeExitingCard(exiting.seq);
+                        }
+                      }}
                       style={
                         {
                           '--lr-from-x': `${exiting.fromX}px`,
                           '--lr-from-y': `${exiting.fromY}px`,
                           '--lr-from-rot': `${exiting.fromRot}deg`,
+                          '--lr-to-x': `${exiting.toX}px`,
+                          '--lr-to-y': `${exiting.toY}px`,
+                          '--lr-to-rot': `${exiting.toRot}deg`,
+                          '--lr-to-scale': String(exiting.toScale),
+                          '--lr-exit-dur': `${exiting.durationMs}ms`,
+                          '--lr-exit-ease': exiting.ease,
                           willChange: 'transform',
                         } as React.CSSProperties
                       }
-                      className={`pointer-events-none absolute inset-x-0 mx-auto w-full max-h-full rounded-2xl bg-surface-subtle border border-edge shadow-md p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 select-none overflow-hidden z-30 ${exitClass}`}
+                      className="pointer-events-none absolute inset-x-0 mx-auto w-full max-h-full rounded-2xl bg-surface-subtle border border-edge shadow-md p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 select-none overflow-hidden z-30 lr-swipe-exit"
                     >
                       {exiting.dir === 'right' && (
                         <span className="pointer-events-none absolute top-4 left-4 z-20 px-2.5 py-1 rounded-lg border-2 border-primary bg-surface/92 text-primary font-display text-xs font-bold tracking-wider uppercase -rotate-12 shadow-xs">
@@ -928,14 +1306,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                   return (
                     <div
                       key={book.id}
+                      ref={(el) => setCardRef(book.id, el)}
                       aria-hidden="true"
                       style={{
-                        transform: `translate3d(0, ${peekY}px, 0) scale(${peekScale})`,
-                        opacity: peekOpacity,
+                        transform: 'translate3d(0px, 10px, 0) scale(0.95)',
+                        opacity: 0.72,
                         willChange: 'transform, opacity',
-                        transition: isDragging
-                          ? 'none'
-                          : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+                        transition: `transform 220ms ${PROMOTE_EASE}, opacity 200ms ease-out`,
                       }}
                       className="pointer-events-none absolute inset-x-0 mx-auto w-full max-h-full rounded-2xl bg-surface-subtle border border-edge/70 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 select-none overflow-hidden z-10"
                     >
@@ -945,64 +1322,69 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                 }
 
                 const isUndoEntering = enteringState?.bookId === book.id;
-                const enterVars = isUndoEntering
+                const activeStyle: React.CSSProperties = isUndoEntering
                   ? ({
-                      '--lr-from-x':
-                        enteringState.dir === 'right'
-                          ? '115%'
-                          : enteringState.dir === 'left'
-                            ? '-115%'
-                            : '0px',
-                      '--lr-from-y': enteringState.dir === 'up' ? '-115%' : '-18px',
-                      '--lr-from-rot':
-                        enteringState.dir === 'right'
-                          ? '14deg'
-                          : enteringState.dir === 'left'
-                            ? '-14deg'
-                            : '0deg',
+                      '--lr-from-x': enteringState.fromX,
+                      '--lr-from-y': enteringState.fromY,
+                      '--lr-from-rot': enteringState.fromRot,
+                      '--lr-enter-dur': `${enteringState.durationMs}ms`,
                       touchAction: 'none',
                       willChange: 'transform',
                     } as React.CSSProperties)
-                  : ({
-                      transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.045}deg)`,
+                  : {
+                      transform: 'translate3d(0px, 0px, 0) rotate(0deg)',
+                      opacity: 1,
                       touchAction: 'none',
                       willChange: 'transform',
-                      transition: isDragging
-                        ? 'none'
-                        : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                    } as React.CSSProperties);
+                      transition: `transform 220ms ${PROMOTE_EASE}, opacity 200ms ease-out`,
+                    };
 
                 return (
                   <div
                     key={book.id}
+                    ref={(el) => setCardRef(book.id, el)}
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerEnd}
                     onPointerCancel={handlePointerEnd}
-                    onAnimationEnd={isUndoEntering ? () => setEnteringState(null) : undefined}
-                    style={enterVars}
-                    className={`absolute inset-x-0 mx-auto w-full max-h-full rounded-2xl bg-surface-subtle border border-edge shadow-sm p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 select-none overflow-hidden z-20 ${
-                      isDragging ? 'cursor-grabbing' : 'cursor-grab'
-                    } ${isUndoEntering ? 'lr-swipe-enter-from' : ''}`}
+                    onAnimationEnd={
+                      isUndoEntering
+                        ? (e) => {
+                            if (
+                              e.target === e.currentTarget &&
+                              e.animationName === 'lr-swipe-enter-from'
+                            ) {
+                              setEnteringState(null);
+                            }
+                          }
+                        : undefined
+                    }
+                    style={activeStyle}
+                    className={`absolute inset-x-0 mx-auto w-full max-h-full rounded-2xl bg-surface-subtle border border-edge shadow-sm p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 select-none overflow-hidden z-20 cursor-grab ${
+                      isUndoEntering ? 'lr-swipe-enter-from' : ''
+                    }`}
                   >
-                    {/* Live 3-way swipe direction stamps */}
+                    {/* Live 3-way swipe direction stamps (opacity driven directly via refs during drag) */}
                     <span
+                      ref={likeStampElRef}
                       aria-hidden="true"
-                      style={{ opacity: likeStampOpacity }}
+                      style={{ opacity: 0 }}
                       className="pointer-events-none absolute top-4 left-4 z-20 px-2.5 py-1 rounded-lg border-2 border-primary bg-surface/92 text-primary font-display text-xs font-bold tracking-wider uppercase -rotate-12 shadow-xs"
                     >
                       Like
                     </span>
                     <span
+                      ref={passStampElRef}
                       aria-hidden="true"
-                      style={{ opacity: passStampOpacity }}
+                      style={{ opacity: 0 }}
                       className="pointer-events-none absolute top-4 right-4 z-20 px-2.5 py-1 rounded-lg border-2 border-info bg-surface/92 text-info font-display text-xs font-bold tracking-wider uppercase rotate-12 shadow-xs"
                     >
                       Pass
                     </span>
                     <span
+                      ref={skipStampElRef}
                       aria-hidden="true"
-                      style={{ opacity: skipStampOpacity }}
+                      style={{ opacity: 0 }}
                       className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-lg border-2 border-edge bg-surface/95 text-ink-secondary font-display text-xs font-bold tracking-wider uppercase shadow-xs"
                     >
                       Skip
