@@ -71,7 +71,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Main Landmark */}
         <div
-          className={`flex-1 min-h-0 w-full min-w-0 px-safe flex flex-col ${
+          className={`flex-1 min-h-0 w-full min-w-0 flex flex-col ${
+            currentRoute === 'librarian' ? '' : 'px-safe '
+          }${
             isLockedScrollRoute ? 'overflow-hidden overscroll-none' : ''
           }`}
         >
@@ -79,11 +81,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             id="main-content"
             tabIndex={-1}
             className={
-              isLockedScrollRoute
-                ? 'flex-1 min-h-0 flex flex-col w-full min-w-0 px-4 sm:px-6 lg:px-8 overflow-hidden overscroll-none focus:outline-none'
-                : currentRoute === 'settings'
-                  ? 'flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 pb-safe lg:py-8 focus:outline-none'
-                  : 'flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-8 mb-safe-nav focus:outline-none'
+              currentRoute === 'librarian'
+                ? 'flex-1 min-h-0 flex flex-col w-full min-w-0 overflow-hidden overscroll-none focus:outline-none'
+                : isLockedScrollRoute
+                  ? 'flex-1 min-h-0 flex flex-col w-full min-w-0 px-4 sm:px-6 lg:px-8 overflow-hidden overscroll-none focus:outline-none'
+                  : currentRoute === 'settings'
+                    ? 'flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 pb-safe lg:py-8 focus:outline-none'
+                    : 'flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-8 mb-safe-nav focus:outline-none'
             }
           >
             {children}

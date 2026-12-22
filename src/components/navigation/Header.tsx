@@ -591,6 +591,8 @@ export const Header: React.FC = () => {
   const showDesktopPopover = isDesktopDropdownOpen && trimmedDesktopQuery.length > 0;
 
   const isHomeRoute = currentRoute === 'home';
+  const isLibraryRoute = currentRoute === 'library';
+  const useTranslucentHere = translucentTopBar && !isLibraryRoute;
   const minimalPageTitle = (() => {
     switch (currentRoute) {
       case 'library':
@@ -627,15 +629,21 @@ export const Header: React.FC = () => {
 
   const headerSurfaceClasses = isMinimalTopBar
     ? `${
-        isMobileHeaderScrolled
-          ? 'bg-canvas border-b border-transparent'
-          : 'bg-transparent border-b border-transparent'
+        useTranslucentHere
+          ? isMobileHeaderScrolled
+            ? 'lr-top-bar-glass-mobile border-b border-transparent'
+            : 'bg-transparent border-b border-transparent'
+          : isLibraryRoute
+            ? 'bg-canvas border-b border-transparent'
+            : isMobileHeaderScrolled
+              ? 'bg-canvas border-b border-transparent'
+              : 'bg-transparent border-b border-transparent'
       } ${
-        translucentTopBar
+        useTranslucentHere
           ? 'lg:lr-top-bar-translucent lg:border-b lg:border-edge/70 lg:shadow-2xs'
           : 'lg:bg-surface lg:border-b lg:border-edge-subtle lg:shadow-2xs'
       }`
-    : translucentTopBar
+    : useTranslucentHere
       ? 'lr-top-bar-translucent border-b border-edge/70 shadow-2xs'
       : 'bg-surface border-b border-edge-subtle';
 
@@ -1107,20 +1115,19 @@ export const Header: React.FC = () => {
       <header
         data-top-header="true"
         data-top-nav-style={topNavStyle}
-        data-translucent-top={translucentTopBar ? 'true' : 'false'}
+        data-translucent-top={useTranslucentHere ? 'true' : 'false'}
         className={`${
           currentRoute === 'librarian' || currentRoute === 'settings' ? 'hidden lg:block ' : ''
         }fixed top-0 left-0 right-0 ${
           sidebarCollapsed ? 'lg:left-[76px]' : 'lg:left-64'
-        } z-30 ${headerSurfaceClasses} pt-safe px-safe transition-[left,background-color,border-color,box-shadow] duration-200 ease-out`}
+        } z-30 ${headerSurfaceClasses} pt-safe transition-[left,background-color,border-color,box-shadow] duration-200 ease-out`}
       >
-        <div
-          className={`w-full ${
-            isMinimalTopBar
-              ? 'px-3 sm:px-5 lg:px-8 h-14 lg:h-16'
-              : 'px-4 sm:px-6 lg:px-8 h-14 sm:h-16'
-          } flex items-center justify-between gap-2.5 sm:gap-4`}
-        >
+        <div className="px-safe">
+          <div
+            className={`w-full px-4 sm:px-6 lg:px-8 ${
+              isMinimalTopBar ? 'h-14 lg:h-16' : 'h-14 sm:h-16'
+            } flex items-center justify-between gap-2.5 sm:gap-4`}
+          >
           {/* Zone 1 (Mobile/Tablet): Minimal (emblem + page title, branding on Home) or Classic */}
           <a
             href="#/home"
@@ -1321,13 +1328,15 @@ export const Header: React.FC = () => {
               title="Search and add books"
               className={
                 isMinimalTopBar
-                  ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                  ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0'
                   : 'lg:hidden min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
               }
             >
               <span
                 ref={mobileSearchIconRef}
-                className="inline-flex items-center justify-center"
+                className={`inline-flex items-center justify-center ${
+                  isMinimalTopBar ? 'w-[18px] h-[18px]' : 'w-5 h-5'
+                }`}
               >
                 <Icon
                   name="search"
@@ -1349,7 +1358,7 @@ export const Header: React.FC = () => {
               }
               className={
                 isMinimalTopBar
-                  ? 'lg:hidden relative w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                  ? 'lg:hidden relative w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0'
                   : 'lg:hidden relative min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
               }
             >
@@ -1379,7 +1388,7 @@ export const Header: React.FC = () => {
                 aria-label={`Reader profile and settings, current reader is ${activeProfile.name}`}
                 className={
                   isMinimalTopBar
-                    ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                    ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0'
                     : 'lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0'
                 }
               >
@@ -1399,7 +1408,7 @@ export const Header: React.FC = () => {
                 aria-label="Reader profiles and settings"
                 className={
                   isMinimalTopBar
-                    ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0'
+                    ? 'lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0'
                     : 'lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0'
                 }
               >
@@ -1448,6 +1457,7 @@ export const Header: React.FC = () => {
               </button>
             )}
           </div>
+        </div>
         </div>
       </header>
 

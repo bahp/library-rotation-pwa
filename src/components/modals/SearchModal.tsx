@@ -36,7 +36,7 @@ import {
   catalogBookRecordToCandidate,
   searchCatalogRecords,
 } from '../../features/catalog/catalog-loader.js';
-import { consumeSearchIconOrigin } from '../navigation/searchLaunchOrigin.js';
+import { consumeSearchIconOrigin, peekSearchIconOrigin } from '../navigation/searchLaunchOrigin.js';
 import type { Book, ScanMode } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 
@@ -183,7 +183,8 @@ export const SearchModal: React.FC = () => {
       return;
     }
 
-    const destRect = el.getBoundingClientRect();
+    const destTarget = el.querySelector('svg') || el;
+    const destRect = destTarget.getBoundingClientRect();
     if (destRect.width === 0 && destRect.height === 0) {
       setLaunchAnimated(false);
       return;
@@ -764,6 +765,13 @@ export const SearchModal: React.FC = () => {
 
   const trimmedQuery = query.trim();
   const showResults = trimmedQuery.length > 0;
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const hasOriginLaunch =
+    launchAnimated ||
+    Boolean(!prefersReducedMotion && peekSearchIconOrigin()?.animated);
 
   return (
     <>
@@ -774,7 +782,7 @@ export const SearchModal: React.FC = () => {
         data-search-window="true"
         style={{ backgroundColor: 'var(--search-overlay-bg)' }}
         className={`fixed inset-0 z-50 backdrop-blur-md sm:backdrop-blur-lg sm:flex sm:items-start sm:justify-center sm:pt-12 sm:p-4 ${
-          launchAnimated ? 'animate-scrim-in' : ''
+          hasOriginLaunch ? 'animate-scrim-in' : ''
         }`}
         onClick={closeSearch}
       >
@@ -784,17 +792,17 @@ export const SearchModal: React.FC = () => {
             borderColor: 'var(--search-glass-border)',
           }}
           className={`${
-            launchAnimated ? '' : 'animate-search-sheet-down '
+            hasOriginLaunch ? '' : 'animate-search-sheet-down '
           }w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-xl bg-transparent sm:bg-surface/92 sm:rounded-3xl sm:border sm:shadow-2xl flex flex-col overflow-hidden pt-safe pb-safe sm:pt-0 sm:pb-0`}
         >
           {/* Sticky Top Bar (Settings-consistent circular close X, no profile icon) + Full-Width Search Input */}
           <form
             onSubmit={handleSubmit}
-            className="shrink-0 px-3 sm:px-5 pt-2 sm:pt-3 pb-3 flex flex-col gap-2"
+            className="shrink-0 px-4 sm:px-5 pt-2 sm:pt-3 pb-3 flex flex-col gap-2"
           >
             <div
               className={`grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2 ${
-                launchAnimated ? 'animate-search-reveal-top' : ''
+                hasOriginLaunch ? 'animate-search-reveal-top' : ''
               }`}
             >
               <div aria-hidden="true" />
@@ -809,24 +817,24 @@ export const SearchModal: React.FC = () => {
                   data-search-close="true"
                   onClick={closeSearch}
                   aria-label="Close search"
-                  className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                  className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
                 >
                   <Icon name="close" className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            <div className="relative w-full px-0.5 sm:px-0">
+            <div className="relative w-full">
               <span
                 ref={leadingIconRef}
                 data-search-flying-icon="true"
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-4 sm:left-3.5 z-20 flex items-center justify-center text-ink-secondary"
+                className="pointer-events-none absolute top-0 bottom-0 my-auto left-3.5 z-20 w-4 h-4 flex items-center justify-center text-ink-secondary"
               >
                 <Icon name="search" className="w-4 h-4" strokeWidth={2} />
               </span>
 
-              <div className={launchAnimated ? 'animate-search-input-fade' : ''}>
+              <div className={hasOriginLaunch ? 'animate-search-input-fade' : ''}>
                 <ClearableInput
                   ref={inputRef}
                   id="search-window-input"
@@ -850,7 +858,7 @@ export const SearchModal: React.FC = () => {
           {/* Scrollable Frosted Body */}
           <div
             className={`flex-1 overflow-y-auto px-4 sm:px-5 pt-1 pb-6 space-y-6 text-left ${
-              launchAnimated ? 'animate-search-reveal-body' : ''
+              hasOriginLaunch ? 'animate-search-reveal-body' : ''
             }`}
           >
             {!showResults ? (

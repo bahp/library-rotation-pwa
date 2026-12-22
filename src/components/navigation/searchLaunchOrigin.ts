@@ -17,7 +17,8 @@ export function captureSearchIconOrigin(el: Element | null, animated = true): vo
     pendingOrigin = null;
     return;
   }
-  const rect = el.getBoundingClientRect();
+  const target = (el.tagName?.toLowerCase() === 'svg' ? el : el.querySelector?.('svg')) || el;
+  const rect = target.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) {
     pendingOrigin = null;
     return;
@@ -29,6 +30,18 @@ export function captureSearchIconOrigin(el: Element | null, animated = true): vo
     timestamp: Date.now(),
     animated,
   };
+}
+
+/**
+ * Peeks at the pending search icon launch coordinates without clearing them.
+ */
+export function peekSearchIconOrigin(): SearchIconOrigin | null {
+  if (!pendingOrigin) return null;
+  if (Date.now() - pendingOrigin.timestamp > 1000) {
+    pendingOrigin = null;
+    return null;
+  }
+  return pendingOrigin;
 }
 
 /**

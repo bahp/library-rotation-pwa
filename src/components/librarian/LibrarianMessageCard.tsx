@@ -141,12 +141,14 @@ export const LibrarianStepsAccordion: React.FC<LibrarianStepsAccordionProps> = (
 interface LibrarianBookCarouselProps {
   itemCount: number;
   ariaLabel: string;
+  bleedMode?: 'page' | 'card' | 'card-sm';
   children: React.ReactNode;
 }
 
 const LibrarianBookCarousel: React.FC<LibrarianBookCarouselProps> = ({
   itemCount,
   ariaLabel,
+  bleedMode = 'page',
   children,
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -207,14 +209,28 @@ const LibrarianBookCarousel: React.FC<LibrarianBookCarouselProps> = ({
     el.scrollTo({ left: targetLeft, behavior: 'smooth' });
   };
 
+  const bleedWrapperClass =
+    bleedMode === 'page'
+      ? '-mx-4 sm:mx-0'
+      : bleedMode === 'card'
+        ? '-mx-4 sm:-mx-5'
+        : '-mx-4';
+
+  const bleedScrollerClass =
+    bleedMode === 'page'
+      ? 'px-4 sm:px-0 scroll-px-4 sm:scroll-px-0'
+      : bleedMode === 'card'
+        ? 'px-4 sm:px-5 scroll-px-4 sm:scroll-px-5'
+        : 'px-4 scroll-px-4';
+
   return (
-    <div className="min-w-0 space-y-1">
+    <div className={`min-w-0 space-y-1 ${bleedWrapperClass}`}>
       <div
         ref={scrollerRef}
         role="region"
         aria-label={ariaLabel}
         onScroll={scheduleRecalc}
-        className="flex gap-2 sm:gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory scroll-smooth no-scrollbar"
+        className={`flex gap-2 sm:gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory scroll-smooth no-scrollbar ${bleedScrollerClass}`}
       >
         {children}
       </div>
@@ -557,6 +573,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
               <LibrarianBookCarousel
                 itemCount={message.bookCards.length}
                 ariaLabel={message.rotationProposal.title}
+                bleedMode="card"
               >
                 {message.bookCards.map((pick) => renderPickCard(pick, true))}
               </LibrarianBookCarousel>
@@ -690,7 +707,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
 
         {/* Unexpected Pairing Card */}
         {message.unexpectedPairing && (
-          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
+          <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs overflow-hidden">
             <div className="space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent">
                 {message.unexpectedPairing.sharedThread}
@@ -702,6 +719,7 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
             <LibrarianBookCarousel
               itemCount={message.unexpectedPairing.books.length}
               ariaLabel={message.unexpectedPairing.sharedThread}
+              bleedMode="card-sm"
             >
               {message.unexpectedPairing.books.map((pick) => renderPickCard(pick, true))}
             </LibrarianBookCarousel>

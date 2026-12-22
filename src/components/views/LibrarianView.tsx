@@ -1452,21 +1452,24 @@ export const LibrarianView: React.FC = () => {
     <div className="relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none">
       {/* Main Chat Canvas (Slides fully right on mobile when sidebar opens; untouched on desktop lg+) */}
       <div
-        className={`flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:pb-2 transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
+        className={`relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:pb-2 transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
           isMobileSidebarOpen
             ? 'translate-x-full pointer-events-none lg:translate-x-0 lg:pointer-events-auto'
             : ''
         }`}
       >
-        {/* Minimal Top Bar */}
+        {/* Minimal Translucent Top Bar (overlays scroll area so conversation glides beneath) */}
         <div
-          className={`shrink-0 pt-safe lg:pt-0 bg-transparent lg:border-b ${
+          data-librarian-top-bar="true"
+          data-translucent-top={translucentTopBar ? 'true' : 'false'}
+          className={`absolute top-0 left-0 right-0 z-30 pt-safe lg:pt-0 ${
             translucentTopBar
-              ? 'lg:lr-top-bar-translucent lg:border-edge/70'
-              : 'lg:bg-surface lg:border-edge-subtle'
+              ? 'lr-top-bar-glass'
+              : 'bg-canvas lg:bg-surface lg:border-b lg:border-edge-subtle'
           }`}
         >
-          <div className="h-14 flex items-center justify-between gap-2">
+          <div className="px-safe">
+          <div className="h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
           {(() => {
             const renderAgentControl = (placement: 'mobile' | 'desktop') => {
               if (!pwaStatus.isOnline) {
@@ -1598,7 +1601,7 @@ export const LibrarianView: React.FC = () => {
                       data-librarian-mobile-menu="true"
                       onClick={() => setIsMobileSidebarOpen(true)}
                       aria-label="Open Bunko menu and conversations"
-                      className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                      className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
                     >
                       <Icon name="panelLeft" className="w-[18px] h-[18px]" />
                     </button>
@@ -1610,7 +1613,7 @@ export const LibrarianView: React.FC = () => {
                         setPickerMode('none');
                       }}
                       aria-label="Back to Bunko home"
-                      className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                      className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
                     >
                       <Icon name="arrowLeft" className="w-[18px] h-[18px]" />
                     </button>
@@ -1676,7 +1679,7 @@ export const LibrarianView: React.FC = () => {
                     data-librarian-mobile-close="true"
                     onClick={() => navigate('home', undefined, { preserveScroll: true })}
                     aria-label="Close Librarian"
-                    className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                    className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
                   >
                     <Icon name="close" className="w-5 h-5" />
                   </button>
@@ -1732,11 +1735,12 @@ export const LibrarianView: React.FC = () => {
             );
           })()}
         </div>
+        </div>
       </div>
 
       {/* Main Responsive Workspace (Centered single-column by default; optional right companion rail via top-bar toggle) */}
       <div
-        className={`flex-1 min-h-0 pt-3 sm:pt-5 ${
+        className={`flex-1 min-h-0 ${
           isInsightsOpen
             ? 'grid grid-cols-1 lg:grid-cols-12 gap-6'
             : 'flex flex-col'
@@ -1748,37 +1752,40 @@ export const LibrarianView: React.FC = () => {
             isInsightsOpen ? 'lg:col-span-8' : 'w-full'
           }`}
         >
-          {/* Honest Local-Only / Offline Strip (only shown when offline or no AI agent connected) */}
-          {(!pwaStatus.isOnline || !llmAgentStatus.connected) && (
-            <div
-              data-librarian-agent-status="local-only"
-              className={`mb-2.5 rounded-xl bg-surface-subtle/80 border border-edge-subtle px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                isInsightsOpen ? '' : 'max-w-3xl mx-auto w-full'
-              }`}
-            >
-              <div className="flex items-center gap-2 min-w-0 text-ink-secondary">
-                <Icon name="info" className="w-3.5 h-3.5 text-accent shrink-0" />
-                <span className="truncate">
-                  {!pwaStatus.isOnline
-                    ? 'Offline — Bunko is answering from your saved shelves & offline catalog.'
-                    : 'No AI agent connected — replies use deterministic local shelf logic.'}
-                </span>
-              </div>
-              {pwaStatus.isOnline && (
-                <button
-                  type="button"
-                  onClick={() => navigate('settings', { section: 'ai' })}
-                  className="text-xs font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+          {(() => {
+            const localOnlyBanner =
+              !pwaStatus.isOnline || !llmAgentStatus.connected ? (
+                <div
+                  data-librarian-agent-status="local-only"
+                  className={`mb-2.5 rounded-xl bg-surface-subtle/80 border border-edge-subtle px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    isInsightsOpen ? '' : 'max-w-3xl mx-auto w-full'
+                  }`}
                 >
-                  Connect AI Agent
-                </button>
-              )}
-            </div>
-          )}
+                  <div className="flex items-center gap-2 min-w-0 text-ink-secondary">
+                    <Icon name="info" className="w-3.5 h-3.5 text-accent shrink-0" />
+                    <span className="truncate">
+                      {!pwaStatus.isOnline
+                        ? 'Offline — Bunko is answering from your saved shelves & offline catalog.'
+                        : 'No AI agent connected — replies use deterministic local shelf logic.'}
+                    </span>
+                  </div>
+                  {pwaStatus.isOnline && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('settings', { section: 'ai' })}
+                      className="text-xs font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+                    >
+                      Connect AI Agent
+                    </button>
+                  )}
+                </div>
+              ) : null;
 
-          {mode === 'landing' ? (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden lg:overflow-y-auto">
-              <div className="flex-1 min-h-0 flex flex-col lg:flex-none lg:my-auto w-full max-w-2xl mx-auto py-2 lg:py-8">
+            return mode === 'landing' ? (
+              <div className="flex-1 min-h-0 flex flex-col px-safe overflow-hidden">
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden lg:overflow-y-auto px-4 sm:px-6 lg:px-8 pt-[calc(3.5rem+env(safe-area-inset-top,0px)+0.75rem)] lg:pt-[calc(3.5rem+1.25rem)]">
+                {localOnlyBanner}
+                <div className="flex-1 min-h-0 flex flex-col lg:flex-none lg:my-auto w-full max-w-2xl mx-auto py-2 lg:py-8">
                 {/* 1. Calm Greeting (Top on mobile, centered above composer on desktop) */}
                 <section className="order-1 shrink-0 text-center space-y-2.5 pt-3 pb-4 md:pt-0 md:pb-10">
                   <button
@@ -1836,18 +1843,24 @@ export const LibrarianView: React.FC = () => {
                 </div>
               </div>
             </div>
+            </div>
           ) : (
             <>
-              {/* Scrollable Submenu / Chat Thread (only this region scrolls; top bar & bottom composer stay fixed) */}
+              {/* Scrollable Submenu / Chat Thread (scrolls smoothly underneath the full-bleed translucent top bar) */}
               <div
                 ref={threadScrollRef}
-                className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pr-0.5 pb-6 sm:pb-5"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pt-[calc(3.5rem+env(safe-area-inset-top,0px)+0.75rem)] lg:pt-[calc(3.5rem+1.25rem)] pb-6 sm:pb-5"
               >
+                {localOnlyBanner && (
+                  <div className="px-safe">
+                    <div className="px-4 sm:px-6 lg:px-8">{localOnlyBanner}</div>
+                  </div>
+                )}
                 <div
-                  className={`space-y-5 pt-1 ${
+                  className={`space-y-5 pt-1 px-4 sm:px-6 ${
                     isInsightsOpen
-                      ? 'max-w-2xl mx-auto lg:mx-0 lg:max-w-none'
-                      : 'max-w-3xl mx-auto w-full'
+                      ? 'lg:pl-8 lg:pr-0 max-w-2xl mx-auto lg:mx-0 lg:max-w-none'
+                      : 'lg:px-8 max-w-3xl mx-auto w-full'
                   }`}
                 >
                   {mode === 'submenu' && (
@@ -2060,21 +2073,22 @@ export const LibrarianView: React.FC = () => {
 
               {/* Sticky Bottom Composer in Submenu / Chat */}
               <div
-                className={`shrink-0 pt-2 bg-transparent ${
-                  isInsightsOpen ? 'w-full' : 'max-w-3xl mx-auto w-full'
+                className={`shrink-0 pt-2 px-4 sm:px-6 bg-transparent ${
+                  isInsightsOpen ? 'lg:pl-8 lg:pr-0 w-full' : 'lg:px-8 max-w-3xl mx-auto w-full'
                 }`}
               >
                 {composerNode}
               </div>
             </>
-          )}
+            );
+          })()}
         </div>
 
         {/* Desktop Companion Rail (Hidden by default; toggled via top-bar insights icon) */}
         {isInsightsOpen && (
           <aside
             aria-label="Bunko companion insights"
-            className="hidden lg:flex lg:flex-col lg:col-span-4 min-h-0 overflow-y-auto space-y-4 pb-2"
+            className="hidden lg:flex lg:flex-col lg:col-span-4 min-h-0 overflow-y-auto lg:pt-[calc(3.5rem+1.25rem)] lg:pr-8 space-y-4 pb-2"
           >
           {/* Bunko's Discoveries */}
           <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">

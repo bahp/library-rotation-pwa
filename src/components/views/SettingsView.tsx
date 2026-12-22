@@ -318,11 +318,18 @@ export const SettingsView: React.FC = () => {
   const renderMobileTopBar = (section: SettingsSectionId | null) => {
     const isRoot = section === null;
     const title = isRoot ? t('settings.heading') : getMobileSectionTitle(section);
+    const translucentTopBar =
+      state.settings.translucentTopBar ?? (state.settings.nativeAppStyle !== false);
     return (
       <header
         data-settings-mobile-bar="true"
+        data-translucent-top={translucentTopBar ? 'true' : 'false'}
         className={`lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-1.5 transition-colors duration-200 ${
-          isMobileHeaderScrolled ? 'bg-canvas' : 'bg-transparent'
+          isMobileHeaderScrolled
+            ? translucentTopBar
+              ? 'lr-top-bar-glass'
+              : 'bg-canvas'
+            : 'bg-transparent'
         }`}
       >
         <div className="grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2">
@@ -333,7 +340,7 @@ export const SettingsView: React.FC = () => {
                 data-settings-mobile-back="true"
                 onClick={goBackToRoot}
                 aria-label={t('settings.backToSettings')}
-                className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+                className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer"
               >
                 <Icon name="chevronLeft" className="w-5 h-5" />
               </button>
@@ -351,7 +358,7 @@ export const SettingsView: React.FC = () => {
                 data-settings-mobile-close="true"
                 onClick={() => navigate('home', undefined, { preserveScroll: true })}
                 aria-label="Close settings"
-                className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+                className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer"
               >
                 <Icon name="close" className="w-5 h-5" />
               </button>
