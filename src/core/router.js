@@ -67,6 +67,15 @@ export function createRouter() {
   /** @type {NavigationType | null} */
   let pendingNavType = null;
   let pendingPreserveScroll = false;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let backFallbackTimer = null;
+
+  function clearBackFallbackTimer() {
+    if (backFallbackTimer !== null) {
+      clearTimeout(backFallbackTimer);
+      backFallbackTimer = null;
+    }
+  }
 
   function getCurrent() {
     if (typeof window === 'undefined') {
@@ -104,6 +113,7 @@ export function createRouter() {
   }
 
   function handleHashChange() {
+    clearBackFallbackTimer();
     syncDocumentTitle();
     const current = getCurrent();
     const navType = pendingNavType || 'pop';
@@ -153,6 +163,7 @@ export function createRouter() {
    * @param {{ replace?: boolean, preserveScroll?: boolean }} [options]
    */
   function navigate(route, query, options = {}) {
+    clearBackFallbackTimer();
     const safeRoute = VALID_ROUTES.has(route) ? route : 'home';
     const search = query ? new URLSearchParams(query).toString() : '';
     const nextHash = search ? `#/${safeRoute}?${search}` : `#/${safeRoute}`;
@@ -177,10 +188,14 @@ export function createRouter() {
   /**
    * Navigates back via browser history if we pushed the current route in-session,
    * otherwise navigates to `fallbackRoute` while preserving its last scroll position.
+   * Includes a safety fallback so a stale pushState entry or swallowed history.back()
+   * can never leave the user stuck on the current route.
    * @param {import('../types/models.js').RouteId} [fallbackRoute='home']
    * @param {Record<string, string>} [fallbackQuery]
    */
   function goBackOrNavigate(fallbackRoute = 'home', fallbackQuery) {
+    clearBackFallbackTimer();
+    const originRoute = currentRouteTracked;
     if (
       typeof window !== 'undefined' &&
       sameRouteSubNavCount === 0 &&
@@ -190,8 +205,20 @@ export function createRouter() {
       typeof window.history.back === 'function'
     ) {
       window.history.back();
+      backFallbackTimer = setTimeout(() => {
+        backFallbackTimer = null;
+        if (currentRouteTracked === originRoute && originRoute !== fallbackRoute) {
+          sessionHistoryDepth = 0;
+          lastOriginRoute = null;
+          sameRouteSubNavCount = 0;
+          navigate(fallbackRoute, fallbackQuery, { replace: true, preserveScroll: true });
+        }
+      }, 160);
       return;
     }
+    sessionHistoryDepth = 0;
+    lastOriginRoute = null;
+    sameRouteSubNavCount = 0;
     navigate(fallbackRoute, fallbackQuery, { preserveScroll: true });
   }
 

@@ -520,6 +520,48 @@ export const LibrarianView: React.FC = () => {
   const [showSuggestionsBar, setShowSuggestionsBar] = useState(false);
   const [isMultilineComposer, setIsMultilineComposer] = useState(false);
   const [isInsightsOpen, setIsInsightsOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const isClosingRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const closeSafetyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      if (closeSafetyTimerRef.current !== null) {
+        window.clearTimeout(closeSafetyTimerRef.current);
+        closeSafetyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCloseLibrarian = () => {
+    if (isClosingRef.current) return;
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    if (!isMobile || prefersReducedMotion) {
+      goBackOrNavigate('home');
+      return;
+    }
+
+    isClosingRef.current = true;
+    setIsClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      goBackOrNavigate('home');
+    }, 220);
+    closeSafetyTimerRef.current = window.setTimeout(() => {
+      closeSafetyTimerRef.current = null;
+      isClosingRef.current = false;
+      setIsClosing(false);
+    }, 650);
+  };
 
   // Inline pickers inside submenu
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
@@ -1481,7 +1523,11 @@ export const LibrarianView: React.FC = () => {
   );
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none">
+    <div
+      className={`relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none ${
+        isClosing ? 'animate-librarian-exit' : ''
+      }`}
+    >
       {/* Main Chat Canvas (Slides fully right on mobile when sidebar opens; untouched on desktop lg+) */}
       <div
         className={`relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] lg:pb-2 transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
@@ -1709,7 +1755,7 @@ export const LibrarianView: React.FC = () => {
                   <button
                     type="button"
                     data-librarian-mobile-close="true"
-                    onClick={() => goBackOrNavigate('home')}
+                    onClick={handleCloseLibrarian}
                     aria-label="Close Librarian"
                     className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
                   >
@@ -2309,7 +2355,7 @@ export const LibrarianView: React.FC = () => {
           void store.deleteLibrarianConversation(profileId, id);
         }}
         onNewChat={handleStartNewChat}
-        onExitToHome={() => goBackOrNavigate('home')}
+        onExitToHome={handleCloseLibrarian}
         onClose={() => setIsMobileSidebarOpen(false)}
       />
 

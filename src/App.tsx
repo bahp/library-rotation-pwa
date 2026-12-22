@@ -142,6 +142,10 @@ const AppContent: React.FC = () => {
 
     if (routeNavigationType === 'replace') return 'animate-page-fade';
 
+    // Librarian opens upward like a full-screen sheet on phones (horizontal tab on desktop)
+    if (currentRoute === 'librarian') return 'animate-librarian-enter';
+    if (prev === 'librarian') return 'animate-librarian-return';
+
     // Returning from a pushed standalone page (Settings/Profiles/Scan) back to a primary tab
     if (PUSHED_ROUTES.has(prev) && currTabIdx !== -1) {
       return prevTabClass;
