@@ -404,12 +404,14 @@ export function createDefaultCoverBadgeConfig() {
 }
 
 /**
- * Normalizes global cover badge surface style ('white' | 'tinted').
+ * Normalizes global cover badge surface style ('white' | 'tinted' | 'solid').
  * @param {unknown} raw
- * @returns {'white' | 'tinted'}
+ * @returns {'white' | 'tinted' | 'solid'}
  */
 export function normalizeCoverBadgeStyle(raw) {
-  return raw === 'tinted' ? 'tinted' : 'white';
+  if (raw === 'tinted') return 'tinted';
+  if (raw === 'solid') return 'solid';
+  return 'white';
 }
 
 /**

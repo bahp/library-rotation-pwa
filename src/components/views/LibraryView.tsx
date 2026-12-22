@@ -328,6 +328,32 @@ export const LibraryView: React.FC = () => {
     };
   }, [libBooks, catalogBooks]);
 
+  const handleQuickMarkWishlist = useCallback(
+    async (book: Book) => {
+      const virtualRec = catalogRecordByVirtualId.get(book.id);
+      if (virtualRec) {
+        const candidate = catalogBookRecordToCandidate(virtualRec);
+        await store.addBookFromCandidate(candidate, {
+          collectionStatus: 'wishlist',
+          condition: 'good',
+          owners: activeProfile ? [activeProfile.id, 'shared'] : ['shared'],
+        });
+        store.notify(`Added "${book.title}" to Wishlist`, 'success');
+        return;
+      }
+      const status = normalizeCollectionStatus(book.collectionStatus);
+      const nextStatus = status === 'wishlist' ? 'interested' : 'wishlist';
+      await store.updateBook(book.id, { collectionStatus: nextStatus });
+      store.notify(
+        nextStatus === 'wishlist'
+          ? `Moved "${book.title}" to Wishlist`
+          : `Removed "${book.title}" from Wishlist`,
+        'info'
+      );
+    },
+    [catalogRecordByVirtualId, store, activeProfile]
+  );
+
   // Unified deduplicated catalog + household pool used when viewing a Character/Author/Illustrator/Series hub
   const unifiedHubPool = useMemo(() => {
     const ownedAndWishlist = libBooks.filter(
@@ -1461,7 +1487,7 @@ export const LibraryView: React.FC = () => {
                 data-action="set-catalog-filter"
                 data-filter="all"
                 aria-pressed={catalogFilter === 'all' ? 'true' : 'false'}
-                aria-label={`Library, ${ownedLibraryCount} ${ownedLibraryCount === 1 ? 'book' : 'books'}`}
+                aria-label={`Owned, ${ownedLibraryCount} ${ownedLibraryCount === 1 ? 'book' : 'books'}`}
                 onClick={() => setCatalogFilter('all')}
                 className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   catalogFilter === 'all'
@@ -1469,7 +1495,11 @@ export const LibraryView: React.FC = () => {
                     : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                <span>All</span>
+                <Icon
+                  name={catalogFilter === 'all' ? 'homeFilled' : 'home'}
+                  className="w-3.5 h-3.5"
+                />
+                <span>Owned</span>
                 <span className="font-mono-tabular text-[11px] opacity-85">{ownedLibraryCount}</span>
               </button>
 
@@ -2050,7 +2080,7 @@ export const LibraryView: React.FC = () => {
               >
                 <span className="text-ink">
                   <strong>Quick Mark active</strong> — tap Check to toggle Read
-                  {activeProfile ? ` for ${activeProfile.name}` : ''} or Heart for Favorites.
+                  {activeProfile ? ` for ${activeProfile.name}` : ''}, Ribbon for Wishlist, or Heart for Favorites.
                 </span>
                 <button
                   type="button"
@@ -2161,6 +2191,35 @@ export const LibraryView: React.FC = () => {
                               </button>
                               <button
                                 type="button"
+                                data-action="quick-mark-wishlist"
+                                aria-pressed={normalizeCollectionStatus(book.collectionStatus) === 'wishlist' ? 'true' : 'false'}
+                                aria-label={
+                                  normalizeCollectionStatus(book.collectionStatus) === 'wishlist'
+                                    ? `Remove ${book.title} from wishlist`
+                                    : `Add ${book.title} to wishlist`
+                                }
+                                title={
+                                  normalizeCollectionStatus(book.collectionStatus) === 'wishlist'
+                                    ? 'On Wishlist'
+                                    : 'Add to Wishlist'
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleQuickMarkWishlist(book);
+                                }}
+                                className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                                  normalizeCollectionStatus(book.collectionStatus) === 'wishlist'
+                                    ? 'bg-accent border-accent text-accent-fg shadow-2xs'
+                                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary hover:text-accent'
+                                }`}
+                              >
+                                <Icon
+                                  name={normalizeCollectionStatus(book.collectionStatus) === 'wishlist' ? 'bookmarkFilled' : 'bookmark'}
+                                  className="w-3.5 h-3.5"
+                                />
+                              </button>
+                              <button
+                                type="button"
                                 data-action="quick-mark-loved"
                                 aria-pressed={book.loved ? 'true' : 'false'}
                                 aria-label={
@@ -2201,6 +2260,40 @@ export const LibraryView: React.FC = () => {
                     const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
                     const bookUsage = usageByBookId.get(book.id);
                     const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
+
+                    const isWishlisted = normalizeCollectionStatus(book.collectionStatus) === 'wishlist';
+
+                    const topLeftAction = isQuickMarkMode && !isDiscarded ? (
+                      <button
+                        type="button"
+                        data-action="quick-mark-wishlist"
+                        aria-pressed={isWishlisted ? 'true' : 'false'}
+                        aria-label={
+                          isWishlisted
+                            ? `Remove ${book.title} from wishlist`
+                            : `Add ${book.title} to wishlist`
+                        }
+                        title={isWishlisted ? 'On Wishlist' : 'Add to Wishlist'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleQuickMarkWishlist(book);
+                        }}
+                        className="absolute top-0.5 left-0.5 z-30 min-h-[38px] min-w-[38px] flex items-start justify-start p-1.5 cursor-pointer"
+                      >
+                        <span
+                          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+                            isWishlisted
+                              ? 'bg-accent border-accent text-accent-fg'
+                              : 'bg-surface/95 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-accent'
+                          }`}
+                        >
+                          <Icon
+                            name={isWishlisted ? 'bookmarkFilled' : 'bookmark'}
+                            className="w-3.5 h-3.5"
+                          />
+                        </span>
+                      </button>
+                    ) : undefined;
 
                     const topRightAction = isDiscarded ? (
                       <button
@@ -2303,6 +2396,7 @@ export const LibraryView: React.FC = () => {
                         priority={idx < 18}
                         fetchPriority={idx < 8 ? 'high' : undefined}
                         onInspect={handleInspectBook}
+                        topLeftCoverAction={topLeftAction}
                         topRightCoverAction={topRightAction}
                         bottomRightCoverAction={bottomRightAction}
                       />

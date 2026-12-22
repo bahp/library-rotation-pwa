@@ -78,20 +78,27 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
 
   // Lightweight CSS color-mix styles — zero backdrop-filter blur per card for crisp 60fps scrolling.
   const isWhite = effectiveStyle === 'white';
-  const visualStyle: React.CSSProperties = isWhite
+  const isSolid = effectiveStyle === 'solid';
+  const visualStyle: React.CSSProperties = isSolid
     ? {
-        backgroundColor: '#ffffff',
-        borderColor: `color-mix(in srgb, ${cfg.color} 26%, rgba(15, 23, 42, 0.14))`,
-        color: '#1e293b',
+        backgroundColor: cfg.color,
+        borderColor: 'rgba(255, 255, 255, 0.28)',
+        color: '#ffffff',
       }
-    : {
-        backgroundColor: `color-mix(in srgb, ${cfg.color} 18%, var(--surface))`,
-        borderColor: `color-mix(in srgb, ${cfg.color} 42%, transparent)`,
-        color: `color-mix(in srgb, ${cfg.color} 78%, var(--text-primary))`,
-      };
+    : isWhite
+      ? {
+          backgroundColor: '#ffffff',
+          borderColor: `color-mix(in srgb, ${cfg.color} 26%, rgba(15, 23, 42, 0.14))`,
+          color: '#1e293b',
+        }
+      : {
+          backgroundColor: `color-mix(in srgb, ${cfg.color} 18%, var(--surface))`,
+          borderColor: `color-mix(in srgb, ${cfg.color} 42%, transparent)`,
+          color: `color-mix(in srgb, ${cfg.color} 78%, var(--text-primary))`,
+        };
 
   const iconColorStyle: React.CSSProperties = {
-    color: cfg.color,
+    color: isSolid ? '#ffffff' : cfg.color,
   };
 
   const shapeClass = isFlush ? FLUSH_CORNER_RADIUS[effectiveCorner] : 'rounded-full';

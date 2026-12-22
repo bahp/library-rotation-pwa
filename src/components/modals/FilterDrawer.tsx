@@ -215,15 +215,8 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   const shelfOptions = [
     {
       id: 'all',
-      label: 'My Library',
-      title: 'All books in your library (owned and on loan)',
-      icon: 'library',
-      spanFull: true,
-    },
-    {
-      id: 'owned',
-      label: 'Owned Only',
-      title: 'Only books you own',
+      label: 'Owned',
+      title: 'Books in your household library (excludes Wishlist & Discovery)',
       icon: 'home',
       activeIcon: 'homeFilled',
       spanFull: false,
@@ -450,7 +443,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
             {(
               [
                 { kind: 'character' as const, label: 'Characters', icon: 'profiles' },
-                { kind: 'author' as const, label: 'Authors', icon: 'edit' },
+                { kind: 'author' as const, label: 'Authors', icon: 'feather' },
                 { kind: 'illustrator' as const, label: 'Illustrators', icon: 'palette' },
                 { kind: 'series' as const, label: 'Series', icon: 'layers' },
               ]

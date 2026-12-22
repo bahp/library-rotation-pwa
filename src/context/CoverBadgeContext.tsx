@@ -6,7 +6,7 @@ import {
   normalizeCoverBadgeStyle,
 } from '../config/index.js';
 
-export type CoverBadgeStyle = 'white' | 'tinted';
+export type CoverBadgeStyle = 'white' | 'tinted' | 'solid';
 export type CoverBadgePlacement = 'inset' | 'flush';
 export type CoverBadgePosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type CoverBadgeDisplayMode = 'icon' | 'text' | 'both';

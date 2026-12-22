@@ -104,18 +104,23 @@ export const CoverBadgeSettingsSection: React.FC<CoverBadgeSettingsSectionProps>
       </div>
 
       {/* Global Badge Background Style Picker */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         {(
           [
             {
               id: 'white' as const,
               title: 'White background',
-              desc: 'Crisp high-contrast white backing behind each icon.',
+              desc: 'Crisp white backing with colored icon.',
             },
             {
               id: 'tinted' as const,
               title: 'Lighter icon background',
-              desc: 'Soft color-matched tint derived from each icon.',
+              desc: 'Soft tint matched to each icon color.',
+            },
+            {
+              id: 'solid' as const,
+              title: 'Solid color (inverted)',
+              desc: 'Filled color pill with crisp white icon.',
             },
           ] as const
         ).map((opt) => {

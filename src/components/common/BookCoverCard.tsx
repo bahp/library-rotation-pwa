@@ -200,6 +200,7 @@ export interface BookCoverCardProps {
   rankNumber?: number;
   dataBookCard?: string;
   onInspect: (book: Book) => void;
+  topLeftCoverAction?: React.ReactNode;
   topRightCoverAction?: React.ReactNode;
   bottomLeftCoverAction?: React.ReactNode;
   bottomRightCoverAction?: React.ReactNode;
@@ -244,6 +245,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   rankNumber,
   dataBookCard,
   onInspect,
+  topLeftCoverAction,
   topRightCoverAction,
   bottomLeftCoverAction,
   bottomRightCoverAction,
@@ -795,6 +797,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         )}
 
         {/* Corner interactive slots for Below / Cover-Only modes */}
+        {topLeftCoverAction}
         {topRightCoverAction}
         {!isOverlay && bottomLeftCoverAction}
         {!isOverlay && bottomRightCoverAction}
