@@ -673,7 +673,11 @@ export function createSafeDefaultSettings(overrides = {}) {
       dynamicCoverTint: overrides.dynamicCoverTint !== false,
       dynamicCoverTintAccent: Boolean(overrides.dynamicCoverTintAccent),
       dynamicCoverTintStyle: overrides.dynamicCoverTintStyle === 'linear' ? 'linear' : 'circular',
-      dynamicCoverTintBehavior: overrides.dynamicCoverTintBehavior === 'scroll' ? 'scroll' : 'fixed',
+      dynamicCoverTintBehavior:
+        overrides.dynamicCoverTintBehavior === 'fixed' ||
+        overrides.dynamicCoverTintBehavior === 'scroll'
+          ? overrides.dynamicCoverTintBehavior
+          : 'header',
       dynamicCoverTintMode:
         overrides.dynamicCoverTintMode === 'dominant' || overrides.dynamicCoverTintMode === 'soft'
           ? overrides.dynamicCoverTintMode

@@ -435,50 +435,88 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
   const isbnDigitsCount = textValue.replace(/[^0-9Xx]/g, '').length;
 
   const metaByField: Record<EditorialFieldKey, { eyebrow: string; question: string; hint?: string }> = {
-    title: { eyebrow: 'Title', question: "What's the book's title?" },
+    title: {
+      eyebrow: 'Title',
+      question: "What's the book's title?",
+      hint: 'As printed on the cover or title page.',
+    },
     authors: {
       eyebrow: 'Authors',
       question: 'Who wrote or illustrated it?',
       hint: 'Separate multiple names with commas.',
     },
-    collectionStatus: { eyebrow: 'Collection Status', question: 'Where does this book belong?' },
-    genre: { eyebrow: 'Genre', question: 'Pick a genre' },
-    format: { eyebrow: 'Format', question: 'Which format is this copy?' },
-    readingStage: { eyebrow: 'Reading Stage', question: 'Which reading stage fits best?' },
-    publishedYear: { eyebrow: 'Pub. Year', question: 'Publication Year' },
+    collectionStatus: {
+      eyebrow: 'Collection Status',
+      question: 'Where does this book belong?',
+      hint: 'How this copy is tracked in your library.',
+    },
+    genre: {
+      eyebrow: 'Genre',
+      question: 'Pick a genre',
+      hint: 'Tap one or more to match shelves.',
+    },
+    format: {
+      eyebrow: 'Format',
+      question: 'Which format is this copy?',
+      hint: 'Helps estimate durability and fit.',
+    },
+    readingStage: {
+      eyebrow: 'Reading Stage',
+      question: 'Which reading stage fits best?',
+      hint: 'Guides age-matched recommendations.',
+    },
+    publishedYear: {
+      eyebrow: 'Pub. Year',
+      question: 'Publication Year',
+      hint: 'Original or edition publication year.',
+    },
     pageCount: {
       eyebrow: 'Pages',
       question: 'How many pages does it have?',
-      hint: 'Check the last numbered page or catalog listing.',
+      hint: 'Check the last numbered page.',
     },
     estimatedValue: {
       eyebrow: 'Est. Value',
       question: 'What is its estimated value?',
       hint:
         book.listPriceAmount !== undefined
-          ? `Catalog list price: ${book.listPriceCurrency || 'USD'} ${book.listPriceAmount.toFixed(2)}`
-          : 'Optional replacement or keepsake value for your catalog.',
+          ? `Catalog price: ${book.listPriceCurrency || 'USD'} ${book.listPriceAmount.toFixed(2)}`
+          : 'Optional replacement or keepsake value.',
     },
     ages: {
       eyebrow: 'Reading Ages',
       question: 'What age range is this best for?',
+      hint: 'Minimum and optional maximum age.',
     },
     isbn: {
       eyebrow: 'ISBN',
       question: "What's its ISBN?",
-      hint: 'Usually above the barcode, or on the copyright page.',
+      hint: 'Above the barcode or copyright page.',
     },
-    publisher: { eyebrow: 'Publisher', question: 'Who published this copy?' },
-    edition: { eyebrow: 'Edition', question: 'Which edition is yours?' },
+    publisher: {
+      eyebrow: 'Publisher',
+      question: 'Who published this copy?',
+      hint: 'Pick from your catalog or add a new one.',
+    },
+    edition: {
+      eyebrow: 'Edition',
+      question: 'Which edition is yours?',
+      hint: 'e.g. First edition or Anniversary.',
+    },
     language: {
       eyebrow: 'Language',
       question: 'What language is it in?',
+      hint: 'Select one or more languages.',
     },
-    condition: { eyebrow: 'Condition', question: 'What condition is this copy in?' },
+    condition: {
+      eyebrow: 'Condition',
+      question: 'What condition is this copy in?',
+      hint: 'Keeps damaged copies off rotations.',
+    },
     dimensions: {
       eyebrow: 'Dimensions',
       question: 'What are its dimensions?',
-      hint: 'Height × width × thickness (e.g. 22 × 22 cm).',
+      hint: 'Height × width × thickness (e.g. 22×22 cm).',
     },
     series: {
       eyebrow: 'Series',
@@ -488,12 +526,12 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
     summaryPitch: {
       eyebrow: '1-Sentence Pitch',
       question: 'What is the one-line reader pitch?',
-      hint: 'Shown concisely on recommendation cards, taste calibration, and Discovery shelves.',
+      hint: 'Shown on discovery and recommendation cards.',
     },
     description: {
       eyebrow: 'Description',
       question: 'Synopsis / Back-Cover Blurb',
-      hint: 'Helps match books for bedtime, mood shelves, and search.',
+      hint: 'Helps match mood shelves and search.',
     },
   };
 
@@ -531,28 +569,28 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
         />
 
         {/* Shared Elegant Sheet Header */}
-        <div className="px-5 pt-4 pb-2 flex items-start justify-between gap-3 shrink-0">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+        <div className="px-5 pt-4 pb-2 shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
               {sheetMeta.eyebrow}
             </p>
-            <h3 className="font-display text-2xl font-semibold text-ink mt-1 leading-tight">
-              {sheetMeta.question}
-            </h3>
-            {sheetMeta.hint && (
-              <p className="mt-1.5 font-serif-italic italic text-xs text-ink-secondary leading-relaxed">
-                {sheetMeta.hint}
-              </p>
-            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close editor"
+              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
+            >
+              <Icon name="close" className="w-5 h-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close editor"
-            className="min-h-[40px] min-w-[40px] rounded-full text-ink-muted hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <Icon name="close" className="w-4 h-4" />
-          </button>
+          <h3 className="font-display text-2xl font-semibold text-ink mt-1 leading-tight">
+            {sheetMeta.question}
+          </h3>
+          {sheetMeta.hint && (
+            <p className="mt-1 font-serif-italic italic text-xs text-ink-secondary leading-snug truncate">
+              {sheetMeta.hint}
+            </p>
+          )}
         </div>
 
         {/* Field-Specific Editor Body */}
@@ -560,18 +598,14 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
           <div className="flex-1 overflow-y-auto px-5 pb-5 pt-2 space-y-3">
             {field === 'genre' && (
               <>
-                <div className="relative">
-                  <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-ink-muted">
-                    <Icon name="search" className="w-4 h-4" />
-                  </span>
-                  <ClearableInput
-                    id="editorial-genre-search"
-                    value={genreSearch}
-                    onValueChange={setGenreSearch}
-                    placeholder="Search genres…"
-                    className="w-full h-11 pl-10 pr-9 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
-                  />
-                </div>
+                <ClearableInput
+                  id="editorial-genre-search"
+                  value={genreSearch}
+                  onValueChange={setGenreSearch}
+                  placeholder="Search genres…"
+                  leadingIcon={<Icon name="search" className="w-4 h-4" />}
+                  className="h-11 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
+                />
 
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-2 inline-flex items-center gap-1.5">
@@ -615,7 +649,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                   </button>
                 )}
 
-                <div className="space-y-1 pt-1">
+                <div className="space-y-0.5 pt-1">
                   {filteredGenreRows.map((label) => {
                     const active = tagSlugs.includes(normalizeTagSlug(label));
                     return (
@@ -624,7 +658,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                         type="button"
                         onClick={() => toggleGenreTag(label)}
                         aria-pressed={active}
-                        className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        className={`w-full min-h-[40px] px-3.5 py-2 rounded-xl text-left text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                           active
                             ? 'bg-primary/[0.08] hover:bg-primary/[0.12] text-primary font-semibold'
                             : 'text-ink hover:bg-surface-subtle'
@@ -653,7 +687,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'format' && (
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 {FORMAT_OPTIONS.map((opt) => {
                   const active = book.format === opt.id;
                   return (
@@ -661,7 +695,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ format: opt.id })}
-                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                      className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                         active
                           ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                           : 'hover:bg-surface-subtle'
@@ -689,7 +723,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'readingStage' && (
-              <div className="space-y-1.5">
+              <div className="space-y-0.5">
                 {STAGE_OPTIONS.map((opt) => {
                   const active = book.readingStage === opt.id;
                   return (
@@ -697,7 +731,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ readingStage: opt.id })}
-                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                      className={`w-full px-3.5 py-2 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                         active
                           ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                           : 'hover:bg-surface-subtle'
@@ -717,7 +751,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'collectionStatus' && (
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 {COLLECTION_STATUS_OPTIONS.map((opt) => {
                   const active = normalizeCollectionStatus(book.collectionStatus) === opt.id;
                   return (
@@ -725,7 +759,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ collectionStatus: opt.id })}
-                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                      className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                         active
                           ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                           : 'hover:bg-surface-subtle'
@@ -753,7 +787,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             )}
 
             {field === 'condition' && (
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 {CONDITION_OPTIONS.map((opt) => {
                   const active = (book.condition || 'good') === opt.id;
                   return (
@@ -761,7 +795,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => commitAndClose({ condition: opt.id })}
-                      className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                      className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                         active
                           ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
                           : 'hover:bg-surface-subtle'
@@ -828,7 +862,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                   />
                 </div>
 
-                <div className="flex-1 min-h-[180px] max-h-[240px] overflow-y-auto rounded-xl bg-surface-subtle/60 border border-edge p-1.5 space-y-1">
+                <div className="flex-1 min-h-[180px] max-h-[240px] overflow-y-auto space-y-0.5">
                   {yearsList.map((yr) => {
                     const isSelected = selectedYear === yr && (!textValue || Number(textValue) === yr);
                     return (
@@ -840,10 +874,10 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                           setSelectedYear(yr);
                           setTextValue(String(yr));
                         }}
-                        className={`w-full py-2 rounded-lg text-center font-mono-tabular text-base transition-colors cursor-pointer ${
+                        className={`w-full py-1.5 rounded-xl text-center font-mono-tabular text-base transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-primary/15 font-bold text-primary'
-                            : 'text-ink-secondary hover:text-ink hover:bg-surface-elevated/60'
+                            ? 'bg-primary/[0.08] hover:bg-primary/[0.12] font-bold text-primary'
+                            : 'text-ink-secondary hover:text-ink hover:bg-surface-subtle'
                         }`}
                       >
                         {yr}
@@ -1067,25 +1101,21 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
 
             {field === 'publisher' && (
               <div className="py-2 space-y-3 flex-1 min-h-0 flex flex-col">
-                <div className="relative">
-                  <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-ink-muted">
-                    <Icon name="search" className="w-4 h-4" />
-                  </span>
-                  <ClearableInput
-                    id="editorial-publisher-search"
-                    value={publisherQuery}
-                    onValueChange={(val) => {
-                      setPublisherQuery(val);
-                      setTextValue(val);
-                    }}
-                    placeholder={
-                      existingPublishers.length > 0
-                        ? 'Search catalog publishers or type a new one…'
-                        : 'e.g. Candlewick Press'
-                    }
-                    className="w-full h-11 pl-10 pr-9 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
-                  />
-                </div>
+                <ClearableInput
+                  id="editorial-publisher-search"
+                  value={publisherQuery}
+                  onValueChange={(val) => {
+                    setPublisherQuery(val);
+                    setTextValue(val);
+                  }}
+                  placeholder={
+                    existingPublishers.length > 0
+                      ? 'Search or add publisher…'
+                      : 'e.g. Candlewick Press'
+                  }
+                  leadingIcon={<Icon name="search" className="w-4 h-4" />}
+                  className="h-11 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
+                />
 
                 {book.publisher && (
                   <div className="rounded-xl bg-primary/10 border border-primary/35 px-3.5 py-2 flex items-center justify-between gap-2">
@@ -1122,7 +1152,7 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                   )}
 
                 {filteredPublishers.length > 0 && (
-                  <div className="flex-1 min-h-0 max-h-[220px] overflow-y-auto rounded-xl bg-surface-subtle/60 border border-edge p-1.5 space-y-1">
+                  <div className="flex-1 min-h-0 max-h-[260px] overflow-y-auto space-y-0.5">
                     {filteredPublishers.map((pub) => {
                       const active =
                         (book.publisher || '').trim().toLowerCase() === pub.name.toLowerCase();
@@ -1132,19 +1162,25 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
                           type="button"
                           onClick={() => commitAndClose({ publisher: pub.name })}
                           aria-pressed={active}
-                          className={`w-full min-h-[42px] px-3 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          className={`w-full px-3.5 py-2 rounded-xl text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                             active
-                              ? 'bg-primary/12 text-primary font-semibold'
-                              : 'text-ink hover:bg-surface-elevated/70'
+                              ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
+                              : 'hover:bg-surface-subtle'
                           }`}
                         >
-                          <span className="text-sm truncate">{pub.name}</span>
-                          <span className="inline-flex items-center gap-2 shrink-0">
-                            <span className="text-[11px] font-mono-tabular text-ink-muted">
+                          <span className="min-w-0">
+                            <span
+                              className={`block font-display text-base truncate ${
+                                active ? 'font-semibold text-primary' : 'text-ink'
+                              }`}
+                            >
+                              {pub.name}
+                            </span>
+                            <span className="block text-[11px] font-mono-tabular text-ink-muted">
                               {pub.count} {pub.count === 1 ? 'book' : 'books'}
                             </span>
-                            {active && <Icon name="check" className="w-4 h-4 text-primary" />}
                           </span>
+                          {active && <Icon name="check" className="w-4 h-4 text-primary shrink-0" />}
                         </button>
                       );
                     })}

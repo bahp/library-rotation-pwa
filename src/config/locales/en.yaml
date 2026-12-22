@@ -227,6 +227,7 @@ settings:
   dynamicTintBehaviorLabel: "Light Position"
   dynamicTintBehaviorFixed: "Fixed Glow"
   dynamicTintBehaviorScroll: "Scrolls With Cover"
+  dynamicTintBehaviorHeader: "Cover & Info"
   dynamicTintModeLabel: "Color Extraction"
   dynamicTintModeProminent: "Prominent"
   dynamicTintModeDominant: "Dominant"

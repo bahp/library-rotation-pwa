@@ -78,25 +78,24 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
         />
 
         {/* Sheet Header */}
-        <div className="px-5 pt-4 pb-3 border-b border-edge-subtle flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted inline-flex items-center gap-1.5">
-              <Icon name="profiles" className="w-3.5 h-3.5 text-primary" />
+        <div className="px-5 pt-4 pb-3 border-b border-edge-subtle shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary inline-flex items-center gap-1.5">
+              <Icon name="profiles" className="w-3.5 h-3.5" />
               <span>Book Owners</span>
             </p>
-            <h3 className="font-display text-xl font-semibold text-ink mt-1 leading-tight truncate">
-              Who owns “{bookTitle}”?
-            </h3>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close owners editor"
+              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
+            >
+              <Icon name="close" className="w-5 h-5" />
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close owners editor"
-            className="min-h-[40px] min-w-[40px] rounded-full text-ink-muted hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <Icon name="close" className="w-4 h-4" />
-          </button>
+          <h3 className="font-display text-xl font-semibold text-ink mt-1 leading-tight truncate">
+            Who owns “{bookTitle}”?
+          </h3>
         </div>
 
         {/* Selectable Owners List + Custom Owner Input */}

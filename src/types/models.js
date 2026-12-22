@@ -682,7 +682,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {CoverCornerStyle} [coverCorners] - Book cover corner geometry ('sharp' Waterstones-style or 'rounded')
  * @property {boolean} dynamicCoverTint - Lightly tint book card backgrounds with dominant cover art color (default: true)
  * @property {'circular' | 'linear'} [dynamicCoverTintStyle] - Shape of dynamic cover tint ('circular' behind cover or 'linear' top wash)
- * @property {'fixed' | 'scroll'} [dynamicCoverTintBehavior] - Whether ambient cover tint stays fixed behind sheet or scrolls with header
+ * @property {'fixed' | 'scroll' | 'header'} [dynamicCoverTintBehavior] - Whether ambient cover tint stays fixed behind sheet, scrolls with header, or stops right before Format/Ages/Pages
  * @property {DynamicCoverTintMode} [dynamicCoverTintMode] - Algorithm used to extract cover tint ('prominent' | 'dominant' | 'soft')
  * @property {number} [dynamicCoverTintCircularFade] - Circular radial glow spread radius in px (180–520, default 310)
  * @property {number} [dynamicCoverTintLinearFade] - Linear top wash fade-out distance % (35–100, default 92)

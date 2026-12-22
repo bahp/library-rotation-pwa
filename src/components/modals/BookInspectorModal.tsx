@@ -497,6 +497,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
   const editorialScrollRef = useRef<HTMLDivElement | null>(null);
   const compactScrollRef = useRef<HTMLDivElement | null>(null);
+  const editorialContentRef = useRef<HTMLDivElement | null>(null);
+  const editorialMetaStripRef = useRef<HTMLDivElement | null>(null);
+  const compactContentRef = useRef<HTMLDivElement | null>(null);
+  const compactMetaStripRef = useRef<HTMLDivElement | null>(null);
   const editorialScrollRafRef = useRef<number | null>(null);
   const [showStickyTitle, setShowStickyTitle] = useState(false);
 
@@ -666,6 +670,52 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!bookId) return;
+    const rawBehavior = state.settings?.dynamicCoverTintBehavior;
+    if (rawBehavior === 'fixed' || rawBehavior === 'scroll') return;
+
+    const updateHeaderTintHeight = () => {
+      const contentEl =
+        detailStyle === 'editorial' ? editorialContentRef.current : compactContentRef.current;
+      const stripEl =
+        detailStyle === 'editorial' ? editorialMetaStripRef.current : compactMetaStripRef.current;
+      if (!contentEl || !stripEl) return;
+      const contentRect = contentEl.getBoundingClientRect();
+      const stripRect = stripEl.getBoundingClientRect();
+      if (contentRect.width === 0 || stripRect.height === 0) return;
+      const heightPx = Math.max(200, Math.round(stripRect.top - contentRect.top));
+      contentEl.style.setProperty('--lr-tint-header-h', `${heightPx}px`);
+    };
+
+    const rafId = window.requestAnimationFrame(updateHeaderTintHeight);
+    window.addEventListener('resize', updateHeaderTintHeight);
+
+    const contentEl =
+      detailStyle === 'editorial' ? editorialContentRef.current : compactContentRef.current;
+    const stripEl =
+      detailStyle === 'editorial' ? editorialMetaStripRef.current : compactMetaStripRef.current;
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && (contentEl || stripEl)) {
+      observer = new ResizeObserver(updateHeaderTintHeight);
+      if (contentEl) observer.observe(contentEl);
+      if (stripEl) observer.observe(stripEl);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updateHeaderTintHeight);
+      if (observer) observer.disconnect();
+    };
+  }, [
+    bookId,
+    detailStyle,
+    useLargeDetailCover,
+    useSectionCards,
+    state.settings?.dynamicCoverTintBehavior,
+    state.settings?.dynamicCoverTint,
+  ]);
 
   const handleEditorialScroll = () => {
     const el = editorialScrollRef.current;
@@ -1412,7 +1462,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const dynamicCoverTintStyle =
     state.settings?.dynamicCoverTintStyle === 'linear' ? 'linear' : 'circular';
   const dynamicCoverTintBehavior =
-    state.settings?.dynamicCoverTintBehavior === 'scroll' ? 'scroll' : 'fixed';
+    state.settings?.dynamicCoverTintBehavior === 'fixed' ||
+    state.settings?.dynamicCoverTintBehavior === 'scroll'
+      ? state.settings.dynamicCoverTintBehavior
+      : 'header';
   const circularFadePx = Math.max(
     180,
     Math.min(520, Number(state.settings?.dynamicCoverTintCircularFade) || 310)
@@ -2632,7 +2685,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           data-book-accent={coverAccentTokens ? 'cover' : undefined}
           onClick={(e) => e.stopPropagation()}
           className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-xl lg:max-w-4xl xl:max-w-5xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[90vh] lg:max-h-[88vh] flex flex-col rounded-none sm:rounded-2xl ${
-            dynamicCoverTint ? 'lr-tinted-card ' : ''
+            dynamicCoverTint && dynamicCoverTintBehavior !== 'header' ? 'lr-tinted-card ' : ''
           }bg-surface border-0 sm:border border-edge shadow-2xl overflow-hidden`}
         >
           {dynamicCoverTint && dynamicCoverTintBehavior === 'fixed' && (
@@ -2724,6 +2777,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           >
             <div
               key={book.id}
+              ref={editorialContentRef}
               className={`relative min-h-full lg:h-full lg:flex-1 lg:min-h-0 flex flex-col ${bookNavAnimClass}`}
             >
               {dynamicCoverTint && dynamicCoverTintBehavior === 'scroll' && (
@@ -2731,6 +2785,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   aria-hidden="true"
                   data-cover-tint-layer="scroll"
                   className={`pointer-events-none absolute top-0 inset-x-0 lg:right-auto lg:w-[350px] xl:w-[385px] h-[640px] z-0 [mask-image:linear-gradient(180deg,#000_62%,transparent_100%)] ${tintLayerClass}`}
+                />
+              )}
+              {dynamicCoverTint && dynamicCoverTintBehavior === 'header' && (
+                <div
+                  aria-hidden="true"
+                  data-cover-tint-layer="header"
+                  className={`pointer-events-none absolute top-0 inset-x-0 lg:right-auto lg:w-[350px] xl:w-[385px] z-0 lr-tint-layer-header ${tintLayerClass}`}
                 />
               )}
 
@@ -3126,6 +3187,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {/* Metadata Strip (Flat Hairline vs Cards) */}
               <div
+                ref={editorialMetaStripRef}
                 className={
                   useSectionCards
                     ? 'grid grid-cols-3 gap-2'
@@ -3782,7 +3844,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         data-book-accent={coverAccentTokens ? 'cover' : undefined}
         onClick={(e) => e.stopPropagation()}
         className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-2xl md:max-w-3xl lg:max-w-4xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[88vh] flex flex-col rounded-none sm:rounded-xl ${
-          dynamicCoverTint ? 'lr-tinted-card ' : ''
+          dynamicCoverTint && dynamicCoverTintBehavior !== 'header' ? 'lr-tinted-card ' : ''
         }bg-surface border-0 sm:border border-edge shadow-2xl overflow-hidden`}
       >
         {dynamicCoverTint && dynamicCoverTintBehavior === 'fixed' && (
@@ -3799,6 +3861,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         >
           <div
             key={book.id}
+            ref={compactContentRef}
             className={`relative flex-1 flex flex-col ${bookNavAnimClass}`}
           >
             {dynamicCoverTint && dynamicCoverTintBehavior === 'scroll' && (
@@ -3806,6 +3869,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 aria-hidden="true"
                 data-cover-tint-layer="scroll"
                 className={`pointer-events-none absolute top-0 inset-x-0 h-[620px] z-0 [mask-image:linear-gradient(180deg,#000_62%,transparent_100%)] ${tintLayerClass}`}
+              />
+            )}
+            {dynamicCoverTint && dynamicCoverTintBehavior === 'header' && (
+              <div
+                aria-hidden="true"
+                data-cover-tint-layer="header"
+                className={`pointer-events-none absolute top-0 inset-x-0 z-0 lr-tint-layer-header ${tintLayerClass}`}
               />
             )}
 
@@ -3967,7 +4037,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               )}
 
               {/* Slightly Separated 2x2 Metadata Cards */}
-              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+              <div ref={compactMetaStripRef} className="mt-2.5 grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   data-editorial-field="format"

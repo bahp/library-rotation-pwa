@@ -227,6 +227,7 @@ settings:
   dynamicTintBehaviorLabel: "Comportamiento de la Luz"
   dynamicTintBehaviorFixed: "Fija al Desplazar"
   dynamicTintBehaviorScroll: "Sube con la Portada"
+  dynamicTintBehaviorHeader: "Portada y Datos"
   dynamicTintModeLabel: "Extracción de Color"
   dynamicTintModeProminent: "Vibrante"
   dynamicTintModeDominant: "Dominante"

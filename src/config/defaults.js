@@ -459,7 +459,7 @@ export function createDefaultAppSettings() {
     dynamicCoverTint: true,
     dynamicCoverTintAccent: false,
     dynamicCoverTintStyle: 'circular',
-    dynamicCoverTintBehavior: 'fixed',
+    dynamicCoverTintBehavior: 'header',
     dynamicCoverTintMode: 'prominent',
     dynamicCoverTintCircularFade: 310,
     dynamicCoverTintLinearFade: 92,

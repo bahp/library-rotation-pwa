@@ -219,25 +219,24 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
         />
 
         {/* Sheet Header */}
-        <div className="px-5 pt-4 pb-3 border-b border-edge-subtle flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted inline-flex items-center gap-1.5">
-              <Icon name="tag" className="w-3.5 h-3.5 text-primary" />
+        <div className="px-5 pt-4 pb-3 border-b border-edge-subtle shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary inline-flex items-center gap-1.5">
+              <Icon name="tag" className="w-3.5 h-3.5" />
               <span>Genres &amp; Topics</span>
             </p>
-            <h3 className="font-display text-xl font-semibold text-ink mt-1 leading-tight truncate">
-              Tag “{book.title}”
-            </h3>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close genres editor"
+              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
+            >
+              <Icon name="close" className="w-5 h-5" />
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close genres editor"
-            className="min-h-[40px] min-w-[40px] rounded-full text-ink-muted hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <Icon name="close" className="w-4 h-4" />
-          </button>
+          <h3 className="font-display text-xl font-semibold text-ink mt-1 leading-tight truncate">
+            Tag “{book.title}”
+          </h3>
         </div>
 
         {/* Body */}
@@ -465,18 +464,14 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
             <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               Browse Genres &amp; Themes
             </p>
-            <div className="relative">
-              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-ink-muted">
-                <Icon name="search" className="w-4 h-4" />
-              </span>
-              <ClearableInput
-                id="genres-sheet-browse-search"
-                value={browseSearch}
-                onValueChange={setBrowseSearch}
-                placeholder="Filter genres…"
-                className="w-full h-10 pl-10 pr-8 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
-              />
-            </div>
+            <ClearableInput
+              id="genres-sheet-browse-search"
+              value={browseSearch}
+              onValueChange={setBrowseSearch}
+              placeholder="Filter genres…"
+              leadingIcon={<Icon name="search" className="w-4 h-4" />}
+              className="h-10 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary"
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {filteredGenres.map((label) => {

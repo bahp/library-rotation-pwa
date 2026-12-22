@@ -227,6 +227,7 @@ settings:
   dynamicTintBehaviorLabel: "Posizione della Luce"
   dynamicTintBehaviorFixed: "Fissa allo Scorrimento"
   dynamicTintBehaviorScroll: "Scorre con Copertina"
+  dynamicTintBehaviorHeader: "Copertina e Dati"
   dynamicTintModeLabel: "Estrazione Colore"
   dynamicTintModeProminent: "Vivace"
   dynamicTintModeDominant: "Dominante"

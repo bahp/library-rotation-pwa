@@ -754,7 +754,9 @@ export const SettingsView: React.FC = () => {
     await store.updateSettings({ dynamicCoverTintStyle });
   };
 
-  const handleDynamicTintBehaviorChange = async (dynamicCoverTintBehavior: 'fixed' | 'scroll') => {
+  const handleDynamicTintBehaviorChange = async (
+    dynamicCoverTintBehavior: 'fixed' | 'scroll' | 'header'
+  ) => {
     await store.updateSettings({ dynamicCoverTintBehavior });
   };
 
@@ -2706,35 +2708,39 @@ export const SettingsView: React.FC = () => {
                             </SlidingSegmented>
                           </div>
 
-                          <div>
+                          <div className="sm:col-span-2">
                             <p className="text-xs font-semibold text-ink">
                               {t('settings.dynamicTintBehaviorLabel')}
                             </p>
                             <SlidingSegmented
-                              activeKey={state.settings.dynamicCoverTintBehavior || 'fixed'}
+                              activeKey={state.settings.dynamicCoverTintBehavior || 'header'}
                               thumbRadiusClass="rounded-md"
                               thumbClassName="bg-primary shadow-xs"
                               className="mt-2 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge"
                             >
                               {[
                                 {
-                                  id: 'fixed' as const,
-                                  label: t('settings.dynamicTintBehaviorFixed'),
+                                  id: 'header' as const,
+                                  label: t('settings.dynamicTintBehaviorHeader'),
                                 },
                                 {
                                   id: 'scroll' as const,
                                   label: t('settings.dynamicTintBehaviorScroll'),
                                 },
+                                {
+                                  id: 'fixed' as const,
+                                  label: t('settings.dynamicTintBehaviorFixed'),
+                                },
                               ].map((item) => {
                                 const active =
-                                  (state.settings.dynamicCoverTintBehavior || 'fixed') === item.id;
+                                  (state.settings.dynamicCoverTintBehavior || 'header') === item.id;
                                 return (
                                   <button
                                     key={item.id}
                                     type="button"
                                     onClick={() => handleDynamicTintBehaviorChange(item.id)}
                                     aria-pressed={active}
-                                    className={`relative z-10 flex-1 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                    className={`relative z-10 flex-1 min-h-[38px] px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                                       active
                                         ? 'text-primary-fg'
                                         : 'text-ink-secondary hover:text-ink'

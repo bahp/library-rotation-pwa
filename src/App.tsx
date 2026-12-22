@@ -136,9 +136,9 @@ const AppContent: React.FC = () => {
     const prevTabIdx = resolveTabIdx(prev);
     const currTabIdx = resolveTabIdx(currentRoute);
 
-    // Parent <-> child hierarchical slide (Rotations <-> Presets)
-    if (prev === 'rotations' && currentRoute === 'presets') return 'animate-slide-in-right';
-    if (prev === 'presets' && currentRoute === 'rotations') return 'animate-slide-in-left';
+    // Parent <-> child hierarchical slide on phones; peer sidebar tab transition on desktop
+    if (prev === 'rotations' && currentRoute === 'presets') return 'animate-presets-enter';
+    if (prev === 'presets' && currentRoute === 'rotations') return 'animate-presets-return';
 
     if (routeNavigationType === 'replace') return 'animate-page-fade';
 
