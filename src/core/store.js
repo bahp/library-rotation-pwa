@@ -3405,6 +3405,11 @@ export function createAppStore(storage, deps = {}) {
     let nextBooks = [...state.books];
     /** @type {import('../types/models.js').Book[]} */
     const touchedBooks = [];
+    /** @type {Array<{ bookId: string, created: boolean, previousBook: import('../types/models.js').Book | null }>} */
+    const undoBooks = [];
+    const previousFavoriteTopics = Array.isArray(targetProfile.favoriteTopics)
+      ? [...targetProfile.favoriteTopics]
+      : [];
     /** @type {Map<string, number>} */
     const likedTagCounts = new Map();
 
@@ -3434,6 +3439,7 @@ export function createAppStore(storage, deps = {}) {
 
       if (existingIdx >= 0) {
         const existing = nextBooks[existingIdx];
+        undoBooks.push({ bookId: existing.id, created: false, previousBook: existing });
         if (vote === 'like') {
           const nextRatings = { ...(existing.userRatings || {}), [profileId]: 5 };
           const nextDiscardedIds = Array.isArray(existing.discardedByProfileIds)
@@ -3481,6 +3487,7 @@ export function createAppStore(storage, deps = {}) {
         };
         nextBooks.push(created);
         touchedBooks.push(created);
+        undoBooks.push({ bookId: created.id, created: true, previousBook: null });
       }
     }
 
@@ -3504,6 +3511,50 @@ export function createAppStore(storage, deps = {}) {
     });
     if (touchedBooks.length > 0) {
       scheduleVectorIndexing(touchedBooks);
+    }
+
+    return { profileId, undoBooks, previousFavoriteTopics };
+  }
+
+  /**
+   * Reverts a previous `applyTasteCalibrationVotes` call using its returned undo snapshot.
+   * @param {{ profileId: string, undoBooks: Array<{ bookId: string, created: boolean, previousBook: import('../types/models.js').Book | null }>, previousFavoriteTopics?: string[] } | null | undefined} undoRecord
+   */
+  async function undoTasteCalibrationVote(undoRecord) {
+    if (!undoRecord || !undoRecord.profileId || !Array.isArray(undoRecord.undoBooks)) return;
+    let nextBooks = [...state.books];
+    /** @type {import('../types/models.js').Book[]} */
+    const reindexBooks = [];
+
+    for (const entry of undoRecord.undoBooks) {
+      if (!entry?.bookId) continue;
+      if (entry.created) {
+        nextBooks = nextBooks.filter((b) => b.id !== entry.bookId);
+      } else if (entry.previousBook) {
+        const idx = nextBooks.findIndex((b) => b.id === entry.bookId);
+        if (idx >= 0) {
+          nextBooks[idx] = entry.previousBook;
+          reindexBooks.push(entry.previousBook);
+        }
+      }
+    }
+
+    const prevTopics = Array.isArray(undoRecord.previousFavoriteTopics)
+      ? undoRecord.previousFavoriteTopics
+      : null;
+    const nextProfiles = prevTopics
+      ? state.profiles.map((p) =>
+          p.id === undoRecord.profileId ? { ...p, favoriteTopics: prevTopics } : p
+        )
+      : state.profiles;
+
+    await commit({
+      ...state,
+      books: nextBooks,
+      profiles: nextProfiles,
+    });
+    if (reindexBooks.length > 0) {
+      scheduleVectorIndexing(reindexBooks);
     }
   }
 
@@ -7204,6 +7255,7 @@ export function createAppStore(storage, deps = {}) {
     runHomeDiscoveryShelfQuery,
     markProfileDiscoveryQueried,
     applyTasteCalibrationVotes,
+    undoTasteCalibrationVote,
     getOrCreateLibrarianMemory,
     saveLibrarianConversation,
     deleteLibrarianConversation,

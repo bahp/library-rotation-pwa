@@ -209,7 +209,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
           referrerPolicy="no-referrer"
           loading={priority ? 'eager' : 'lazy'}
           fetchPriority={fetchPriority}
-          decoding="async"
+          decoding={priority ? 'sync' : 'async'}
           className="relative z-10 w-full h-full object-cover"
           onError={() => setImageError(true)}
         />
