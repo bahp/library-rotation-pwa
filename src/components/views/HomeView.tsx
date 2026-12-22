@@ -1795,12 +1795,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                             {idx === 0 && activeRotations.length === 1 ? (
                               <h1
                                 id="active-rotations-section-heading"
-                                className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-[1.1] tracking-tight min-w-0 group-hover:text-primary transition-colors"
+                                className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.15] tracking-tight min-w-0 group-hover:text-primary transition-colors"
                               >
                                 {rot.title}
                               </h1>
                             ) : (
-                              <h2 className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.12] tracking-tight min-w-0 group-hover:text-primary transition-colors">
+                              <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-[1.18] tracking-tight min-w-0 group-hover:text-primary transition-colors">
                                 {rot.title}
                               </h2>
                             )}
@@ -1810,17 +1810,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                             <span
                               aria-hidden="true"
                               title={dueTagLabel || 'Active shelf'}
-                              className={`w-2.5 h-2.5 rounded-full lr-active-dot-pulse shrink-0 mt-2 sm:mt-2.5 ${dotClass}`}
+                              className={`w-2.5 h-2.5 rounded-full lr-active-dot-pulse shrink-0 mt-1.5 sm:mt-2 ${dotClass}`}
                             />
                             {idx === 0 && activeRotations.length === 1 ? (
                               <h1
                                 id="active-rotations-section-heading"
-                                className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-[1.1] tracking-tight min-w-0 group-hover:text-primary transition-colors"
+                                className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.15] tracking-tight min-w-0 group-hover:text-primary transition-colors"
                               >
                                 {rot.title}
                               </h1>
                             ) : (
-                              <h2 className="font-display text-xl sm:text-2xl font-semibold text-ink leading-[1.12] tracking-tight min-w-0 group-hover:text-primary transition-colors">
+                              <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-[1.18] tracking-tight min-w-0 group-hover:text-primary transition-colors">
                                 {rot.title}
                               </h2>
                             )}
