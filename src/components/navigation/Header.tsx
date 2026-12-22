@@ -106,11 +106,24 @@ export const Header: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onScroll = () => {
-      setIsMobileHeaderScrolled(window.scrollY > 8);
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (
+        target === document ||
+        target === window ||
+        target === document.documentElement ||
+        target === document.body
+      ) {
+        setIsMobileHeaderScrolled(window.scrollY > 8);
+      } else if (
+        target instanceof HTMLElement &&
+        target.hasAttribute('data-shell-scroll')
+      ) {
+        setIsMobileHeaderScrolled(target.scrollTop > 8);
+      }
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => window.removeEventListener('scroll', onScroll, { capture: true });
   }, []);
 
   // Keyboard "/" shortcut focuses global search on desktop when not typing in another field
@@ -638,7 +651,7 @@ export const Header: React.FC = () => {
               : 'bg-transparent border-b border-transparent'
       } ${
         useTranslucentHere
-          ? 'lg:lr-top-bar-translucent lg:border-b lg:border-edge/70 lg:shadow-2xs'
+          ? 'lr-top-bar-translucent-desktop lg:border-b lg:border-edge/70 lg:shadow-2xs'
           : 'lg:bg-surface lg:border-b lg:border-edge-subtle lg:shadow-2xs'
       }`
     : useTranslucentHere

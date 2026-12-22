@@ -234,7 +234,9 @@ export const SettingsView: React.FC = () => {
     rawSection && VALID_SECTIONS.has(rawSection) ? rawSection : null;
 
   const prevSectionRef = useRef<SettingsSectionId | null>(activeSection);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [navDirection, setNavDirection] = useState<'initial' | 'forward' | 'back'>('initial');
+  const [isMobileHeaderScrolled, setIsMobileHeaderScrolled] = useState(false);
 
   useEffect(() => {
     const prev = prevSectionRef.current;
@@ -245,6 +247,10 @@ export const SettingsView: React.FC = () => {
         setNavDirection('back');
       }
       prevSectionRef.current = activeSection;
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+      setIsMobileHeaderScrolled(false);
     }
   }, [activeSection]);
 
@@ -305,16 +311,9 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const [isMobileHeaderScrolled, setIsMobileHeaderScrolled] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onScroll = () => {
-      setIsMobileHeaderScrolled(window.scrollY > 8);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  const handleScrollContainer = (e: React.UIEvent<HTMLDivElement>) => {
+    setIsMobileHeaderScrolled(e.currentTarget.scrollTop > 8);
+  };
 
   const renderMobileTopBar = (section: SettingsSectionId | null) => {
     const isRoot = section === null;
@@ -325,7 +324,7 @@ export const SettingsView: React.FC = () => {
       <header
         data-settings-mobile-bar="true"
         data-translucent-top={translucentTopBar ? 'true' : 'false'}
-        className={`lg:hidden sticky top-0 z-30 -mx-4 sm:-mx-6 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-1.5 transition-colors duration-200 ${
+        className={`lg:hidden absolute top-0 left-0 right-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-1.5 transition-colors duration-200 ${
           isMobileHeaderScrolled
             ? translucentTopBar
               ? 'lr-top-bar-glass'
@@ -333,7 +332,8 @@ export const SettingsView: React.FC = () => {
             : 'bg-transparent'
         }`}
       >
-        <div className="grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2">
+        <div className="px-safe">
+          <div className="px-3 sm:px-5 grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2">
           <div className="flex items-center justify-start">
             {!isRoot && (
               <button
@@ -364,6 +364,7 @@ export const SettingsView: React.FC = () => {
                 <Icon name="close" className="w-5 h-5" />
               </button>
             )}
+          </div>
           </div>
         </div>
       </header>
@@ -6713,12 +6714,17 @@ export const SettingsView: React.FC = () => {
       state.settings.sidebarArtworkId || DEFAULT_SIDEBAR_ARTWORK_ID;
 
     return (
-      <>
+      <div className="relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none">
         {renderMobileTopBar(activeSection)}
-        <div className="w-full overflow-x-clip">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScrollContainer}
+          data-shell-scroll="true"
+          className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-clip overscroll-y-contain px-safe"
+        >
           <div
             key={`subview-${activeSection}`}
-            className="w-full space-y-5 text-left pt-4 lg:pt-0 pb-12 animate-slide-in-right"
+            className="w-full space-y-5 text-left px-4 sm:px-6 lg:px-8 pt-[calc(max(0.75rem,env(safe-area-inset-top,0px))+3.5rem+1.375rem)] lg:pt-8 pb-[calc(3rem+env(safe-area-inset-bottom,0px))] lg:pb-12 animate-slide-in-right"
           >
             {renderSubViewBody()}
           </div>
@@ -6772,7 +6778,7 @@ export const SettingsView: React.FC = () => {
           }}
           onOpenBook={(bookId) => setInspectedBookId(bookId)}
         />
-      </>
+      </div>
     );
   }
 
@@ -6782,12 +6788,17 @@ export const SettingsView: React.FC = () => {
   const rootAnimClass = navDirection === 'back' ? 'animate-slide-in-left' : '';
 
   return (
-    <>
+    <div className="relative flex-1 min-h-0 flex flex-col w-full overflow-hidden overscroll-none">
       {renderMobileTopBar(null)}
-      <div className="w-full overflow-x-clip">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScrollContainer}
+        data-shell-scroll="true"
+        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-clip overscroll-y-contain px-safe"
+      >
       <div
         key="settings-root"
-        className={`w-full space-y-5 lg:space-y-6 text-left pb-12 ${rootAnimClass}`}
+        className={`w-full space-y-5 lg:space-y-6 text-left px-4 sm:px-6 lg:px-8 pt-[calc(max(0.75rem,env(safe-area-inset-top,0px))+3.5rem+0.375rem)] lg:pt-8 pb-[calc(3rem+env(safe-area-inset-bottom,0px))] lg:pb-12 ${rootAnimClass}`}
       >
 
       {/* Desktop Header & Eyebrow */}
@@ -7069,6 +7080,6 @@ export const SettingsView: React.FC = () => {
       </div>
     </div>
     </div>
-    </>
+    </div>
   );
 };

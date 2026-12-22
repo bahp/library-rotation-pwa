@@ -2267,7 +2267,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     setInspectedTagSlug((prev) => (prev === tag.slug ? null : tag.slug))
                   }
                   title={tag.detail ? `${meta.badgeTitle}: ${tag.detail}` : meta.badgeTitle}
-                  className={`min-h-[28px] pl-2 pr-1.5 py-0.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`min-h-[28px] px-2.5 py-0.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                     selected
                       ? 'bg-primary/12 border-primary text-ink'
                       : 'bg-surface border-edge text-ink hover:border-primary/45'
@@ -2275,11 +2275,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 >
                   <Icon name={meta.icon} className="w-3 h-3 opacity-65 shrink-0" />
                   <span>{label}</span>
-                  <span
-                    className={`px-1 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider border ${meta.badgeClass}`}
-                  >
-                    {meta.label}
-                  </span>
                 </button>
               );
             })}

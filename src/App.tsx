@@ -113,7 +113,11 @@ const AppContent: React.FC = () => {
     );
   }
 
-  const isLockedScrollRoute = currentRoute === 'library' || currentRoute === 'librarian';
+  const isLockedScrollRoute =
+    currentRoute === 'library' ||
+    currentRoute === 'librarian' ||
+    currentRoute === 'settings' ||
+    currentRoute === 'profiles';
   const routeTransitionKey = currentRoute;
 
   const computeRouteTransitionClass = (): string => {
