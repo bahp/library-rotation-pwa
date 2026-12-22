@@ -270,6 +270,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setInspectedBookId,
     replaceInspectedBookId,
     popInspectedBook,
+    popInspectedBookTo,
     setIsSearchOpen,
     navigate,
   } = useApp();
@@ -299,21 +300,168 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       : navDirectionRef.current === 'forward'
         ? 'animate-book-nav-forward'
         : '';
-  const previousBookInfo = useMemo(() => {
-    if (!previousInspectedBookId) return { title: '', coverUrl: '' };
-    const libMatch = state.books.find((b) => b.id === previousInspectedBookId);
-    if (libMatch) return { title: libMatch.title || '', coverUrl: libMatch.coverUrl || '' };
-    const cleanKey = previousInspectedBookId.replace(/^cat_/, '');
-    const catMatch = catalogBooks.find(
-      (r) =>
-        r.id === previousInspectedBookId ||
-        r.book_key === previousInspectedBookId ||
-        r.book_key === cleanKey ||
-        r.canonical_id === previousInspectedBookId ||
-        r.canonical_id === cleanKey
+  const resolveBookSummaryById = useCallback(
+    (id: string | null) => {
+      if (!id) return { title: '', coverUrl: '' };
+      const libMatch = state.books.find((b) => b.id === id);
+      if (libMatch) return { title: libMatch.title || '', coverUrl: libMatch.coverUrl || '' };
+      const cleanKey = id.replace(/^cat_/, '');
+      const catMatch = catalogBooks.find(
+        (r) =>
+          r.id === id ||
+          r.book_key === id ||
+          r.book_key === cleanKey ||
+          r.canonical_id === id ||
+          r.canonical_id === cleanKey
+      );
+      return { title: catMatch?.title || '', coverUrl: catMatch?.cover_url || '' };
+    },
+    [state.books, catalogBooks]
+  );
+
+  const previousBookInfo = useMemo(
+    () => resolveBookSummaryById(previousInspectedBookId),
+    [previousInspectedBookId, resolveBookSummaryById]
+  );
+
+  const previousBooksInfo = useMemo(() => {
+    if (inspectedBookStack.length <= 1) return [];
+    return inspectedBookStack.slice(0, -1).map((id, index) => ({
+      id,
+      index,
+      ...resolveBookSummaryById(id),
+    }));
+  }, [inspectedBookStack, resolveBookSummaryById]);
+
+  const handleStepBackOneBook = () => {
+    if (onBack) {
+      onBack();
+    } else if (inspectedBookStack.length > 0) {
+      popInspectedBook();
+    } else {
+      onClose();
+    }
+  };
+
+  const renderBookTrace = (variant: 'editorial' | 'compact') => {
+    if (!isNestedBook || previousBooksInfo.length === 0) return null;
+    const DESKTOP_MAX = 5;
+    const desktopHiddenCount = Math.max(0, previousBooksInfo.length - DESKTOP_MAX);
+    const desktopVisible = previousBooksInfo.slice(-DESKTOP_MAX);
+    const desktopHiddenTitles =
+      desktopHiddenCount > 0
+        ? previousBooksInfo
+            .slice(0, desktopHiddenCount)
+            .map((b) => b.title || 'Book')
+            .join(' → ')
+        : '';
+    const lastBook = previousBooksInfo[previousBooksInfo.length - 1];
+    const compactHiddenCount = previousBooksInfo.length - 1;
+
+    const isEditorial = variant === 'editorial';
+    const shellClass = isEditorial
+      ? 'pointer-events-auto h-10 pl-2 pr-1.5 rounded-full bg-surface-elevated/95 border border-edge/80 shadow-float text-ink flex items-center gap-1.5 shrink-0'
+      : 'min-h-[36px] pl-2 pr-1.5 py-1 rounded-full bg-surface-subtle border border-edge-subtle text-ink font-semibold inline-flex items-center gap-1.5 shrink-0';
+    const iconSizeClass = isEditorial ? 'w-7 h-7' : 'w-6 h-6';
+    const badgeClass = isEditorial
+      ? 'h-7 min-w-[28px] px-1.5 rounded-full bg-surface-subtle hover:bg-surface border border-edge/80 text-[11px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-colors cursor-pointer font-mono-tabular'
+      : 'h-6 min-w-[24px] px-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge-subtle text-[10px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-colors cursor-pointer font-mono-tabular';
+
+    const renderThumb = (entry: { id: string; index: number; title: string; coverUrl: string }) => (
+      <button
+        key={`${entry.id}-${entry.index}`}
+        type="button"
+        data-book-trace-index={entry.index}
+        onClick={() => popInspectedBookTo(entry.index)}
+        aria-label={entry.title ? `Back to ${entry.title}` : 'Back to previous book'}
+        title={entry.title || 'Previous book'}
+        className={`${iconSizeClass} rounded-full overflow-hidden shrink-0 ring-1 ring-hairline hover:ring-2 hover:ring-primary bg-surface-subtle flex items-center justify-center transition-transform active:scale-95 cursor-pointer`}
+      >
+        {entry.coverUrl ? (
+          <img
+            src={entry.coverUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <Icon name="bookOpen" className="w-3.5 h-3.5 text-ink-muted" />
+        )}
+      </button>
     );
-    return { title: catMatch?.title || '', coverUrl: catMatch?.cover_url || '' };
-  }, [previousInspectedBookId, state.books, catalogBooks]);
+
+    return (
+      <div
+        className={shellClass}
+        data-book-trace="true"
+        role="navigation"
+        aria-label="Recently viewed books"
+      >
+        <button
+          type="button"
+          data-action={isEditorial ? 'close-inspect-book' : 'step-back-inspect-book'}
+          onClick={handleStepBackOneBook}
+          aria-label={
+            previousBookInfo.title
+              ? `Back to ${previousBookInfo.title}`
+              : 'Back to previous book'
+          }
+          title={
+            previousBookInfo.title
+              ? `Back to ${previousBookInfo.title}`
+              : 'Back to previous book'
+          }
+          className="w-6 h-6 rounded-full hover:bg-surface/80 flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+        >
+          <Icon name="arrowLeft" className={isEditorial ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
+        </button>
+
+        {/* Tight/mobile screens: optional +N badge + last clicked book */}
+        <div className="flex lg:hidden items-center gap-1 shrink-0">
+          {compactHiddenCount > 0 && (
+            <button
+              type="button"
+              data-book-trace-overflow="compact"
+              onClick={() => popInspectedBookTo(previousBooksInfo.length - 2)}
+              aria-label={`${compactHiddenCount} earlier ${compactHiddenCount === 1 ? 'book' : 'books'}`}
+              title={`${compactHiddenCount} earlier ${compactHiddenCount === 1 ? 'book' : 'books'}`}
+              className={badgeClass}
+            >
+              +{compactHiddenCount}
+            </button>
+          )}
+          {renderThumb(lastBook)}
+        </div>
+
+        {/* Desktop screens: optional +N overflow + up to 5 previous book icons */}
+        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+          {desktopHiddenCount > 0 && (
+            <button
+              type="button"
+              data-book-trace-overflow="desktop"
+              onClick={() => popInspectedBookTo(desktopHiddenCount - 1)}
+              aria-label={`${desktopHiddenCount} earlier ${desktopHiddenCount === 1 ? 'book' : 'books'}`}
+              title={desktopHiddenTitles ? `Earlier: ${desktopHiddenTitles}` : `${desktopHiddenCount} earlier`}
+              className={badgeClass}
+            >
+              +{desktopHiddenCount}
+            </button>
+          )}
+          {desktopVisible.map((entry, idx) => (
+            <React.Fragment key={`${entry.id}-${entry.index}`}>
+              {idx > 0 && (
+                <Icon
+                  name="chevronRight"
+                  className="w-3 h-3 text-ink-muted/60 shrink-0 -mx-0.5"
+                />
+              )}
+              {renderThumb(entry)}
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   const libraryBook = useMemo(
     () => (bookId ? state.books.find((b) => b.id === bookId) : undefined),
@@ -2483,9 +2631,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           data-cover-tint-behavior={dynamicCoverTint ? dynamicCoverTintBehavior : undefined}
           data-book-accent={coverAccentTokens ? 'cover' : undefined}
           onClick={(e) => e.stopPropagation()}
-          className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-xl lg:max-w-4xl xl:max-w-5xl max-h-[94dvh] sm:max-h-[90vh] lg:max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl ${
+          className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-xl lg:max-w-4xl xl:max-w-5xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[90vh] lg:max-h-[88vh] flex flex-col rounded-none sm:rounded-2xl ${
             dynamicCoverTint ? 'lr-tinted-card ' : ''
-          }bg-surface border border-edge shadow-2xl overflow-hidden`}
+          }bg-surface border-0 sm:border border-edge shadow-2xl overflow-hidden`}
         >
           {dynamicCoverTint && dynamicCoverTintBehavior === 'fixed' && (
             <div
@@ -2496,57 +2644,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           )}
 
           {/* Always-Pinned Floating Pills (anchored to dialog frame so they never scroll away) */}
-          <div className="absolute top-0 inset-x-0 z-30 px-4 sm:px-5 pt-2 sm:pt-3.5 pb-1 flex flex-col gap-1 pointer-events-none">
+          <div className="absolute top-0 inset-x-0 z-30 px-4 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top,0px))] sm:pt-3.5 pb-1 flex flex-col gap-1 pointer-events-none">
             <div
               className="pointer-events-auto w-10 h-1 rounded-full bg-ink/25 mx-auto sm:hidden shrink-0"
               aria-hidden="true"
             />
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <div className="grid grid-cols-[1fr_auto_1fr] lg:flex lg:justify-between items-center gap-2">
               <div className="flex items-center justify-start min-w-0">
-                {isNestedBook && (
-                  <button
-                    type="button"
-                    data-action="close-inspect-book"
-                    onClick={() =>
-                      onBack
-                        ? onBack()
-                        : inspectedBookStack.length > 0
-                          ? popInspectedBook()
-                          : onClose()
-                    }
-                    aria-label={
-                      previousBookInfo.title
-                        ? `Back to ${previousBookInfo.title}`
-                        : 'Back to previous book'
-                    }
-                    title={
-                      previousBookInfo.title
-                        ? `Back to ${previousBookInfo.title}`
-                        : 'Back to previous book'
-                    }
-                    className="pointer-events-auto h-10 pl-2 pr-1.5 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
-                  >
-                    <Icon name="arrowLeft" className="w-4 h-4 shrink-0" />
-                    {previousBookInfo.coverUrl ? (
-                      <span className="w-7 h-7 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
-                        <img
-                          src={previousBookInfo.coverUrl}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </span>
-                    ) : (
-                      <span className="w-7 h-7 rounded-full bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
-                        <Icon name="bookOpen" className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                  </button>
-                )}
+                {renderBookTrace('editorial')}
               </div>
 
               {/* Matching floating Cover + Title pill revealed on scroll (mobile/tablet) */}
-              <div className="flex items-center justify-center min-w-0">
+              <div className="flex items-center justify-center min-w-0 lg:hidden">
                 <button
                   type="button"
                   data-sticky-book-pill="true"
@@ -2615,7 +2724,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               {/* Responsive Shell: Single-Column Scroll on Mobile/Tablet -> Two-Column Split Studio on Desktop (lg+) */}
               <div className="relative z-10 lg:flex-1 lg:min-h-0 lg:grid lg:grid-cols-[350px_minmax(0,1fr)] xl:grid-cols-[385px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
                 {/* Left Column (Desktop: Pinned/Scrollable Identity & Primary Actions; Mobile: Flush Hero Top) */}
-                <div className="relative z-10 px-4 sm:px-5 pt-[60px] pb-4 lg:pt-14 lg:px-7 lg:pb-7 lg:overflow-y-auto no-scrollbar lg:border-r lg:border-edge-subtle/75">
+                <div className="relative z-10 px-4 sm:px-5 pt-[calc(60px+env(safe-area-inset-top,0px))] sm:pt-[60px] pb-4 lg:pt-14 lg:px-7 lg:pb-7 lg:overflow-y-auto no-scrollbar lg:border-r lg:border-edge-subtle/75">
               {/* Centered Tracked Uppercase Collection Status Divider */}
               <div className="mt-1 flex flex-col items-center">
                 {isCatalogPreview ? (
@@ -3659,9 +3768,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         data-cover-tint-behavior={dynamicCoverTint ? dynamicCoverTintBehavior : undefined}
         data-book-accent={coverAccentTokens ? 'cover' : undefined}
         onClick={(e) => e.stopPropagation()}
-        className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-2xl md:max-w-3xl lg:max-w-4xl max-h-[90vh] sm:max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-xl ${
+        className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-2xl md:max-w-3xl lg:max-w-4xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[88vh] flex flex-col rounded-none sm:rounded-xl ${
           dynamicCoverTint ? 'lr-tinted-card ' : ''
-        }bg-surface border border-edge shadow-2xl overflow-hidden`}
+        }bg-surface border-0 sm:border border-edge shadow-2xl overflow-hidden`}
       >
         {dynamicCoverTint && dynamicCoverTintBehavior === 'fixed' && (
           <div
@@ -3688,37 +3797,14 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             )}
 
             {/* Mobile Handle Pill */}
-            <div className="relative z-10 w-10 h-1 bg-edge rounded-full mx-auto mt-3 sm:hidden shrink-0" aria-hidden="true" />
+            <div className="relative z-10 w-10 h-1 bg-edge rounded-full mx-auto mt-[max(0.75rem,env(safe-area-inset-top,0px))] sm:hidden shrink-0" aria-hidden="true" />
 
             {/* Top Utility Header: Optional Step-Back + Status Context (left) + Love / Close (right) */}
             <div className="relative z-10 px-5 pt-3 pb-2.5 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 truncate flex items-center gap-1.5 text-xs text-ink-secondary">
             {isNestedBook && (
               <>
-                <button
-                  type="button"
-                  data-action="step-back-inspect-book"
-                  onClick={() => (onBack ? onBack() : inspectedBookStack.length > 0 ? popInspectedBook() : onClose())}
-                  aria-label={previousBookInfo.title ? `Back to ${previousBookInfo.title}` : 'Back to previous book'}
-                  title={previousBookInfo.title ? `Back to ${previousBookInfo.title}` : 'Back to previous book'}
-                  className="min-h-[36px] pl-2 pr-1.5 py-1 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge-subtle text-ink font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                >
-                  <Icon name="arrowLeft" className="w-3.5 h-3.5 shrink-0" />
-                  {previousBookInfo.coverUrl ? (
-                    <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface">
-                      <img
-                        src={previousBookInfo.coverUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </span>
-                  ) : (
-                    <span className="w-6 h-6 rounded-full bg-surface text-ink-muted flex items-center justify-center shrink-0">
-                      <Icon name="bookOpen" className="w-3 h-3" />
-                    </span>
-                  )}
-                </button>
+                {renderBookTrace('compact')}
                 <span aria-hidden="true" className="opacity-40 shrink-0">|</span>
               </>
             )}

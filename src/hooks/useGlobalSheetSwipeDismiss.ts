@@ -133,11 +133,13 @@ export function useGlobalSheetSwipeDismiss(): void {
 
       const relY = clientY - rect.top;
       const onPill = isDragHandlePill(target);
-      const startedInTopZone = onPill || relY <= TOP_HANDLE_ZONE_PX;
+      const safeTopZone =
+        rect.top <= 4 ? Math.max(TOP_HANDLE_ZONE_PX, 116) : TOP_HANDLE_ZONE_PX;
+      const startedInTopZone = onPill || relY <= safeTopZone;
 
       if (mode === 'mouse') {
         // On desktop pointer, allow dragging from the pill or non-clickable top header strip
-        if (!onPill && (relY > TOP_HANDLE_ZONE_PX || Boolean(target.closest(CLICKABLE_CONTROL_SELECTOR)))) {
+        if (!onPill && (relY > safeTopZone || Boolean(target.closest(CLICKABLE_CONTROL_SELECTOR)))) {
           return;
         }
       } else if (!startedInTopZone && hasScrolledVerticalAncestor(target, sheetEl)) {

@@ -64,6 +64,7 @@ export interface AppContextType {
   setInspectedBookId: (id: string | null) => void;
   replaceInspectedBookId: (id: string) => void;
   popInspectedBook: () => void;
+  popInspectedBookTo: (targetIndex: number) => void;
   closeInspectedBook: () => void;
   isProfileSwitcherOpen: boolean;
   setIsProfileSwitcherOpen: (open: boolean) => void;
@@ -476,6 +477,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setInspectedBookStack(next);
   }, []);
 
+  const popInspectedBookTo = useCallback((targetIndex: number) => {
+    const prev = inspectedBookStackRef.current;
+    if (prev.length === 0) return;
+    const clampedIdx = Math.max(0, Math.min(prev.length - 1, targetIndex));
+    const steps = prev.length - 1 - clampedIdx;
+    if (steps <= 0) return;
+    if (
+      pushedBookHistoryCountRef.current >= steps &&
+      typeof window !== 'undefined' &&
+      window.history?.go
+    ) {
+      window.history.go(-steps);
+      return;
+    }
+    const next = prev.slice(0, clampedIdx + 1);
+    inspectedBookStackRef.current = next;
+    setInspectedBookStack(next);
+  }, []);
+
   const navigate = useCallback(
     (
       route: RouteId,
@@ -569,6 +589,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInspectedBookId,
       replaceInspectedBookId,
       popInspectedBook,
+      popInspectedBookTo,
       closeInspectedBook,
       isProfileSwitcherOpen,
       setIsProfileSwitcherOpen,
@@ -628,6 +649,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInspectedBookId,
       replaceInspectedBookId,
       popInspectedBook,
+      popInspectedBookTo,
       closeInspectedBook,
       isProfileSwitcherOpen,
       isProfileFormOpen,

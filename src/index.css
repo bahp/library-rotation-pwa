@@ -2013,6 +2013,13 @@
   animation: lr-scrim-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+@media (max-width: 639px) {
+  .sheet-backdrop {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
 .animate-scrim-in {
   animation: lr-scrim-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
 }
@@ -2029,6 +2036,7 @@
 }
 
 .animate-sheet-up[data-sheet-settled='true'] {
+  will-change: auto;
   animation: none;
 }
 
@@ -2875,23 +2883,19 @@
 }
 
 .animate-slide-in-right {
-  will-change: transform, opacity;
-  animation: lr-slide-in-right 260ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: lr-slide-in-right 260ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
 .animate-slide-in-left {
-  will-change: transform, opacity;
-  animation: lr-slide-in-left 260ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: lr-slide-in-left 260ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
 .animate-slide-out-left {
-  will-change: transform, opacity;
-  animation: lr-slide-out-left 240ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: lr-slide-out-left 240ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
 .animate-slide-out-right {
-  will-change: transform, opacity;
-  animation: lr-slide-out-right 240ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: lr-slide-out-right 240ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
 @keyframes lr-page-enter {
@@ -2970,35 +2974,29 @@
 }
 
 .animate-page-enter {
-  will-change: transform, opacity;
   animation: lr-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-page-back {
-  will-change: transform, opacity;
   animation: lr-page-back 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-tab-next {
-  will-change: transform, opacity;
   backface-visibility: hidden;
   animation: lr-tab-next 270ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-tab-next-b {
-  will-change: transform, opacity;
   backface-visibility: hidden;
   animation: lr-tab-next-b 270ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-tab-prev {
-  will-change: transform, opacity;
   backface-visibility: hidden;
   animation: lr-tab-prev 270ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-tab-prev-b {
-  will-change: transform, opacity;
   backface-visibility: hidden;
   animation: lr-tab-prev-b 270ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
