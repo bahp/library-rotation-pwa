@@ -3504,7 +3504,7 @@ export function createAppStore(storage, deps = {}) {
       p.id === profileId ? { ...p, favoriteTopics: mergedTopics } : p
     );
 
-    await commit({
+    await commitFast({
       ...state,
       books: nextBooks,
       profiles: nextProfiles,
@@ -3548,7 +3548,7 @@ export function createAppStore(storage, deps = {}) {
         )
       : state.profiles;
 
-    await commit({
+    await commitFast({
       ...state,
       books: nextBooks,
       profiles: nextProfiles,
