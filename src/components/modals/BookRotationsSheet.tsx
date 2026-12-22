@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import type { Book, ChildProfile, RotationList } from '../../types/models.js';
 
@@ -50,7 +51,8 @@ export const BookRotationsSheet: React.FC<BookRotationsSheetProps> = ({
     return { activeList: active, savedList: saved, profileById: pMap };
   }, [rotations, profiles]);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   const renderRotationRow = (rot: RotationList, isActive: boolean) => {
     const isAssigned = rot.bookIds.includes(book.id);
@@ -105,7 +107,10 @@ export const BookRotationsSheet: React.FC<BookRotationsSheetProps> = ({
   return (
     <div
       data-backdrop-action="close-book-rotations-sheet"
-      className="fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

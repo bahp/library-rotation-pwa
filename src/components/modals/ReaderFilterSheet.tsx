@@ -2,6 +2,7 @@ import React from 'react';
 import { Icon } from '../common/Icon.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 export interface ReaderChoice {
   key: string;
@@ -30,8 +31,9 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
   filteredCount,
 }) => {
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const isAllSelected = effectiveOwners.length === 0;
 
@@ -41,7 +43,10 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
       aria-modal="true"
       aria-labelledby="reader-filter-sheet-title"
       data-reader-filter-sheet="true"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

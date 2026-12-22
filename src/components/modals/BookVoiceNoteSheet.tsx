@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { formatShortShelfDate } from '../../features/rotations/usage-insights.js';
@@ -501,7 +502,8 @@ export const BookVoiceNoteSheet: React.FC<BookVoiceNoteSheetProps> = ({
     };
   }, []);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   const handleStartRecording = async () => {
     setError('');
@@ -657,7 +659,10 @@ export const BookVoiceNoteSheet: React.FC<BookVoiceNoteSheetProps> = ({
   return (
     <div
       data-backdrop-action="close-voice-sheet"
-      className="fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={() => {
         if (phase === 'recording') handleCancelRecording();
         onClose();
@@ -955,7 +960,12 @@ export const BookVoiceRecordingEditSheet: React.FC<BookVoiceRecordingEditSheetPr
     setError('');
   }, [recording]);
 
-  if (!recording) return null;
+  const lastRecordingRef = useRef(recording);
+  if (recording) lastRecordingRef.current = recording;
+  const activeRecording = recording ?? lastRecordingRef.current;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(Boolean(recording));
+  if (!shouldRender || !activeRecording) return null;
+  recording = activeRecording;
 
   const selectedAuthor = profiles.find((p) => p.id === authorId);
 
@@ -993,7 +1003,10 @@ export const BookVoiceRecordingEditSheet: React.FC<BookVoiceRecordingEditSheetPr
   return (
     <div
       data-backdrop-action="close-voice-edit-sheet"
-      className="fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

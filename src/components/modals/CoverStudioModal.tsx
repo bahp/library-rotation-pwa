@@ -4,6 +4,7 @@ import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { compressImageFileToDataUrl } from '../../features/catalog/cover-image-utils.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { CoverGridSkeleton } from '../common/SkeletonLoaders.js';
 
 interface CoverStudioModalProps {
@@ -45,8 +46,9 @@ export const CoverStudioModal: React.FC<CoverStudioModalProps> = ({
   }, [isOpen, bookId]);
 
   useBodyScrollLock(isOpen && Boolean(book));
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(book));
 
-  if (!isOpen || !book) return null;
+  if (!shouldRender || !book) return null;
 
   const handleSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -132,7 +134,10 @@ export const CoverStudioModal: React.FC<CoverStudioModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cover-studio-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

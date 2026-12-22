@@ -1,7 +1,14 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { BookCover } from '../common/BookCover.js';
 import { BookCoverCard } from '../common/BookCoverCard.js';
+import { CoverBadgeChip, getCornerPositionClass } from '../common/CoverBadgeChip.js';
 import { Icon } from '../common/Icon.js';
+import {
+  CoverBadgeSettingsProvider,
+  useCoverBadgeSettings,
+  type CoverBadgeItemConfig,
+  type CoverBadgeKey,
+} from '../../context/CoverBadgeContext.js';
 import { normalizeBookTags } from '../../types/models.js';
 import type { Book, ChildProfile, CoverAspectRatio, CoverCornerStyle } from '../../types/models.js';
 
@@ -57,6 +64,15 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
   aspectRatio,
   cornerStyle = 'sharp',
 }) => {
+  const { badgeStyle, badgePlacement, showBorder, badgeConfig } = useCoverBadgeSettings();
+  const galleryBadgeConfig = useMemo(() => {
+    const next = {} as Record<CoverBadgeKey, CoverBadgeItemConfig>;
+    for (const key of Object.keys(badgeConfig) as CoverBadgeKey[]) {
+      next[key] = { ...badgeConfig[key], enabled: true };
+    }
+    return next;
+  }, [badgeConfig]);
+  const isFlush = badgePlacement === 'flush';
   const demoProfiles: ChildProfile[] =
     profiles.length >= 2
       ? profiles.slice(0, 2)
@@ -373,18 +389,17 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
           isOnShelf
           onInspect={() => {}}
           topRightCoverAction={
-            <span className="pointer-events-none absolute top-1.5 right-1.5 z-20 w-5 h-5 rounded-full bg-loved/95 text-loved-fg flex items-center justify-center shadow-xs">
-              <Icon name="heartFilled" className="w-3 h-3" />
-            </span>
+            <div className={getCornerPositionClass('top-right', badgePlacement)}>
+              <CoverBadgeChip badgeKey="loved" corner="top-right" />
+            </div>
           }
           bottomLeftCoverAction={
-            <span className="pointer-events-none absolute bottom-1.5 left-1.5 z-20 inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow-xs border bg-surface/95 text-ink border-edge">
-              <Icon name="library" className="w-2.5 h-2.5" />
-              <span>Shelf</span>
-            </span>
+            <div className={getCornerPositionClass('bottom-left', badgePlacement)}>
+              <CoverBadgeChip badgeKey="on-shelf" corner="bottom-left" />
+            </div>
           }
           bottomRightCoverAction={
-            <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 flex -space-x-1">
+            <span className={`pointer-events-none absolute ${isFlush ? 'bottom-1 right-1' : 'bottom-1.5 right-1.5'} z-20 flex -space-x-1`}>
               {[primaryOwner, demoProfiles[1].id].map((ownerId, idx) => (
                 <span
                   key={ownerId}
@@ -414,17 +429,25 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
         </p>
       </div>
 
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3 sm:gap-4">
-        {singleStates.map((item) => (
-          <figure key={item.key} className="min-w-0 space-y-1.5">
-            <div className={`lr-cover-shadow bg-surface-subtle overflow-hidden ${cornerStyle === 'rounded' ? 'rounded-lg' : 'rounded-none'}`}>{item.render()}</div>
-            <figcaption className="min-w-0 leading-tight">
-              <p className="text-[11px] font-semibold text-ink truncate">{item.label}</p>
-              <p className="text-[10px] text-ink-muted truncate">{item.slot}</p>
-            </figcaption>
-          </figure>
-        ))}
-      </div>
+      <CoverBadgeSettingsProvider
+        badgeStyle={badgeStyle}
+        badgePlacement={badgePlacement}
+        showBorder={showBorder}
+        showOwners={true}
+        badgeConfig={galleryBadgeConfig}
+      >
+        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3 sm:gap-4">
+          {singleStates.map((item) => (
+            <figure key={item.key} className="min-w-0 space-y-1.5">
+              <div className={`lr-cover-shadow bg-surface-subtle overflow-hidden ${cornerStyle === 'rounded' ? 'rounded-lg' : 'rounded-none'}`}>{item.render()}</div>
+              <figcaption className="min-w-0 leading-tight">
+                <p className="text-[11px] font-semibold text-ink truncate">{item.label}</p>
+                <p className="text-[10px] text-ink-muted truncate">{item.slot}</p>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </CoverBadgeSettingsProvider>
     </div>
   );
 };

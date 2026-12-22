@@ -1,6 +1,11 @@
 import React, { memo, useEffect, useState } from 'react';
-import { BOOK_SPINE_PALETTES_BY_KEY, COVER_CATALOG_BADGE_STYLES, COVER_ROTATION_ADORNO_STYLES, AVATAR_TONES } from '../../config/index.js';
-import { Icon } from './Icon.js';
+import { BOOK_SPINE_PALETTES_BY_KEY, AVATAR_TONES } from '../../config/index.js';
+import { CoverBadgeChip, getCornerPositionClass } from './CoverBadgeChip.js';
+import {
+  useCoverBadgeSettings,
+  type CoverBadgeKey,
+  type CoverBadgePosition,
+} from '../../context/CoverBadgeContext.js';
 import type { Book, ChildProfile, CoverAspectRatio, CoverCornerStyle } from '../../types/models.js';
 
 const EMPTY_PROFILES: ChildProfile[] = [];
@@ -50,6 +55,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   className = '',
   onClick,
 }) => {
+  const { badgeConfig, badgePlacement, showOwners } = useCoverBadgeSettings();
   const [imageError, setImageError] = useState(false);
 
   useEffect(() => {
@@ -102,83 +108,68 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
     book.title.length > 34 ? `${book.title.slice(0, 32).trim()}…` : book.title;
   const authorLast = (book.authors[0] || '').split(' ').pop() || '';
 
-  // Badges logic
-  let catalogBadge: { label: string; styleClass: string } | null = null;
-  let showOwnedIcon = false;
+  // Configurable cover badges grouped by corner position
+  const activeBadges: Array<{ key: CoverBadgeKey; suffix?: string }> = [];
   if (showBadges) {
     if (book.collectionStatus === 'wishlist') {
-      catalogBadge = { label: 'Wishlist', styleClass: COVER_CATALOG_BADGE_STYLES.wishlist };
+      activeBadges.push({ key: 'wishlist' });
     } else if (book.collectionStatus === 'library') {
-      catalogBadge = { label: 'Loan', styleClass: COVER_CATALOG_BADGE_STYLES.libraryLoan };
+      activeBadges.push({ key: 'loan' });
     } else if (book.condition === 'torn') {
-      catalogBadge = { label: 'Torn', styleClass: COVER_CATALOG_BADGE_STYLES.torn };
+      activeBadges.push({ key: 'torn' });
     } else if (book.condition === 'broken') {
-      catalogBadge = { label: 'Broken', styleClass: COVER_CATALOG_BADGE_STYLES.damaged };
+      activeBadges.push({ key: 'broken' });
     } else if (!book.collectionStatus || book.collectionStatus === 'owned') {
-      showOwnedIcon = true;
+      activeBadges.push({ key: 'owned' });
+    }
+
+    if (book.loved) {
+      activeBadges.push({ key: 'loved' });
+    }
+
+    if (!hideRotationAdorno && (!book.collectionStatus || book.collectionStatus === 'owned')) {
+      if (isReadOnActiveShelf) {
+        activeBadges.push({ key: 'read' });
+      } else if (isPickedInRotation) {
+        activeBadges.push({ key: 'picked' });
+      } else if (isStaleUnread) {
+        activeBadges.push({
+          key: 'stale-unread',
+          suffix: staleShelfDays > 0 ? `${staleShelfDays}d` : undefined,
+        });
+      } else if (isOnActiveShelf) {
+        activeBadges.push({ key: 'on-shelf' });
+      } else if (cooldownDaysRemaining > 0) {
+        activeBadges.push({ key: 'cooldown', suffix: `${cooldownDaysRemaining}d` });
+      } else if (
+        activeProfile &&
+        Array.isArray(activeProfile.readHistoryBookIds) &&
+        activeProfile.readHistoryBookIds.includes(book.id)
+      ) {
+        activeBadges.push({ key: 'read' });
+      } else if (!book.rotationCount || book.rotationCount === 0) {
+        activeBadges.push({ key: 'never-rotated' });
+      }
     }
   }
 
-  // Rotation adorno logic
-  let rotationAdorno: { label: string; icon: string; pillClass: string } | null = null;
-  if (
-    showBadges &&
-    !hideRotationAdorno &&
-    (!book.collectionStatus || book.collectionStatus === 'owned')
-  ) {
-    if (isReadOnActiveShelf) {
-      rotationAdorno = {
-        label: 'Read',
-        icon: COVER_ROTATION_ADORNO_STYLES['shelf-read'].icon,
-        pillClass: COVER_ROTATION_ADORNO_STYLES['shelf-read'].pillClass,
-      };
-    } else if (isPickedInRotation) {
-      rotationAdorno = {
-        label: 'Picked',
-        icon: 'bookmarkFilled',
-        pillClass: COVER_ROTATION_ADORNO_STYLES['shelf-read'].pillClass,
-      };
-    } else if (isStaleUnread) {
-      rotationAdorno = {
-        label: `Shelf ${staleShelfDays}d`,
-        icon: COVER_ROTATION_ADORNO_STYLES['stale-unread'].icon,
-        pillClass: COVER_ROTATION_ADORNO_STYLES['stale-unread'].pillClass,
-      };
-    } else if (isOnActiveShelf) {
-      rotationAdorno = {
-        label: 'Shelf',
-        icon: COVER_ROTATION_ADORNO_STYLES['on-shelf'].icon,
-        pillClass: COVER_ROTATION_ADORNO_STYLES['on-shelf'].pillClass,
-      };
-    } else if (cooldownDaysRemaining > 0) {
-      rotationAdorno = {
-        label: `Rest ${cooldownDaysRemaining}d`,
-        icon: COVER_ROTATION_ADORNO_STYLES.cooldown.icon,
-        pillClass: COVER_ROTATION_ADORNO_STYLES.cooldown.pillClass,
-      };
-    } else if (
-      activeProfile &&
-      Array.isArray(activeProfile.readHistoryBookIds) &&
-      activeProfile.readHistoryBookIds.includes(book.id)
-    ) {
-      rotationAdorno = {
-        label: 'Read',
-        icon: COVER_ROTATION_ADORNO_STYLES['read-history'].icon,
-        pillClass: COVER_ROTATION_ADORNO_STYLES['read-history'].pillClass,
-      };
-    } else if (!book.rotationCount || book.rotationCount === 0) {
-      rotationAdorno = {
-        label: 'New',
-        icon: COVER_ROTATION_ADORNO_STYLES['never-rotated'].icon,
-        pillClass: COVER_ROTATION_ADORNO_STYLES['never-rotated'].pillClass,
-      };
-    }
+  const badgesByCorner: Record<CoverBadgePosition, Array<{ key: CoverBadgeKey; suffix?: string }>> = {
+    'top-left': [],
+    'top-right': [],
+    'bottom-left': [],
+    'bottom-right': [],
+  };
+  for (const item of activeBadges) {
+    const cfg = badgeConfig[item.key];
+    if (!cfg || !cfg.enabled) continue;
+    badgesByCorner[cfg.position].push(item);
   }
 
-  // Non-shared child owners
-  const nonSharedOwners = showBadges && Array.isArray(book.owners)
-    ? book.owners.filter((o) => o !== 'shared')
-    : [];
+  // Non-shared child owners (opt-in via Settings → Appearance → Book Cards)
+  const nonSharedOwners =
+    showBadges && showOwners && Array.isArray(book.owners)
+      ? book.owners.filter((o) => o !== 'shared')
+      : [];
 
   return (
     <div
@@ -220,73 +211,41 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
         />
       )}
 
-      {/* Top-Left: Catalog status, physical condition, or subtle at-home icon for owned books */}
-      {catalogBadge ? (
-        <div className="pointer-events-none absolute top-1.5 left-1.5 z-20">
-          <span
-            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow-xs ${catalogBadge.styleClass}`}
-          >
-            {book.collectionStatus === 'wishlist' && (
-              <Icon name="wishlist" className="w-2.5 h-2.5 shrink-0" />
-            )}
-            <span>{catalogBadge.label}</span>
-          </span>
-        </div>
-      ) : (
-        showOwnedIcon && (
-          <div className="pointer-events-none absolute top-1.5 left-1.5 z-20">
-            <span
-              aria-label="Owned at home"
-              title="Owned · At home"
-              className="w-[18px] h-[18px] rounded-full bg-surface/92 text-primary border border-edge/70 shadow-2xs flex items-center justify-center"
-            >
-              <Icon name="home" className="w-2.5 h-2.5" strokeWidth={2.2} />
-            </span>
+      {/* Corner-grouped configurable cover badges */}
+      {(['top-left', 'top-right', 'bottom-left'] as const).map((corner) =>
+        badgesByCorner[corner].length > 0 ? (
+          <div key={corner} className={`${getCornerPositionClass(corner, badgePlacement)} flex-wrap`}>
+            {badgesByCorner[corner].map((item) => (
+              <CoverBadgeChip key={item.key} badgeKey={item.key} corner={corner} suffix={item.suffix} />
+            ))}
           </div>
-        )
+        ) : null
       )}
 
-      {/* Top-Right: Loved indicator */}
-      {showBadges && book.loved && (
-        <div className="pointer-events-none absolute top-1.5 right-1.5 z-20">
-          <span
-            aria-label="Loved favorite"
-            className="w-5 h-5 rounded-full bg-loved/95 text-loved-fg flex items-center justify-center shadow-xs"
-          >
-            <Icon name="heartFilled" className="w-3 h-3" />
-          </span>
-        </div>
-      )}
-
-      {/* Bottom-Left: Rotation status adorno (only when enabled in settings and not suppressed) */}
-      {rotationAdorno && (
-        <div className="pointer-events-none absolute bottom-1.5 left-1.5 z-20">
-          <span
-            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow-xs border ${rotationAdorno.pillClass}`}
-          >
-            <Icon name={rotationAdorno.icon} className="w-2.5 h-2.5" />
-            <span>{rotationAdorno.label}</span>
-          </span>
-        </div>
-      )}
-
-      {/* Bottom-Right: Child owner monograms */}
-      {nonSharedOwners.length > 0 && (
-        <div className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 flex -space-x-1">
-          {nonSharedOwners.slice(0, 2).map((ownerId) => {
-            const profile = profiles.find((p) => p.id === ownerId);
-            const initial = profile?.name ? profile.name.charAt(0).toUpperCase() : ownerId.charAt(0).toUpperCase();
-            const toneClass = AVATAR_TONES[profile?.avatarTone || 'teal'] || AVATAR_TONES.teal;
-            return (
-              <span
-                key={ownerId}
-                title={profile?.name || ownerId}
-                className={`w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shadow-xs border border-surface ${toneClass}`}
-              >
-                {initial}
-              </span>
-            );
-          })}
+      {/* Bottom-Right: any badge assigned here + child owner monograms */}
+      {(badgesByCorner['bottom-right'].length > 0 || nonSharedOwners.length > 0) && (
+        <div className={`${getCornerPositionClass('bottom-right', badgePlacement)} justify-end`}>
+          {badgesByCorner['bottom-right'].map((item) => (
+            <CoverBadgeChip key={item.key} badgeKey={item.key} corner="bottom-right" suffix={item.suffix} />
+          ))}
+          {nonSharedOwners.length > 0 && (
+            <div className={`flex -space-x-1 shrink-0 ${badgePlacement === 'flush' ? 'm-1' : ''}`}>
+              {nonSharedOwners.slice(0, 2).map((ownerId) => {
+                const profile = profiles.find((p) => p.id === ownerId);
+                const initial = profile?.name ? profile.name.charAt(0).toUpperCase() : ownerId.charAt(0).toUpperCase();
+                const toneClass = AVATAR_TONES[profile?.avatarTone || 'teal'] || AVATAR_TONES.teal;
+                return (
+                  <span
+                    key={ownerId}
+                    title={profile?.name || ownerId}
+                    className={`w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shadow-xs border border-surface ${toneClass}`}
+                  >
+                    {initial}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

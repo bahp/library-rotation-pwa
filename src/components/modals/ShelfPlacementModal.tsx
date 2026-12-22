@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { Icon } from '../common/Icon.js';
 import { formatBookBinding } from '../../types/models.js';
 import type { Book, RotationShelf } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 interface ShelfPlacementModalProps {
   rotation: RotationShelf | null;
@@ -32,9 +33,15 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
       .filter((b): b is Book => Boolean(b));
   }, [rotation, state.books]);
 
-  useBodyScrollLock(isOpen && Boolean(rotation));
+  const lastRotationRef = useRef(rotation);
+  if (rotation) lastRotationRef.current = rotation;
+  const activeRotation = rotation ?? lastRotationRef.current;
 
-  if (!isOpen || !rotation) return null;
+  useBodyScrollLock(isOpen && Boolean(rotation));
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(rotation));
+
+  if (!shouldRender || !activeRotation) return null;
+  rotation = activeRotation;
 
   const placedSet = new Set(rotation.placedBookIds || []);
   const readSet = new Set(rotation.completedBookIds || []);
@@ -79,7 +86,10 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="shelf-placement-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

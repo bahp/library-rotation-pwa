@@ -22,6 +22,7 @@ import {
 } from '../types/models.js';
 import { normalizeRotationPresetInput } from '../features/rotations/rotation-presets.js';
 import {
+  COVER_BADGE_PALETTE_VERSION,
   DEFAULT_DARK_THEME_PRESET,
   DEFAULT_LIGHT_THEME_PRESET,
   DEFAULT_LLM_PROMPTS,
@@ -32,6 +33,9 @@ import {
   normalizeBookCardFields,
   normalizeBookCardFrame,
   normalizeCoverCorners,
+  normalizeCoverBadgeConfig,
+  normalizeCoverBadgePlacement,
+  normalizeCoverBadgeStyle,
   normalizeBookCardInfoPlacement,
   normalizeBookCardSectionOverrides,
   normalizeBookCardShadow,
@@ -655,6 +659,17 @@ export function createSafeDefaultSettings(overrides = {}) {
       notificationsEnabled: Boolean(overrides.notificationsEnabled),
       coverAspectRatio: overrides.coverAspectRatio === 'square' ? 'square' : 'portrait',
       coverCorners: normalizeCoverCorners(overrides.coverCorners),
+      coverBadgeStyle: normalizeCoverBadgeStyle(overrides.coverBadgeStyle),
+      coverBadgePlacement: normalizeCoverBadgePlacement(overrides.coverBadgePlacement),
+      showCoverBadgeBorder: overrides.showCoverBadgeBorder !== false,
+      showCoverOwners: Boolean(overrides.showCoverOwners),
+      coverBadgeConfig: normalizeCoverBadgeConfig(
+        overrides.coverBadgeConfig,
+        typeof overrides.coverBadgePaletteVersion === 'number'
+          ? overrides.coverBadgePaletteVersion
+          : 0
+      ),
+      coverBadgePaletteVersion: COVER_BADGE_PALETTE_VERSION,
       dynamicCoverTint: overrides.dynamicCoverTint !== false,
       dynamicCoverTintAccent: Boolean(overrides.dynamicCoverTintAccent),
       dynamicCoverTintStyle: overrides.dynamicCoverTintStyle === 'linear' ? 'linear' : 'circular',

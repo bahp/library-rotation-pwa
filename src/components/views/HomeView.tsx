@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import {
@@ -2036,8 +2037,8 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
-      {/* Floating Bottom "Current Read / Last Read" Preview Bar (collapses to mini-cover on mobile scroll; stays full on desktop) */}
-      {bottomBarBook && (
+      {/* Floating Bottom "Current Read / Last Read" Preview Bar (portaled so route transition transforms never shift it) */}
+      {bottomBarBook && typeof document !== 'undefined' && createPortal(
         <div
           role="region"
           aria-label={isBottomBarFinished ? 'Last read preview' : 'Currently reading preview'}
@@ -2154,7 +2155,8 @@ export const HomeView: React.FC = () => {
               </button>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Slide-Up Detail Sheet for Clicking Any Active Rotation */}

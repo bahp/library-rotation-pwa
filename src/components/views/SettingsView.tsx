@@ -42,6 +42,7 @@ import {
   getBookCardWidthTokens,
 } from '../common/BookCoverCard.js';
 import { CoverOverlayGallery } from '../settings/CoverOverlayGallery.js';
+import { CoverBadgeSettingsSection } from '../settings/CoverBadgeSettingsSection.js';
 import { CoverTintModePreview } from '../settings/CoverTintModePreview.js';
 import type { SectionBookLayout } from '../common/BookSectionViewToggle.js';
 import {
@@ -356,7 +357,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 data-settings-mobile-close="true"
-                onClick={() => navigate('home', undefined, { preserveScroll: true })}
+                onClick={() => goBackOrNavigate('home')}
                 aria-label="Close settings"
                 className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer"
               >
@@ -2393,6 +2394,25 @@ export const SettingsView: React.FC = () => {
                       })}
                     </SlidingSegmented>
                   </div>
+
+                  {/* Cover Badge Icons & Global Style Configurator */}
+                  <CoverBadgeSettingsSection
+                    onChangeStyle={(coverBadgeStyle) =>
+                      store.updateSettings({ coverBadgeStyle })
+                    }
+                    onChangePlacement={(coverBadgePlacement) =>
+                      store.updateSettings({ coverBadgePlacement })
+                    }
+                    onChangeShowBorder={(showCoverBadgeBorder) =>
+                      store.updateSettings({ showCoverBadgeBorder })
+                    }
+                    onChangeShowOwners={(showCoverOwners) =>
+                      store.updateSettings({ showCoverOwners })
+                    }
+                    onChangeConfig={(coverBadgeConfig) =>
+                      store.updateSettings({ coverBadgeConfig })
+                    }
+                  />
 
                   {/* Cover Badge & Overlay Reference Gallery */}
                   <CoverOverlayGallery

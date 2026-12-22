@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext.js';
 import { AppShell } from './components/navigation/AppShell.js';
 import { HomeView } from './components/views/HomeView.js';
@@ -49,6 +49,15 @@ const AppContent: React.FC = () => {
   } = useApp();
 
   const [isCoverStudioOpen, setIsCoverStudioOpen] = useState(false);
+  const prevRouteRef = useRef<typeof currentRoute | null>(null);
+  const lastRouteAnimRef = useRef<{ route: string; animClass: string }>({
+    route: '',
+    animClass: 'animate-page-fade',
+  });
+
+  useEffect(() => {
+    prevRouteRef.current = currentRoute;
+  }, [currentRoute]);
 
   const renderActiveView = () => {
     switch (currentRoute) {
@@ -99,9 +108,51 @@ const AppContent: React.FC = () => {
   }
 
   const isLockedScrollRoute = currentRoute === 'library' || currentRoute === 'librarian';
-  const routeTransitionKey = currentRoute === 'presets' ? 'rotations' : currentRoute;
-  const routeTransitionClass =
-    routeNavigationType === 'pop' ? 'animate-page-fade' : 'animate-page-enter';
+  const routeTransitionKey = currentRoute;
+
+  const computeRouteTransitionClass = (): string => {
+    const prev = prevRouteRef.current;
+    if (!prev || prev === currentRoute) {
+      return lastRouteAnimRef.current.route === currentRoute
+        ? lastRouteAnimRef.current.animClass
+        : 'animate-page-fade';
+    }
+
+    const TAB_ORDER = ['home', 'library', 'librarian', 'rotations', 'play'];
+    const PUSHED_ROUTES = new Set(['settings', 'profiles', 'scan']);
+    const prevTabIdx = TAB_ORDER.indexOf(prev);
+    const currTabIdx = TAB_ORDER.indexOf(currentRoute);
+
+    // Parent <-> child hierarchical slide (Rotations <-> Presets)
+    if (prev === 'rotations' && currentRoute === 'presets') return 'animate-slide-in-right';
+    if (prev === 'presets' && currentRoute === 'rotations') return 'animate-slide-in-left';
+
+    if (routeNavigationType === 'replace') return 'animate-page-fade';
+
+    if (routeNavigationType === 'pop') {
+      if (prevTabIdx !== -1 && currTabIdx !== -1 && prevTabIdx !== currTabIdx) {
+        return currTabIdx < prevTabIdx ? 'animate-tab-prev' : 'animate-tab-next';
+      }
+      return 'animate-page-back';
+    }
+
+    // Returning from a pushed standalone page (Settings/Profiles/Scan) back to a primary tab
+    if (PUSHED_ROUTES.has(prev) && currTabIdx !== -1) {
+      return 'animate-page-back';
+    }
+
+    // Lateral switch between primary tabs
+    if (prevTabIdx !== -1 && currTabIdx !== -1 && prevTabIdx !== currTabIdx) {
+      return currTabIdx > prevTabIdx ? 'animate-tab-next' : 'animate-tab-prev';
+    }
+
+    return 'animate-page-enter';
+  };
+
+  const routeTransitionClass = computeRouteTransitionClass();
+  if (lastRouteAnimRef.current.route !== currentRoute) {
+    lastRouteAnimRef.current = { route: currentRoute, animClass: routeTransitionClass };
+  }
 
   return (
     <AppShell>

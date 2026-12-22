@@ -4,6 +4,7 @@ import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { AiListSkeleton } from '../common/SkeletonLoaders.js';
 
 interface AiCuratorModalProps {
@@ -26,8 +27,9 @@ export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose 
   const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(new Set());
 
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleCurate = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -87,7 +89,10 @@ export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose 
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-curator-modal-title"
-      className="sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

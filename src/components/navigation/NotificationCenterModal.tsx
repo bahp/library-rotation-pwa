@@ -2,6 +2,7 @@ import React from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import type { AppNotification } from '../../types/models.js';
 
 export const NotificationCenterModal: React.FC = () => {
@@ -15,8 +16,9 @@ export const NotificationCenterModal: React.FC = () => {
   } = useApp();
 
   useBodyScrollLock(isNotificationCenterOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isNotificationCenterOpen);
 
-  if (!isNotificationCenterOpen) return null;
+  if (!shouldRender) return null;
 
   const notifications = Array.isArray(state.notifications) ? state.notifications : [];
   const activeAlerts = notifications.filter((n) => !n.dismissed);
@@ -189,10 +191,13 @@ export const NotificationCenterModal: React.FC = () => {
 
   return (
     <div
+      ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="notification-center-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={closeModal}
     >
       <div

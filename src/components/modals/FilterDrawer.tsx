@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import {
   BOOK_HIGHLIGHT_OPTIONS,
   DESCRIPTION_FILTER_OPTIONS,
@@ -223,7 +224,8 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       id: 'owned',
       label: 'Owned Only',
       title: 'Only books you own',
-      icon: 'book',
+      icon: 'home',
+      activeIcon: 'homeFilled',
       spanFull: false,
     },
     {
@@ -238,15 +240,16 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
       id: 'wishlist',
       label: 'Wishlist',
       title: 'Books on your wishlist',
-      icon: 'wishlist',
+      icon: 'bookmark',
+      activeIcon: 'bookmarkFilled',
       spanFull: false,
     },
     {
       id: 'interested',
       label: 'Discovery',
       title: 'Discovery Catalog',
-      icon: 'bookmark',
-      activeIcon: 'bookmarkFilled',
+      icon: 'compass',
+      activeIcon: 'compass',
       spanFull: false,
     },
   ];
@@ -1183,14 +1186,18 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
   ...controlProps
 }) => {
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   return (
     <div
+      ref={backdropRef}
       data-library-filter-drawer="true"
       data-backdrop-action="close-library-filters"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 lg:hidden"
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 lg:hidden${
+        isClosing ? ' is-closing' : ''
+      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="library-filter-drawer-title"

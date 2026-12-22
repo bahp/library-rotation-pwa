@@ -5,6 +5,8 @@
  * stale-book thresholds, or starter preferences across the entire app.
  */
 
+import { COVER_BADGE_PALETTE_VERSION, createDefaultCoverBadgeConfig } from './colors-and-badges.js';
+
 /**
  * Numeric bounds and fallback defaults shared by Store, Rotation Engine, Presets, Play, and UI forms.
  * Note: `rotationBooksMax` is intentionally `null` (unlimited) so families and classrooms can create
@@ -432,6 +434,12 @@ export function createDefaultAppSettings() {
     bookCardInfoPlacement: 'below',
     bookCardFrame: 'borderless',
     showBookCoverOverlays: true,
+    coverBadgeStyle: 'white',
+    coverBadgePlacement: 'inset',
+    showCoverBadgeBorder: true,
+    showCoverOwners: false,
+    coverBadgeConfig: createDefaultCoverBadgeConfig(),
+    coverBadgePaletteVersion: COVER_BADGE_PALETTE_VERSION,
     bookCardFields: [...DEFAULT_BOOK_CARD_FIELDS],
     bookCardSectionOverrides: {},
     sidebarArtworkMode: 'theme',

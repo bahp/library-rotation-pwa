@@ -2013,6 +2013,15 @@
   animation: lr-scrim-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+.animate-scrim-in {
+  animation: lr-scrim-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-scrim-out {
+  pointer-events: none;
+  animation: lr-scrim-out 220ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+}
+
 .animate-sheet-up {
   will-change: transform;
   overscroll-behavior-y: contain;
@@ -2108,6 +2117,55 @@
 .animate-search-input-fade {
   will-change: opacity;
   animation: lr-search-input-fade 240ms ease-out 100ms both;
+}
+
+@keyframes lr-search-sheet-up-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0);
+  }
+}
+
+.animate-search-sheet-up-out {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: lr-search-sheet-up-out 220ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+}
+
+@keyframes lr-search-reveal-up-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0);
+  }
+}
+
+.animate-search-reveal-up-out {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: lr-search-reveal-up-out 190ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+}
+
+@keyframes lr-search-input-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.animate-search-input-fade-out {
+  pointer-events: none;
+  will-change: opacity;
+  animation: lr-search-input-fade-out 160ms ease-in forwards;
 }
 
 @keyframes lr-drawer-left-in {
@@ -2439,17 +2497,15 @@
   transition:
     transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
     background-color 140ms ease-out,
-    border-color 140ms ease-out,
     color 140ms ease-out,
     box-shadow 140ms ease-out;
 }
 
 .lr-top-circle-btn:active {
   transform: scale(1.12);
-  background-color: color-mix(in srgb, var(--ink) 8%, var(--surface-elevated));
-  border-color: color-mix(in srgb, var(--primary) 34%, var(--edge));
-  color: var(--ink);
-  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--ink) 18%, transparent);
+  background-color: color-mix(in srgb, var(--text-primary) 7%, var(--surface-elevated));
+  color: var(--text-primary);
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--text-primary) 12%, transparent);
   transition-duration: 90ms;
   transition-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
 }
@@ -2841,7 +2897,40 @@
 @keyframes lr-page-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0);
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lr-page-back {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lr-tab-next {
+  from {
+    opacity: 0.3;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lr-tab-prev {
+  from {
+    opacity: 0.3;
+    transform: translate3d(-18px, 0, 0);
   }
   to {
     opacity: 1;
@@ -2859,11 +2948,49 @@
 }
 
 .animate-page-enter {
-  animation: lr-page-enter 180ms cubic-bezier(0.2, 0, 0, 1) backwards;
+  animation: lr-page-enter 200ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+.animate-page-back {
+  animation: lr-page-back 200ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+.animate-tab-next {
+  animation: lr-tab-next 210ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+.animate-tab-prev {
+  animation: lr-tab-prev 210ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
 .animate-page-fade {
   animation: lr-page-fade 150ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter,
+  .animate-page-back,
+  .animate-tab-next,
+  .animate-tab-prev,
+  .animate-page-fade,
+  .animate-slide-in-right,
+  .animate-slide-in-left,
+  .animate-slide-out-left,
+  .animate-slide-out-right,
+  .animate-sheet-up,
+  .animate-drawer-left,
+  .animate-search-sheet-down,
+  .animate-search-sheet-up,
+  .animate-search-sheet-up-out,
+  .animate-search-reveal-top,
+  .animate-search-reveal-body,
+  .animate-search-reveal-up-out,
+  .animate-search-input-fade,
+  .animate-search-input-fade-out,
+  .animate-scrim-in,
+  .animate-scrim-out {
+    animation: none !important;
+  }
 }
 
 /* Subtle active rotation indicator pulse (compositor-only) */

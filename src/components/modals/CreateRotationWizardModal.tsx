@@ -10,6 +10,7 @@ import {
   getAllRotationPresets,
 } from '../../features/rotations/rotation-presets.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { getBookTagSlugs, isBookRotatable } from '../../types/models.js';
 import type { BookFormat, RotationPreset } from '../../types/models.js';
 
@@ -106,6 +107,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
 }) => {
   const { state, store, activeProfile } = useApp();
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
   // Core wizard state
   const [method, setMethod] = useState<CreationMethod>('preset');
@@ -271,7 +273,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setSelectedAiBookIds(new Set());
   }, [isOpen, activeProfile?.id, initialQuickRule, initialPresetId]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const selectPreset = (preset: RotationPreset) => {
     setSelectedPresetId(preset.id);
@@ -681,7 +683,10 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
       aria-modal="true"
       aria-labelledby="create-rotation-wizard-title"
       onClick={onClose}
-      className="sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}

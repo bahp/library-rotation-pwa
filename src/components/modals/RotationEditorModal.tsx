@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import type { Book } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 interface RotationEditorModalProps {
   modalMode: 'replace' | 'add' | null;
@@ -43,9 +44,14 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
     });
   }, [state.books, rotation, searchQuery]);
 
-  useBodyScrollLock(Boolean(modalMode && rotation));
+  const lastRotationRef = useRef(rotation);
+  if (rotation) lastRotationRef.current = rotation;
+  const activeRotation = rotation ?? lastRotationRef.current;
 
-  if (!modalMode || !rotation) return null;
+  useBodyScrollLock(Boolean(modalMode && rotation));
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(Boolean(modalMode && rotation));
+
+  if (!shouldRender || !activeRotation) return null;
 
   const isReplace = modalMode === 'replace';
 
@@ -73,7 +79,10 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
       aria-modal="true"
       aria-labelledby="rotation-picker-modal-title"
       data-backdrop-action="close-rotation-modal"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div
@@ -93,7 +102,7 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
             <p className="text-xs text-ink-secondary mt-0.5">
               {isReplace && targetBook
                 ? `Replacing "${targetBook.title}"`
-                : `Adding to "${rotation.title}"`}
+                : `Adding to "${activeRotation.title}"`}
             </p>
           </div>
 

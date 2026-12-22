@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import type { HomeEntityHubItem, HomeEntityHubKind } from '../../types/models.js';
 
 const INITIAL_ACCENT_STYLES: ReadonlyArray<string> = [
@@ -441,16 +442,20 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
     });
   }, [items, ownedOnly, query]);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   return (
     <div
+      ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="entity-directory-title"
       data-entity-directory-modal="true"
       onClick={onClose}
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}

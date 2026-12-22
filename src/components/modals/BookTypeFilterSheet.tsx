@@ -1,6 +1,7 @@
 import React from 'react';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { INTERACTIVE_BOOK_CATEGORIES } from '../../features/catalog/library-filters.js';
 
 interface BookTypeFilterSheetProps {
@@ -42,8 +43,9 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
   filteredCount,
 }) => {
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const isAllSelected = selectedFormats.length === 0 && selectedInteractive.length === 0;
 
@@ -53,7 +55,10 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
       aria-modal="true"
       aria-labelledby="book-type-filter-sheet-title"
       data-book-type-filter-sheet="true"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

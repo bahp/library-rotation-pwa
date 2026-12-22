@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../common/Icon.js';
 import { useBodyScrollLock } from '../../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../../hooks/useSheetExit.js';
 import { formatStorageBytes, getBookAudioBlob } from '../../../core/storage.js';
 import type { Book, ChildProfile } from '../../../types/models.js';
 
@@ -65,6 +66,7 @@ export const StorageMediaSheet: React.FC<StorageMediaSheetProps> = ({
 }) => {
   const isOpen = mode !== null;
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<PhotoItem | null>(null);
@@ -206,7 +208,7 @@ export const StorageMediaSheet: React.FC<StorageMediaSheetProps> = ({
     return items;
   }, [mode, books, profileNameMap, audioSizesById]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const totalBytes =
     mode === 'photos'
@@ -293,7 +295,10 @@ export const StorageMediaSheet: React.FC<StorageMediaSheetProps> = ({
       aria-modal="true"
       aria-labelledby="storage-media-sheet-title"
       data-storage-media-sheet={mode}
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

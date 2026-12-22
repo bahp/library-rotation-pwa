@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Icon } from '../common/Icon.js';
 import { BunkoIllustration } from './BunkoIllustration.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import type {
   ChildProfile,
   LibrarianConversation,
@@ -33,12 +34,16 @@ export const LibrarianHistoryDrawer: React.FC<HistoryDrawerProps> = ({
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Bunko conversation history"
@@ -48,7 +53,7 @@ export const LibrarianHistoryDrawer: React.FC<HistoryDrawerProps> = ({
     >
       <div
         data-sheet="true"
-        className="w-full sm:max-w-md max-h-[82vh] bg-surface border border-edge rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="animate-sheet-up w-full sm:max-w-md max-h-[82vh] bg-surface border border-edge rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
       >
         <div className="px-5 py-4 border-b border-edge-subtle flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -203,14 +208,18 @@ export const LibrarianMemorySheet: React.FC<MemorySheetProps> = ({
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const isEnabled = memory.memoryEnabled !== false;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Bunko memory and preferences"
@@ -220,7 +229,7 @@ export const LibrarianMemorySheet: React.FC<MemorySheetProps> = ({
     >
       <div
         data-sheet="true"
-        className="w-full sm:max-w-lg max-h-[85vh] bg-surface border border-edge rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="animate-sheet-up w-full sm:max-w-lg max-h-[85vh] bg-surface border border-edge rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
       >
         <div className="px-5 py-4 border-b border-edge-subtle flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -427,11 +436,15 @@ interface MeetBunkoModalProps {
 
 export const MeetBunkoModal: React.FC<MeetBunkoModalProps> = ({ isOpen, onClose }) => {
   useBodyScrollLock(isOpen);
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-center justify-center p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-center justify-center p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Meet Bunko"
@@ -441,7 +454,7 @@ export const MeetBunkoModal: React.FC<MeetBunkoModalProps> = ({ isOpen, onClose 
     >
       <div
         data-sheet="true"
-        className="w-full max-w-md bg-surface border border-edge rounded-3xl shadow-2xl overflow-hidden text-center p-6 sm:p-8 space-y-5"
+        className="animate-sheet-up w-full max-w-md bg-surface border border-edge rounded-3xl shadow-2xl overflow-hidden text-center p-6 sm:p-8 space-y-5"
       >
         <div className="flex justify-end -mt-2 -mr-2">
           <button

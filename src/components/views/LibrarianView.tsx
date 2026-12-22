@@ -478,6 +478,7 @@ export const LibrarianView: React.FC = () => {
     catalogService,
     pwaStatus,
     navigate,
+    goBackOrNavigate,
     setInspectedBookId,
     openManualAddModal,
   } = useApp();
@@ -523,6 +524,37 @@ export const LibrarianView: React.FC = () => {
   // Inline pickers inside submenu
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
+  const prevModeRef = useRef<'landing' | 'submenu' | 'chat'>(mode);
+  const [modeAnimClass, setModeAnimClass] = useState<string>('');
+  const prevPickerRef = useRef<'none' | 'seed-similar' | 'compare-two'>(pickerMode);
+  const [pickerAnimClass, setPickerAnimClass] = useState<string>('');
+
+  useEffect(() => {
+    const prev = prevModeRef.current;
+    if (prev !== mode) {
+      const rank: Record<'landing' | 'submenu' | 'chat', number> = {
+        landing: 0,
+        submenu: 1,
+        chat: 2,
+      };
+      setModeAnimClass(rank[mode] >= rank[prev] ? 'animate-slide-in-right' : 'animate-slide-in-left');
+      prevModeRef.current = mode;
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    const prev = prevPickerRef.current;
+    if (prev !== pickerMode) {
+      if (pickerMode !== 'none' && prev === 'none') {
+        setPickerAnimClass('animate-slide-in-right');
+      } else if (pickerMode === 'none' && prev !== 'none') {
+        setPickerAnimClass('animate-slide-in-left');
+      } else {
+        setPickerAnimClass('animate-slide-in-right');
+      }
+      prevPickerRef.current = pickerMode;
+    }
+  }, [pickerMode]);
 
   useEffect(() => {
     if (!pwaStatus.isOnline) return;
@@ -1677,7 +1709,7 @@ export const LibrarianView: React.FC = () => {
                   <button
                     type="button"
                     data-librarian-mobile-close="true"
-                    onClick={() => navigate('home', undefined, { preserveScroll: true })}
+                    onClick={() => goBackOrNavigate('home')}
                     aria-label="Close Librarian"
                     className="lg:hidden w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
                   >
@@ -1782,7 +1814,7 @@ export const LibrarianView: React.FC = () => {
               ) : null;
 
             return mode === 'landing' ? (
-              <div className="flex-1 min-h-0 flex flex-col px-safe overflow-hidden">
+              <div key="librarian-landing" className={`flex-1 min-h-0 flex flex-col px-safe overflow-hidden ${modeAnimClass}`}>
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden lg:overflow-y-auto px-4 sm:px-6 lg:px-8 pt-[calc(3.5rem+env(safe-area-inset-top,0px)+0.75rem)] lg:pt-[calc(3.5rem+1.25rem)]">
                 {localOnlyBanner}
                 <div className="flex-1 min-h-0 flex flex-col lg:flex-none lg:my-auto w-full max-w-2xl mx-auto py-2 lg:py-8">
@@ -1849,7 +1881,7 @@ export const LibrarianView: React.FC = () => {
               {/* Scrollable Submenu / Chat Thread (scrolls smoothly underneath the full-bleed translucent top bar) */}
               <div
                 ref={threadScrollRef}
-                className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pt-[calc(3.5rem+env(safe-area-inset-top,0px)+0.75rem)] lg:pt-[calc(3.5rem+1.25rem)] pb-6 sm:pb-5"
+                className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain pt-[calc(3.5rem+env(safe-area-inset-top,0px)+0.75rem)] lg:pt-[calc(3.5rem+1.25rem)] pb-6 sm:pb-5"
               >
                 {localOnlyBanner && (
                   <div className="px-safe">
@@ -1857,11 +1889,12 @@ export const LibrarianView: React.FC = () => {
                   </div>
                 )}
                 <div
+                  key={`librarian-${mode}`}
                   className={`space-y-5 pt-1 px-4 sm:px-6 ${
                     isInsightsOpen
                       ? 'lg:pl-8 lg:pr-0 max-w-2xl mx-auto lg:mx-0 lg:max-w-none'
                       : 'lg:px-8 max-w-3xl mx-auto w-full'
-                  }`}
+                  } ${modeAnimClass}`}
                 >
                   {mode === 'submenu' && (
                     <div className="space-y-5">
@@ -1883,7 +1916,7 @@ export const LibrarianView: React.FC = () => {
 
                 {/* Inline Pickers when user chose Similar to Favourite or Compare Two Books */}
                 {pickerMode === 'seed-similar' ? (
-                  <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3">
+                  <section key="picker-seed-similar" className={`rounded-2xl bg-surface border border-edge p-4 space-y-3 ${pickerAnimClass}`}>
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-ink">
                         Pick a favourite book to match
@@ -1929,7 +1962,7 @@ export const LibrarianView: React.FC = () => {
                     </div>
                   </section>
                 ) : pickerMode === 'compare-two' ? (
-                  <section className="rounded-2xl bg-surface border border-edge p-4 space-y-3">
+                  <section key="picker-compare-two" className={`rounded-2xl bg-surface border border-edge p-4 space-y-3 ${pickerAnimClass}`}>
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-ink">
                         Select 2 books to compare ({compareSelection.length}/2)
@@ -2276,7 +2309,7 @@ export const LibrarianView: React.FC = () => {
           void store.deleteLibrarianConversation(profileId, id);
         }}
         onNewChat={handleStartNewChat}
-        onExitToHome={() => navigate('home', undefined, { preserveScroll: true })}
+        onExitToHome={() => goBackOrNavigate('home')}
         onClose={() => setIsMobileSidebarOpen(false)}
       />
 

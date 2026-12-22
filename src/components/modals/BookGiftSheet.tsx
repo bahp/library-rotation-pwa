@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 
 export interface GiftStoreOption {
@@ -45,7 +46,8 @@ export const BookGiftSheet: React.FC<BookGiftSheetProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   const handleCopyIsbn = async () => {
     if (!isbn) return;
@@ -62,7 +64,10 @@ export const BookGiftSheet: React.FC<BookGiftSheetProps> = ({
   return (
     <div
       data-backdrop-action="close-gift-sheet"
-      className="fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

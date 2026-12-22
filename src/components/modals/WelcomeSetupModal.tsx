@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { setWelcomeBooksModalDismissed } from '../../config/help-copy.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 interface WelcomeSetupModalProps {
   isOpen: boolean;
@@ -13,8 +14,9 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({ isOpen, on
   const { navigate } = useApp();
 
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleDismissForever = () => {
     setWelcomeBooksModalDismissed(true);
@@ -31,7 +33,10 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({ isOpen, on
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-setup-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

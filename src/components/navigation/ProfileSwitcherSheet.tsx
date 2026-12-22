@@ -4,6 +4,7 @@ import { Icon } from '../common/Icon.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { formatProfileAgeLabel, formatReadingStage } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 export const ProfileSwitcherSheet: React.FC = () => {
   const {
@@ -17,8 +18,9 @@ export const ProfileSwitcherSheet: React.FC = () => {
   } = useApp();
 
   useBodyScrollLock(isProfileSwitcherOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isProfileSwitcherOpen);
 
-  if (!isProfileSwitcherOpen) return null;
+  if (!shouldRender) return null;
 
   const handleSelectProfile = (profileId: string) => {
     store.setActiveProfile(profileId);
@@ -43,10 +45,13 @@ export const ProfileSwitcherSheet: React.FC = () => {
 
   return (
     <div
+      ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-switcher-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={() => setIsProfileSwitcherOpen(false)}
     >
       <div

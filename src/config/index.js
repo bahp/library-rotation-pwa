@@ -78,6 +78,17 @@ export {
   COVER_BADGE_SLOTS,
   COVER_CATALOG_BADGE_STYLES,
   COVER_ROTATION_ADORNO_STYLES,
+  COVER_BADGE_KEYS,
+  COVER_BADGE_POSITIONS,
+  COVER_BADGE_DISPLAY_MODES,
+  COVER_BADGE_ICON_OPTIONS,
+  COVER_BADGE_COLOR_SWATCHES,
+  COVER_BADGE_PALETTE_VERSION,
+  DEFAULT_COVER_BADGE_CONFIG,
+  createDefaultCoverBadgeConfig,
+  normalizeCoverBadgeStyle,
+  normalizeCoverBadgePlacement,
+  normalizeCoverBadgeConfig,
 } from './colors-and-badges.js';
 
 export { DEFAULT_ROTATION_PRESETS } from './presets.js';

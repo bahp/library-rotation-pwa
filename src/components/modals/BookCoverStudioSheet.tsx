@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { CoverGridSkeleton } from '../common/SkeletonLoaders.js';
@@ -77,7 +78,8 @@ export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   const handleCoverSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -156,7 +158,10 @@ export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
   return (
     <div
       data-cover-studio-sheet="true"
-      className="fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

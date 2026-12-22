@@ -1,4 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { Icon } from '../common/Icon.js';
@@ -1487,7 +1488,10 @@ export const LibraryView: React.FC = () => {
                     : 'bg-surface text-accent border border-edge hover:bg-surface-elevated'
                 }`}
               >
-                <Icon name="wishlist" className="w-3.5 h-3.5" />
+                <Icon
+                  name={catalogFilter === 'wishlist' ? 'bookmarkFilled' : 'bookmark'}
+                  className="w-3.5 h-3.5"
+                />
                 <span>Wishlist</span>
                 <span className="font-mono-tabular text-[11px] opacity-85">{wishlistCount}</span>
               </button>
@@ -1507,7 +1511,7 @@ export const LibraryView: React.FC = () => {
                     : 'bg-surface text-ink-secondary border border-edge hover:text-ink hover:bg-surface-elevated'
                 }`}
               >
-                <Icon name="bookmark" className="w-3.5 h-3.5" />
+                <Icon name="compass" className="w-3.5 h-3.5" />
                 <span>Discovery</span>
                 <span className="font-mono-tabular text-[11px] opacity-85">{suggestionsCount}</span>
               </button>
@@ -2368,17 +2372,21 @@ export const LibraryView: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Floating Bottom-Right + Scan Button */}
-      <button
-        type="button"
-        data-action="library-floating-scan"
-        onClick={handleOpenQuickScanner}
-        aria-label="Scan barcode to add book"
-        title="Scan book"
-        className="md:hidden fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] right-4 z-30 w-13 h-13 rounded-full bg-primary hover:bg-primary-hover text-primary-fg shadow-xl active:scale-95 flex items-center justify-center border border-primary-fg/20 transition-transform cursor-pointer"
-      >
-        <Icon name="plus" className="w-6 h-6" strokeWidth={2.2} />
-      </button>
+      {/* Mobile Floating Bottom-Right + Scan Button (portaled so route transition transforms never shift it) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <button
+            type="button"
+            data-action="library-floating-scan"
+            onClick={handleOpenQuickScanner}
+            aria-label="Scan barcode to add book"
+            title="Scan book"
+            className="md:hidden fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] right-4 z-30 w-13 h-13 rounded-full bg-primary hover:bg-primary-hover text-primary-fg shadow-xl active:scale-95 flex items-center justify-center border border-primary-fg/20 transition-transform cursor-pointer"
+          >
+            <Icon name="plus" className="w-6 h-6" strokeWidth={2.2} />
+          </button>,
+          document.body
+        )}
 
       {/* AI Collection Search Slide-Up Sheet */}
       <AiCollectionSearchSheet

@@ -9,6 +9,7 @@ import {
 } from '../../types/models.js';
 import type { Book, ReadingStage } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 
@@ -88,6 +89,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
   }, [existingProfile, isOpen, state.settings?.showMiniWizards]);
 
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
   const computedAge = birthDate ? computeAgeFromBirthDate(birthDate) : null;
 
@@ -114,7 +116,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
     });
   }, [existingProfile, starterPool, computedAge, readingStage, excludedStarterIds]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
   const isGuidedSteps = canUseWizard && wizardMode;
 
   const handleBirthDateChange = (val: string) => {
@@ -489,7 +491,10 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-form-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

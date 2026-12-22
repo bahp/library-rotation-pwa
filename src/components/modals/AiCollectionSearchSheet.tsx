@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 interface AiCollectionSearchSheetProps {
   isOpen: boolean;
@@ -21,13 +22,14 @@ export const AiCollectionSearchSheet: React.FC<AiCollectionSearchSheetProps> = (
   householdName,
 }) => {
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
   const [prompt, setPrompt] = useState('');
   const [includeMyCollection, setIncludeMyCollection] = useState(true);
   const [includeReadingHistory, setIncludeReadingHistory] = useState(true);
   const [previewNotice, setPreviewNotice] = useState(false);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,7 +42,10 @@ export const AiCollectionSearchSheet: React.FC<AiCollectionSearchSheetProps> = (
       aria-modal="true"
       aria-labelledby="ai-collection-search-title"
       data-ai-search-sheet="true"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

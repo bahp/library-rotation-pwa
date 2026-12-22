@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import {
   formatBookLanguage,
   normalizeBookLanguage,
@@ -16,6 +17,7 @@ export const ManualBookEntryModal: React.FC = () => {
   const { manualAddModal, closeManualAddModal, activeProfile, store } = useApp();
   const isOpen = manualAddModal.isOpen;
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
   const [title, setTitle] = useState('');
   const [authors, setAuthors] = useState('');
@@ -65,7 +67,7 @@ export const ManualBookEntryModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, closeManualAddModal]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,10 +137,13 @@ export const ManualBookEntryModal: React.FC = () => {
 
   return (
     <div
+      ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="manual-book-entry-title"
-      className="fixed inset-0 z-50 bg-ink/45 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      className={`sheet-backdrop fixed inset-0 z-50 bg-ink/45 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={closeManualAddModal}
     >
       <div

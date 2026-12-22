@@ -5,6 +5,7 @@ import { Icon } from '../common/Icon.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import {
   formatBookSeriesLabel,
   getBookSeriesName,
@@ -36,6 +37,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useBodyScrollLock(isOpen);
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(activeProfile));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -115,7 +117,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     }
   }, [isOpen, effectiveProfileId]);
 
-  if (!isOpen || !activeProfile) return null;
+  if (!shouldRender || !activeProfile) return null;
 
   const currentBook = candidateBooks[currentIndex];
   const isFinished = candidateBooks.length === 0 || currentIndex >= candidateBooks.length;
@@ -169,15 +171,18 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
 
   return (
     <div
+      ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="taste-arena-title"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-xs"
+      className={`sheet-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-xs${
+        isClosing ? ' is-closing' : ''
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-surface border border-edge shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="animate-sheet-up w-full max-w-md rounded-2xl bg-surface border border-edge shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-edge-subtle flex items-center justify-between gap-3 bg-surface-subtle/50">

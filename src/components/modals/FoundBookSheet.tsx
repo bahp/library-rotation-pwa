@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
@@ -18,6 +18,7 @@ import {
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 import type { BookCondition, CollectionStatus, DynamicCoverTintMode } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 export interface FoundBookIntakeOptions {
   condition?: BookCondition;
@@ -102,9 +103,15 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     setIntakeCondition('good');
   }, [candidate?.candidateKey, isOpen]);
 
-  useBodyScrollLock(isOpen && Boolean(candidate));
+  const lastCandidateRef = useRef(candidate);
+  if (candidate) lastCandidateRef.current = candidate;
+  const activeCandidate = candidate ?? lastCandidateRef.current;
 
-  if (!isOpen || !candidate) return null;
+  useBodyScrollLock(isOpen && Boolean(candidate));
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(candidate));
+
+  if (!shouldRender || !activeCandidate) return null;
+  candidate = activeCandidate;
 
   const existingBook = state.books.find((b) => {
     if (candidate.isbn13 && b.isbn13 === candidate.isbn13) return true;
@@ -226,7 +233,10 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     <div
       data-found-book-sheet="true"
       data-backdrop-action="close-found-book-sheet"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="found-book-sheet-title"
@@ -530,7 +540,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                       onClick={handleSaveSuggestion}
                       className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-surface-subtle/75 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <Icon name="bookmark" className="w-3.5 h-3.5 text-primary" />
+                      <Icon name="compass" className="w-3.5 h-3.5 text-primary" />
                       <span>Save to Discovery</span>
                     </button>
                   )}

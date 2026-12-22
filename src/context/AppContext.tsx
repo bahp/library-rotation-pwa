@@ -5,6 +5,7 @@ import { createRouter } from '../core/router.js';
 import { createPwaManager } from '../features/pwa/pwa-manager.js';
 import { createCatalogService } from '../features/catalog/catalog-service.js';
 import { createScannerController } from '../features/scan/scanner-controller.js';
+import { CoverBadgeSettingsProvider } from './CoverBadgeContext.js';
 import { t } from '../config/i18n.js';
 import type {
   AppState,
@@ -661,7 +662,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <AppContext.Provider value={contextValue}>
-      <SearchQueryProvider>{children}</SearchQueryProvider>
+      <CoverBadgeSettingsProvider
+        badgeStyle={appState.settings?.coverBadgeStyle}
+        badgePlacement={appState.settings?.coverBadgePlacement}
+        showBorder={appState.settings?.showCoverBadgeBorder !== false}
+        showOwners={Boolean(appState.settings?.showCoverOwners)}
+        badgeConfig={appState.settings?.coverBadgeConfig}
+      >
+        <SearchQueryProvider>{children}</SearchQueryProvider>
+      </CoverBadgeSettingsProvider>
     </AppContext.Provider>
   );
 };

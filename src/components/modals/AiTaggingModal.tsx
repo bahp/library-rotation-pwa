@@ -7,6 +7,7 @@ import {
   CONCEPT_CATEGORIES,
 } from '../../features/llm/llm-client.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { AiTagsSkeleton } from '../common/SkeletonLoaders.js';
 import {
   normalizeHexColor,
@@ -53,8 +54,9 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
   }, [isOpen, bookId]);
 
   useBodyScrollLock(isOpen && Boolean(book));
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(book));
 
-  if (!isOpen || !book) return null;
+  if (!shouldRender || !book) return null;
 
   const handleRunQuery = async (id: string, forceRefresh = false) => {
     setIsLoading(true);
@@ -149,7 +151,10 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-tag-modal-title"
-      className="sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

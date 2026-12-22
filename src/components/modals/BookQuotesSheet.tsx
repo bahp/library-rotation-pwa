@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { compressImageFileToDataUrl } from '../../features/catalog/cover-image-utils.js';
@@ -57,7 +58,8 @@ export const BookQuotesSheet: React.FC<BookQuotesSheetProps> = ({
     }
   }, [isOpen, editingNote, defaultAuthorId]);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   const isEditing = Boolean(editingNote);
   const selectedAuthor = profiles.find((p) => p.id === authorProfileId);
@@ -119,7 +121,10 @@ export const BookQuotesSheet: React.FC<BookQuotesSheetProps> = ({
   return (
     <div
       data-backdrop-action="close-quote-sheet"
-      className="fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

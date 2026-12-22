@@ -136,7 +136,10 @@ export const SearchModal: React.FC = () => {
   const decoderRef = useRef<ReturnType<typeof createBarcodeDecoder> | null>(null);
   const ocrRef = useRef<ReturnType<typeof createOcrEngine> | null>(null);
   const searchNonceRef = useRef(0);
+  const lastFlipDeltaRef = useRef<{ dx: number; dy: number; scale: number } | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const [launchAnimated, setLaunchAnimated] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
 
   const getDecoder = () => {
     if (!decoderRef.current) decoderRef.current = createBarcodeDecoder();
@@ -149,12 +152,57 @@ export const SearchModal: React.FC = () => {
   };
 
   const closeSearch = useCallback(() => {
-    setIsSearchOpen(false);
-  }, [setIsSearchOpen]);
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setIsSearchOpen(false);
+      return;
+    }
+    if (closeTimerRef.current !== null) return;
+
+    setIsClosing(true);
+
+    // Reverse the flying magnifying glass back to the top bar button if it opened from one
+    const el = leadingIconRef.current;
+    const flip = lastFlipDeltaRef.current;
+    if (el && flip && launchAnimated) {
+      el.style.transition = 'none';
+      el.style.willChange = 'transform';
+      el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      // Force layout before reversing
+      void el.offsetWidth;
+      el.style.transition = 'transform 220ms cubic-bezier(0.3, 0, 0.8, 0.15)';
+      el.style.transform = `translate3d(${flip.dx}px, ${flip.dy}px, 0) scale(${flip.scale})`;
+    }
+
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setIsClosing(false);
+      setLaunchAnimated(false);
+      lastFlipDeltaRef.current = null;
+      setIsSearchOpen(false);
+    }, 220);
+  }, [setIsSearchOpen, launchAnimated]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Focus input on open & reset transient photo errors
   useEffect(() => {
     if (isSearchOpen) {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      setIsClosing(false);
       setPhotoError('');
       setPhotoStatusText('');
       const timer = window.setTimeout(() => {
@@ -162,7 +210,9 @@ export const SearchModal: React.FC = () => {
       }, 60);
       return () => window.clearTimeout(timer);
     } else {
+      setIsClosing(false);
       setLaunchAnimated(false);
+      lastFlipDeltaRef.current = null;
       setScannerModalOpen(false);
       setPrewarmedStreamPromise(null);
     }
@@ -196,6 +246,7 @@ export const SearchModal: React.FC = () => {
     const dy = origin.centerY - destCenterY;
     const scale = Math.max(0.85, Math.min(1.4, origin.size / destRect.width));
 
+    lastFlipDeltaRef.current = { dx, dy, scale };
     setLaunchAnimated(true);
     el.style.transition = 'none';
     el.style.willChange = 'transform';
@@ -782,7 +833,7 @@ export const SearchModal: React.FC = () => {
         data-search-window="true"
         style={{ backgroundColor: 'var(--search-overlay-bg)' }}
         className={`fixed inset-0 z-50 backdrop-blur-md sm:backdrop-blur-lg sm:flex sm:items-start sm:justify-center sm:pt-12 sm:p-4 ${
-          hasOriginLaunch ? 'animate-scrim-in' : ''
+          isClosing ? 'animate-scrim-out' : hasOriginLaunch ? 'animate-scrim-in' : ''
         }`}
         onClick={closeSearch}
       >
@@ -792,7 +843,13 @@ export const SearchModal: React.FC = () => {
             borderColor: 'var(--search-glass-border)',
           }}
           className={`${
-            hasOriginLaunch ? '' : 'animate-search-sheet-down '
+            isClosing
+              ? hasOriginLaunch
+                ? ''
+                : 'animate-search-sheet-up-out '
+              : hasOriginLaunch
+                ? ''
+                : 'animate-search-sheet-down '
           }w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-xl bg-transparent sm:bg-surface/92 sm:rounded-3xl sm:border sm:shadow-2xl flex flex-col overflow-hidden pt-safe pb-safe sm:pt-0 sm:pb-0`}
         >
           {/* Sticky Top Bar (Settings-consistent circular close X, no profile icon) + Full-Width Search Input */}
@@ -802,7 +859,11 @@ export const SearchModal: React.FC = () => {
           >
             <div
               className={`grid grid-cols-[44px_1fr_44px] items-center h-14 gap-2 ${
-                hasOriginLaunch ? 'animate-search-reveal-top' : ''
+                isClosing
+                  ? 'animate-search-reveal-up-out'
+                  : hasOriginLaunch
+                    ? 'animate-search-reveal-top'
+                    : ''
               }`}
             >
               <div aria-hidden="true" />
@@ -834,7 +895,15 @@ export const SearchModal: React.FC = () => {
                 <Icon name="search" className="w-4 h-4" strokeWidth={2} />
               </span>
 
-              <div className={hasOriginLaunch ? 'animate-search-input-fade' : ''}>
+              <div
+                className={
+                  isClosing
+                    ? 'animate-search-input-fade-out'
+                    : hasOriginLaunch
+                      ? 'animate-search-input-fade'
+                      : ''
+                }
+              >
                 <ClearableInput
                   ref={inputRef}
                   id="search-window-input"
@@ -858,7 +927,11 @@ export const SearchModal: React.FC = () => {
           {/* Scrollable Frosted Body */}
           <div
             className={`flex-1 overflow-y-auto px-4 sm:px-5 pt-1 pb-6 space-y-6 text-left ${
-              hasOriginLaunch ? 'animate-search-reveal-body' : ''
+              isClosing
+                ? 'animate-search-reveal-up-out'
+                : hasOriginLaunch
+                  ? 'animate-search-reveal-body'
+                  : ''
             }`}
           >
             {!showResults ? (

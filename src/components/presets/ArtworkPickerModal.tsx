@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../common/Icon.js';
 import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { ClearableInput } from '../common/ClearableInput.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import {
   ALL_ARTWORK_LIBRARY,
   type ArtworkLibraryCategory,
@@ -104,14 +105,18 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
     );
   }, [suggestedArtworkId]);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   return (
     <div
+      ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="artwork-picker-title"
-      className="sheet-backdrop fixed inset-0 z-[60] bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
+      className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

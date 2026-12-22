@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import {
@@ -165,7 +166,8 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
     return combined.filter((g) => g.toLowerCase().includes(q));
   }, [browseSearch, structuredTags]);
 
-  if (!isOpen) return null;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
+  if (!shouldRender) return null;
 
   const handleAddManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,7 +200,10 @@ export const BookGenresSheet: React.FC<BookGenresSheetProps> = ({
   return (
     <div
       data-backdrop-action="close-genres-sheet"
-      className="fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

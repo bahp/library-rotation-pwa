@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { Icon } from '../../common/Icon.js';
+import { CoverBadgeChip } from '../../common/CoverBadgeChip.js';
+import { useCoverBadgeSettings, type CoverBadgeKey } from '../../../context/CoverBadgeContext.js';
+import { COVER_BADGE_KEYS, DEFAULT_COVER_BADGE_CONFIG } from '../../../config/index.js';
 import { APP_VERSION } from '../../../version.js';
 
 interface ReleaseEntry {
@@ -277,91 +280,46 @@ const ICON_LEGEND_GROUPS: LegendGroup[] = [
   },
   {
     title: 'Book Cover Badges & Reading Status',
-    subtitle: 'Visual indicators shown on book covers and shelf rows',
+    subtitle: 'Live previews matching your chosen style in Appearance → Book Cards',
     items: [
-      {
-        id: 'heartFilled',
-        label: 'Heart — Loved Favorite',
-        description:
-          'Marks a cherished favorite book. Loved books receive a gentle priority boost when generating rotations.',
-        where: 'Top-right of covers · Book Details',
-        renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-surface-subtle border border-edge flex items-center justify-center">
-            <span className="w-6 h-6 rounded-full bg-loved/95 text-loved-fg flex items-center justify-center shadow-xs">
-              <Icon name="heartFilled" className="w-3.5 h-3.5" />
-            </span>
-          </span>
-        ),
-      },
-      {
-        id: 'wishlist',
-        label: 'Eye — Wishlist',
-        description:
-          'Marks a book on your family wish list or reading radar—tracked separately from books already on your shelves.',
-        where: 'Library filters · Cover badge · Add sheets',
-        renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-surface-subtle border border-edge text-accent flex items-center justify-center">
-            <Icon name="wishlist" className="w-4 h-4" />
-          </span>
-        ),
-      },
-      {
-        id: 'bookmarkFilled',
-        label: 'Bookmark — Picked / Reading Now',
-        description:
-          'Marks a book currently picked off the shelf to read this cycle (counts automatically as read for the rotation).',
-        where: 'Cover corner · Shelf card',
-        renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-primary text-primary-fg flex items-center justify-center">
-            <Icon name="bookmarkFilled" className="w-4 h-4" />
-          </span>
-        ),
-      },
-      {
-        id: 'check',
-        label: 'Checkmark — Read',
-        description:
-          'Indicates a book has been read in the active shelf cycle or appears in the active reader’s history.',
-        where: 'Bottom-left badge · Shelf card',
-        renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-primary/15 border border-primary/35 text-primary flex items-center justify-center">
-            <Icon name="check" className="w-4 h-4" />
-          </span>
-        ),
-      },
+      ...(COVER_BADGE_KEYS as readonly CoverBadgeKey[]).map((key) => {
+        const def = DEFAULT_COVER_BADGE_CONFIG[key];
+        const positionPretty: Record<string, string> = {
+          'top-left': 'Top-left',
+          'top-right': 'Top-right',
+          'bottom-left': 'Bottom-left',
+          'bottom-right': 'Bottom-right',
+        };
+        const suffix =
+          key === 'stale-unread' ? '21d' : key === 'cooldown' ? '7d' : undefined;
+        return {
+          id: `badge-${key}`,
+          label: def.label,
+          description: def.description,
+          where: positionPretty[def.position] || 'Cover corner',
+          renderPreview: () => (
+            <div className="w-9 h-9 flex items-center justify-center">
+              <CoverBadgeChip
+                badgeKey={key}
+                suffix={suffix}
+                size="preview"
+                configOverride={{ display: 'icon' }}
+              />
+            </div>
+          ),
+        };
+      }),
       {
         id: 'starFilled',
         label: 'Star — Reader Rating',
         description: 'Per-reader 1–5 star rating recorded on the book’s detail sheet.',
         where: 'Book Details · Library sort',
         renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-surface-subtle border border-edge text-accent flex items-center justify-center">
-            <Icon name="starFilled" className="w-4 h-4" />
-          </span>
-        ),
-      },
-      {
-        id: 'clock',
-        label: 'Clock — Resting / Cooldown (or Resting Unread)',
-        description:
-          'Shows either how many cooldown days remain after a recent rotation (“Rest Xd”) or days sitting unread on an active shelf (“Shelf Xd”).',
-        where: 'Bottom-left cover badge',
-        renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-surface-subtle border border-edge text-accent flex items-center justify-center">
-            <Icon name="clock" className="w-4 h-4" />
-          </span>
-        ),
-      },
-      {
-        id: 'sparkles',
-        label: 'Sparkles — New / Discovery / AI Tags',
-        description:
-          'Highlights never-rotated “New” books, age-matched discovery picks on Home, or smart topic tagging.',
-        where: 'Cover badge · Home · Library',
-        renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-surface-subtle border border-edge text-primary flex items-center justify-center">
-            <Icon name="sparkles" className="w-4 h-4" />
-          </span>
+          <div className="w-9 h-9 flex items-center justify-center">
+            <span className="w-7 h-7 rounded-full bg-surface border border-edge shadow-xs inline-flex items-center justify-center text-amber-600 dark:text-amber-400">
+              <Icon name="starFilled" className="w-4 h-4" />
+            </span>
+          </div>
         ),
       },
       {
@@ -371,11 +329,16 @@ const ICON_LEGEND_GROUPS: LegendGroup[] = [
           'Shows the child’s initial when a copy belongs to a specific reader (hidden for shared family books).',
         where: 'Bottom-right cover corner',
         renderPreview: () => (
-          <span className="w-9 h-9 rounded-lg bg-surface-subtle border border-edge flex items-center justify-center">
-            <span className="w-5 h-5 rounded-full bg-primary text-primary-fg text-[10px] font-bold flex items-center justify-center">
-              L
+          <div className="w-9 h-9 flex items-center justify-center">
+            <span className="inline-flex -space-x-2">
+              <span className="w-5 h-5 rounded-full bg-reader-teal text-reader-teal-fg text-[9px] font-bold flex items-center justify-center ring-2 ring-surface shadow-xs">
+                L
+              </span>
+              <span className="w-5 h-5 rounded-full bg-reader-amber text-reader-amber-fg text-[9px] font-bold flex items-center justify-center ring-2 ring-surface shadow-xs">
+                M
+              </span>
             </span>
-          </span>
+          </div>
         ),
       },
     ],
@@ -446,6 +409,14 @@ const ICON_LEGEND_GROUPS: LegendGroup[] = [
 ];
 
 export const IconLegendSubView: React.FC = () => {
+  const { badgeConfig } = useCoverBadgeSettings();
+  const positionLabel: Record<string, string> = {
+    'top-left': 'Top-left',
+    'top-right': 'Top-right',
+    'bottom-left': 'Bottom-left',
+    'bottom-right': 'Bottom-right',
+  };
+
   return (
     <div className="space-y-5" data-icon-legend="true">
       {ICON_LEGEND_GROUPS.map((group) => (
@@ -461,31 +432,44 @@ export const IconLegendSubView: React.FC = () => {
           </div>
 
           <div className="divide-y divide-edge-subtle">
-            {group.items.map((item) => (
-              <div
-                key={item.id}
-                className="py-3 first:pt-1 last:pb-1 flex items-start gap-3.5"
-              >
-                <div className="shrink-0 pt-0.5" aria-hidden="true">
-                  {item.renderPreview()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                    <p className="text-xs sm:text-sm font-semibold text-ink">
-                      {item.label}
-                    </p>
-                    {item.where && (
-                      <span className="text-[10px] font-medium text-ink-muted">
-                        {item.where}
-                      </span>
-                    )}
+            {group.items.map((item) => {
+              const badgeKey = item.id.startsWith('badge-')
+                ? (item.id.slice(6) as CoverBadgeKey)
+                : null;
+              const liveCfg = badgeKey ? badgeConfig[badgeKey] : null;
+              const displayLabel = liveCfg ? liveCfg.label : item.label;
+              const displayWhere = liveCfg
+                ? `${positionLabel[liveCfg.position] || item.where}${liveCfg.enabled ? '' : ' · Hidden'}`
+                : item.where;
+
+              return (
+                <div
+                  key={item.id}
+                  className={`py-3 first:pt-1 last:pb-1 flex items-center gap-3.5 ${
+                    liveCfg && !liveCfg.enabled ? 'opacity-55' : ''
+                  }`}
+                >
+                  <div className="shrink-0" aria-hidden="true">
+                    {item.renderPreview()}
                   </div>
-                  <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
-                    {item.description}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                      <p className="text-xs sm:text-sm font-semibold text-ink">
+                        {displayLabel}
+                      </p>
+                      {displayWhere && (
+                        <span className="text-[10px] font-medium text-ink-muted">
+                          {displayWhere}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       ))}

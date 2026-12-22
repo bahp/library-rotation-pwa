@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { Icon } from '../common/Icon.js';
@@ -6,6 +6,7 @@ import { findMatchingNewBooksForRotation } from '../../features/rotations/rotati
 import { formatBookBinding } from '../../types/models.js';
 import type { RotationRuleConfig, RotationShelf } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 
 interface RefreshRotationFromLibraryModalProps {
   rotation: RotationShelf | null;
@@ -26,6 +27,7 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
   const [isApplying, setIsApplying] = useState(false);
 
   useBodyScrollLock(isOpen && Boolean(rotation));
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(rotation));
 
   const effectiveRules = useMemo(() => {
     if (!rotation) return null;
@@ -78,7 +80,15 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !rotation || !effectiveRules) return null;
+  const lastRotationRef = useRef<RotationShelf | null>(rotation);
+  if (rotation) lastRotationRef.current = rotation;
+  const activeRotation = rotation ?? lastRotationRef.current;
+
+  const lastRulesRef = useRef(effectiveRules);
+  if (effectiveRules) lastRulesRef.current = effectiveRules;
+  const activeRules = effectiveRules ?? lastRulesRef.current;
+
+  if (!shouldRender || !activeRotation || !activeRules) return null;
 
   const coverAspect = state.settings?.coverAspectRatio || 'square';
   const strictIds = new Set(matchResult.matchingBooks.map((m) => m.book.id));
@@ -101,7 +111,7 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
     if (ids.length === 0) return;
     setIsApplying(true);
     try {
-      await store.refreshRotationFromRules(rotation.id, {
+      await store.refreshRotationFromRules(activeRotation.id, {
         mode: 'add-matches',
         bookIds: ids,
         rulesPatch: rulesOverride,
@@ -117,7 +127,7 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
   const handleRedrawUnread = async () => {
     setIsApplying(true);
     try {
-      await store.refreshRotationFromRules(rotation.id, {
+      await store.refreshRotationFromRules(activeRotation.id, {
         mode: 'redraw-unread',
         rulesPatch: rulesOverride,
       });
@@ -130,14 +140,14 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
   };
 
   const ruleSummaryParts: string[] = [];
-  if (effectiveRules.preferredTags && effectiveRules.preferredTags.length > 0) {
-    ruleSummaryParts.push(`Topics: ${effectiveRules.preferredTags.join(', ')}`);
+  if (activeRules.preferredTags && activeRules.preferredTags.length > 0) {
+    ruleSummaryParts.push(`Topics: ${activeRules.preferredTags.join(', ')}`);
   }
-  if (effectiveRules.requiredFormat && effectiveRules.requiredFormat !== 'any') {
-    ruleSummaryParts.push(`Binding: ${formatBookBinding(effectiveRules.requiredFormat)}`);
+  if (activeRules.requiredFormat && activeRules.requiredFormat !== 'any') {
+    ruleSummaryParts.push(`Binding: ${formatBookBinding(activeRules.requiredFormat)}`);
   }
-  if (effectiveRules.objective) {
-    ruleSummaryParts.push(effectiveRules.objective);
+  if (activeRules.objective) {
+    ruleSummaryParts.push(activeRules.objective);
   }
 
   return (
@@ -146,7 +156,10 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
       aria-modal="true"
       aria-labelledby="refresh-library-modal-title"
       data-refresh-library-modal="true"
-      className="sheet-backdrop fixed inset-0 z-[55] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[55] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={(e) => {
         e.stopPropagation();
         onClose();
@@ -171,7 +184,7 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
               Refresh from Library
             </h2>
             <p className="text-xs text-ink-secondary truncate mt-0.5">
-              For <strong className="font-semibold text-ink">{rotation.title}</strong>
+              For <strong className="font-semibold text-ink">{activeRotation.title}</strong>
               {ruleSummaryParts.length > 0 ? ` · ${ruleSummaryParts.join(' · ')}` : ''}
             </p>
           </div>

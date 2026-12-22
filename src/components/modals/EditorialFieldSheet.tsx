@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import {
@@ -112,7 +113,7 @@ const COLLECTION_STATUS_OPTIONS: Array<{ id: CollectionStatus; label: string; de
     id: 'owned',
     label: formatCollectionStatus('owned'),
     desc: 'In your home catalog and eligible for shelf rotations',
-    icon: 'book',
+    icon: 'home',
   },
   {
     id: 'library',
@@ -124,13 +125,13 @@ const COLLECTION_STATUS_OPTIONS: Array<{ id: CollectionStatus; label: string; de
     id: 'wishlist',
     label: formatCollectionStatus('wishlist'),
     desc: 'Books on your future reading or acquisition wish list',
-    icon: 'wishlist',
+    icon: 'bookmark',
   },
   {
     id: 'interested',
     label: formatCollectionStatus('interested'),
     desc: 'Saved ideas for future reading',
-    icon: 'bookmark',
+    icon: 'compass',
   },
 ];
 
@@ -281,7 +282,12 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
     return existingPublishers.filter((p) => p.name.toLowerCase().includes(q));
   }, [existingPublishers, publisherQuery]);
 
-  if (!field) return null;
+  const lastFieldRef = useRef(field);
+  if (field) lastFieldRef.current = field;
+  const activeField = field ?? lastFieldRef.current;
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(Boolean(field));
+  if (!shouldRender || !activeField) return null;
+  field = activeField;
 
   const isSelectListField =
     field === 'collectionStatus' ||
@@ -506,7 +512,10 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
   return (
     <div
       data-editorial-sheet-backdrop="true"
-      className="fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={onClose}
     >
       <div

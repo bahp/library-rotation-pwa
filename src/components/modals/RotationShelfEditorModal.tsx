@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
@@ -15,6 +15,7 @@ import {
 } from '../../types/models.js';
 import type { RotationShelf, Book, BookFormat } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { RefreshRotationFromLibraryModal } from './RefreshRotationFromLibraryModal.js';
 
 interface RotationShelfEditorModalProps {
@@ -79,6 +80,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
   }, [rotation]);
 
   useBodyScrollLock(isOpen && Boolean(rotation));
+  const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(rotation));
 
   const draftRulesPatch = useMemo(() => {
     const cleanTags = editTags
@@ -108,25 +110,30 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
   ]);
 
   const ruleMatchesResult = useMemo(() => {
-    if (!isOpen || !rotation) {
+    const currentRotation = rotation;
+    if (!isOpen || !currentRotation) {
       return { matchingBooks: [], allEligibleBooks: [], hasExplicitRuleFilters: false };
     }
     const profile =
-      state.profiles.find((p) => p.id === rotation.profileId) || activeProfile || state.profiles[0];
+      state.profiles.find((p) => p.id === currentRotation.profileId) || activeProfile || state.profiles[0];
     if (!profile) {
       return { matchingBooks: [], allEligibleBooks: [], hasExplicitRuleFilters: false };
     }
     return findMatchingNewBooksForRotation({
       books: state.books,
       profile,
-      rotation,
+      rotation: currentRotation,
       rotations: state.rotations,
       weights: state.settings?.matchingWeights,
       rulesOverride: draftRulesPatch,
     });
   }, [isOpen, state.books, state.profiles, state.rotations, state.settings?.matchingWeights, rotation, activeProfile, draftRulesPatch]);
 
-  if (!isOpen || !rotation) return null;
+  const lastRotationRef = useRef(rotation);
+  if (rotation) lastRotationRef.current = rotation;
+  const activeRotation = rotation ?? lastRotationRef.current;
+  if (!shouldRender || !activeRotation) return null;
+  rotation = activeRotation;
 
   const coverAspect = state.settings?.coverAspectRatio || 'square';
   const showRotationHistory = state.settings?.enableRotationHistoryInsights !== false;
@@ -193,7 +200,10 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-rotation-sheet-title"
-      className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
+      ref={backdropRef}
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
+        isClosing ? ' is-closing' : ''
+      }`}
       onClick={(e) => {
         e.stopPropagation();
         handleSaveAndClose();
