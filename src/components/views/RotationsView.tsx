@@ -667,7 +667,7 @@ export const RotationsView: React.FC = () => {
                   type="button"
                   onClick={() => setSheetRotationId(null)}
                   aria-label="Close rotation details"
-                  className="min-h-[44px] min-w-[44px] -mr-1.5 rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                  className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
                 >
                   <Icon name="close" className="w-5 h-5" />
                 </button>
