@@ -19,6 +19,7 @@ import type {
 import {
   formatBookAgeLabel,
   formatBookBinding,
+  formatBookLanguage,
   getEffectiveProfileAge,
 } from '../../types/models.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
@@ -825,15 +826,34 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                               {cand.authors.join(', ')}
                             </p>
                             {(() => {
-                              const metaText = [
-                                formatBookAgeLabel(cand.ageMin, cand.ageMax),
-                                formatBookBinding(cand.format),
-                              ]
-                                .filter(Boolean)
-                                .join(' · ');
-                              return metaText ? (
-                                <p className="text-[11px] text-ink-muted mt-0.5">{metaText}</p>
-                              ) : null;
+                              const languageLabel = formatBookLanguage(cand.language);
+                              const metaParts = [
+                                { text: formatBookAgeLabel(cand.ageMin, cand.ageMax), kind: 'plain' },
+                                { text: formatBookBinding(cand.format), kind: 'plain' },
+                                { text: cand.publishedYear ? String(cand.publishedYear) : '', kind: 'year' },
+                                { text: languageLabel, kind: 'lang' },
+                              ].filter((item) => Boolean(item.text));
+                              if (metaParts.length === 0) return null;
+                              return (
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted mt-0.5">
+                                  {metaParts.map((part, pIdx) => (
+                                    <React.Fragment key={`${part.kind}-${part.text}-${pIdx}`}>
+                                      {pIdx > 0 && <span aria-hidden="true">·</span>}
+                                      <span
+                                        className={
+                                          part.kind === 'year'
+                                            ? 'font-mono-tabular'
+                                            : part.kind === 'lang'
+                                              ? 'font-medium text-ink-secondary'
+                                              : undefined
+                                        }
+                                      >
+                                        {part.text}
+                                      </span>
+                                    </React.Fragment>
+                                  ))}
+                                </div>
+                              );
                             })()}
                             {cand.sources && cand.sources.length > 0 && (
                               <div className="mt-1">

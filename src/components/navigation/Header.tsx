@@ -20,6 +20,7 @@ import { AVATAR_TONES, resolveEffectiveThemeConfig } from '../../config/index.js
 import {
   formatBookAgeLabel,
   formatBookBinding,
+  formatBookLanguage,
   formatCollectionStatus,
   formatProfileAgeLabel,
   normalizeIsbn,
@@ -700,6 +701,14 @@ export const Header: React.FC = () => {
                     <p className="text-[11px] text-ink-muted mt-0.5">
                       {formatCollectionStatus(book.collectionStatus)}
                       {book.publishedYear ? ` · ${book.publishedYear}` : ''}
+                      {formatBookLanguage(book.language) ? (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-medium text-ink-secondary">
+                            {formatBookLanguage(book.language)}
+                          </span>
+                        </>
+                      ) : null}
                     </p>
                   </div>
                 </div>
@@ -787,25 +796,29 @@ export const Header: React.FC = () => {
                             {cand.authors.join(', ')}
                           </p>
                           {(() => {
+                            const languageLabel = formatBookLanguage(cand.language);
                             const metaParts = [
-                              formatBookAgeLabel(cand.ageMin, cand.ageMax),
-                              formatBookBinding(cand.format),
-                              cand.publishedYear ? String(cand.publishedYear) : '',
-                            ].filter(Boolean);
+                              { text: formatBookAgeLabel(cand.ageMin, cand.ageMax), kind: 'plain' },
+                              { text: formatBookBinding(cand.format), kind: 'plain' },
+                              { text: cand.publishedYear ? String(cand.publishedYear) : '', kind: 'year' },
+                              { text: languageLabel, kind: 'lang' },
+                            ].filter((item) => Boolean(item.text));
                             if (metaParts.length === 0) return null;
                             return (
                               <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-muted mt-0.5">
                                 {metaParts.map((part, pIdx) => (
-                                  <React.Fragment key={`${part}-${pIdx}`}>
+                                  <React.Fragment key={`${part.kind}-${part.text}-${pIdx}`}>
                                     {pIdx > 0 && <span aria-hidden="true">·</span>}
                                     <span
                                       className={
-                                        cand.publishedYear && part === String(cand.publishedYear)
+                                        part.kind === 'year'
                                           ? 'font-mono-tabular'
-                                          : undefined
+                                          : part.kind === 'lang'
+                                            ? 'font-medium text-ink-secondary'
+                                            : undefined
                                       }
                                     >
-                                      {part}
+                                      {part.text}
                                     </span>
                                   </React.Fragment>
                                 ))}
@@ -1016,25 +1029,29 @@ export const Header: React.FC = () => {
                             {cand.authors.join(', ')}
                           </p>
                           {(() => {
+                            const languageLabel = formatBookLanguage(cand.language);
                             const metaParts = [
-                              formatBookAgeLabel(cand.ageMin, cand.ageMax),
-                              formatBookBinding(cand.format),
-                              cand.publishedYear ? String(cand.publishedYear) : '',
-                            ].filter(Boolean);
+                              { text: formatBookAgeLabel(cand.ageMin, cand.ageMax), kind: 'plain' },
+                              { text: formatBookBinding(cand.format), kind: 'plain' },
+                              { text: cand.publishedYear ? String(cand.publishedYear) : '', kind: 'year' },
+                              { text: languageLabel, kind: 'lang' },
+                            ].filter((item) => Boolean(item.text));
                             if (metaParts.length === 0) return null;
                             return (
                               <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-muted mt-0.5">
                                 {metaParts.map((part, pIdx) => (
-                                  <React.Fragment key={`${part}-${pIdx}`}>
+                                  <React.Fragment key={`${part.kind}-${part.text}-${pIdx}`}>
                                     {pIdx > 0 && <span aria-hidden="true">·</span>}
                                     <span
                                       className={
-                                        cand.publishedYear && part === String(cand.publishedYear)
+                                        part.kind === 'year'
                                           ? 'font-mono-tabular'
-                                          : undefined
+                                          : part.kind === 'lang'
+                                            ? 'font-medium text-ink-secondary'
+                                            : undefined
                                       }
                                     >
-                                      {part}
+                                      {part.text}
                                     </span>
                                   </React.Fragment>
                                 ))}

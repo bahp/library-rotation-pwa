@@ -11,6 +11,7 @@ import {
   formatBookAgeLabel,
   formatBookBinding,
   formatBookCondition,
+  formatBookLanguage,
   formatCollectionStatus,
   getBookSummaryPitch,
   normalizeCollectionStatus,
@@ -176,11 +177,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     });
   };
 
-  const handleDiscard = async () => {
-    await store.discardSuggestedBook(existingBook || candidate, activeProfile?.id);
-    onClose();
-  };
-
   const handleRestoreDiscarded = async () => {
     if (!existingBook) return;
     await store.restoreDiscardedBook(existingBook.id, activeProfile?.id);
@@ -223,11 +219,13 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
     (existingBook ? getBookSummaryPitch(existingBook) : '');
 
   const candidateFormatLabel = formatBookBinding(candidate.format);
+  const candidateLanguageLabel = formatBookLanguage(candidate.language);
   const candidateMetaParts = [
-    candidateAgeLabel,
-    candidateFormatLabel,
-    candidate.publishedYear ? String(candidate.publishedYear) : '',
-  ].filter(Boolean);
+    { text: candidateAgeLabel, kind: 'plain' },
+    { text: candidateFormatLabel, kind: 'plain' },
+    { text: candidate.publishedYear ? String(candidate.publishedYear) : '', kind: 'year' },
+    { text: candidateLanguageLabel, kind: 'lang' },
+  ].filter((item) => Boolean(item.text));
 
   return (
     <div
@@ -288,18 +286,11 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
             data-book-id={existingBook?.id || candidate.candidateKey}
             disabled={isOpeningDetails}
             onClick={() => void handleOpenBookDetails()}
+            title="View full book details"
             aria-label={`Open full details for ${candidate.title}`}
-            className="group relative w-full flex gap-3.5 items-start text-left rounded-xl p-2.5 -mx-2.5 hover:bg-surface-subtle border border-transparent hover:border-edge transition-all cursor-pointer disabled:opacity-60"
+            className="group w-full flex items-center gap-3.5 text-left rounded-xl p-2.5 hover:bg-surface-subtle border border-transparent hover:border-edge transition-all cursor-pointer disabled:opacity-60"
           >
-            <span
-              aria-hidden="true"
-              className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-subtle group-hover:bg-primary/12 border border-edge group-hover:border-primary/35 text-[11px] font-semibold text-ink-secondary group-hover:text-primary shadow-2xs transition-colors"
-            >
-              <span>Details</span>
-              <Icon name="chevronRight" className="w-3.5 h-3.5" />
-            </span>
-
-            <div className="w-20 aspect-[3/4] rounded-lg overflow-hidden shrink-0 shadow-md border border-edge-subtle group-hover:shadow-lg transition-shadow">
+            <div className="w-20 aspect-[3/4] rounded-lg overflow-hidden shrink-0 self-start shadow-md border border-edge-subtle group-hover:shadow-lg transition-shadow">
               <BookCover
                 book={pseudoBook as any}
                 size="md"
@@ -308,8 +299,8 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
               />
             </div>
 
-            <div className="flex-1 min-w-0">
-              <h3 className="font-display text-lg font-semibold text-ink group-hover:text-primary line-clamp-2 leading-snug pr-[84px] transition-colors">
+            <div className="flex-1 min-w-0 self-start">
+              <h3 className="font-display text-lg font-semibold text-ink group-hover:text-primary line-clamp-2 leading-snug transition-colors">
                 {candidate.title}
               </h3>
               <p className="text-xs text-ink-secondary mt-0.5 truncate">
@@ -319,16 +310,18 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
               {candidateMetaParts.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-secondary mt-1">
                   {candidateMetaParts.map((part, idx) => (
-                    <React.Fragment key={`${part}-${idx}`}>
+                    <React.Fragment key={`${part.kind}-${part.text}-${idx}`}>
                       {idx > 0 && <span aria-hidden="true">·</span>}
                       <span
                         className={
-                          candidate.publishedYear && part === String(candidate.publishedYear)
+                          part.kind === 'year'
                             ? 'font-mono-tabular'
-                            : undefined
+                            : part.kind === 'lang'
+                              ? 'font-medium text-ink'
+                              : undefined
                         }
                       >
-                        {part}
+                        {part.text}
                       </span>
                     </React.Fragment>
                   ))}
@@ -336,7 +329,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
               )}
 
               {candidate.isbn13 && (
-                <p className="text-[10px] font-mono-tabular text-ink-muted mt-1">
+                <p className="text-[11px] font-mono-tabular text-ink-muted mt-1">
                   ISBN {candidate.isbn13}
                 </p>
               )}
@@ -353,207 +346,193 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                 </div>
               )}
             </div>
+
+            <span
+              aria-hidden="true"
+              className="self-center shrink-0 w-9 h-9 rounded-full bg-surface-subtle group-hover:bg-primary/12 border border-edge group-hover:border-primary/35 flex items-center justify-center text-ink-secondary group-hover:text-primary shadow-2xs transition-colors"
+            >
+              <Icon name="chevronRight" className="w-4 h-4" />
+            </span>
           </button>
 
           {existingBook ? (
             <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-3">
-              <div>
+              <div className="space-y-0.5">
                 <p className="text-xs font-semibold text-ink">
                   {existingStatus === 'owned'
-                    ? 'Already in your Family Library'
+                    ? 'Already in your Library'
                     : isExistingDiscarded
-                      ? 'Hidden from Discovery (Not interested)'
-                      : `Currently saved in ${formatCollectionStatus(existingStatus || 'wishlist')}`}
+                      ? 'Hidden from Discovery'
+                      : existingStatus === 'interested'
+                        ? 'Already in Discovery'
+                        : `Already in ${formatCollectionStatus(existingStatus || 'wishlist')}`}
                 </p>
-                <p className="text-[11px] text-ink-secondary">
+                <p className="text-[11px] text-ink-secondary leading-relaxed">
                   {existingStatus === 'interested'
-                    ? 'Queried matches stay in Discovery so your Library stays tidy. Tap the cover above for full details, or promote it below.'
-                    : 'Tap the cover above to view and edit full book details.'}
+                    ? 'Auto-saved from a search or recommendation query so it stays out of your Library. Add it below to keep it.'
+                    : 'Tap the book above to view or edit full details.'}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {existingStatus === 'owned' && (() => {
-                  const isReadByActive = Boolean(
-                    activeProfile &&
-                      Array.isArray(activeProfile.readHistoryBookIds) &&
-                      activeProfile.readHistoryBookIds.includes(existingBook.id)
-                  );
-                  return (
-                    <>
-                      <button
-                        type="button"
-                        data-action="toggle-existing-read"
-                        aria-pressed={isReadByActive ? 'true' : 'false'}
-                        onClick={() =>
-                          void store.setProfileBookReadingStatus(
-                            activeProfile?.id,
-                            existingBook.id,
-                            isReadByActive ? 'to-read' : 'read'
-                          )
-                        }
-                        className={`min-h-[42px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                          isReadByActive
-                            ? 'bg-success/14 border-success/35 text-success'
-                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
-                        }`}
-                      >
-                        <Icon name={isReadByActive ? 'checkCircle' : 'check'} className="w-3.5 h-3.5" />
-                        <span>{isReadByActive ? 'Read' : 'Mark Read'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-action="toggle-existing-loved"
-                        aria-pressed={existingBook.loved ? 'true' : 'false'}
-                        onClick={() => void store.toggleBookLoved(existingBook.id)}
-                        className={`min-h-[42px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                          existingBook.loved
-                            ? 'bg-loved text-loved-fg border-loved shadow-xs'
-                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
-                        }`}
-                      >
-                        <Icon name={existingBook.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
-                        <span>{existingBook.loved ? 'Favorite' : 'Favorite'}</span>
-                      </button>
-                    </>
-                  );
-                })()}
-                {existingStatus !== 'owned' && (
-                  <button
-                    type="button"
-                    data-action="upgrade-existing-owned"
-                    onClick={handleSaveLibrary}
-                    className="min-h-[42px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-xs font-semibold text-primary-fg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Icon name="plus" className="w-3.5 h-3.5" />
-                    <span>Add to Library</span>
-                  </button>
-                )}
-                {existingStatus === 'interested' && (
-                  <button
-                    type="button"
-                    data-action="upgrade-existing-wishlist"
-                    onClick={handleSaveWishlist}
-                    className="min-h-[42px] px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-accent inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Icon name="wishlist" className="w-3.5 h-3.5" />
-                    <span>Wishlist</span>
-                  </button>
-                )}
-                {isExistingDiscarded ? (
-                  <button
-                    type="button"
-                    data-action="restore-discarded-book"
-                    onClick={handleRestoreDiscarded}
-                    className="min-h-[42px] px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-primary inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Icon name="check" className="w-3.5 h-3.5" />
-                    <span>Restore to Discovery</span>
-                  </button>
-                ) : (
-                  (existingStatus === 'interested' || existingStatus === 'wishlist') && (
+              {existingStatus === 'owned' ? (() => {
+                const isReadByActive = Boolean(
+                  activeProfile &&
+                    Array.isArray(activeProfile.readHistoryBookIds) &&
+                    activeProfile.readHistoryBookIds.includes(existingBook.id)
+                );
+                return (
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      data-action="discard-found-book"
-                      onClick={handleDiscard}
-                      className="min-h-[42px] px-3 py-1.5 rounded-lg bg-surface hover:bg-danger/10 border border-edge text-xs font-semibold text-ink-secondary hover:text-danger inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                      data-action="toggle-existing-read"
+                      aria-pressed={isReadByActive ? 'true' : 'false'}
+                      onClick={() =>
+                        void store.setProfileBookReadingStatus(
+                          activeProfile?.id,
+                          existingBook.id,
+                          isReadByActive ? 'to-read' : 'read'
+                        )
+                      }
+                      className={`min-h-[42px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                        isReadByActive
+                          ? 'bg-success/14 border-success/35 text-success'
+                          : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                      }`}
                     >
-                      <Icon name="eyeOff" className="w-3.5 h-3.5" />
-                      <span>Not interested</span>
+                      <Icon name={isReadByActive ? 'checkCircle' : 'check'} className="w-4 h-4 shrink-0" />
+                      <span>{isReadByActive ? 'Read' : 'Already Read'}</span>
                     </button>
-                  )
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {/* Quick Read & Favorite Marks + Save Actions */}
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    data-action="toggle-intake-already-read"
-                    aria-pressed={intakeAlreadyRead ? 'true' : 'false'}
-                    aria-label={intakeAlreadyRead ? 'Marked already read' : 'Mark as already read'}
-                    onClick={() => setIntakeAlreadyRead((prev) => !prev)}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      intakeAlreadyRead
-                        ? 'bg-success/14 text-success border border-success/35 shadow-2xs'
-                        : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink border border-edge'
-                    }`}
-                  >
-                    <Icon
-                      name={intakeAlreadyRead ? 'checkCircle' : 'check'}
-                      className="w-4 h-4 shrink-0"
-                    />
-                    <span>{intakeAlreadyRead ? 'Already Read' : 'Mark Already Read'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-action="toggle-intake-loved"
-                    aria-pressed={intakeLoved ? 'true' : 'false'}
-                    aria-label={intakeLoved ? 'Remove Loved mark' : 'Mark as Loved favorite'}
-                    title="Mark as Favorite"
-                    onClick={() => setIntakeLoved(!intakeLoved)}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      intakeLoved
-                        ? 'bg-loved text-loved-fg shadow-xs'
-                        : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink border border-edge'
-                    }`}
-                  >
-                    <Icon name={intakeLoved ? 'heartFilled' : 'heart'} className="w-4 h-4 shrink-0" />
-                    <span>{intakeLoved ? 'Favorite' : 'Mark Favorite'}</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-12 gap-2">
-                  <button
-                    type="button"
-                    data-action="save-found-wishlist"
-                    aria-label={`Save ${candidate.title} to Wishlist`}
-                    title="Save to Wishlist"
-                    onClick={handleSaveWishlist}
-                    className="col-span-5 min-h-[48px] px-3 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-accent inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Icon name="wishlist" className="w-4 h-4" />
-                    <span>Wishlist</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-action="save-found-library"
-                    aria-label={`Add to Library for ${candidate.title}`}
-                    onClick={handleSaveLibrary}
-                    className="col-span-7 min-h-[48px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-xs sm:text-sm font-semibold text-primary-fg inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Icon name="plus" className="w-4 h-4" />
-                    <span>Add to Library</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {onAddInterested && (
                     <button
                       type="button"
-                      data-action="save-found-suggestion"
-                      aria-label={`Save ${candidate.title} to Discovery`}
-                      onClick={handleSaveSuggestion}
-                      className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-surface-subtle/75 hover:bg-surface-elevated border border-edge text-xs font-medium text-ink-secondary hover:text-ink flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      data-action="toggle-existing-loved"
+                      aria-pressed={existingBook.loved ? 'true' : 'false'}
+                      onClick={() => void store.toggleBookLoved(existingBook.id)}
+                      className={`min-h-[42px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                        existingBook.loved
+                          ? 'bg-loved text-loved-fg border-loved shadow-xs'
+                          : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
+                      }`}
                     >
-                      <Icon name="compass" className="w-3.5 h-3.5 text-primary" />
-                      <span>Save to Discovery</span>
+                      <Icon name={existingBook.loved ? 'heartFilled' : 'heart'} className="w-4 h-4 shrink-0" />
+                      <span>Favorite</span>
+                    </button>
+                  </div>
+                );
+              })() : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {existingStatus === 'interested' && (
+                    <button
+                      type="button"
+                      data-action="upgrade-existing-wishlist"
+                      onClick={handleSaveWishlist}
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Icon name="bookmark" className="w-4 h-4 text-accent shrink-0" />
+                      <span>Wishlist</span>
+                    </button>
+                  )}
+                  {isExistingDiscarded && (
+                    <button
+                      type="button"
+                      data-action="restore-discarded-book"
+                      onClick={handleRestoreDiscarded}
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Icon name="compass" className="w-4 h-4 text-primary shrink-0" />
+                      <span>Restore</span>
                     </button>
                   )}
                   <button
                     type="button"
-                    data-action="discard-found-book"
-                    onClick={handleDiscard}
-                    className="min-h-[40px] px-3 py-1.5 rounded-lg bg-surface-subtle/75 hover:bg-danger/10 border border-edge text-xs font-medium text-ink-secondary hover:text-danger inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    data-action="upgrade-existing-owned"
+                    onClick={handleSaveLibrary}
+                    className="flex-1 min-h-[44px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-xs font-semibold text-primary-fg inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    <Icon name="eyeOff" className="w-3.5 h-3.5" />
-                    <span>Not interested</span>
+                    <Icon name="home" className="w-4 h-4 shrink-0" />
+                    <span>Library</span>
                   </button>
                 </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* Primary Hierarchy: Wishlist → Discovery → Library */}
+              <div className={`grid gap-2 ${onAddInterested ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                <button
+                  type="button"
+                  data-action="save-found-wishlist"
+                  aria-label={`Save ${candidate.title} to Wishlist`}
+                  title="Save to Wishlist"
+                  onClick={handleSaveWishlist}
+                  className="min-h-[48px] px-2.5 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Icon name="bookmark" className="w-4 h-4 text-accent shrink-0" />
+                  <span>Wishlist</span>
+                </button>
+
+                {onAddInterested && (
+                  <button
+                    type="button"
+                    data-action="save-found-suggestion"
+                    aria-label={`Save ${candidate.title} to Discovery`}
+                    title="Save to Discovery"
+                    onClick={handleSaveSuggestion}
+                    className="min-h-[48px] px-2.5 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Icon name="compass" className="w-4 h-4 text-primary shrink-0" />
+                    <span>Discovery</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-action="save-found-library"
+                  aria-label={`Add ${candidate.title} to Library`}
+                  title="Add to Home Library"
+                  onClick={handleSaveLibrary}
+                  className="min-h-[48px] px-2.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-xs font-semibold text-primary-fg inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Icon name="home" className="w-4 h-4 shrink-0" />
+                  <span>Library</span>
+                </button>
+              </div>
+
+              {/* Secondary Optional Marks: Already Read & Favorite */}
+              <div className="pt-2.5 border-t border-edge-subtle grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-action="toggle-intake-already-read"
+                  aria-pressed={intakeAlreadyRead ? 'true' : 'false'}
+                  aria-label={intakeAlreadyRead ? 'Marked already read' : 'Mark as already read'}
+                  onClick={() => setIntakeAlreadyRead((prev) => !prev)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    intakeAlreadyRead
+                      ? 'bg-success/14 text-success border border-success/35 shadow-2xs font-semibold'
+                      : 'bg-transparent hover:bg-surface-subtle text-ink-secondary hover:text-ink border border-edge-subtle'
+                  }`}
+                >
+                  <Icon
+                    name={intakeAlreadyRead ? 'checkCircle' : 'check'}
+                    className="w-4 h-4 shrink-0"
+                  />
+                  <span>Already Read</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-action="toggle-intake-loved"
+                  aria-pressed={intakeLoved ? 'true' : 'false'}
+                  aria-label={intakeLoved ? 'Remove Favorite mark' : 'Mark as Favorite'}
+                  title="Mark as Favorite"
+                  onClick={() => setIntakeLoved(!intakeLoved)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    intakeLoved
+                      ? 'bg-loved text-loved-fg shadow-xs font-semibold'
+                      : 'bg-transparent hover:bg-surface-subtle text-ink-secondary hover:text-ink border border-edge-subtle'
+                  }`}
+                >
+                  <Icon name={intakeLoved ? 'heartFilled' : 'heart'} className="w-4 h-4 shrink-0" />
+                  <span>Favorite</span>
+                </button>
               </div>
 
               {/* Progressive Disclosure for Reader Owner, Condition & Manual Edit */}
@@ -563,10 +542,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     Saving for{' '}
                     <strong className="font-semibold text-ink">
                       {intakeOwners.map((o) => (o === 'shared' ? 'Shared' : state.profiles.find((p) => p.id === o)?.name || o)).join(', ')}
-                    </strong>{' '}
-                    ·{' '}
-                    <strong className="font-semibold text-ink">
-                      {formatCollectionStatus(targetStatus)}
                     </strong>
                     {intakeCondition !== 'good' && (
                       <span> · {formatBookCondition(intakeCondition)}</span>
@@ -580,7 +555,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                 <div className="mt-3 pt-2.5 border-t border-edge-subtle space-y-3">
                   {/* Readers selection */}
                   <div>
-                    <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted mb-1.5">
+                    <span className="block text-[11px] font-medium text-ink-muted mb-1.5">
                       Reader
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -626,7 +601,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
 
                   {/* Physical condition */}
                   <div>
-                    <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted mb-1.5">
+                    <span className="block text-[11px] font-medium text-ink-muted mb-1.5">
                       Condition
                     </span>
                     <div className="flex flex-wrap gap-1.5">
