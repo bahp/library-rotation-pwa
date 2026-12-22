@@ -21,9 +21,10 @@ interface TasteCalibrationModalProps {
   targetProfileId?: string | null;
 }
 
-const SWIPE_THRESHOLD_X = 80;
-const SWIPE_THRESHOLD_Y = 74;
-const EXIT_DURATION_MS = 210;
+const SWIPE_THRESHOLD_X = 76;
+const SWIPE_THRESHOLD_Y = 70;
+const VELOCITY_THRESHOLD = 0.42;
+const EXIT_DURATION_MS = 320;
 const BATCH_SIZE = 12;
 const APPEND_LOOKAHEAD = 4;
 const SAMPLE_POOL_LIMIT = 120;
@@ -247,14 +248,18 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [exitDir, setExitDir] = useState<SwipeExitDir | null>(null);
+  const [undoEnterDir, setUndoEnterDir] = useState<SwipeExitDir | null>(null);
 
   const dragStartRef = useRef<{
     x: number;
     y: number;
+    time: number;
     pointerId: number;
     axis: DragLockAxis;
   } | null>(null);
   const exitTimerRef = useRef<number | null>(null);
+  const exitRafRef = useRef<number | null>(null);
+  const undoRafRef = useRef<number | null>(null);
   const appendTimerRef = useRef<number | null>(null);
   const isExitingRef = useRef(false);
   const isAppendingRef = useRef(false);
@@ -282,6 +287,14 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     if (exitTimerRef.current !== null) {
       window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = null;
+    }
+    if (exitRafRef.current !== null) {
+      window.cancelAnimationFrame(exitRafRef.current);
+      exitRafRef.current = null;
+    }
+    if (undoRafRef.current !== null) {
+      window.cancelAnimationFrame(undoRafRef.current);
+      undoRafRef.current = null;
     }
     if (appendTimerRef.current !== null) {
       window.clearTimeout(appendTimerRef.current);
@@ -449,7 +462,25 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   );
 
   const handleUndo = useCallback(() => {
-    if (isExitingRef.current || historyRef.current.length === 0) return;
+    // If a card is currently sliding out, cancel it immediately and pull it right back to center
+    if (isExitingRef.current) {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (exitRafRef.current !== null) {
+        window.cancelAnimationFrame(exitRafRef.current);
+        exitRafRef.current = null;
+      }
+      isExitingRef.current = false;
+      dragStartRef.current = null;
+      setIsDragging(false);
+      setExitDir(null);
+      setDragOffset({ x: 0, y: 0 });
+      return;
+    }
+
+    if (historyRef.current.length === 0) return;
     const entry = historyRef.current.pop()!;
     setCanUndo(historyRef.current.length > 0);
 
@@ -461,29 +492,46 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       setSkippedCount((c) => Math.max(0, c - 1));
     }
 
+    const fromDir: SwipeExitDir =
+      entry.action === 'like' ? 'right' : entry.action === 'dislike' ? 'left' : 'up';
+
     dragStartRef.current = null;
     setDragOffset({ x: 0, y: 0 });
     setIsDragging(false);
     setExitDir(null);
+    setUndoEnterDir(fromDir);
     setCurrentIndex(entry.index);
+
+    if (undoRafRef.current !== null) {
+      window.cancelAnimationFrame(undoRafRef.current);
+    }
+    undoRafRef.current = window.requestAnimationFrame(() => {
+      undoRafRef.current = window.requestAnimationFrame(() => {
+        undoRafRef.current = null;
+        setUndoEnterDir(null);
+      });
+    });
 
     if (entry.undoPromise) {
       const undoPromise = entry.undoPromise;
-      saveQueueRef.current = saveQueueRef.current
-        .then(async () => {
-          const record = await undoPromise;
-          if (record) {
-            await store.undoTasteCalibrationVote(record as any);
-          }
-        })
-        .catch(() => {
-          // Ignore background undo errors cleanly
-        });
+      // Defer background store commit by one tick so the card glides back on frame 1
+      window.setTimeout(() => {
+        saveQueueRef.current = saveQueueRef.current
+          .then(async () => {
+            const record = await undoPromise;
+            if (record) {
+              await store.undoTasteCalibrationVote(record as any);
+            }
+          })
+          .catch(() => {
+            // Ignore background undo errors cleanly
+          });
+      }, 0);
     }
   }, [store]);
 
   const advanceDeck = useCallback(
-    (action: 'like' | 'dislike' | 'skip') => {
+    (action: 'like' | 'dislike' | 'skip', fromPointerRelease = false) => {
       if (!currentBook || !activeProfile || isExitingRef.current) return;
       const targetIndex = currentIndex;
       const dir: SwipeExitDir =
@@ -494,13 +542,25 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       const commit = () => {
+        exitTimerRef.current = null;
+        const bookToSave = currentBook;
+        const profileId = activeProfile.id;
+
         if (action === 'like') {
           setLikedCount((c) => c + 1);
-          const undoPromise = persistVote(activeProfile.id, currentBook, 'like');
+          const undoPromise = new Promise<unknown>((resolve) => {
+            window.setTimeout(() => {
+              void persistVote(profileId, bookToSave, 'like').then(resolve);
+            }, 0);
+          });
           historyRef.current.push({ index: targetIndex, action, undoPromise });
         } else if (action === 'dislike') {
           setPassedCount((c) => c + 1);
-          const undoPromise = persistVote(activeProfile.id, currentBook, 'dislike');
+          const undoPromise = new Promise<unknown>((resolve) => {
+            window.setTimeout(() => {
+              void persistVote(profileId, bookToSave, 'dislike').then(resolve);
+            }, 0);
+          });
           historyRef.current.push({ index: targetIndex, action, undoPromise });
         } else {
           setSkippedCount((c) => c + 1);
@@ -512,6 +572,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         setDragOffset({ x: 0, y: 0 });
         setIsDragging(false);
         setExitDir(null);
+        setUndoEnterDir(null);
         isExitingRef.current = false;
         dragStartRef.current = null;
       };
@@ -522,12 +583,30 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       }
 
       isExitingRef.current = true;
+      setUndoEnterDir(null);
       setIsDragging(false);
-      setExitDir(dir);
+
       if (exitTimerRef.current !== null) {
         window.clearTimeout(exitTimerRef.current);
       }
-      exitTimerRef.current = window.setTimeout(commit, EXIT_DURATION_MS);
+      if (exitRafRef.current !== null) {
+        window.cancelAnimationFrame(exitRafRef.current);
+      }
+
+      const startExit = () => {
+        setExitDir(dir);
+        exitTimerRef.current = window.setTimeout(commit, EXIT_DURATION_MS);
+      };
+
+      if (fromPointerRelease) {
+        // Wait one animation frame after clearing isDragging so CSS transition re-enables before moving to exit target
+        exitRafRef.current = window.requestAnimationFrame(() => {
+          exitRafRef.current = null;
+          startExit();
+        });
+      } else {
+        startExit();
+      }
     },
     [currentBook, currentIndex, activeProfile, persistVote]
   );
@@ -568,6 +647,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     dragStartRef.current = {
       x: e.clientX,
       y: e.clientY,
+      time: performance.now(),
       pointerId: e.pointerId,
       axis: 'none',
     };
@@ -611,17 +691,27 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     if (!start || start.pointerId !== e.pointerId) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
+    const dt = Math.max(16, performance.now() - start.time);
+    const vx = dx / dt;
+    const vy = dy / dt;
     const axis = start.axis;
     dragStartRef.current = null;
 
     if (axis === 'none') return;
 
-    if (axis === 'vertical-up' && dy <= -SWIPE_THRESHOLD_Y) {
-      advanceDeck('skip');
-    } else if (axis === 'horizontal' && dx >= SWIPE_THRESHOLD_X) {
-      advanceDeck('like');
-    } else if (axis === 'horizontal' && dx <= -SWIPE_THRESHOLD_X) {
-      advanceDeck('dislike');
+    const isSkipSwipe =
+      axis === 'vertical-up' && (dy <= -SWIPE_THRESHOLD_Y || (dy <= -32 && vy <= -VELOCITY_THRESHOLD));
+    const isLikeSwipe =
+      axis === 'horizontal' && (dx >= SWIPE_THRESHOLD_X || (dx >= 34 && vx >= VELOCITY_THRESHOLD));
+    const isPassSwipe =
+      axis === 'horizontal' && (dx <= -SWIPE_THRESHOLD_X || (dx <= -34 && vx <= -VELOCITY_THRESHOLD));
+
+    if (isSkipSwipe) {
+      advanceDeck('skip', true);
+    } else if (isLikeSwipe) {
+      advanceDeck('like', true);
+    } else if (isPassSwipe) {
+      advanceDeck('dislike', true);
     } else {
       setIsDragging(false);
       setDragOffset({ x: 0, y: 0 });
@@ -630,23 +720,30 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
 
   const activeTransform = exitDir
     ? exitDir === 'right'
-      ? 'translate3d(118%, -18px, 0) rotate(14deg)'
+      ? 'translate3d(135%, -24px, 0) rotate(18deg)'
       : exitDir === 'left'
-        ? 'translate3d(-118%, -18px, 0) rotate(-14deg)'
-        : 'translate3d(0, -112%, 0) scale(0.94)'
-    : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.045}deg)`;
+        ? 'translate3d(-135%, -24px, 0) rotate(-18deg)'
+        : 'translate3d(0, -135%, 0) scale(0.95)'
+    : undoEnterDir
+      ? undoEnterDir === 'right'
+        ? 'translate3d(115%, -18px, 0) rotate(14deg)'
+        : undoEnterDir === 'left'
+          ? 'translate3d(-115%, -18px, 0) rotate(-14deg)'
+          : 'translate3d(0, -115%, 0) scale(0.95)'
+      : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.045}deg)`;
 
-  const activeOpacity = exitDir === 'up' ? 0 : exitDir ? 0.25 : 1;
+  // Keep cards solid and readable throughout the full slide-off flight so nothing abruptly disappears
+  const activeOpacity = 1;
   const dragProgressX = Math.abs(dragOffset.x) / SWIPE_THRESHOLD_X;
   const dragProgressY = dragOffset.y < 0 ? Math.abs(dragOffset.y) / SWIPE_THRESHOLD_Y : 0;
   const dragProgress = Math.min(1, Math.max(dragProgressX, dragProgressY));
 
   const likeStampOpacity =
-    exitDir === 'right' ? 1 : dragOffset.x > 16 ? Math.min(1, (dragOffset.x - 16) / 58) : 0;
+    exitDir === 'right' ? 1 : dragOffset.x > 16 ? Math.min(1, (dragOffset.x - 16) / 52) : 0;
   const passStampOpacity =
-    exitDir === 'left' ? 1 : dragOffset.x < -16 ? Math.min(1, (-dragOffset.x - 16) / 58) : 0;
+    exitDir === 'left' ? 1 : dragOffset.x < -16 ? Math.min(1, (-dragOffset.x - 16) / 52) : 0;
   const skipStampOpacity =
-    exitDir === 'up' ? 1 : dragOffset.y < -16 ? Math.min(1, (-dragOffset.y - 16) / 54) : 0;
+    exitDir === 'up' ? 1 : dragOffset.y < -16 ? Math.min(1, (-dragOffset.y - 16) / 48) : 0;
 
   const nextCardScale = exitDir ? 1 : 0.95 + dragProgress * 0.05;
   const nextCardY = exitDir ? 0 : 10 - dragProgress * 10;
@@ -749,11 +846,10 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                         opacity: isActive ? activeOpacity : nextCardOpacity,
                         touchAction: isActive ? 'none' : undefined,
                         willChange: 'transform, opacity',
-                        transition: isDragging
-                          ? 'none'
-                          : isActive
-                            ? `transform ${EXIT_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${EXIT_DURATION_MS}ms ease-out`
-                            : `transform ${EXIT_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${EXIT_DURATION_MS}ms ease-out`,
+                        transition:
+                          isDragging || (isActive && Boolean(undoEnterDir))
+                            ? 'none'
+                            : `transform ${EXIT_DURATION_MS}ms cubic-bezier(0.2, 0.85, 0.25, 1), opacity ${EXIT_DURATION_MS}ms ease-out`,
                       }}
                       className={`absolute inset-x-0 mx-auto w-full max-h-full rounded-2xl bg-surface-subtle border p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 select-none overflow-hidden ${
                         isActive
