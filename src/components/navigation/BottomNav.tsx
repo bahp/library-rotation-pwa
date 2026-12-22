@@ -2,8 +2,10 @@ import React from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 
+import type { RouteId } from '../../types/models.js';
+
 export const BottomNav: React.FC = () => {
-  const { state, currentRoute, t } = useApp();
+  const { state, currentRoute, navigate, t } = useApp();
   const translucentBottomBar =
     state.settings?.translucentBottomBar ?? (state.settings?.nativeAppStyle !== false);
   const bottomNavStyle = state.settings?.bottomNavStyle === 'full' ? 'full' : 'floating';
@@ -56,12 +58,12 @@ export const BottomNav: React.FC = () => {
       }
       className={
         isFloating
-          ? `md:hidden fixed bottom-[max(0.6rem,env(safe-area-inset-bottom,0px))] inset-x-3 sm:inset-x-6 max-w-md mx-auto z-40 rounded-[22px] border shadow-nav-bottom transition-all ${
+          ? `md:hidden fixed bottom-[max(0.6rem,env(safe-area-inset-bottom,0px))] inset-x-3 sm:inset-x-6 max-w-md mx-auto z-40 rounded-[22px] border shadow-nav-bottom transition-colors ${
               translucentBottomBar
                 ? 'backdrop-blur-md border-edge/80'
                 : 'bg-surface border-edge'
             }`
-          : `md:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe px-safe border-t transition-all ${
+          : `md:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe px-safe border-t transition-colors ${
               translucentBottomBar
                 ? 'backdrop-blur-md border-edge/60 shadow-nav-bottom'
                 : 'bg-surface border-edge shadow-lg'
@@ -140,10 +142,18 @@ export const BottomNav: React.FC = () => {
               key={item.id}
               href={`#/${item.id}`}
               onClick={(e) => {
-                if (item.id === 'home' && currentRoute === 'home' && typeof window !== 'undefined') {
-                  e.preventDefault();
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                if (item.id === 'home' && currentRoute === 'home') {
+                  if (typeof window !== 'undefined') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                  return;
                 }
+                if (item.id === currentRoute) return;
+                navigate(item.id as RouteId, undefined, {
+                  preserveScroll: item.id === 'home',
+                });
               }}
               data-nav-scan={item.emphasize ? 'true' : undefined}
               aria-label={item.emphasize ? 'Scan or add books' : undefined}

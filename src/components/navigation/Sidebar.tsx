@@ -27,6 +27,7 @@ export const Sidebar: React.FC = () => {
     state,
     store,
     currentRoute,
+    navigate,
     activeProfile,
     setIsProfileSwitcherOpen,
     setIsProfileFormOpen,
@@ -190,10 +191,16 @@ export const Sidebar: React.FC = () => {
         key={item.id}
         href={`#/${item.id}`}
         onClick={(e) => {
-          if (item.id === 'home' && currentRoute === 'home' && typeof window !== 'undefined') {
-            e.preventDefault();
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          if (item.id === 'home' && currentRoute === 'home') {
+            if (typeof window !== 'undefined') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            return;
           }
+          if (item.id === currentRoute) return;
+          navigate(item.id, undefined, { preserveScroll: item.id === 'home' });
         }}
         aria-current={isActive ? 'page' : undefined}
         aria-label={item.label}

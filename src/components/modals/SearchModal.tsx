@@ -12,6 +12,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useGoogleBooksConfigStatus } from '../../hooks/useGoogleBooksConfigStatus.js';
 import { parseUnifiedCatalogQuery } from '../../features/catalog/query-parser.js';
 import {
+  createCatalogMatcher,
   filterPersonalLibraryMatches,
   isPersonalLibraryBook,
   matchOnlineCatalogEntry,
@@ -561,28 +562,13 @@ export const SearchModal: React.FC = () => {
       .filter((entry) => !hideOwnedOnline || !entry.isInPersonalLibrary);
   }, [catalogBooks, deferredQuery, libraryMatches, state.books, activeProfile?.id, hideOwnedOnline]);
 
+  const catalogMatcher = useMemo(() => createCatalogMatcher(catalogBooks), [catalogBooks]);
+
   const onlineMatchEntries = useMemo(() => {
-    const catalogIsbns = new Set(
-      catalogMatchEntries
-        .flatMap((e) => [e.candidate.isbn13, e.candidate.isbn10])
-        .filter((v): v is string => Boolean(v))
-    );
-    const catalogTitles = new Set(
-      catalogMatchEntries
-        .map((e) => String(e.candidate.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
-        .filter(Boolean)
-    );
     return onlineCandidates
-      .filter((cand) => {
-        if ((cand.isbn13 && catalogIsbns.has(cand.isbn13)) || (cand.isbn10 && catalogIsbns.has(cand.isbn10))) {
-          return false;
-        }
-        const normT = String(cand.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (normT && catalogTitles.has(normT)) return false;
-        return true;
-      })
+      .filter((cand) => !catalogMatcher.hasMatch(cand))
       .map((candidate) => matchOnlineCatalogEntry(candidate, state.books, activeProfile?.id));
-  }, [onlineCandidates, catalogMatchEntries, state.books, activeProfile?.id]);
+  }, [onlineCandidates, catalogMatcher, state.books, activeProfile?.id]);
 
   const visibleOnlineEntries = useMemo(() => {
     if (!hideOwnedOnline) return onlineMatchEntries;
@@ -1613,6 +1599,18 @@ export const SearchModal: React.FC = () => {
                       >
                         Show all
                       </button>
+                    </div>
+                  ) : onlineCandidates.length > 0 && onlineMatchEntries.length === 0 ? (
+                    <div
+                      style={{
+                        backgroundColor: 'var(--search-glass-card-strong)',
+                        borderColor: 'var(--search-glass-border)',
+                      }}
+                      className="rounded-2xl border p-4"
+                    >
+                      <p className="text-xs text-ink-secondary">
+                        All online matches are already in your library or the Bunko Catalog above.
+                      </p>
                     </div>
                   ) : hasSearchedOnline && onlineError ? (
                     <div

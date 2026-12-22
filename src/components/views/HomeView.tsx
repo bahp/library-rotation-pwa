@@ -162,7 +162,11 @@ type DiscoveryShelfDescriptor =
       contextReason?: string;
     };
 
-export const HomeView: React.FC = () => {
+interface HomeViewProps {
+  isActive?: boolean;
+}
+
+export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
   const {
     state,
     store,
@@ -187,13 +191,14 @@ export const HomeView: React.FC = () => {
     t,
   } = useApp();
 
-  // Keep expensive Home discovery shelves frozen while BookInspectorModal covers Home so
-  // clicking Reading/Read/Loved/Reader inside Book Details paints instantaneously.
+  // Keep expensive Home discovery shelves frozen while BookInspectorModal covers Home or
+  // while Home is kept mounted offscreen during navigation to another route.
   const isCoveredByInspector = Boolean(inspectedBookId);
+  const isFrozen = isCoveredByInspector || !isActive;
   const stableHomeBooksRef = useRef(state.books);
   const stableHomeRotationsRef = useRef(state.rotations);
   const stableHomeProfileRef = useRef(activeProfile);
-  if (!isCoveredByInspector) {
+  if (!isFrozen) {
     stableHomeBooksRef.current = state.books;
     stableHomeRotationsRef.current = state.rotations;
     stableHomeProfileRef.current = activeProfile;
@@ -217,22 +222,34 @@ export const HomeView: React.FC = () => {
     items: HomeEntityHubItem[];
   }>({ isOpen: false, hubKind: null, title: '', items: [] });
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
-  const restoredHomeScrollRef = useRef(false);
+  const wasActiveRef = useRef(false);
   const sessionRefreshDecisionRef = useRef<{
     key: string;
     withinCooldown: boolean;
     markedQueried: boolean;
   } | null>(null);
 
-  const [isReadingBarCollapsed, setIsReadingBarCollapsed] = useState(false);
+  const [isReadingBarCollapsed, setIsReadingBarCollapsed] = useState(() => {
+    if (isDesktop || typeof window === 'undefined') return false;
+    return (window.scrollY || 0) > 110;
+  });
 
   useEffect(() => {
     homeVisibleShelfCountRef.current = Math.max(5, visibleShelfCount);
   }, [visibleShelfCount, homeVisibleShelfCountRef]);
 
   useEffect(() => {
-    if (isDesktop || typeof window === 'undefined') {
-      setIsReadingBarCollapsed(false);
+    if (!isActive) {
+      setSheetRotationId(null);
+      setEditingShelfId(null);
+      setFoundCandidate(null);
+      setDirectoryModal({ isOpen: false, hubKind: null, title: '', items: [] });
+    }
+  }, [isActive]);
+
+  useEffect(() => {
+    if (!isActive || isDesktop || typeof window === 'undefined') {
+      if (isDesktop) setIsReadingBarCollapsed(false);
       return;
     }
     let rafId: number | null = null;
@@ -255,46 +272,61 @@ export const HomeView: React.FC = () => {
       window.removeEventListener('scroll', onScroll);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [isDesktop]);
+  }, [isActive, isDesktop]);
 
   useLayoutEffect(() => {
-    if (restoredHomeScrollRef.current) return;
-    restoredHomeScrollRef.current = true;
+    if (!isActive) {
+      wasActiveRef.current = false;
+      return;
+    }
+    if (wasActiveRef.current) return;
+    wasActiveRef.current = true;
+
     const savedY = getSavedRouteScroll('home');
-    if (savedY <= 0) {
+    const anchor = homeScrollAnchorRef.current;
+
+    if (typeof window === 'undefined') {
       homeScrollAnchorRef.current = null;
       return;
     }
-    if (typeof window === 'undefined') return;
 
-    const anchor = homeScrollAnchorRef.current;
+    let targetY = savedY > 0 ? savedY : 0;
+
     const scrollToTarget = () => {
       if (anchor?.shelfKey) {
         const shelfEl = document.querySelector(
           `[data-discovery-shelf="${anchor.shelfKey}"]`
         ) as HTMLElement | null;
         if (shelfEl) {
-          const targetTop = Math.max(
+          const computedTop = Math.max(
             0,
             shelfEl.getBoundingClientRect().top + window.scrollY - anchor.offsetTop
           );
-          window.scrollTo({ top: targetTop, behavior: 'auto' });
+          targetY = computedTop;
+          window.scrollTo({ top: computedTop, behavior: 'auto' });
           return true;
         }
       }
-      window.scrollTo({ top: savedY, behavior: 'auto' });
+      if (savedY > 0) {
+        window.scrollTo({ top: savedY, behavior: 'auto' });
+      }
       return false;
     };
 
-    scrollToTarget();
-    window.requestAnimationFrame(() => {
-      scrollToTarget();
+    const usedAnchor = scrollToTarget();
+    if (!isDesktop) {
+      const effectiveY = savedY > 0 ? targetY : window.scrollY || 0;
+      setIsReadingBarCollapsed(effectiveY > 110);
+    }
+    if (usedAnchor) {
       window.requestAnimationFrame(() => {
         scrollToTarget();
         homeScrollAnchorRef.current = null;
       });
-    });
-  }, [getSavedRouteScroll, homeScrollAnchorRef]);
+    } else {
+      homeScrollAnchorRef.current = null;
+    }
+  }, [isActive, isDesktop, getSavedRouteScroll, homeScrollAnchorRef]);
 
   const bookMap = useMemo(() => {
     return new Map(homeBooks.map((b: Book) => [b.id, b]));
@@ -593,7 +625,7 @@ export const HomeView: React.FC = () => {
 
   // Progressive scroll-based shelf reveal via IntersectionObserver
   useEffect(() => {
-    if (visibleShelfCount >= discoveryShelves.length) return;
+    if (!isActive || visibleShelfCount >= discoveryShelves.length) return;
     const node = loadMoreSentinelRef.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
 
@@ -607,7 +639,7 @@ export const HomeView: React.FC = () => {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [visibleShelfCount, discoveryShelves.length]);
+  }, [isActive, visibleShelfCount, discoveryShelves.length]);
 
   const visibleShelves = useMemo(
     () => discoveryShelves.slice(0, visibleShelfCount),
@@ -616,7 +648,7 @@ export const HomeView: React.FC = () => {
 
   // Lazy-load Two-Stage External Discovery shelves: prefer stored unreviewed Suggestions and honor per-profile cooldown
   useEffect(() => {
-    if (isCoveredByInspector) return;
+    if (isCoveredByInspector || !isActive) return;
     const refreshHours = state.settings?.discoverySettings?.refreshIntervalHours ?? 24;
     if (
       !sessionRefreshDecisionRef.current ||
@@ -797,6 +829,7 @@ export const HomeView: React.FC = () => {
       });
     }
   }, [
+    isActive,
     isCoveredByInspector,
     discoveryShelves,
     visibleShelfCount,
@@ -2083,7 +2116,7 @@ export const HomeView: React.FC = () => {
       </section>
 
       {/* Floating Bottom "Current Read / Last Read" Preview Bar (portaled so route transition transforms never shift it) */}
-      {bottomBarBook && typeof document !== 'undefined' && createPortal(
+      {isActive && bottomBarBook && typeof document !== 'undefined' && createPortal(
         <div
           role="region"
           aria-label={isBottomBarFinished ? 'Last read preview' : 'Currently reading preview'}

@@ -50,10 +50,16 @@ const AppContent: React.FC = () => {
 
   const [isCoverStudioOpen, setIsCoverStudioOpen] = useState(false);
   const prevRouteRef = useRef<typeof currentRoute | null>(null);
+  const animParityRef = useRef<0 | 1>(0);
+  const shouldMountHomeRef = useRef(currentRoute === 'home');
   const lastRouteAnimRef = useRef<{ route: string; animClass: string }>({
     route: '',
     animClass: 'animate-page-fade',
   });
+
+  if (currentRoute === 'home') {
+    shouldMountHomeRef.current = true;
+  }
 
   useEffect(() => {
     prevRouteRef.current = currentRoute;
@@ -78,7 +84,7 @@ const AppContent: React.FC = () => {
         return <SettingsView />;
       case 'home':
       default:
-        return <HomeView />;
+        return null;
     }
   };
 
@@ -118,10 +124,17 @@ const AppContent: React.FC = () => {
         : 'animate-page-fade';
     }
 
+    const useAlt = animParityRef.current === 0;
+    animParityRef.current = useAlt ? 1 : 0;
+    const nextTabClass = useAlt ? 'animate-tab-next-b' : 'animate-tab-next';
+    const prevTabClass = useAlt ? 'animate-tab-prev-b' : 'animate-tab-prev';
+
     const TAB_ORDER = ['home', 'library', 'librarian', 'rotations', 'play'];
     const PUSHED_ROUTES = new Set(['settings', 'profiles', 'scan']);
-    const prevTabIdx = TAB_ORDER.indexOf(prev);
-    const currTabIdx = TAB_ORDER.indexOf(currentRoute);
+    const resolveTabIdx = (r: string) =>
+      TAB_ORDER.indexOf(r === 'presets' ? 'rotations' : r);
+    const prevTabIdx = resolveTabIdx(prev);
+    const currTabIdx = resolveTabIdx(currentRoute);
 
     // Parent <-> child hierarchical slide (Rotations <-> Presets)
     if (prev === 'rotations' && currentRoute === 'presets') return 'animate-slide-in-right';
@@ -129,21 +142,18 @@ const AppContent: React.FC = () => {
 
     if (routeNavigationType === 'replace') return 'animate-page-fade';
 
-    if (routeNavigationType === 'pop') {
-      if (prevTabIdx !== -1 && currTabIdx !== -1 && prevTabIdx !== currTabIdx) {
-        return currTabIdx < prevTabIdx ? 'animate-tab-prev' : 'animate-tab-next';
-      }
-      return 'animate-page-back';
-    }
-
     // Returning from a pushed standalone page (Settings/Profiles/Scan) back to a primary tab
     if (PUSHED_ROUTES.has(prev) && currTabIdx !== -1) {
-      return 'animate-page-back';
+      return prevTabClass;
     }
 
-    // Lateral switch between primary tabs
+    // Lateral switch between primary tabs (horizontal slide)
     if (prevTabIdx !== -1 && currTabIdx !== -1 && prevTabIdx !== currTabIdx) {
-      return currTabIdx > prevTabIdx ? 'animate-tab-next' : 'animate-tab-prev';
+      return currTabIdx > prevTabIdx ? nextTabClass : prevTabClass;
+    }
+
+    if (routeNavigationType === 'pop') {
+      return prevTabClass;
     }
 
     return 'animate-page-enter';
@@ -156,16 +166,31 @@ const AppContent: React.FC = () => {
 
   return (
     <AppShell>
-      <div
-        key={routeTransitionKey}
-        className={
-          isLockedScrollRoute
-            ? `flex-1 min-h-0 flex flex-col w-full min-w-0 overflow-hidden overscroll-none ${routeTransitionClass}`
-            : `w-full min-w-0 ${routeTransitionClass}`
-        }
-      >
-        {renderActiveView()}
-      </div>
+      {shouldMountHomeRef.current && (
+        <div
+          aria-hidden={currentRoute !== 'home' || undefined}
+          className={
+            currentRoute === 'home'
+              ? `w-full min-w-0 ${routeTransitionClass}`
+              : 'hidden'
+          }
+        >
+          <HomeView isActive={currentRoute === 'home'} />
+        </div>
+      )}
+
+      {currentRoute !== 'home' && (
+        <div
+          key={routeTransitionKey}
+          className={
+            isLockedScrollRoute
+              ? `flex-1 min-h-0 flex flex-col w-full min-w-0 overflow-hidden overscroll-none ${routeTransitionClass}`
+              : `w-full min-w-0 ${routeTransitionClass}`
+          }
+        >
+          {renderActiveView()}
+        </div>
+      )}
 
       {/* Global Book Inspector Modal */}
       <BookInspectorModal

@@ -56,6 +56,10 @@ import {
   normalizeHexColor,
 } from '../features/catalog/cover-color-extractor.js';
 import {
+  createCatalogMatcher,
+  hasConflictingLanguages,
+} from '../features/catalog/library-match.js';
+import {
   applyBookAdditions,
   applyBookReplacement,
   computeRedrawnRotationBooks,
@@ -2976,8 +2980,35 @@ export function createAppStore(storage, deps = {}) {
     const knownIsbns = new Set();
     /** @type {Set<string>} */
     const knownSourceIds = new Set();
-    /** @type {Set<string>} */
-    const knownTitleAuthors = new Set();
+    /** @type {Map<string, Array<{ language: string }>>} */
+    const knownTitleAuthors = new Map();
+
+    const addKnownTitleAuthor = (
+      /** @type {string} */ key,
+      /** @type {string} */ language
+    ) => {
+      const list = knownTitleAuthors.get(key);
+      if (list) {
+        list.push({ language });
+      } else {
+        knownTitleAuthors.set(key, [{ language }]);
+      }
+    };
+
+    const hasKnownTitleAuthor = (
+      /** @type {string} */ key,
+      /** @type {string} */ language
+    ) => {
+      const list = knownTitleAuthors.get(key);
+      if (!list || list.length === 0) return false;
+      return list.some((entry) => !hasConflictingLanguages(language, entry.language));
+    };
+
+    const effectiveCatalogRecords =
+      catalogCacheRecords.length > 0
+        ? catalogCacheRecords
+        : (await storage.repositories?.catalogBooks?.getAll?.().catch(() => [])) || [];
+    const catalogMatcher = createCatalogMatcher(effectiveCatalogRecords);
 
     for (const book of state.books) {
       if (book.isbn13) knownIsbns.add(book.isbn13);
@@ -2989,8 +3020,9 @@ export function createAppStore(storage, deps = {}) {
       }
       const tk = normalizeKeyTitle(book.title);
       const ak = normalizeKeyAuthor(book.authors);
-      if (tk) knownTitleAuthors.add(`${tk}|${ak}`);
-      if (tk) knownTitleAuthors.add(`${tk}|`);
+      const lang = String(book.language || '');
+      if (tk) addKnownTitleAuthor(`${tk}|${ak}`, lang);
+      if (tk) addKnownTitleAuthor(`${tk}|`, lang);
     }
 
     /** @type {import('../types/models.js').Book[]} */
@@ -3001,6 +3033,7 @@ export function createAppStore(storage, deps = {}) {
 
     for (const candidate of slice) {
       if (!candidate || !candidate.title) continue;
+      if (catalogMatcher.hasMatch(candidate)) continue;
       if (candidate.isbn13 && knownIsbns.has(candidate.isbn13)) continue;
       if (candidate.isbn10 && knownIsbns.has(candidate.isbn10)) continue;
 
@@ -3011,7 +3044,12 @@ export function createAppStore(storage, deps = {}) {
 
       const candTk = normalizeKeyTitle(candidate.title);
       const candAk = normalizeKeyAuthor(candidate.authors);
-      if (candTk && (knownTitleAuthors.has(`${candTk}|${candAk}`) || (candAk === 'unknownauthor' && knownTitleAuthors.has(`${candTk}|`)))) {
+      const candLang = String(candidate.language || '');
+      if (
+        candTk &&
+        (hasKnownTitleAuthor(`${candTk}|${candAk}`, candLang) ||
+          (candAk === 'unknownauthor' && hasKnownTitleAuthor(`${candTk}|`, candLang)))
+      ) {
         continue;
       }
 
@@ -3078,7 +3116,7 @@ export function createAppStore(storage, deps = {}) {
       for (const s of savedBook.sources || []) {
         if (s?.provider && s?.externalId) knownSourceIds.add(`${s.provider}:${s.externalId}`);
       }
-      if (candTk) knownTitleAuthors.add(`${candTk}|${candAk}`);
+      if (candTk) addKnownTitleAuthor(`${candTk}|${candAk}`, candLang);
     }
 
     if (createdBooks.length > 0) {
@@ -6630,6 +6668,82 @@ export function createAppStore(storage, deps = {}) {
     });
   }
 
+  let isPruningCatalogDuplicates = false;
+
+  /**
+   * Removes untouched auto-saved Discovery (`interested`) rows and read-only catalog preview
+   * rows from `state.books` when they duplicate an entry already in `catalog_books`,
+   * preserving any book with user interactions (favorites, ratings, notes, audio,
+   * discards, reading history, or rotation references).
+   */
+  async function pruneCatalogDuplicateSuggestions() {
+    if (isPruningCatalogDuplicates) return 0;
+    if (!Array.isArray(catalogCacheRecords) || catalogCacheRecords.length === 0) return 0;
+    if (!Array.isArray(state.books) || state.books.length === 0) return 0;
+
+    isPruningCatalogDuplicates = true;
+    try {
+      const catalogMatcher = createCatalogMatcher(catalogCacheRecords);
+
+      /** @type {Set<string>} */
+      const referencedIds = new Set();
+      for (const p of state.profiles || []) {
+        for (const id of p?.readHistoryBookIds || []) {
+          if (id) referencedIds.add(id);
+        }
+      }
+      for (const rot of state.rotations || []) {
+        for (const id of rot?.bookIds || []) if (id) referencedIds.add(id);
+        for (const id of rot?.completedBookIds || []) if (id) referencedIds.add(id);
+        for (const id of rot?.pickedBookIds || []) if (id) referencedIds.add(id);
+        for (const id of rot?.placedBookIds || []) if (id) referencedIds.add(id);
+      }
+
+      /** @type {string[]} */
+      const removedIds = [];
+      const keptBooks = state.books.filter((b) => {
+        if (!b || normalizeCollectionStatus(b.collectionStatus) !== 'interested') return true;
+        if (!catalogMatcher.hasMatch(b)) return true;
+
+        const isAutoOrCatalogDup = Boolean(
+          b.discoveredAt ||
+            b.discoveryQuery ||
+            b.discoveryShelfKey ||
+            (Array.isArray(b.sources) && b.sources.some((s) => s?.provider === 'canonical-catalog'))
+        );
+        if (!isAutoOrCatalogDup) return true;
+
+        const hasUserState = Boolean(
+          b.loved ||
+            (b.userRatings && Object.keys(b.userRatings).length > 0) ||
+            (Array.isArray(b.bookNotes) && b.bookNotes.length > 0) ||
+            (Array.isArray(b.recordings) && b.recordings.length > 0) ||
+            b.excludeFromRotations ||
+            b.discardedAt ||
+            (Array.isArray(b.discardedByProfileIds) && b.discardedByProfileIds.length > 0) ||
+            referencedIds.has(b.id)
+        );
+        if (hasUserState) return true;
+
+        removedIds.push(b.id);
+        return false;
+      });
+
+      if (removedIds.length === 0) return 0;
+
+      for (const id of removedIds) {
+        await storage.deleteBookPayload?.(id).catch(() => {});
+      }
+      await commit({
+        ...state,
+        books: keptBooks,
+      });
+      return removedIds.length;
+    } finally {
+      isPruningCatalogDuplicates = false;
+    }
+  }
+
   /**
    * Loads and caches the primary canonical catalog (`public/data/catalog.json`) into the
    * structured `catalog_books` table with read-time local override merging.
@@ -6651,6 +6765,7 @@ export function createAppStore(storage, deps = {}) {
       catalogCacheRecords.length > 0 &&
       catalogCacheRecords.length === res.records.length
     ) {
+      void pruneCatalogDuplicateSuggestions();
       return res;
     }
     catalogRawRecords =
@@ -6659,6 +6774,7 @@ export function createAppStore(storage, deps = {}) {
         : await storage.repositories.catalogBooks.getAll();
     catalogCacheRecords = res.records;
     emitCatalog();
+    void pruneCatalogDuplicateSuggestions();
     return res;
   }
 

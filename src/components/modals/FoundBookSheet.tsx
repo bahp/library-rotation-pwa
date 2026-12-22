@@ -6,6 +6,7 @@ import { ProviderAttribution } from '../common/ProviderAttribution.js';
 import { AVATAR_TONES } from '../../config/index.js';
 import { extractCoverPaletteFromUrl } from '../../features/catalog/cover-color-extractor.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
+import { findMatchingLibraryBook } from '../../features/catalog/library-match.js';
 import {
   computeOwnerInitials,
   formatBookAgeLabel,
@@ -114,11 +115,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
   if (!shouldRender || !activeCandidate) return null;
   candidate = activeCandidate;
 
-  const existingBook = state.books.find((b) => {
-    if (candidate.isbn13 && b.isbn13 === candidate.isbn13) return true;
-    if (candidate.isbn10 && b.isbn10 === candidate.isbn10) return true;
-    return b.title.trim().toLowerCase() === candidate.title.trim().toLowerCase();
-  });
+  const existingBook = findMatchingLibraryBook(candidate, state.books);
 
   const existingStatus = existingBook
     ? normalizeCollectionStatus(existingBook.collectionStatus)
@@ -189,6 +186,17 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
       onClose();
       setIsSearchOpen(false);
       setInspectedBookId(existingBook.id);
+      return;
+    }
+    const catalogSource = candidate.sources?.find(
+      (s) => s?.provider === 'canonical-catalog'
+    );
+    const catalogKey = catalogSource?.externalId || candidate.book_key;
+    if (catalogKey) {
+      const cleanKey = String(catalogKey).replace(/^cat_/, '');
+      onClose();
+      setIsSearchOpen(false);
+      setInspectedBookId(`cat_${cleanKey}`);
       return;
     }
     setIsOpeningDetails(true);

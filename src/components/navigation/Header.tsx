@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
@@ -11,6 +11,7 @@ import type { FoundBookIntakeOptions } from '../modals/FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
 import { parseUnifiedCatalogQuery } from '../../features/catalog/query-parser.js';
 import {
+  createCatalogMatcher,
   filterPersonalLibraryMatches,
   matchOnlineCatalogEntry,
 } from '../../features/catalog/library-match.js';
@@ -61,6 +62,7 @@ export const Header: React.FC = () => {
     setInspectedBookId,
     openManualAddModal,
     navigate,
+    getSavedRouteScroll,
     sidebarCollapsed,
     t,
   } = useApp();
@@ -93,12 +95,20 @@ export const Header: React.FC = () => {
   const [desktopFoundCandidate, setDesktopFoundCandidate] = useState<BookCandidate | null>(null);
 
   // Track window scroll for calm borderless minimal mobile header
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
+    const effectiveY =
+      currentRoute === 'home'
+        ? Math.max(window.scrollY || 0, getSavedRouteScroll('home') || 0)
+        : 0;
+    setIsMobileHeaderScrolled(effectiveY > 8);
+  }, [currentRoute, getSavedRouteScroll]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onScroll = () => {
       setIsMobileHeaderScrolled(window.scrollY > 8);
     };
-    onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
@@ -398,28 +408,13 @@ export const Header: React.FC = () => {
       .filter((entry) => !hideOwnedOnline || !entry.isInPersonalLibrary);
   }, [catalogBooks, deferredGlobalSearchQuery, libraryMatches, state.books, activeProfile?.id, hideOwnedOnline]);
 
+  const catalogMatcher = useMemo(() => createCatalogMatcher(catalogBooks), [catalogBooks]);
+
   const onlineMatchEntries = useMemo(() => {
-    const catalogIsbns = new Set(
-      catalogMatchEntries
-        .flatMap((e) => [e.candidate.isbn13, e.candidate.isbn10])
-        .filter((v): v is string => Boolean(v))
-    );
-    const catalogTitles = new Set(
-      catalogMatchEntries
-        .map((e) => String(e.candidate.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
-        .filter(Boolean)
-    );
     return onlineCandidates
-      .filter((cand) => {
-        if ((cand.isbn13 && catalogIsbns.has(cand.isbn13)) || (cand.isbn10 && catalogIsbns.has(cand.isbn10))) {
-          return false;
-        }
-        const normT = String(cand.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (normT && catalogTitles.has(normT)) return false;
-        return true;
-      })
+      .filter((cand) => !catalogMatcher.hasMatch(cand))
       .map((candidate) => matchOnlineCatalogEntry(candidate, state.books, activeProfile?.id));
-  }, [onlineCandidates, catalogMatchEntries, state.books, activeProfile?.id]);
+  }, [onlineCandidates, catalogMatcher, state.books, activeProfile?.id]);
 
   const visibleOnlineEntries = useMemo(() => {
     if (!hideOwnedOnline) return onlineMatchEntries;
@@ -1098,6 +1093,12 @@ export const Header: React.FC = () => {
               Show all
             </button>
           </div>
+        ) : onlineCandidates.length > 0 && onlineMatchEntries.length === 0 ? (
+          <div className="rounded-xl border border-edge bg-surface-subtle/50 p-3">
+            <p className="text-xs text-ink-secondary">
+              All online matches are already in your library or the Bunko Catalog above.
+            </p>
+          </div>
         ) : hasSearchedOnline && onlineError ? (
           <div className="rounded-xl border border-edge bg-surface-subtle/50 p-3 space-y-2">
             <p className="text-xs text-ink-secondary">{onlineError}</p>
@@ -1163,10 +1164,15 @@ export const Header: React.FC = () => {
           <a
             href="#/home"
             onClick={(e) => {
-              if (isHomeRoute && typeof window !== 'undefined') {
-                e.preventDefault();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              if (isHomeRoute) {
+                if (typeof window !== 'undefined') {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+                return;
               }
+              navigate('home', undefined, { preserveScroll: true });
             }}
             className={`flex lg:hidden items-center ${
               isMinimalTopBar ? 'gap-2' : 'gap-2.5'

@@ -4,8 +4,38 @@
  */
 
 import { stripDiacritics } from '../tagging/rule-tagger.js';
-import { getBookTagSlugs, normalizeCollectionStatus } from '../../types/models.js';
+import {
+  getBookTagSlugs,
+  normalizeBookLanguageList,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
 import { isBookDiscardedForProfile } from '../tagging/discovery-engine.js';
+
+/**
+ * Returns true only when both records declare at least one language and share none.
+ * Missing language on either side does NOT block deduplication.
+ * @param {unknown} rawA
+ * @param {unknown} rawB
+ * @returns {boolean}
+ */
+export function hasConflictingLanguages(rawA, rawB) {
+  const langsA = normalizeBookLanguageList(rawA);
+  const langsB = normalizeBookLanguageList(rawB);
+  if (langsA.length === 0 || langsB.length === 0) return false;
+  const setA = new Set(langsA);
+  return !langsB.some((lang) => setA.has(lang));
+}
+
+/**
+ * Normalizes an ISBN string to bare uppercase alphanumeric digits.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function normalizeBareIsbn(raw) {
+  return String(raw || '')
+    .replace(/[^0-9Xx]/g, '')
+    .toUpperCase();
+}
 
 /**
  * Normalizes a book title stem for loose deduplication against online catalog candidates.
@@ -87,6 +117,7 @@ export function findMatchingLibraryBook(candidate, books) {
   for (const book of books) {
     const bookTitle = normalizeTitleStem(book.title);
     if (!bookTitle || bookTitle !== candTitle) continue;
+    if (hasConflictingLanguages(candidate.language, book.language)) continue;
 
     const bookAuthorLast = extractAuthorLastName(book.authors);
     // Require matching author surname when both records have an author
@@ -101,6 +132,107 @@ export function findMatchingLibraryBook(candidate, books) {
   }
 
   return null;
+}
+
+/**
+ * Builds an O(1) lookup matcher over canonical Bunko Catalog records (`catalog_books`)
+ * so search views and Discovery auto-save can deduplicate external API results without
+ * hiding different-language editions of the same work.
+ *
+ * @param {Array<Record<string, any>> | null | undefined} catalogRecords
+ */
+export function createCatalogMatcher(catalogRecords) {
+  /** @type {Set<string>} */
+  const isbnSet = new Set();
+  /** @type {Set<string>} */
+  const bookKeySet = new Set();
+  /** @type {Set<string>} */
+  const sourceIdSet = new Set();
+  /** @type {Map<string, Array<{ authorLast: string, language: string }>>} */
+  const byTitle = new Map();
+
+  if (Array.isArray(catalogRecords)) {
+    for (const rec of catalogRecords) {
+      if (!rec) continue;
+      const isbn13 = normalizeBareIsbn(rec.isbn_13 || rec.isbn13);
+      const isbn10 = normalizeBareIsbn(rec.isbn_10 || rec.isbn10);
+      if (isbn13) isbnSet.add(isbn13);
+      if (isbn10) isbnSet.add(isbn10);
+
+      const bookKey = String(rec.book_key || '').trim();
+      if (bookKey) bookKeySet.add(bookKey);
+
+      if (rec.source && rec.id) {
+        sourceIdSet.add(`${rec.source}:${rec.id}`);
+      }
+      if (Array.isArray(rec.sources)) {
+        for (const s of rec.sources) {
+          if (s?.provider && s?.externalId) {
+            sourceIdSet.add(`${s.provider}:${s.externalId}`);
+          }
+        }
+      }
+
+      const stem = normalizeTitleStem(rec.title);
+      if (stem && stem.length >= 3) {
+        const entry = {
+          authorLast: extractAuthorLastName(rec.authors),
+          language: String(rec.language || ''),
+        };
+        const list = byTitle.get(stem);
+        if (list) {
+          list.push(entry);
+        } else {
+          byTitle.set(stem, [entry]);
+        }
+      }
+    }
+  }
+
+  return {
+    /**
+     * Returns true if the given BookCandidate / Book already matches an entry
+     * in the indexed Bunko Catalog (respecting language differences on title matches).
+     * @param {Record<string, any> | null | undefined} candidate
+     * @returns {boolean}
+     */
+    hasMatch(candidate) {
+      if (!candidate) return false;
+      const isbn13 = normalizeBareIsbn(candidate.isbn13 || candidate.isbn_13);
+      const isbn10 = normalizeBareIsbn(candidate.isbn10 || candidate.isbn_10);
+      if (isbn13 && isbnSet.has(isbn13)) return true;
+      if (isbn10 && isbnSet.has(isbn10)) return true;
+
+      const bookKey = String(candidate.book_key || '').trim();
+      if (bookKey && bookKeySet.has(bookKey)) return true;
+
+      if (Array.isArray(candidate.sources)) {
+        for (const s of candidate.sources) {
+          if (s?.provider && s?.externalId && sourceIdSet.has(`${s.provider}:${s.externalId}`)) {
+            return true;
+          }
+        }
+      }
+
+      const stem = normalizeTitleStem(candidate.title);
+      if (!stem || stem.length < 3) return false;
+      const entries = byTitle.get(stem);
+      if (!entries || entries.length === 0) return false;
+
+      const candAuthorLast = extractAuthorLastName(candidate.authors);
+      for (const entry of entries) {
+        if (hasConflictingLanguages(candidate.language, entry.language)) continue;
+        if (candAuthorLast && entry.authorLast) {
+          if (candAuthorLast === entry.authorLast) return true;
+          continue;
+        }
+        if (stem.includes(' ') || stem.length >= 10) {
+          return true;
+        }
+      }
+      return false;
+    },
+  };
 }
 
 /**
