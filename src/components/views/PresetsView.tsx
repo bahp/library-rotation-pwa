@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { FloatingActionPortal } from '../navigation/AppShell.js';
 import { useApp } from '../../context/AppContext.js';
 import { PresetCard } from '../cards/PresetCard.js';
 import { Icon } from '../common/Icon.js';
@@ -1135,21 +1135,19 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
         onClose={() => setIsArtworkPickerOpen(false)}
       />
 
-      {/* Floating Bottom-Right + New Preset Button (portaled so route transition transforms never shift it) */}
-      {typeof document !== 'undefined' &&
-        createPortal(
-          <button
-            type="button"
-            data-action="open-new-preset-form"
-            onClick={openNewPresetForm}
-            aria-label="New preset"
-            title="New preset"
-            className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 md:right-6 z-30 w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-primary hover:bg-primary-hover text-primary-fg shadow-xl active:scale-95 flex items-center justify-center border border-primary-fg/20 transition-transform cursor-pointer"
-          >
-            <Icon name="plus" className="w-6 h-6" strokeWidth={2.2} />
-          </button>,
-          document.body
-        )}
+      {/* Floating Bottom-Right + New Preset Button (portaled inside AppShell so it stays under modals and ignores route transforms) */}
+      <FloatingActionPortal>
+        <button
+          type="button"
+          data-action="open-new-preset-form"
+          onClick={openNewPresetForm}
+          aria-label="New preset"
+          title="New preset"
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 md:right-6 z-30 w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-primary hover:bg-primary-hover text-primary-fg shadow-xl active:scale-95 flex items-center justify-center border border-primary-fg/20 transition-transform cursor-pointer"
+        >
+          <Icon name="plus" className="w-6 h-6" strokeWidth={2.2} />
+        </button>
+      </FloatingActionPortal>
     </div>
   );
 };

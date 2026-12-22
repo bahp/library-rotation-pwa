@@ -2649,59 +2649,72 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               className="pointer-events-auto w-10 h-1 rounded-full bg-ink/25 mx-auto sm:hidden shrink-0"
               aria-hidden="true"
             />
-            <div className="grid grid-cols-[1fr_auto_1fr] lg:flex lg:justify-between items-center gap-2">
-              <div className="flex items-center justify-start min-w-0">
-                {renderBookTrace('editorial')}
-              </div>
+            {(() => {
+              const hasTraceOverflow = previousBooksInfo.length > 1;
+              const leftSlotClass =
+                !isNestedBook
+                  ? 'w-10 shrink-0 flex items-center justify-start lg:w-auto'
+                  : 'shrink-0 flex items-center justify-start';
+              const rightSlotClass =
+                isNestedBook && !hasTraceOverflow
+                  ? 'w-[74px] shrink-0 flex items-center justify-end lg:w-auto'
+                  : 'w-10 shrink-0 flex items-center justify-end lg:w-auto';
+              return (
+                <div className="flex items-center justify-between gap-2">
+                  <div className={leftSlotClass}>
+                    {renderBookTrace('editorial')}
+                  </div>
 
-              {/* Matching floating Cover + Title pill revealed on scroll (mobile/tablet) */}
-              <div className="flex items-center justify-center min-w-0 lg:hidden">
-                <button
-                  type="button"
-                  data-sticky-book-pill="true"
-                  aria-hidden={!showStickyTitle}
-                  tabIndex={showStickyTitle ? 0 : -1}
-                  onClick={() => editorialScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
-                  aria-label={`Scroll back to top of ${book.title}`}
-                  className={`h-10 min-w-0 max-w-[min(230px,54vw)] pl-1.5 pr-3.5 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge/80 shadow-float flex items-center gap-2 transition-all duration-200 active:scale-95 cursor-pointer lg:hidden ${
-                    showStickyTitle
-                      ? 'pointer-events-auto opacity-100 translate-y-0 scale-100'
-                      : 'pointer-events-none opacity-0 -translate-y-1 scale-95'
-                  }`}
-                >
-                  {book.coverUrl ? (
-                    <span className="w-7 h-7 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
-                      <img
-                        src={book.coverUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </span>
-                  ) : (
-                    <span className="w-7 h-7 rounded-full bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
-                      <Icon name="bookOpen" className="w-3.5 h-3.5" />
-                    </span>
-                  )}
-                  <span className="font-display text-xs font-semibold text-ink truncate">
-                    {book.title}
-                  </span>
-                </button>
-              </div>
+                  {/* Matching floating Cover + Title pill revealed on scroll (mobile/tablet) */}
+                  <div className="flex-1 min-w-0 flex items-center justify-center lg:hidden">
+                    <button
+                      type="button"
+                      data-sticky-book-pill="true"
+                      aria-hidden={!showStickyTitle}
+                      tabIndex={showStickyTitle ? 0 : -1}
+                      onClick={() => editorialScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                      aria-label={`Scroll back to top of ${book.title}`}
+                      className={`h-10 min-w-0 max-w-[min(230px,100%)] pl-1.5 pr-3.5 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge/80 shadow-float flex items-center gap-2 transition-all duration-200 active:scale-95 cursor-pointer lg:hidden ${
+                        showStickyTitle
+                          ? 'pointer-events-auto opacity-100 translate-y-0 scale-100'
+                          : 'pointer-events-none opacity-0 -translate-y-1 scale-95'
+                      }`}
+                    >
+                      {book.coverUrl ? (
+                        <span className="w-7 h-7 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
+                          <img
+                            src={book.coverUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </span>
+                      ) : (
+                        <span className="w-7 h-7 rounded-full bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
+                          <Icon name="bookOpen" className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                      <span className="font-display text-xs font-semibold text-ink truncate">
+                        {book.title}
+                      </span>
+                    </button>
+                  </div>
 
-              <div className="flex items-center justify-end min-w-0">
-                <button
-                  type="button"
-                  data-action="close-all-inspect-book"
-                  onClick={requestClose}
-                  aria-label="Close book details"
-                  title="Close book details (Esc)"
-                  className="pointer-events-auto w-10 h-10 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
-                >
-                  <Icon name="close" className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+                  <div className={rightSlotClass}>
+                    <button
+                      type="button"
+                      data-action="close-all-inspect-book"
+                      onClick={requestClose}
+                      aria-label="Close book details"
+                      title="Close book details (Esc)"
+                      className="pointer-events-auto w-10 h-10 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                    >
+                      <Icon name="close" className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <div

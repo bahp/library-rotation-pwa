@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { FloatingActionPortal } from '../navigation/AppShell.js';
 import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import {
@@ -2115,8 +2115,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         </div>
       </section>
 
-      {/* Floating Bottom "Current Read / Last Read" Preview Bar (portaled so route transition transforms never shift it) */}
-      {isActive && bottomBarBook && typeof document !== 'undefined' && createPortal(
+      {/* Floating Bottom "Current Read / Last Read" Preview Bar (portaled inside AppShell so it stays under modals and ignores route transforms) */}
+      {isActive && bottomBarBook && (
+        <FloatingActionPortal>
         <div
           role="region"
           aria-label={isBottomBarFinished ? 'Last read preview' : 'Currently reading preview'}
@@ -2233,8 +2234,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
               </button>
             </div>
           )}
-        </div>,
-        document.body
+        </div>
+        </FloatingActionPortal>
       )}
 
       {/* Slide-Up Detail Sheet for Clicking Any Active Rotation */}
