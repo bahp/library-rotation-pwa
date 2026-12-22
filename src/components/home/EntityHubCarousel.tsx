@@ -459,14 +459,14 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full sm:max-w-3xl max-h-[90dvh] sm:max-h-[85dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+        className="animate-sheet-up w-full sm:max-w-3xl h-[90dvh] sm:h-[85dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
       >
         <div
           className="w-10 h-1.5 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
           aria-hidden="true"
         />
 
-        <div className="px-4 sm:px-5 pt-3 pb-3 border-b border-edge-subtle flex items-center justify-between gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 pt-3 pb-2 flex items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-0">
             <h2
               id="entity-directory-title"
@@ -483,20 +483,20 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
             type="button"
             onClick={onClose}
             aria-label="Close directory"
-            className="min-h-[44px] min-w-[44px] -mr-1.5 rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
           >
             <Icon name="close" className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="px-4 sm:px-5 py-2.5 border-b border-edge-subtle flex flex-wrap items-center gap-2 shrink-0 bg-surface-subtle/50">
+        <div className="px-4 sm:px-5 pt-1 pb-3 flex flex-nowrap items-center gap-2 shrink-0">
           <ClearableInput
             id="entity-directory-search"
             value={query}
             onValueChange={setQuery}
             leadingIcon={<Icon name="search" className="w-4 h-4" />}
             placeholder={`Search ${hubKind ? `${formatHubKindSingular(hubKind).toLowerCase()}s` : 'all'}…`}
-            containerClassName="flex-1 min-w-[180px]"
+            containerClassName="flex-1 min-w-0"
             className="h-10 rounded-xl bg-surface border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
 
@@ -505,18 +505,20 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
               type="button"
               onClick={() => setOwnedOnly((prev) => !prev)}
               aria-pressed={ownedOnly}
-              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+              aria-label="Filter to books in my library"
+              title="In my library"
+              className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
                 ownedOnly
-                  ? 'bg-primary text-primary-fg border-primary'
-                  : 'bg-surface hover:bg-surface-elevated text-ink-secondary border-edge'
+                  ? 'bg-primary text-primary-fg border-primary shadow-xs'
+                  : 'bg-surface hover:bg-surface-elevated text-ink-secondary hover:text-ink border-edge'
               }`}
             >
-              In My Library
+              <Icon name={ownedOnly ? 'homeFilled' : 'home'} className="w-[18px] h-[18px]" />
             </button>
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-y-contain p-4 sm:p-5">
+        <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 sm:px-5 pt-2 pb-4 sm:pb-5">
           {filtered.length > 0 ? (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4">
               {filtered.map((item) => (
@@ -536,7 +538,9 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
             <div className="py-10 text-center space-y-1.5">
               <p className="text-sm font-semibold text-ink">No matching entries</p>
               <p className="text-xs text-ink-secondary">
-                Try clearing your search or turning off the In My Library filter.
+                {ownedOnly
+                  ? 'Try clearing your search or turning off the home library filter.'
+                  : 'Try clearing your search.'}
               </p>
             </div>
           )}

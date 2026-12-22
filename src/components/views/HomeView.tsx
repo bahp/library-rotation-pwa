@@ -1,6 +1,11 @@
-import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FloatingActionPortal } from '../navigation/AppShell.js';
-import { useApp } from '../../context/AppContext.js';
+import {
+  didOnlyProfileReadListsChange,
+  didOnlyReadMetadataChange,
+  didOnlyRotationReadStateChange,
+  useApp,
+} from '../../context/AppContext.js';
 import { useCoverBadgeSettings } from '../../context/CoverBadgeContext.js';
 import { BookCover } from '../common/BookCover.js';
 import {
@@ -210,11 +215,104 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
   const homeActiveProfile = stableHomeProfileRef.current;
   const { badgePlacement, badgeStyle, showBorder } = useCoverBadgeSettings();
 
-  // Defer heavy discovery shelf recomputations so urgent interactions on the active
-  // rotation preview (such as toggling Read/Picked) paint on the very next frame.
-  const deferredHomeBooks = useDeferredValue(homeBooks);
-  const deferredHomeRotations = useDeferredValue(homeRotations);
-  const deferredHomeActiveProfile = useDeferredValue(homeActiveProfile);
+  // Keep read-independent references (entity hubs, wishlist, taste count, external
+  // discovery dedupe) completely unchanged when only `lastReadAt` / read lists flip.
+  const structuralBooksRef = useRef<Book[]>(homeBooks);
+  if (!didOnlyReadMetadataChange(structuralBooksRef.current, homeBooks)) {
+    structuralBooksRef.current = homeBooks;
+  }
+  const structuralHomeBooks = structuralBooksRef.current;
+
+  const structuralProfileRef = useRef(homeActiveProfile);
+  if (!didOnlyProfileReadListsChange(structuralProfileRef.current, homeActiveProfile)) {
+    structuralProfileRef.current = homeActiveProfile;
+  }
+  const structuralHomeProfile = structuralProfileRef.current;
+
+  const structuralProfilesRef = useRef(state.profiles);
+  if (
+    structuralProfilesRef.current !== state.profiles &&
+    (structuralProfilesRef.current.length !== state.profiles.length ||
+      structuralProfilesRef.current.some(
+        (prevProf, idx) => !didOnlyProfileReadListsChange(prevProf, state.profiles[idx])
+      ))
+  ) {
+    structuralProfilesRef.current = state.profiles;
+  }
+  const structuralProfiles = structuralProfilesRef.current;
+
+  // Debounce recommendation-engine updates (450ms + startTransition) when only
+  // read/picked state changed so rapid Read clicks on the active rotation paint
+  // instantaneously without fighting the 11+ recommendation engines.
+  // Any structural change (add/delete/edit/love/rate/profile switch) syncs immediately.
+  const [recSnapshot, setRecSnapshot] = useState<{
+    books: Book[];
+    rotations: RotationShelf[];
+    profile: typeof homeActiveProfile;
+  }>(() => ({
+    books: homeBooks,
+    rotations: homeRotations,
+    profile: homeActiveProfile,
+  }));
+  const recTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const isSame =
+      recSnapshot.books === homeBooks &&
+      recSnapshot.rotations === homeRotations &&
+      recSnapshot.profile === homeActiveProfile;
+    if (isSame) return;
+
+    const readOnlyBooks = didOnlyReadMetadataChange(recSnapshot.books, homeBooks);
+    const readOnlyRotations = didOnlyRotationReadStateChange(
+      recSnapshot.rotations,
+      homeRotations
+    );
+    const readOnlyProfile = didOnlyProfileReadListsChange(
+      recSnapshot.profile,
+      homeActiveProfile
+    );
+
+    if (recTimerRef.current !== null) {
+      window.clearTimeout(recTimerRef.current);
+      recTimerRef.current = null;
+    }
+
+    if (readOnlyBooks && readOnlyRotations && readOnlyProfile) {
+      recTimerRef.current = window.setTimeout(() => {
+        recTimerRef.current = null;
+        startTransition(() => {
+          setRecSnapshot({
+            books: homeBooks,
+            rotations: homeRotations,
+            profile: homeActiveProfile,
+          });
+        });
+      }, 450);
+      return;
+    }
+
+    startTransition(() => {
+      setRecSnapshot({
+        books: homeBooks,
+        rotations: homeRotations,
+        profile: homeActiveProfile,
+      });
+    });
+  }, [homeBooks, homeRotations, homeActiveProfile, recSnapshot]);
+
+  useEffect(() => {
+    return () => {
+      if (recTimerRef.current !== null) {
+        window.clearTimeout(recTimerRef.current);
+        recTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const deferredHomeBooks = recSnapshot.books;
+  const deferredHomeRotations = recSnapshot.rotations;
+  const deferredHomeActiveProfile = recSnapshot.profile;
 
   const isDesktop = useIsDesktop();
   const [sheetRotationId, setSheetRotationId] = useState<string | null>(null);
@@ -552,17 +650,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     });
   }, [deferredHomeBooks, deferredHomeActiveProfile, deferredHomeRotations]);
 
-  // 11. From Your Wishlist
+  // 11. From Your Wishlist (independent of read/lastReadAt toggles)
   const wishlistSpotlight = useMemo(() => {
     return getWishlistSpotlightShelf({
-      books: deferredHomeBooks,
-      profileId: deferredHomeActiveProfile?.id,
+      books: structuralHomeBooks,
+      profileId: structuralHomeProfile?.id,
       limit: 14,
     });
-  }, [deferredHomeBooks, deferredHomeActiveProfile?.id]);
+  }, [structuralHomeBooks, structuralHomeProfile?.id]);
 
   const discoverySettingsKey = JSON.stringify({
-    profileId: deferredHomeActiveProfile?.id || '',
+    profileId: structuralHomeProfile?.id || '',
     hasCatalog: catalogBooks.length > 0,
     pool: state.settings?.discoverySettings?.candidatePoolSize ?? 60,
     engine: state.settings?.discoverySettings?.embeddingEngine || 'gemini-with-fallback',
@@ -581,24 +679,24 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
 
   const { poolEntries, hubs } = useMemo(() => {
     return buildCatalogEntityHubs({
-      userBooks: deferredHomeBooks,
+      userBooks: structuralHomeBooks,
       catalogBooks,
       clientConfig,
-      profile: deferredHomeActiveProfile,
+      profile: structuralHomeProfile,
       filterByAge: filterHomeHubsByAge,
       minBooks: 2,
     });
-  }, [deferredHomeBooks, catalogBooks, clientConfig, deferredHomeActiveProfile, filterHomeHubsByAge]);
+  }, [structuralHomeBooks, catalogBooks, clientConfig, structuralHomeProfile, filterHomeHubsByAge]);
 
   const configShelves = useMemo(() => {
     return evaluateClientConfigShelves({
       poolEntries,
       hubs,
       clientConfig,
-      profile: deferredHomeActiveProfile,
+      profile: structuralHomeProfile,
       discoverySettings: state.settings?.discoverySettings,
     });
-  }, [poolEntries, hubs, clientConfig, deferredHomeActiveProfile, state.settings?.discoverySettings]);
+  }, [poolEntries, hubs, clientConfig, structuralHomeProfile, state.settings?.discoverySettings]);
 
   const handleSelectEntityHub = (item: HomeEntityHubItem, shelfKey?: string) => {
     homeVisibleShelfCountRef.current = Math.max(5, visibleShelfCount);
@@ -1045,9 +1143,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       const unique: ExternalDiscoveryItem[] = [];
       for (const entry of items) {
         const cand = entry.candidate;
-        const matchInfo = matchCandidateInLibrary(cand, deferredHomeBooks, deferredHomeActiveProfile?.id);
+        const matchInfo = matchCandidateInLibrary(
+          cand,
+          structuralHomeBooks,
+          structuralHomeProfile?.id
+        );
         if (matchInfo.isDiscarded || matchInfo.alreadyInLibrary) continue;
-        if (isBookDiscardedForProfile(matchInfo.matchedBook, deferredHomeActiveProfile?.id)) continue;
+        if (isBookDiscardedForProfile(matchInfo.matchedBook, structuralHomeProfile?.id)) continue;
 
         const taKey = normalizeTA(cand.title, cand.authors?.[0]);
         const keys = [
@@ -1065,15 +1167,34 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       result[shelf.key] = unique;
     }
     return result;
-  }, [discoveryShelves, externalFeeds, deferredHomeBooks, deferredHomeActiveProfile?.id]);
+  }, [discoveryShelves, externalFeeds, structuralHomeBooks, structuralHomeProfile?.id]);
 
   const wishlistCount = useMemo(() => {
-    return homeBooks.filter(
+    return structuralHomeBooks.filter(
       (b) =>
         normalizeCollectionStatus(b.collectionStatus) === 'wishlist' &&
-        !isBookDiscardedForProfile(b, homeActiveProfile?.id)
+        !isBookDiscardedForProfile(b, structuralHomeProfile?.id)
     ).length;
-  }, [homeBooks, homeActiveProfile?.id]);
+  }, [structuralHomeBooks, structuralHomeProfile?.id]);
+
+  const tasteCount = useMemo(() => {
+    if (!structuralHomeProfile || structuralHomeBooks.length === 0) return 0;
+    const pid = structuralHomeProfile.id;
+    return structuralHomeBooks.filter((b) => {
+      const isOwnerOrShared =
+        !Array.isArray(b.owners) ||
+        b.owners.length === 0 ||
+        b.owners.includes(pid) ||
+        b.owners.includes('shared');
+      const hasRating = Boolean(b.userRatings && typeof b.userRatings[pid] === 'number');
+      const isLoved = Boolean(b.loved && isOwnerOrShared);
+      const isWishlist =
+        normalizeCollectionStatus(b.collectionStatus) === 'wishlist' && isOwnerOrShared;
+      const isDisliked =
+        Array.isArray(b.discardedByProfileIds) && b.discardedByProfileIds.includes(pid);
+      return hasRating || isLoved || isWishlist || isDisliked;
+    }).length;
+  }, [structuralHomeBooks, structuralHomeProfile]);
 
   const currentReadingBook: Book | null = useMemo(() => {
     const readingIds = homeActiveProfile?.currentlyReadingBookIds;
@@ -1330,8 +1451,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         key={`${keyPrefix}-${book.id}`}
         dataBookCard={`${keyPrefix}-${book.id}`}
         book={book}
-        activeProfile={activeProfile}
-        profiles={state.profiles}
+        activeProfile={structuralHomeProfile}
+        profiles={structuralProfiles}
         layout="carousel"
         size={cardSize}
         aspectRatio={suggestedCardConfig.aspectRatio}
@@ -1360,10 +1481,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     fetchPriority?: 'high' | 'low' | 'auto'
   ) => {
     const { candidate, matchReasons, savedBook } = entry;
-    const matchedBook =
-      savedBook ||
-      matchCandidateInLibrary(candidate, state.books, activeProfile?.id)?.matchedBook ||
-      null;
+    // dedupedExternalDiscoveryItems already runs matchCandidateInLibrary and attaches savedBook.
+    const matchedBook = savedBook || null;
     const matchedStatus = matchedBook
       ? normalizeCollectionStatus(matchedBook.collectionStatus)
       : null;
@@ -1398,8 +1517,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         key={`${keyPrefix}-${candidate.candidateKey}`}
         dataBookCard={`${keyPrefix}-${candidate.candidateKey}`}
         book={previewBook}
-        activeProfile={activeProfile}
-        profiles={state.profiles}
+        activeProfile={structuralHomeProfile}
+        profiles={structuralProfiles}
         layout="carousel"
         size={cardSize}
         aspectRatio={suggestedCardConfig.aspectRatio}
@@ -1830,59 +1949,40 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       )}
 
       {/* Taste Calibration Booster Card (when reader has < 3 taste ratings/votes) */}
-      {(() => {
-        if (!activeProfile || state.books.length === 0) return null;
-        const tasteCount = state.books.filter((b) => {
-          const isOwnerOrShared =
-            !Array.isArray(b.owners) ||
-            b.owners.length === 0 ||
-            b.owners.includes(activeProfile.id) ||
-            b.owners.includes('shared');
-          const hasRating =
-            Boolean(b.userRatings && typeof b.userRatings[activeProfile.id] === 'number');
-          const isLoved = Boolean(b.loved && isOwnerOrShared);
-          const isWishlist =
-            normalizeCollectionStatus(b.collectionStatus) === 'wishlist' && isOwnerOrShared;
-          const isDisliked =
-            Array.isArray(b.discardedByProfileIds) &&
-            b.discardedByProfileIds.includes(activeProfile.id);
-          return hasRating || isLoved || isWishlist || isDisliked;
-        }).length;
-        if (tasteCount >= 3) return null;
-
-        return (
-          <div
-            data-taste-calibration-banner="true"
-            className="rounded-2xl bg-gradient-to-r from-primary/10 via-surface-elevated to-accent/10 border border-primary/25 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
-          >
-            <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0 mt-0.5">
-                <Icon name="sparkles" className="w-5 h-5" />
-              </span>
-              <div className="space-y-0.5 min-w-0">
-                <h3 className="text-sm font-bold text-ink">
-                  Calibrate {activeProfile.name}’s Reading Taste
-                </h3>
-                <p className="text-xs text-ink-secondary leading-relaxed">
-                  Vote on a few book styles in the Taste Arena so Discovery shelves instantly match what {activeProfile.name} loves.
-                </p>
-              </div>
+      {structuralHomeProfile && structuralHomeBooks.length > 0 && tasteCount < 3 && (
+        <div
+          data-taste-calibration-banner="true"
+          className="rounded-2xl bg-gradient-to-r from-primary/10 via-surface-elevated to-accent/10 border border-primary/25 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0 mt-0.5">
+              <Icon name="sparkles" className="w-5 h-5" />
+            </span>
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-sm font-bold text-ink">
+                Calibrate {structuralHomeProfile.name}’s Reading Taste
+              </h3>
+              <p className="text-xs text-ink-secondary leading-relaxed">
+                Vote on a few book styles in the Taste Arena so Discovery shelves instantly match what {structuralHomeProfile.name} loves.
+              </p>
             </div>
-            <button
-              type="button"
-              data-action="launch-taste-arena"
-              onClick={() => openTasteCalibration(activeProfile.id)}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 shadow-xs cursor-pointer"
-            >
-              <Icon name="heart" className="w-3.5 h-3.5" />
-              <span>Open Taste Arena</span>
-            </button>
           </div>
-        );
-      })()}
+          <button
+            type="button"
+            data-action="launch-taste-arena"
+            onClick={() => openTasteCalibration(structuralHomeProfile.id)}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 shadow-xs cursor-pointer"
+          >
+            <Icon name="heart" className="w-3.5 h-3.5" />
+            <span>Open Taste Arena</span>
+          </button>
+        </div>
+      )}
 
       {/* Discovery & Contextual Recommendation Rows */}
-      {visibleShelves.map((shelf, shelfIdx) => {
+      {useMemo(
+        () =>
+          visibleShelves.map((shelf, shelfIdx) => {
         const shouldEagerLoad = true;
         const shelfFetchPriority: 'high' | 'auto' = shelfIdx < 2 ? 'high' : 'auto';
         if (shelf.kind === 'entity-hub') {
@@ -1894,7 +1994,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
               title={shelf.title}
               subtitle={shelf.subtitle}
               items={shelf.items}
-              filterByAge={filterHomeHubsByAge && Boolean(activeProfile)}
+              filterByAge={filterHomeHubsByAge && Boolean(structuralHomeProfile)}
               initialScrollLeft={homeCarouselScrollRef.current[shelf.key] || 0}
               onScrollPositionChange={(left) => {
                 homeCarouselScrollRef.current[shelf.key] = left;
@@ -2047,10 +2147,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                 )}
               </div>
 
-              {shelf.actionType === 'manage-rotation' && primaryActiveRotation && (
+              {shelf.actionType === 'manage-rotation' && deferredPrimaryActiveRotation && (
                 <button
                   type="button"
-                  onClick={() => setSheetRotationId(primaryActiveRotation.id)}
+                  onClick={() => setSheetRotationId(deferredPrimaryActiveRotation.id)}
                   className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
                 >
                   <span>Manage</span>
@@ -2099,7 +2199,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                   matchReasons,
                   shelf.key,
                   shelf.size,
-                  shelf.targetRotation === undefined ? primaryActiveRotation : shelf.targetRotation,
+                  shelf.targetRotation === undefined
+                    ? deferredPrimaryActiveRotation
+                    : shelf.targetRotation,
                   shelf.ranked ? idx + 1 : undefined,
                   Boolean(shelf.showQuickAdd),
                   shouldEagerLoad,
@@ -2125,7 +2227,22 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
             </BookCoverSlide>
           </section>
         );
-      })}
+      }),
+        [
+          visibleShelves,
+          externalFeeds,
+          dedupedExternalDiscoveryItems,
+          suggestedCardConfig,
+          filterHomeHubsByAge,
+          structuralHomeProfile,
+          structuralProfiles,
+          deferredPrimaryActiveRotation,
+          handleInspectBook,
+          setInspectedBookId,
+          setAiRecsModal,
+          setSheetRotationId,
+        ]
+      )}
 
       {/* Scroll Sentinel & Fallback Trigger for Progressive Loading */}
       {visibleShelfCount < discoveryShelves.length && (

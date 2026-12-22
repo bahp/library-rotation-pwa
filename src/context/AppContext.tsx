@@ -9,12 +9,101 @@ import { CoverBadgeSettingsProvider } from './CoverBadgeContext.js';
 import { t } from '../config/i18n.js';
 import type {
   AppState,
+  Book,
   CatalogBookRecord,
   ChildProfile,
   ClientConfig,
   RotationShelf,
   RouteId,
 } from '../types/models.js';
+
+/**
+ * Returns true when two book arrays differ only in `lastReadAt` timestamps
+ * (i.e. a read/unread toggle that does not affect catalog identity, ownership,
+ * tags, ratings, loved status, or wishlist status).
+ */
+export function didOnlyReadMetadataChange(prev: Book[], next: Book[]): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  let sawDiff = false;
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i];
+    const b = next[i];
+    if (a === b) continue;
+    sawDiff = true;
+    if (a.id !== b.id) return false;
+    const keysA = Object.keys(a) as Array<keyof Book>;
+    const keysB = Object.keys(b) as Array<keyof Book>;
+    if (Math.abs(keysA.length - keysB.length) > 1) return false;
+    for (const k of keysA) {
+      if (k === 'lastReadAt') continue;
+      if (a[k] !== b[k]) return false;
+    }
+    for (const k of keysB) {
+      if (k === 'lastReadAt') continue;
+      if (a[k] !== b[k]) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Returns true when two rotation arrays differ only in per-rotation reading
+ * progress arrays (`completedBookIds`, `pickedBookIds`, `pickedAutoReadBookIds`,
+ * `pickedCycleOnlyReadBookIds`, `updatedAt`).
+ */
+export function didOnlyRotationReadStateChange(
+  prev: RotationShelf[],
+  next: RotationShelf[]
+): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  const ignoredKeys = new Set([
+    'completedBookIds',
+    'pickedBookIds',
+    'pickedAutoReadBookIds',
+    'pickedCycleOnlyReadBookIds',
+    'updatedAt',
+  ]);
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i];
+    const b = next[i];
+    if (a === b) continue;
+    if (a.id !== b.id) return false;
+    const recordA = a as unknown as Record<string, unknown>;
+    const recordB = b as unknown as Record<string, unknown>;
+    const keysA = Object.keys(recordA);
+    const keysB = Object.keys(recordB);
+    if (keysA.length !== keysB.length) return false;
+    for (const k of keysA) {
+      if (ignoredKeys.has(k)) continue;
+      if (recordA[k] !== recordB[k]) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Returns true when two profile objects differ only in reading history lists
+ * (`readHistoryBookIds`, `currentlyReadingBookIds`).
+ */
+export function didOnlyProfileReadListsChange(
+  prev: ChildProfile | null,
+  next: ChildProfile | null
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next || prev.id !== next.id) return false;
+  const recordA = prev as unknown as Record<string, unknown>;
+  const recordB = next as unknown as Record<string, unknown>;
+  const keysA = Object.keys(recordA);
+  const keysB = Object.keys(recordB);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (k === 'readHistoryBookIds' || k === 'currentlyReadingBookIds') continue;
+    if (recordA[k] !== recordB[k]) return false;
+  }
+  return true;
+}
 
 export interface ManualAddPrefill {
   title?: string;
@@ -354,10 +443,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  const tasteBooksRef = useRef<Book[]>(appState.books);
+  if (!didOnlyReadMetadataChange(tasteBooksRef.current, appState.books)) {
+    tasteBooksRef.current = appState.books;
+  }
+  const structuralBooks = tasteBooksRef.current;
+
   const activeProfileTasteCount = useMemo(() => {
     const pid = appState.activeProfileId;
     if (!pid) return 0;
-    return appState.books.filter((b) => {
+    return structuralBooks.filter((b) => {
       const isOwnerOrShared =
         !Array.isArray(b.owners) ||
         b.owners.length === 0 ||
@@ -370,7 +465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (Array.isArray(b.discardedByProfileIds) && b.discardedByProfileIds.includes(pid))
       );
     }).length;
-  }, [appState.books, appState.activeProfileId]);
+  }, [structuralBooks, appState.activeProfileId]);
 
   useEffect(() => {
     if (!isReady) return;
