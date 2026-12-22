@@ -8,7 +8,7 @@
         "michael-bond"
       ],
       "id": "paddington-bear",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/0071/9780007174164.jpg",
+      "image_url": "/images/characters/paddington-v1.jpeg",
       "match_terms": [
         "Paddington",
         "Paddington Bear"
@@ -29,7 +29,7 @@
         "beatrix-potter"
       ],
       "id": "peter-rabbit",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/2415/9780241523575.jpg",
+      "image_url": "/images/characters/peter-rabbit-v4.webp",
       "match_terms": [
         "Peter Rabbit"
       ],
@@ -99,7 +99,7 @@
         "axel-scheffler"
       ],
       "id": "the-gruffalo",
-      "image_url": "https://covers.openlibrary.org/b/id/8561762-L.jpg",
+      "image_url": "/images/characters/gruffalo-v1.png",
       "match_terms": [
         "The Gruffalo",
         "Gruffalo"
@@ -118,7 +118,7 @@
         "axel-scheffler"
       ],
       "id": "stick-man",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9781/4071/9781407162157.jpg",
+      "image_url": "/images/characters/stickman-v1.jpg",
       "match_terms": [
         "Stick Man",
         "Stickman"
@@ -669,7 +669,7 @@
     {
       "aliases": [],
       "id": "roald-dahl",
-      "image_url": "https://commons.wikimedia.org/wiki/File:Roald_Dahl.jpg",
+      "image_url": "images/creators/roald-dahl.jpeg",
       "name": "Roald Dahl",
       "note": "Imaginative adventures, eccentric characters, humour and unexpected twists",
       "roles": [
@@ -683,7 +683,7 @@
     {
       "aliases": [],
       "id": "quentin-blake",
-      "image_url": null,
+      "image_url": "images/creators/quentin-blake.jpeg",
       "name": "Quentin Blake",
       "note": "Expressive, energetic pen-and-ink illustrations",
       "roles": [
@@ -694,7 +694,7 @@
     {
       "aliases": [],
       "id": "raymond-briggs",
-      "image_url": null,
+      "image_url": "images/creators/raymond-briggs.jpeg",
       "name": "Raymond Briggs",
       "note": "Distinctive visual storytelling, gentle humour and emotional warmth",
       "roles": [
@@ -708,7 +708,7 @@
     {
       "aliases": [],
       "id": "shirley-hughes",
-      "image_url": null,
+      "image_url": "images/creators/shirley-hughes.jpeg",
       "name": "Shirley Hughes",
       "note": "Warm everyday childhood experiences and detailed illustrations",
       "roles": [
@@ -723,7 +723,7 @@
     {
       "aliases": [],
       "id": "david-mckee",
-      "image_url": null,
+      "image_url": "images/creators/david-mckee.jpeg",
       "name": "David McKee",
       "note": "Colourful illustrations, individuality and playful storytelling",
       "roles": [
@@ -752,7 +752,7 @@
     {
       "aliases": [],
       "id": "oliver-jeffers",
-      "image_url": null,
+      "image_url": "images/creators/oliver-jeffers.jpeg",
       "name": "Oliver Jeffers",
       "note": "Minimalist illustrations, imagination and emotionally engaging storytelling",
       "roles": [
@@ -840,7 +840,7 @@
         "Theodor Seuss Geisel"
       ],
       "id": "dr-seuss",
-      "image_url": null,
+      "image_url": "images/creators/dr-seuss.jpeg",
       "name": "Dr. Seuss",
       "note": "Inventive rhymes, imaginative characters and playful language",
       "roles": [
@@ -855,7 +855,7 @@
     {
       "aliases": [],
       "id": "eric-carle",
-      "image_url": null,
+      "image_url": "images/creators/eric-carle.jpeg",
       "name": "Eric Carle",
       "note": "Recognisable collage illustrations and engaging nature-themed stories",
       "roles": [
