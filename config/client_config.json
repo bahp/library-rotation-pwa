@@ -1,1366 +1,876 @@
 {
-  "featured_characters": [
-    {
-      "aliases": [
-        "Paddington"
-      ],
-      "creator_ids": [
-        "michael-bond"
-      ],
-      "id": "paddington-bear",
-      "image_url": "/images/characters/paddington-v1.jpeg",
-      "match_terms": [
-        "Paddington",
-        "Paddington Bear"
-      ],
-      "name": "Paddington Bear",
-      "note": "Polite bear, humorous adventures and warm-hearted storytelling",
-      "tags": [
-        "tone:gentle",
-        "tone:humorous",
-        "theme:adventure"
-      ]
-    },
-    {
-      "aliases": [
-        "Peter"
-      ],
-      "creator_ids": [
-        "beatrix-potter"
-      ],
-      "id": "peter-rabbit",
-      "image_url": "/images/characters/peter-rabbit-v4.webp",
-      "match_terms": [
-        "Peter Rabbit"
-      ],
-      "name": "Peter Rabbit",
-      "note": "Classic woodland adventures and animal characters",
-      "tags": [
-        "theme:animals",
-        "theme:nature"
-      ]
-    },
-    {
-      "aliases": [
-        "Pooh Bear",
-        "Winnie the Pooh"
-      ],
-      "creator_ids": [],
-      "id": "winnie-the-pooh",
-      "image_url": "https://covers.openlibrary.org/b/id/110333-L.jpg",
-      "match_terms": [
-        "Winnie-the-Pooh",
-        "Winnie the Pooh",
-        "Pooh Bear"
-      ],
-      "name": "Winnie-the-Pooh",
-      "note": "Gentle humour, friendship and adventures in the Hundred Acre Wood",
-      "tags": [
-        "tone:gentle",
-        "theme:friendship"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [],
-      "id": "tigger",
-      "image_url": null,
-      "match_terms": [
-        "Tigger"
-      ],
-      "name": "Tigger",
-      "note": "Bouncy, energetic and playful tiger character",
-      "tags": [
-        "tone:energetic",
-        "tone:humorous"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [],
-      "id": "piglet",
-      "image_url": null,
-      "match_terms": [
-        "Piglet"
-      ],
-      "name": "Piglet",
-      "note": "Small, gentle and loyal friend",
-      "tags": [
-        "tone:gentle",
-        "theme:friendship"
-      ]
-    },
-    {
-      "aliases": [
-        "Gruffalo"
-      ],
-      "creator_ids": [
-        "julia-donaldson",
-        "axel-scheffler"
-      ],
-      "id": "the-gruffalo",
-      "image_url": "/images/characters/gruffalo-v1.png",
-      "match_terms": [
-        "The Gruffalo",
-        "Gruffalo"
-      ],
-      "name": "The Gruffalo",
-      "note": "Memorable woodland monster and imaginative rhyming adventure",
-      "tags": [
-        "narrative:rhyming-verse",
-        "theme:woodland"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "julia-donaldson",
-        "axel-scheffler"
-      ],
-      "id": "stick-man",
-      "image_url": "/images/characters/stickman-v1.jpg",
-      "match_terms": [
-        "Stick Man",
-        "Stickman"
-      ],
-      "name": "Stick Man",
-      "note": "Woodland adventure and a heartwarming journey home",
-      "tags": [
-        "theme:family",
-        "theme:adventure"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "julia-donaldson",
-        "axel-scheffler"
-      ],
-      "id": "zog",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9781/4071/9781407164939.jpg",
-      "match_terms": [
-        "Zog"
-      ],
-      "name": "Zog",
-      "note": "Enthusiastic dragon learning new skills and helping others",
-      "tags": [
-        "theme:friendship",
-        "theme:learning"
-      ]
-    },
-    {
-      "aliases": [
-        "Mog the Cat"
-      ],
-      "creator_ids": [
-        "judith-kerr"
-      ],
-      "id": "mog",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/0083/9780008389642.jpg",
-      "match_terms": [
-        "Mog",
-        "Mog the Forgetful Cat"
-      ],
-      "name": "Mog",
-      "note": "Lovable, forgetful family cat and everyday humour",
-      "tags": [
-        "theme:family",
-        "tone:humorous"
-      ]
-    },
-    {
-      "aliases": [
-        "The Tiger Who Came to Tea"
-      ],
-      "creator_ids": [
-        "judith-kerr"
-      ],
-      "id": "tiger-who-came-to-tea",
-      "image_url": null,
-      "match_terms": [
-        "Tiger Who Came to Tea"
-      ],
-      "name": "The Tiger",
-      "note": "Unexpected visitor, playful absurdity and family storytelling",
-      "tags": [
-        "tone:humorous",
-        "theme:family"
-      ]
-    },
-    {
-      "aliases": [
-        "Elmer the Patchwork Elephant"
-      ],
-      "creator_ids": [
-        "david-mckee"
-      ],
-      "id": "elmer",
-      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/6/6e/Elmer_the_Patchwork_Elephant_%28cover_art%29.jpg/250px-Elmer_the_Patchwork_Elephant_%28cover_art%29.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
-      "match_terms": [
-        "Elmer",
-        "Patchwork Elephant"
-      ],
-      "name": "Elmer",
-      "note": "Colourful patchwork elephant celebrating individuality",
-      "tags": [
-        "theme:individuality",
-        "theme:friendship"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "shirley-hughes"
-      ],
-      "id": "alfie",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9781/8623/9781862308893.jpg",
-      "match_terms": [
-        "Alfie"
-      ],
-      "name": "Alfie",
-      "note": "Everyday childhood adventures and family life",
-      "tags": [
-        "theme:everyday-life",
-        "theme:family"
-      ]
-    },
-    {
-      "aliases": [
-        "George"
-      ],
-      "creator_ids": [
-        "h-a-margret-rey"
-      ],
-      "id": "curious-george",
-      "image_url": null,
-      "match_terms": [
-        "Curious George"
-      ],
-      "name": "Curious George",
-      "note": "Curious monkey exploring the world through playful adventures",
-      "tags": [
-        "theme:curiosity",
-        "theme:adventure"
-      ]
-    },
-    {
-      "aliases": [
-        "Hungry Caterpillar"
-      ],
-      "creator_ids": [
-        "eric-carle"
-      ],
-      "id": "very-hungry-caterpillar",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/1413/9780141338484.jpg",
-      "match_terms": [
-        "Very Hungry Caterpillar",
-        "Hungry Caterpillar"
-      ],
-      "name": "The Very Hungry Caterpillar",
-      "note": "Colourful caterpillar and early learning through nature",
-      "tags": [
-        "theme:nature",
-        "age:preschool"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "dr-seuss"
-      ],
-      "id": "cat-in-the-hat",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/0073/9780007348695.jpg",
-      "match_terms": [
-        "Cat in the Hat"
-      ],
-      "name": "The Cat in the Hat",
-      "note": "Mischievous cat, rhyming language and playful chaos",
-      "tags": [
-        "tone:chaotic-energetic",
-        "narrative:rhyming-verse"
-      ]
-    },
-    {
-      "aliases": [
-        "Max from Where the Wild Things Are"
-      ],
-      "creator_ids": [
-        "maurice-sendak"
-      ],
-      "id": "max-wild-things",
-      "image_url": null,
-      "match_terms": [
-        "Max",
-        "Where the Wild Things Are"
-      ],
-      "name": "Max",
-      "note": "Imaginative journey into a world of wild creatures",
-      "tags": [
-        "theme:imagination",
-        "theme:adventure"
-      ]
-    },
-    {
-      "aliases": [
-        "Pete"
-      ],
-      "creator_ids": [],
-      "id": "pete-the-cat",
-      "image_url": "https://upload.wikimedia.org/wikipedia/en/7/7c/Petecover.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail_unscaled",
-      "match_terms": [
-        "Pete the Cat"
-      ],
-      "name": "Pete the Cat",
-      "note": "Laid-back cat, music, friendship and playful adventures",
-      "tags": [
-        "tone:calming",
-        "theme:friendship"
-      ]
-    },
-    {
-      "aliases": [
-        "Charlie",
-        "Lola"
-      ],
-      "creator_ids": [
-        "lauren-child"
-      ],
-      "id": "charlie-and-lola",
-      "image_url": null,
-      "match_terms": [
-        "Charlie and Lola"
-      ],
-      "name": "Charlie and Lola",
-      "note": "Sibling relationships, imagination and everyday childhood humour",
-      "tags": [
-        "theme:family",
-        "tone:humorous"
-      ]
-    },
-    {
-      "aliases": [
-        "Gerald and Piggie"
-      ],
-      "creator_ids": [
-        "mo-willems"
-      ],
-      "id": "elephant-and-piggie",
-      "image_url": null,
-      "match_terms": [
-        "Elephant and Piggie",
-        "Elephant & Piggie",
-        "Gerald and Piggie"
-      ],
-      "name": "Elephant and Piggie",
-      "note": "Two contrasting friends exploring emotions and everyday situations",
-      "tags": [
-        "theme:friendship",
-        "tone:humorous"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "arnold-lobel"
-      ],
-      "id": "frog-and-toad",
-      "image_url": null,
-      "match_terms": [
-        "Frog and Toad"
-      ],
-      "name": "Frog and Toad",
-      "note": "Gentle friendship stories and everyday adventures",
-      "tags": [
-        "theme:friendship",
-        "tone:gentle"
-      ]
-    },
-    {
-      "aliases": [
-        "Maisy Mouse"
-      ],
-      "creator_ids": [
-        "lucy-cousins"
-      ],
-      "id": "maisy",
-      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/6/69/Maisy_poster.jpg/250px-Maisy_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
-      "match_terms": [
-        "Maisy",
-        "Maisy Mouse"
-      ],
-      "name": "Maisy",
-      "note": "Playful mouse discovering everyday activities",
-      "tags": [
-        "age:preschool",
-        "theme:everyday-life"
-      ]
-    },
-    {
-      "aliases": [
-        "Spot the Dog"
-      ],
-      "creator_ids": [
-        "eric-hill"
-      ],
-      "id": "spot",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/2416/9780241638866.jpg",
-      "match_terms": [
-        "Spot",
-        "Spot the Dog"
-      ],
-      "name": "Spot",
-      "note": "Curious puppy and interactive early picture-book adventures",
-      "tags": [
-        "age:preschool",
-        "theme:animals"
-      ]
-    },
-    {
-      "aliases": [
-        "Pippi"
-      ],
-      "creator_ids": [
-        "astrid-lindgren"
-      ],
-      "id": "pippi-longstocking",
-      "image_url": null,
-      "match_terms": [
-        "Pippi Longstocking"
-      ],
-      "name": "Pippi Longstocking",
-      "note": "Independent, unconventional girl and imaginative adventures",
-      "tags": [
-        "theme:adventure",
-        "theme:independence"
-      ]
-    },
-    {
-      "aliases": [
-        "Moomintroll",
-        "Moomin"
-      ],
-      "creator_ids": [
-        "tove-jansson"
-      ],
-      "id": "moomin",
-      "image_url": null,
-      "match_terms": [
-        "Moomin",
-        "Moomins",
-        "Moomintroll"
-      ],
-      "name": "Moomins",
-      "note": "Whimsical fantasy, friendship and adventures in Moominvalley",
-      "tags": [
-        "theme:fantasy",
-        "theme:friendship"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "ludwig-bemelmans"
-      ],
-      "id": "madeline",
-      "image_url": null,
-      "match_terms": [
-        "Madeline"
-      ],
-      "name": "Madeline",
-      "note": "Independent young girl and adventures in Paris",
-      "tags": [
-        "theme:adventure"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "lynley-dodd"
-      ],
-      "id": "hairy-maclary",
-      "image_url": null,
-      "match_terms": [
-        "Hairy Maclary"
-      ],
-      "name": "Hairy Maclary",
-      "note": "Rhyming adventures featuring memorable dogs and animal friends",
-      "tags": [
-        "narrative:rhyming-verse",
-        "theme:animals"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "raymond-briggs"
-      ],
-      "id": "the-snowman",
-      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/2416/9780241677179.jpg",
-      "match_terms": [
-        "The Snowman"
-      ],
-      "name": "The Snowman",
-      "note": "Wordless winter adventure and visual storytelling",
-      "tags": [
-        "theme:winter",
-        "tone:gentle"
-      ]
-    },
-    {
-      "aliases": [
-        "Percy"
-      ],
-      "creator_ids": [
-        "nick-butterworth"
-      ],
-      "id": "percy-park-keeper",
-      "image_url": null,
-      "match_terms": [
-        "Percy the Park Keeper"
-      ],
-      "name": "Percy the Park Keeper",
-      "note": "Kind park keeper and woodland animal friendships",
-      "tags": [
-        "theme:nature",
-        "theme:friendship"
-      ]
-    },
-    {
-      "aliases": [
-        "Splat"
-      ],
-      "creator_ids": [],
-      "id": "splat-the-cat",
-      "image_url": null,
-      "match_terms": [
-        "Splat the Cat"
-      ],
-      "name": "Splat the Cat",
-      "note": "Playful cat, family life and humorous adventures",
-      "tags": [
-        "tone:humorous",
-        "theme:family"
-      ]
-    },
-    {
-      "aliases": [
-        "Mr Fox"
-      ],
-      "creator_ids": [
-        "roald-dahl"
-      ],
-      "id": "fantastic-mr-fox",
-      "image_url": null,
-      "match_terms": [
-        "Fantastic Mr Fox"
-      ],
-      "name": "Fantastic Mr Fox",
-      "note": "Clever fox, daring plans and woodland adventure",
-      "tags": [
-        "theme:animals",
-        "tone:humorous"
-      ]
-    },
-    {
-      "aliases": [],
-      "creator_ids": [
-        "roald-dahl"
-      ],
-      "id": "matilda",
-      "image_url": null,
-      "match_terms": [
-        "Matilda"
-      ],
-      "name": "Matilda",
-      "note": "Gifted young girl, imagination and courage",
-      "tags": [
-        "theme:individuality",
-        "theme:learning"
-      ]
-    },
-    {
-      "aliases": [
-        "Big Friendly Giant"
-      ],
-      "creator_ids": [
-        "roald-dahl"
-      ],
-      "id": "bfg",
-      "image_url": null,
-      "match_terms": [
-        "The BFG",
-        "Big Friendly Giant"
-      ],
-      "name": "The BFG",
-      "note": "Friendly giant, imaginative adventures and unusual friendships",
-      "tags": [
-        "theme:friendship",
-        "theme:fantasy"
-      ]
-    }
-  ],
+  "schema_version": 1,
   "featured_creators": [
     {
-      "aliases": [],
       "id": "julia-donaldson",
-      "image_url": "images/creators/julia-donaldson.jpeg",
       "name": "Julia Donaldson",
+      "aliases": [],
+      "roles": ["author"],
+      "image_url": "images/creators/julia-donaldson.jpeg",
       "note": "Rhyming read-aloud classics and recurring woodland characters",
-      "roles": [
-        "author"
-      ],
       "tags": [
         "narrative:rhyming-verse",
         "experience:repeat-reading-appeal"
       ]
     },
     {
-      "aliases": [],
       "id": "axel-scheffler",
-      "image_url": "images/creators/axel-scheffler.jpeg",
       "name": "Axel Scheffler",
+      "aliases": [],
+      "roles": ["illustrator"],
+      "image_url": "images/creators/axel-scheffler.jpeg",
       "note": "Warm, expressive ink-and-watercolour illustrations packed with visual details",
-      "roles": [
-        "illustrator"
-      ],
       "tags": []
     },
     {
-      "aliases": [],
       "id": "judith-kerr",
-      "image_url": "images/creators/judith-kerr.jpeg",
       "name": "Judith Kerr",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/judith-kerr.jpeg",
       "note": "Timeless domestic humour and gentle storytelling",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
       "tags": []
     },
     {
-      "aliases": [],
       "id": "beatrix-potter",
-      "image_url": "images/creators/beatrix-potter.jpeg",
       "name": "Beatrix Potter",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/beatrix-potter.jpeg",
       "note": "Classic illustrated animal stories, woodland settings and timeless storytelling",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:animals",
-        "theme:nature"
-      ]
+      "tags": ["theme:animals", "theme:nature"]
     },
     {
-      "aliases": [],
       "id": "michael-bond",
-      "image_url": "images/creators/michael-bond.jpeg",
       "name": "Michael Bond",
+      "aliases": [],
+      "roles": ["author"],
+      "image_url": "images/creators/michael-bond.jpeg",
       "note": "Paddington Bear adventures, gentle humour and British family life",
-      "roles": [
-        "author"
-      ],
-      "tags": [
-        "tone:gentle",
-        "narrative:adventure"
-      ]
+      "tags": ["tone:gentle", "narrative:adventure"]
     },
     {
-      "aliases": [],
       "id": "roald-dahl",
-      "image_url": "images/creators/roald-dahl.jpeg",
       "name": "Roald Dahl",
+      "aliases": [],
+      "roles": ["author"],
+      "image_url": "images/creators/roald-dahl.jpeg",
       "note": "Imaginative adventures, eccentric characters, humour and unexpected twists",
-      "roles": [
-        "author"
-      ],
-      "tags": [
-        "tone:humorous",
-        "narrative:adventure"
-      ]
+      "tags": ["tone:humorous", "narrative:adventure"]
     },
     {
-      "aliases": [],
       "id": "quentin-blake",
-      "image_url": "images/creators/quentin-blake.jpeg",
       "name": "Quentin Blake",
+      "aliases": [],
+      "roles": ["illustrator"],
+      "image_url": "images/creators/quentin-blake.jpeg",
       "note": "Expressive, energetic pen-and-ink illustrations",
-      "roles": [
-        "illustrator"
-      ],
       "tags": []
     },
     {
-      "aliases": [],
       "id": "raymond-briggs",
-      "image_url": "images/creators/raymond-briggs.jpeg",
       "name": "Raymond Briggs",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/raymond-briggs.jpeg",
       "note": "Distinctive visual storytelling, gentle humour and emotional warmth",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "tone:gentle"
-      ]
+      "tags": ["tone:gentle"]
     },
     {
-      "aliases": [],
       "id": "shirley-hughes",
-      "image_url": "images/creators/shirley-hughes.jpeg",
       "name": "Shirley Hughes",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/shirley-hughes.jpeg",
       "note": "Warm everyday childhood experiences and detailed illustrations",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:everyday-life",
-        "tone:gentle"
-      ]
+      "tags": ["theme:everyday-life", "tone:gentle"]
     },
     {
-      "aliases": [],
       "id": "david-mckee",
-      "image_url": "images/creators/david-mckee.jpeg",
       "name": "David McKee",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/david-mckee.jpeg",
       "note": "Colourful illustrations, individuality and playful storytelling",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:friendship",
-        "theme:individuality"
-      ]
+      "tags": ["theme:friendship", "theme:individuality"]
     },
     {
-      "aliases": [],
       "id": "martin-waddell",
-      "image_url": null,
       "name": "Martin Waddell",
+      "aliases": [],
+      "roles": ["author"],
+      "image_url": null,
       "note": "Gentle animal stories, comforting bedtime narratives and friendship",
-      "roles": [
-        "author"
-      ],
-      "tags": [
-        "tone:calming",
-        "tone:gentle"
-      ]
+      "tags": ["tone:calming", "tone:gentle"]
     },
     {
-      "aliases": [],
       "id": "oliver-jeffers",
-      "image_url": "images/creators/oliver-jeffers.jpeg",
       "name": "Oliver Jeffers",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/oliver-jeffers.jpeg",
       "note": "Minimalist illustrations, imagination and emotionally engaging storytelling",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:imagination"
-      ]
+      "tags": ["theme:imagination"]
     },
     {
-      "aliases": [],
       "id": "lauren-child",
-      "image_url": null,
       "name": "Lauren Child",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Distinctive collage illustrations, playful humour and sibling relationships",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "tone:humorous",
-        "theme:family"
-      ]
+      "tags": ["tone:humorous", "theme:family"]
     },
     {
-      "aliases": [],
       "id": "chris-haughton",
-      "image_url": null,
       "name": "Chris Haughton",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Bold graphic illustrations, visual humour and playful animal stories",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "tone:humorous"
-      ]
+      "tags": ["tone:humorous"]
     },
     {
-      "aliases": [],
       "id": "emily-gravett",
-      "image_url": null,
       "name": "Emily Gravett",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Inventive picture books, clever visual details and playful humour",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "tone:humorous"
-      ]
+      "tags": ["tone:humorous"]
     },
     {
-      "aliases": [],
       "id": "anthony-browne",
-      "image_url": null,
       "name": "Anthony Browne",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Surreal imagery, detailed illustrations and imaginative storytelling",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:imagination"
-      ]
+      "tags": ["theme:imagination"]
     },
     {
-      "aliases": [],
       "id": "nick-butterworth",
-      "image_url": null,
       "name": "Nick Butterworth",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Gentle animal adventures, nature and community",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:animals",
-        "tone:gentle"
-      ]
+      "tags": ["theme:animals", "tone:gentle"]
     },
     {
-      "aliases": [
-        "Theodor Seuss Geisel"
-      ],
       "id": "dr-seuss",
-      "image_url": "images/creators/dr-seuss.jpeg",
       "name": "Dr. Seuss",
+      "aliases": ["Theodor Seuss Geisel"],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/dr-seuss.jpeg",
       "note": "Inventive rhymes, imaginative characters and playful language",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "narrative:rhyming-verse",
-        "tone:humorous"
-      ]
+      "tags": ["narrative:rhyming-verse", "tone:humorous"]
     },
     {
-      "aliases": [],
       "id": "eric-carle",
-      "image_url": "images/creators/eric-carle.jpeg",
       "name": "Eric Carle",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": "images/creators/eric-carle.jpeg",
       "note": "Recognisable collage illustrations and engaging nature-themed stories",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:nature",
-        "theme:animals"
-      ]
+      "tags": ["theme:nature", "theme:animals"]
     },
     {
-      "aliases": [],
       "id": "maurice-sendak",
-      "image_url": null,
       "name": "Maurice Sendak",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Imaginative worlds, childhood emotions and expressive illustrations",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:imagination"
-      ]
+      "tags": ["theme:imagination"]
     },
     {
-      "aliases": [],
       "id": "mo-willems",
-      "image_url": null,
       "name": "Mo Willems",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Expressive characters, accessible humour and engaging dialogue",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "tone:humorous",
-        "narrative:dialogue"
-      ]
+      "tags": ["tone:humorous", "narrative:dialogue"]
     },
     {
-      "aliases": [],
       "id": "leo-lionni",
-      "image_url": null,
       "name": "Leo Lionni",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Artistic collage illustrations and thoughtful animal stories",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:friendship",
-        "theme:animals"
-      ]
+      "tags": ["theme:friendship", "theme:animals"]
     },
     {
-      "aliases": [],
       "id": "arnold-lobel",
-      "image_url": null,
       "name": "Arnold Lobel",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Gentle humour, friendship and understated storytelling",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:friendship",
-        "tone:gentle"
-      ]
+      "tags": ["theme:friendship", "tone:gentle"]
     },
     {
-      "aliases": [],
       "id": "lucy-cousins",
-      "image_url": null,
       "name": "Lucy Cousins",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Bold colourful illustrations and accessible stories for young children",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "age:preschool"
-      ]
+      "tags": ["age:preschool"]
     },
     {
-      "aliases": [],
       "id": "eric-hill",
-      "image_url": null,
       "name": "Eric Hill",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Simple interactive picture books and playful animal characters",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "age:preschool"
-      ]
+      "tags": ["age:preschool"]
     },
     {
-      "aliases": [],
       "id": "lynley-dodd",
-      "image_url": null,
       "name": "Lynley Dodd",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Rhyming animal adventures and memorable characters",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "narrative:rhyming-verse",
-        "theme:animals"
-      ]
+      "tags": ["narrative:rhyming-verse", "theme:animals"]
     },
     {
-      "aliases": [],
       "id": "astrid-lindgren",
-      "image_url": "https://commons.wikimedia.org/wiki/File:Astrid_Lindgren_(cropped).jpg",
       "name": "Astrid Lindgren",
+      "aliases": [],
+      "roles": ["author"],
+      "image_url": "https://commons.wikimedia.org/wiki/File:Astrid_Lindgren_(cropped).jpg",
       "note": "Independent-minded children, imaginative adventures and humour",
-      "roles": [
-        "author"
-      ],
-      "tags": [
-        "theme:adventure",
-        "theme:independence"
-      ]
+      "tags": ["theme:adventure", "theme:independence"]
     },
     {
-      "aliases": [],
       "id": "tove-jansson",
-      "image_url": null,
       "name": "Tove Jansson",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Whimsical fantasy, distinctive characters and atmospheric storytelling",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:fantasy",
-        "theme:friendship"
-      ]
+      "tags": ["theme:fantasy", "theme:friendship"]
     },
     {
-      "aliases": [],
       "id": "ludwig-bemelmans",
-      "image_url": null,
       "name": "Ludwig Bemelmans",
+      "aliases": [],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Classic illustrated adventures and charming Parisian settings",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:adventure"
-      ]
+      "tags": ["theme:adventure"]
     },
     {
-      "aliases": [
-        "Hans Augusto Rey",
-        "Margret Rey"
-      ],
       "id": "h-a-margret-rey",
-      "image_url": null,
       "name": "H. A. and Margret Rey",
+      "aliases": ["Hans Augusto Rey", "Margret Rey"],
+      "roles": ["author", "illustrator"],
+      "image_url": null,
       "note": "Curious George adventures and playful discovery",
-      "roles": [
-        "author",
-        "illustrator"
-      ],
-      "tags": [
-        "theme:curiosity",
-        "theme:adventure"
-      ]
+      "tags": ["theme:curiosity", "theme:adventure"]
     },
     {
-      "aliases": [],
       "id": "robert-munsch",
-      "image_url": null,
       "name": "Robert Munsch",
+      "aliases": [],
+      "roles": ["author"],
+      "image_url": null,
       "note": "Energetic read-aloud stories, humour and exaggerated situations",
-      "roles": [
-        "author"
-      ],
-      "tags": [
-        "tone:humorous"
-      ]
+      "tags": ["tone:humorous"]
     },
     {
-      "aliases": [],
       "id": "julia-robinson",
-      "image_url": null,
       "name": "Julia Robinson",
+      "aliases": [],
+      "roles": ["author"],
+      "image_url": null,
       "note": "Additional creator placeholder for future catalogue expansion",
-      "roles": [
-        "author"
-      ],
       "tags": []
     }
   ],
-  "hidden_tags": [],
-  "schema_version": 1,
+
+  "featured_characters": [
+    {
+      "id": "paddington-bear",
+      "name": "Paddington Bear",
+      "aliases": ["Paddington"],
+      "match_terms": ["Paddington", "Paddington Bear"],
+      "creator_ids": ["michael-bond"],
+      "image_url": "/images/characters/paddington-v1.jpeg",
+      "note": "Polite bear, humorous adventures and warm-hearted storytelling",
+      "tags": ["tone:gentle", "tone:humorous", "theme:adventure"]
+    },
+    {
+      "id": "peter-rabbit",
+      "name": "Peter Rabbit",
+      "aliases": ["Peter"],
+      "match_terms": ["Peter Rabbit"],
+      "creator_ids": ["beatrix-potter"],
+      "image_url": "/images/characters/peter-rabbit-v4.webp",
+      "note": "Classic woodland adventures and animal characters",
+      "tags": ["theme:animals", "theme:nature"]
+    },
+    {
+      "id": "winnie-the-pooh",
+      "name": "Winnie-the-Pooh",
+      "aliases": ["Pooh Bear", "Winnie the Pooh"],
+      "match_terms": ["Winnie-the-Pooh", "Winnie the Pooh", "Pooh Bear"],
+      "creator_ids": [],
+      "image_url": "https://covers.openlibrary.org/b/id/110333-L.jpg",
+      "note": "Gentle humour, friendship and adventures in the Hundred Acre Wood",
+      "tags": ["tone:gentle", "theme:friendship"]
+    },
+    {
+      "id": "tigger",
+      "name": "Tigger",
+      "aliases": [],
+      "match_terms": ["Tigger"],
+      "creator_ids": [],
+      "image_url": null,
+      "note": "Bouncy, energetic and playful tiger character",
+      "tags": ["tone:energetic", "tone:humorous"]
+    },
+    {
+      "id": "piglet",
+      "name": "Piglet",
+      "aliases": [],
+      "match_terms": ["Piglet"],
+      "creator_ids": [],
+      "image_url": null,
+      "note": "Small, gentle and loyal friend",
+      "tags": ["tone:gentle", "theme:friendship"]
+    },
+    {
+      "id": "the-gruffalo",
+      "name": "The Gruffalo",
+      "aliases": ["Gruffalo"],
+      "match_terms": ["The Gruffalo", "Gruffalo"],
+      "creator_ids": ["julia-donaldson", "axel-scheffler"],
+      "image_url": "/images/characters/gruffalo-v1.png",
+      "note": "Memorable woodland monster and imaginative rhyming adventure",
+      "tags": ["narrative:rhyming-verse", "theme:woodland"]
+    },
+    {
+      "id": "stick-man",
+      "name": "Stick Man",
+      "aliases": [],
+      "match_terms": ["Stick Man", "Stickman"],
+      "creator_ids": ["julia-donaldson", "axel-scheffler"],
+      "image_url": "/images/characters/stickman-v1.jpg",
+      "note": "Woodland adventure and a heartwarming journey home",
+      "tags": ["theme:family", "theme:adventure"]
+    },
+    {
+      "id": "zog",
+      "name": "Zog",
+      "aliases": [],
+      "match_terms": ["Zog"],
+      "creator_ids": ["julia-donaldson", "axel-scheffler"],
+      "image_url": "https://cdn.waterstones.com/bookjackets/large/9781/4071/9781407164939.jpg",
+      "note": "Enthusiastic dragon learning new skills and helping others",
+      "tags": ["theme:friendship", "theme:learning"]
+    },
+    {
+      "id": "mog",
+      "name": "Mog",
+      "aliases": ["Mog the Cat"],
+      "match_terms": ["Mog", "Mog the Forgetful Cat"],
+      "creator_ids": ["judith-kerr"],
+      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/0083/9780008389642.jpg",
+      "note": "Lovable, forgetful family cat and everyday humour",
+      "tags": ["theme:family", "tone:humorous"]
+    },
+    {
+      "id": "tiger-who-came-to-tea",
+      "name": "The Tiger",
+      "aliases": ["The Tiger Who Came to Tea"],
+      "match_terms": ["Tiger Who Came to Tea"],
+      "creator_ids": ["judith-kerr"],
+      "image_url": null,
+      "note": "Unexpected visitor, playful absurdity and family storytelling",
+      "tags": ["tone:humorous", "theme:family"]
+    },
+    {
+      "id": "elmer",
+      "name": "Elmer",
+      "aliases": ["Elmer the Patchwork Elephant"],
+      "match_terms": ["Elmer", "Patchwork Elephant"],
+      "creator_ids": ["david-mckee"],
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/6/6e/Elmer_the_Patchwork_Elephant_%28cover_art%29.jpg/250px-Elmer_the_Patchwork_Elephant_%28cover_art%29.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
+      "note": "Colourful patchwork elephant celebrating individuality",
+      "tags": ["theme:individuality", "theme:friendship"]
+    },
+    {
+      "id": "alfie",
+      "name": "Alfie",
+      "aliases": [],
+      "match_terms": ["Alfie"],
+      "creator_ids": ["shirley-hughes"],
+      "image_url": "https://cdn.waterstones.com/bookjackets/large/9781/8623/9781862308893.jpg",
+      "note": "Everyday childhood adventures and family life",
+      "tags": ["theme:everyday-life", "theme:family"]
+    },
+    {
+      "id": "curious-george",
+      "name": "Curious George",
+      "aliases": ["George"],
+      "match_terms": ["Curious George"],
+      "creator_ids": ["h-a-margret-rey"],
+      "image_url": null,
+      "note": "Curious monkey exploring the world through playful adventures",
+      "tags": ["theme:curiosity", "theme:adventure"]
+    },
+    {
+      "id": "very-hungry-caterpillar",
+      "name": "The Very Hungry Caterpillar",
+      "aliases": ["Hungry Caterpillar"],
+      "match_terms": ["Very Hungry Caterpillar", "Hungry Caterpillar"],
+      "creator_ids": ["eric-carle"],
+      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/1413/9780141338484.jpg",
+      "note": "Colourful caterpillar and early learning through nature",
+      "tags": ["theme:nature", "age:preschool"]
+    },
+    {
+      "id": "cat-in-the-hat",
+      "name": "The Cat in the Hat",
+      "aliases": [],
+      "match_terms": ["Cat in the Hat"],
+      "creator_ids": ["dr-seuss"],
+      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/0073/9780007348695.jpg",
+      "note": "Mischievous cat, rhyming language and playful chaos",
+      "tags": ["tone:chaotic-energetic", "narrative:rhyming-verse"]
+    },
+    {
+      "id": "max-wild-things",
+      "name": "Max",
+      "aliases": ["Max from Where the Wild Things Are"],
+      "match_terms": ["Max", "Where the Wild Things Are"],
+      "creator_ids": ["maurice-sendak"],
+      "image_url": null,
+      "note": "Imaginative journey into a world of wild creatures",
+      "tags": ["theme:imagination", "theme:adventure"]
+    },
+    {
+      "id": "pete-the-cat",
+      "name": "Pete the Cat",
+      "aliases": ["Pete"],
+      "match_terms": ["Pete the Cat"],
+      "creator_ids": [],
+      "image_url": "https://upload.wikimedia.org/wikipedia/en/7/7c/Petecover.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail_unscaled",
+      "note": "Laid-back cat, music, friendship and playful adventures",
+      "tags": ["tone:calming", "theme:friendship"]
+    },
+    {
+      "id": "charlie-and-lola",
+      "name": "Charlie and Lola",
+      "aliases": ["Charlie", "Lola"],
+      "match_terms": ["Charlie and Lola"],
+      "creator_ids": ["lauren-child"],
+      "image_url": null,
+      "note": "Sibling relationships, imagination and everyday childhood humour",
+      "tags": ["theme:family", "tone:humorous"]
+    },
+    {
+      "id": "elephant-and-piggie",
+      "name": "Elephant and Piggie",
+      "aliases": ["Gerald and Piggie"],
+      "match_terms": ["Elephant and Piggie", "Elephant & Piggie", "Gerald and Piggie"],
+      "creator_ids": ["mo-willems"],
+      "image_url": null,
+      "note": "Two contrasting friends exploring emotions and everyday situations",
+      "tags": ["theme:friendship", "tone:humorous"]
+    },
+    {
+      "id": "frog-and-toad",
+      "name": "Frog and Toad",
+      "aliases": [],
+      "match_terms": ["Frog and Toad"],
+      "creator_ids": ["arnold-lobel"],
+      "image_url": null,
+      "note": "Gentle friendship stories and everyday adventures",
+      "tags": ["theme:friendship", "tone:gentle"]
+    },
+    {
+      "id": "maisy",
+      "name": "Maisy",
+      "aliases": ["Maisy Mouse"],
+      "match_terms": ["Maisy", "Maisy Mouse"],
+      "creator_ids": ["lucy-cousins"],
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/6/69/Maisy_poster.jpg/250px-Maisy_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
+      "note": "Playful mouse discovering everyday activities",
+      "tags": ["age:preschool", "theme:everyday-life"]
+    },
+    {
+      "id": "spot",
+      "name": "Spot",
+      "aliases": ["Spot the Dog"],
+      "match_terms": ["Spot", "Spot the Dog"],
+      "creator_ids": ["eric-hill"],
+      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/2416/9780241638866.jpg",
+      "note": "Curious puppy and interactive early picture-book adventures",
+      "tags": ["age:preschool", "theme:animals"]
+    },
+    {
+      "id": "pippi-longstocking",
+      "name": "Pippi Longstocking",
+      "aliases": ["Pippi"],
+      "match_terms": ["Pippi Longstocking"],
+      "creator_ids": ["astrid-lindgren"],
+      "image_url": null,
+      "note": "Independent, unconventional girl and imaginative adventures",
+      "tags": ["theme:adventure", "theme:independence"]
+    },
+    {
+      "id": "moomin",
+      "name": "Moomins",
+      "aliases": ["Moomintroll", "Moomin"],
+      "match_terms": ["Moomin", "Moomins", "Moomintroll"],
+      "creator_ids": ["tove-jansson"],
+      "image_url": null,
+      "note": "Whimsical fantasy, friendship and adventures in Moominvalley",
+      "tags": ["theme:fantasy", "theme:friendship"]
+    },
+    {
+      "id": "madeline",
+      "name": "Madeline",
+      "aliases": [],
+      "match_terms": ["Madeline"],
+      "creator_ids": ["ludwig-bemelmans"],
+      "image_url": null,
+      "note": "Independent young girl and adventures in Paris",
+      "tags": ["theme:adventure"]
+    },
+    {
+      "id": "hairy-maclary",
+      "name": "Hairy Maclary",
+      "aliases": [],
+      "match_terms": ["Hairy Maclary"],
+      "creator_ids": ["lynley-dodd"],
+      "image_url": null,
+      "note": "Rhyming adventures featuring memorable dogs and animal friends",
+      "tags": ["narrative:rhyming-verse", "theme:animals"]
+    },
+    {
+      "id": "the-snowman",
+      "name": "The Snowman",
+      "aliases": [],
+      "match_terms": ["The Snowman"],
+      "creator_ids": ["raymond-briggs"],
+      "image_url": "https://cdn.waterstones.com/bookjackets/large/9780/2416/9780241677179.jpg",
+      "note": "Wordless winter adventure and visual storytelling",
+      "tags": ["theme:winter", "tone:gentle"]
+    },
+    {
+      "id": "percy-park-keeper",
+      "name": "Percy the Park Keeper",
+      "aliases": ["Percy"],
+      "match_terms": ["Percy the Park Keeper"],
+      "creator_ids": ["nick-butterworth"],
+      "image_url": null,
+      "note": "Kind park keeper and woodland animal friendships",
+      "tags": ["theme:nature", "theme:friendship"]
+    },
+    {
+      "id": "splat-the-cat",
+      "name": "Splat the Cat",
+      "aliases": ["Splat"],
+      "match_terms": ["Splat the Cat"],
+      "creator_ids": [],
+      "image_url": null,
+      "note": "Playful cat, family life and humorous adventures",
+      "tags": ["tone:humorous", "theme:family"]
+    },
+    {
+      "id": "fantastic-mr-fox",
+      "name": "Fantastic Mr Fox",
+      "aliases": ["Mr Fox"],
+      "match_terms": ["Fantastic Mr Fox"],
+      "creator_ids": ["roald-dahl"],
+      "image_url": null,
+      "note": "Clever fox, daring plans and woodland adventure",
+      "tags": ["theme:animals", "tone:humorous"]
+    },
+    {
+      "id": "matilda",
+      "name": "Matilda",
+      "aliases": [],
+      "match_terms": ["Matilda"],
+      "creator_ids": ["roald-dahl"],
+      "image_url": null,
+      "note": "Gifted young girl, imagination and courage",
+      "tags": ["theme:individuality", "theme:learning"]
+    },
+    {
+      "id": "bfg",
+      "name": "The BFG",
+      "aliases": ["Big Friendly Giant"],
+      "match_terms": ["The BFG", "Big Friendly Giant"],
+      "creator_ids": ["roald-dahl"],
+      "image_url": null,
+      "note": "Friendly giant, imaginative adventures and unusual friendships",
+      "tags": ["theme:friendship", "theme:fantasy"]
+    }
+  ],
+
   "series": [
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "pete-the-cat",
-      "image_url": null,
-      "match_terms": [
-        "Pete the Cat"
-      ],
       "name": "Pete the Cat",
+      "aliases": [],
+      "match_terms": ["Pete the Cat"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Illustrated adventures featuring a relaxed, music-loving cat"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "goodnight-series",
-      "image_url": null,
-      "match_terms": [
-        "Goodnight"
-      ],
       "name": "Carme Saldaña Goodnight Series",
+      "aliases": [],
+      "match_terms": ["Goodnight"],
+      "book_keys": [],
+      "image_url": null,
       "note": null
     },
     {
-      "aliases": [
-        "Paddington"
-      ],
-      "book_keys": [],
       "id": "paddington",
-      "image_url": null,
-      "match_terms": [
-        "Paddington",
-        "Paddington Bear"
-      ],
       "name": "Paddington Bear",
+      "aliases": ["Paddington"],
+      "match_terms": ["Paddington", "Paddington Bear"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Classic adventures of a bear from Peru"
     },
     {
-      "aliases": [
-        "Peter Rabbit"
-      ],
-      "book_keys": [],
       "id": "peter-rabbit",
-      "image_url": null,
-      "match_terms": [
-        "Peter Rabbit",
-        "World of Peter Rabbit"
-      ],
       "name": "The World of Peter Rabbit",
+      "aliases": ["Peter Rabbit"],
+      "match_terms": ["Peter Rabbit", "World of Peter Rabbit"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Classic illustrated animal tales by Beatrix Potter"
     },
     {
-      "aliases": [
-        "Pooh Bear"
-      ],
-      "book_keys": [],
       "id": "winnie-the-pooh",
-      "image_url": null,
-      "match_terms": [
-        "Winnie-the-Pooh",
-        "Winnie the Pooh"
-      ],
       "name": "Winnie-the-Pooh",
+      "aliases": ["Pooh Bear"],
+      "match_terms": ["Winnie-the-Pooh", "Winnie the Pooh"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Adventures in the Hundred Acre Wood"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "gruffalo",
-      "image_url": null,
-      "match_terms": [
-        "The Gruffalo",
-        "Gruffalo"
-      ],
       "name": "The Gruffalo",
+      "aliases": [],
+      "match_terms": ["The Gruffalo", "Gruffalo"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Rhyming woodland adventures by Julia Donaldson and Axel Scheffler"
     },
     {
-      "aliases": [
-        "Mog the Cat"
-      ],
-      "book_keys": [],
       "id": "mog",
-      "image_url": null,
-      "match_terms": [
-        "Mog",
-        "Mog the Forgetful Cat"
-      ],
       "name": "Mog",
+      "aliases": ["Mog the Cat"],
+      "match_terms": ["Mog", "Mog the Forgetful Cat"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Judith Kerr's much-loved family cat"
     },
     {
-      "aliases": [
-        "Elmer the Patchwork Elephant"
-      ],
-      "book_keys": [],
       "id": "elmer",
-      "image_url": "https://en.wikipedia.org/wiki/File:Elmer.jpg",
-      "match_terms": [
-        "Elmer"
-      ],
       "name": "Elmer",
+      "aliases": ["Elmer the Patchwork Elephant"],
+      "match_terms": ["Elmer"],
+      "book_keys": [],
+      "image_url": "https://en.wikipedia.org/wiki/File:Elmer.jpg",
       "note": "Colourful elephant stories by David McKee"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "charlie-and-lola",
-      "image_url": "https://en.wikipedia.org/wiki/File:Charlie_and_Lola_logo.jpg",
-      "match_terms": [
-        "Charlie and Lola"
-      ],
       "name": "Charlie and Lola",
+      "aliases": [],
+      "match_terms": ["Charlie and Lola"],
+      "book_keys": [],
+      "image_url": "https://en.wikipedia.org/wiki/File:Charlie_and_Lola_logo.jpg",
       "note": "Sibling adventures by Lauren Child"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "curious-george",
-      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/e/ed/Curious_George_%28TV_series%29.jpg/250px-Curious_George_%28TV_series%29.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
-      "match_terms": [
-        "Curious George"
-      ],
       "name": "Curious George",
+      "aliases": [],
+      "match_terms": ["Curious George"],
+      "book_keys": [],
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/e/ed/Curious_George_%28TV_series%29.jpg/250px-Curious_George_%28TV_series%29.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
       "note": "Adventures of a curious little monkey"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "very-hungry-caterpillar",
-      "image_url": null,
-      "match_terms": [
-        "Very Hungry Caterpillar"
-      ],
       "name": "The Very Hungry Caterpillar",
+      "aliases": [],
+      "match_terms": ["Very Hungry Caterpillar"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Eric Carle's classic picture-book world"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "dr-seuss",
-      "image_url": null,
-      "match_terms": [
-        "Dr. Seuss"
-      ],
       "name": "Dr. Seuss",
+      "aliases": [],
+      "match_terms": ["Dr. Seuss"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Rhyming and imaginative children's books"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "frog-and-toad",
-      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/9/91/Frog_and_toad_cover.jpg/250px-Frog_and_toad_cover.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
-      "match_terms": [
-        "Frog and Toad"
-      ],
       "name": "Frog and Toad",
+      "aliases": [],
+      "match_terms": ["Frog and Toad"],
+      "book_keys": [],
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/9/91/Frog_and_toad_cover.jpg/250px-Frog_and_toad_cover.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
       "note": "Friendship stories by Arnold Lobel"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "elephant-and-piggie",
-      "image_url": "https://upload.wikimedia.org/wikipedia/en/d/dd/Elephant_and_Piggie.png?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail_unscaled",
-      "match_terms": [
-        "Elephant and Piggie",
-        "Elephant & Piggie"
-      ],
       "name": "Elephant and Piggie",
+      "aliases": [],
+      "match_terms": ["Elephant and Piggie", "Elephant & Piggie"],
+      "book_keys": [],
+      "image_url": "https://upload.wikimedia.org/wikipedia/en/d/dd/Elephant_and_Piggie.png?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail_unscaled",
       "note": "Friendship and humour by Mo Willems"
     },
     {
-      "aliases": [
-        "Maisy Mouse"
-      ],
-      "book_keys": [],
       "id": "maisey",
-      "image_url": null,
-      "match_terms": [
-        "Maisy"
-      ],
       "name": "Maisy",
+      "aliases": ["Maisy Mouse"],
+      "match_terms": ["Maisy"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Preschool adventures by Lucy Cousins"
     },
     {
-      "aliases": [
-        "Spot the Dog"
-      ],
-      "book_keys": [],
       "id": "spot",
-      "image_url": null,
-      "match_terms": [
-        "Spot the Dog"
-      ],
       "name": "Spot",
+      "aliases": ["Spot the Dog"],
+      "match_terms": ["Spot the Dog"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Interactive preschool books by Eric Hill"
     },
     {
-      "aliases": [
-        "Pippi"
-      ],
-      "book_keys": [],
       "id": "pippi-longstocking",
-      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/06/Inger_Nilsson_as_Pippi_L%C3%A5ngstrump.jpg/250px-Inger_Nilsson_as_Pippi_L%C3%A5ngstrump.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
-      "match_terms": [
-        "Pippi Longstocking"
-      ],
       "name": "Pippi Longstocking",
+      "aliases": ["Pippi"],
+      "match_terms": ["Pippi Longstocking"],
+      "book_keys": [],
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/06/Inger_Nilsson_as_Pippi_L%C3%A5ngstrump.jpg/250px-Inger_Nilsson_as_Pippi_L%C3%A5ngstrump.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
       "note": "Classic adventures by Astrid Lindgren"
     },
     {
-      "aliases": [
-        "Moominvalley"
-      ],
-      "book_keys": [],
       "id": "moomin",
-      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/a/a9/Moomin_kuva.JPG/250px-Moomin_kuva.JPG?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
-      "match_terms": [
-        "Moomin",
-        "Moomins"
-      ],
       "name": "The Moomins",
+      "aliases": ["Moominvalley"],
+      "match_terms": ["Moomin", "Moomins"],
+      "book_keys": [],
+      "image_url": "https://thumb.wikimedia.org/wikipedia/en/thumb/a/a9/Moomin_kuva.JPG/250px-Moomin_kuva.JPG?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
       "note": "Fantasy adventures by Tove Jansson"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "madeline",
-      "image_url": "https://upload.wikimedia.org/wikipedia/en/1/19/Madeline-1939.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail_unscaled",
-      "match_terms": [
-        "Madeline"
-      ],
       "name": "Madeline",
+      "aliases": [],
+      "match_terms": ["Madeline"],
+      "book_keys": [],
+      "image_url": "https://upload.wikimedia.org/wikipedia/en/1/19/Madeline-1939.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail_unscaled",
       "note": "Classic illustrated Parisian adventures"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "hairy-maclary",
-      "image_url": null,
-      "match_terms": [
-        "Hairy Maclary"
-      ],
       "name": "Hairy Maclary",
+      "aliases": [],
+      "match_terms": ["Hairy Maclary"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Rhyming animal adventures by Lynley Dodd"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "alfie",
-      "image_url": null,
-      "match_terms": [
-        "Alfie"
-      ],
       "name": "Alfie",
+      "aliases": [],
+      "match_terms": ["Alfie"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Everyday childhood adventures by Shirley Hughes"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "percy-park-keeper",
-      "image_url": null,
-      "match_terms": [
-        "Percy the Park Keeper"
-      ],
       "name": "Percy the Park Keeper",
+      "aliases": [],
+      "match_terms": ["Percy the Park Keeper"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Woodland animal adventures by Nick Butterworth"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "zog",
-      "image_url": null,
-      "match_terms": [
-        "Zog"
-      ],
       "name": "Zog",
+      "aliases": [],
+      "match_terms": ["Zog"],
+      "book_keys": [],
+      "image_url": null,
       "note": "Dragon adventures by Julia Donaldson and Axel Scheffler"
     },
     {
-      "aliases": [],
-      "book_keys": [],
       "id": "stick-man",
-      "image_url": null,
-      "match_terms": [
-        "Stick Man"
-      ],
       "name": "Stick Man",
+      "aliases": [],
+      "match_terms": ["Stick Man"],
+      "book_keys": [],
+      "image_url": null,
       "note": "A woodland adventure by Julia Donaldson and Axel Scheffler"
     }
   ],
+
+  "hidden_tags": [],
+
+  "similarity_presets": [
+    {
+      "id": "balanced_hybrid",
+      "label": "Balanced Match",
+      "description": "Blends tags, age range, format, and semantic summary similarity"
+    },
+    {
+      "id": "tags_first",
+      "label": "Same Themes & Mood",
+      "description": "Prioritizes matching themes, tone, and storytelling devices"
+    },
+    {
+      "id": "overlap_only",
+      "label": "Age & Format Fit",
+      "description": "Deterministic metadata and tag overlap"
+    }
+  ],
+
   "shelves": [
     {
-      "age_max_months": null,
-      "age_min_months": null,
-      "badge": null,
-      "categories_any": [],
+      "id": "wind-down-bedtime-owned",
+      "title": "Wind-Down & Bedtime (Owned)",
+      "subtitle": "Automatically rises in priority after 6:30 PM",
+      "image_url": null,
+      "kind": "filter",
+      "ownership": "owned",
+      "default_priority": 40,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 40,
-      "exclude_tags": [
-        "tone:chaotic-energetic"
-      ],
-      "id": "wind-down-bedtime-owned",
+      "max_items": 12,
+      "age_min_months": null,
+      "age_max_months": null,
+      "categories_any": [],
       "include_tags_all": [],
       "include_tags_any": [
         "tone:calming",
@@ -1368,223 +878,197 @@
         "theme:bedtime-and-sleep",
         "category:bedtime-stories"
       ],
-      "kind": "filter",
+      "exclude_tags": ["tone:chaotic-energetic"],
       "languages": [],
-      "max_items": 12,
-      "ownership": "owned",
+      "badge": null,
+      "sort_by": "random_daily",
       "schedule": {
         "active_window": {
-          "end": "07:00",
-          "start": "18:30"
+          "start": "18:30",
+          "end": "07:00"
         },
         "hide_outside_window": false,
         "priority_boost": 100
-      },
-      "sort_by": "random_daily",
-      "subtitle": "Automatically rises in priority after 6:30 PM",
-      "title": "Wind-Down & Bedtime (Owned)"
+      }
     },
     {
-      "age_max_months": null,
-      "age_min_months": null,
-      "badge": null,
-      "categories_any": [],
+      "id": "discover-calm-bedtime",
+      "title": "Discover Calm Bedtime Books",
+      "subtitle": "External bedtime picks shown at night or when pinned",
+      "image_url": null,
+      "kind": "filter",
+      "ownership": "unowned",
+      "default_priority": 35,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 35,
-      "exclude_tags": [],
-      "id": "discover-calm-bedtime",
+      "max_items": 12,
+      "categories_any": [],
       "include_tags_all": [],
       "include_tags_any": [
         "tone:calming",
         "tone:gentle",
         "theme:bedtime-and-sleep"
       ],
-      "kind": "filter",
+      "exclude_tags": [],
       "languages": [],
-      "max_items": 12,
-      "ownership": "unowned",
+      "badge": null,
+      "sort_by": "random_daily",
       "schedule": {
         "active_window": {
-          "end": "07:00",
-          "start": "18:30"
+          "start": "18:30",
+          "end": "07:00"
         },
         "hide_outside_window": true,
         "priority_boost": 85
-      },
-      "sort_by": "random_daily",
-      "subtitle": "External bedtime picks shown at night or when pinned",
-      "title": "Discover Calm Bedtime Books"
+      }
     },
     {
-      "badge": null,
+      "id": "acclaimed-modern-storybooks",
+      "title": "Acclaimed Modern Storybooks",
+      "subtitle": "Award winners & recent illustrated standouts",
+      "image_url": null,
+      "kind": "curated",
       "book_keys": [
         "9781406383997",
         "9781406378368"
       ],
+      "ownership": "any",
+      "default_priority": 70,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 70,
-      "id": "acclaimed-modern-storybooks",
-      "kind": "curated",
       "max_items": 12,
-      "ownership": "any",
-      "schedule": null,
-      "subtitle": "Award winners & recent illustrated standouts",
-      "title": "Acclaimed Modern Storybooks"
+      "badge": null,
+      "schedule": null
     },
     {
-      "badge": null,
+      "id": "ready-for-reread",
+      "title": "Ready for a Re-Read",
+      "subtitle": "Loved favorites rested for 30+ days",
+      "image_url": null,
+      "kind": "user_state",
+      "ownership": "owned",
+      "default_priority": 65,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 65,
-      "id": "ready-for-reread",
-      "kind": "user_state",
       "max_items": 12,
       "max_read_count": null,
       "min_days_since_last_read": 30,
-      "ownership": "owned",
       "require_favorite": true,
-      "schedule": null,
       "sort_by": "least_recently_read",
-      "subtitle": "Loved favorites rested for 30+ days",
-      "title": "Ready for a Re-Read"
+      "schedule": null
     },
     {
-      "badge": null,
+      "id": "dusty-gems-owned",
+      "title": "Dusty Gems on Your Shelf",
+      "subtitle": "Owned books waiting for a rotation turn",
+      "image_url": null,
+      "kind": "user_state",
+      "ownership": "owned",
+      "default_priority": 60,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 60,
-      "id": "dusty-gems-owned",
-      "kind": "user_state",
       "max_items": 12,
       "max_read_count": 0,
       "min_days_since_last_read": null,
-      "ownership": "owned",
       "require_favorite": false,
-      "schedule": null,
       "sort_by": "random_daily",
-      "subtitle": "Owned books waiting for a rotation turn",
-      "title": "Dusty Gems on Your Shelf"
+      "schedule": null
     },
     {
-      "badge": null,
+      "id": "from-your-wishlist",
+      "title": "From Your Wishlist",
+      "subtitle": "Books saved to borrow or buy next",
+      "image_url": null,
+      "kind": "user_state",
+      "ownership": "wishlist",
+      "default_priority": 55,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 55,
-      "id": "from-your-wishlist",
-      "kind": "user_state",
       "max_items": 12,
       "max_read_count": null,
       "min_days_since_last_read": null,
-      "ownership": "wishlist",
       "require_favorite": false,
-      "schedule": null,
       "sort_by": "added_desc",
-      "subtitle": "Books saved to borrow or buy next",
-      "title": "From Your Wishlist"
+      "schedule": null
     },
     {
-      "badge": null,
+      "id": "because-you-loved-fav",
+      "title": "Because You Loved…",
+      "subtitle": "Similar themes, mood, and reading experience",
+      "image_url": null,
+      "kind": "because_you_loved",
+      "ownership": "any",
+      "default_priority": 68,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 68,
-      "fallback_seed_book_keys": [
-        "9788484645641"
-      ],
-      "id": "because-you-loved-fav",
-      "kind": "because_you_loved",
       "max_items": 12,
-      "ownership": "any",
-      "schedule": null,
       "seed_source": "favorite_owned",
       "similarity_preset": "balanced_hybrid",
-      "subtitle": "Similar themes, mood, and reading experience",
-      "title": "Because You Loved…",
-      "title_template": "Because You Loved “{seed_title}”"
+      "fallback_seed_book_keys": ["9788484645641"],
+      "title_template": "Because You Loved “{seed_title}”",
+      "schedule": null
     },
     {
-      "badge": null,
+      "id": "spotlight-author",
+      "title": "Featured Author",
+      "title_template": "More by {creator_name}",
+      "image_url": null,
+      "kind": "creator_spotlight",
+      "ownership": "any",
+      "default_priority": 50,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 50,
-      "id": "spotlight-author",
-      "kind": "creator_spotlight",
       "max_items": 12,
-      "ownership": "any",
       "pinned_creator_id": null,
       "role": "author",
-      "schedule": null,
       "selection_mode": "rotate_weekly",
-      "subtitle": null,
-      "title": "Featured Author",
-      "title_template": "More by {creator_name}"
+      "schedule": null
     },
     {
-      "badge": null,
+      "id": "spotlight-illustrator",
+      "title": "Featured Illustrator",
+      "title_template": "Illustrated by {creator_name}",
+      "image_url": null,
+      "kind": "creator_spotlight",
+      "ownership": "any",
+      "default_priority": 48,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 48,
-      "id": "spotlight-illustrator",
-      "kind": "creator_spotlight",
       "max_items": 12,
-      "ownership": "any",
       "pinned_creator_id": null,
       "role": "illustrator",
-      "schedule": null,
       "selection_mode": "rotate_weekly",
-      "subtitle": null,
-      "title": "Featured Illustrator",
-      "title_template": "Illustrated by {creator_name}"
+      "schedule": null
     },
     {
-      "badge": null,
-      "default_hidden": false,
-      "default_pinned": false,
-      "default_priority": 52,
       "id": "series-spotlight",
-      "kind": "series",
-      "max_items": 12,
-      "ownership": "any",
-      "pinned_series_id": null,
-      "schedule": null,
-      "selection_mode": "owned_series_first",
-      "subtitle": null,
       "title": "Series Spotlight",
-      "title_template": "More from {series_name}"
-    },
-    {
-      "badge": null,
+      "title_template": "More from {series_name}",
+      "image_url": null,
+      "kind": "series",
+      "ownership": "any",
+      "default_priority": 52,
       "default_hidden": false,
       "default_pinned": false,
-      "default_priority": 53,
-      "id": "character-spotlight",
-      "kind": "character_spotlight",
       "max_items": 12,
-      "ownership": "any",
-      "pinned_character_id": null,
-      "schedule": null,
-      "selection_mode": "rotate_weekly",
-      "subtitle": "Discover more adventures featuring familiar faces",
+      "pinned_series_id": null,
+      "selection_mode": "owned_series_first",
+      "schedule": null
+    },
+    {
+      "id": "character-spotlight",
       "title": "Favourite Characters",
-      "title_template": "More with {character_name}"
-    }
-  ],
-  "similarity_presets": [
-    {
-      "description": "Blends tags, age range, format, and semantic summary similarity",
-      "id": "balanced_hybrid",
-      "label": "Balanced Match"
-    },
-    {
-      "description": "Prioritizes matching themes, tone, and storytelling devices",
-      "id": "tags_first",
-      "label": "Same Themes & Mood"
-    },
-    {
-      "description": "Deterministic metadata and tag overlap",
-      "id": "overlap_only",
-      "label": "Age & Format Fit"
+      "subtitle": "Discover more adventures featuring familiar faces",
+      "image_url": null,
+      "kind": "character_spotlight",
+      "ownership": "any",
+      "default_priority": 53,
+      "default_hidden": false,
+      "default_pinned": false,
+      "max_items": 12,
+      "pinned_character_id": null,
+      "selection_mode": "rotate_weekly",
+      "schedule": null
     }
   ]
 }
