@@ -360,12 +360,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
     const isEditorial = variant === 'editorial';
     const shellClass = isEditorial
-      ? 'pointer-events-auto h-10 pl-2 pr-1.5 rounded-full bg-surface-elevated/95 border border-edge/80 shadow-float text-ink flex items-center gap-1.5 shrink-0'
-      : 'min-h-[36px] pl-2 pr-1.5 py-1 rounded-full bg-surface-subtle border border-edge-subtle text-ink font-semibold inline-flex items-center gap-1.5 shrink-0';
+      ? 'pointer-events-auto h-11 pl-2 pr-2 rounded-full bg-surface-subtle/95 border border-edge shadow-float text-ink flex items-center gap-1.5 shrink-0'
+      : 'min-h-[38px] pl-2 pr-1.5 py-1 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink font-semibold inline-flex items-center gap-1.5 shrink-0';
     const iconSizeClass = isEditorial ? 'w-7 h-7' : 'w-6 h-6';
     const badgeClass = isEditorial
-      ? 'h-7 min-w-[28px] px-1.5 rounded-full bg-surface-subtle hover:bg-surface border border-edge/80 text-[11px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-colors cursor-pointer font-mono-tabular'
-      : 'h-6 min-w-[24px] px-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge-subtle text-[10px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 transition-colors cursor-pointer font-mono-tabular';
+      ? 'h-7 min-w-[28px] px-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge/80 text-[11px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer font-mono-tabular'
+      : 'h-6 min-w-[24px] px-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge-subtle text-[10px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer font-mono-tabular';
 
     const renderThumb = (entry: { id: string; index: number; title: string; coverUrl: string }) => (
       <button
@@ -375,7 +375,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         onClick={() => popInspectedBookTo(entry.index)}
         aria-label={entry.title ? `Back to ${entry.title}` : 'Back to previous book'}
         title={entry.title || 'Previous book'}
-        className={`${iconSizeClass} rounded-full overflow-hidden shrink-0 ring-1 ring-hairline hover:ring-2 hover:ring-primary bg-surface-subtle flex items-center justify-center transition-transform active:scale-95 cursor-pointer`}
+        className={`${iconSizeClass} rounded-full overflow-hidden shrink-0 ring-1 ring-hairline hover:ring-2 hover:ring-primary bg-surface flex items-center justify-center transition-transform duration-150 active:scale-110 cursor-pointer`}
       >
         {entry.coverUrl ? (
           <img
@@ -411,7 +411,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               ? `Back to ${previousBookInfo.title}`
               : 'Back to previous book'
           }
-          className="w-6 h-6 rounded-full hover:bg-surface/80 flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+          className={`${isEditorial ? 'w-7 h-7' : 'w-6 h-6'} rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer`}
         >
           <Icon name="arrowLeft" className={isEditorial ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
         </button>
@@ -2695,7 +2695,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           data-cover-tint-behavior={dynamicCoverTint ? dynamicCoverTintBehavior : undefined}
           data-book-accent={coverAccentTokens ? 'cover' : undefined}
           onClick={(e) => e.stopPropagation()}
-          className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-xl lg:max-w-4xl xl:max-w-5xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[90vh] lg:max-h-[88vh] flex flex-col rounded-none sm:rounded-2xl ${
+          className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-xl lg:max-w-4xl xl:max-w-5xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[90vh] lg:max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl ${
             dynamicCoverTint && dynamicCoverTintBehavior !== 'header' ? 'lr-tinted-card ' : ''
           }bg-surface border-0 sm:border border-edge shadow-2xl overflow-hidden`}
         >
@@ -2717,12 +2717,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               const hasTraceOverflow = previousBooksInfo.length > 1;
               const leftSlotClass =
                 !isNestedBook
-                  ? 'w-10 shrink-0 flex items-center justify-start lg:w-auto'
+                  ? 'w-11 shrink-0 flex items-center justify-start lg:w-auto'
                   : 'shrink-0 flex items-center justify-start';
               const rightSlotClass =
                 isNestedBook && !hasTraceOverflow
-                  ? 'w-[74px] shrink-0 flex items-center justify-end lg:w-auto'
-                  : 'w-10 shrink-0 flex items-center justify-end lg:w-auto';
+                  ? 'w-[80px] shrink-0 flex items-center justify-end lg:w-auto'
+                  : 'w-11 shrink-0 flex items-center justify-end lg:w-auto';
               return (
                 <div className="flex items-center justify-between gap-2">
                   <div className={leftSlotClass}>
@@ -2738,7 +2738,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       tabIndex={showStickyTitle ? 0 : -1}
                       onClick={() => editorialScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
                       aria-label={`Scroll back to top of ${book.title}`}
-                      className={`h-10 min-w-0 max-w-[min(230px,100%)] pl-1.5 pr-3.5 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge/80 shadow-float flex items-center gap-2 transition-all duration-200 active:scale-95 cursor-pointer lg:hidden ${
+                      className={`h-11 min-w-0 max-w-[min(230px,100%)] pl-2 pr-3.5 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge shadow-float flex items-center gap-2 transition-all duration-200 active:scale-[1.06] cursor-pointer lg:hidden ${
                         showStickyTitle
                           ? 'pointer-events-auto opacity-100 translate-y-0 scale-100'
                           : 'pointer-events-none opacity-0 -translate-y-1 scale-95'
@@ -2771,9 +2771,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       onClick={requestClose}
                       aria-label="Close book details"
                       title="Close book details (Esc)"
-                      className="pointer-events-auto w-10 h-10 rounded-full bg-surface-elevated/95 hover:bg-surface-elevated border border-edge/80 shadow-float text-ink flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                      className="pointer-events-auto w-11 h-11 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated border border-edge shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
                     >
-                      <Icon name="close" className="w-4 h-4" />
+                      <Icon name="close" className="w-5 h-5" />
                     </button>
                   </div>
                 </div>
@@ -3858,7 +3858,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         data-cover-tint-behavior={dynamicCoverTint ? dynamicCoverTintBehavior : undefined}
         data-book-accent={coverAccentTokens ? 'cover' : undefined}
         onClick={(e) => e.stopPropagation()}
-        className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-2xl md:max-w-3xl lg:max-w-4xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[88vh] flex flex-col rounded-none sm:rounded-xl ${
+        className={`lr-book-accent-scope relative animate-sheet-up w-full max-w-lg sm:max-w-2xl md:max-w-3xl lg:max-w-4xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl ${
           dynamicCoverTint && dynamicCoverTintBehavior !== 'header' ? 'lr-tinted-card ' : ''
         }bg-surface border-0 sm:border border-edge shadow-2xl overflow-hidden`}
       >
@@ -3934,10 +3934,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               onClick={handleToggleLoved}
               aria-pressed={book.loved ? 'true' : 'false'}
               aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`h-11 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 book.loved
-                  ? 'bg-loved text-loved-fg'
-                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge-subtle text-ink'
+                  ? 'bg-loved text-loved-fg shadow-xs transition-transform duration-150 active:scale-105'
+                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge shadow-xs text-ink-secondary hover:text-ink lr-top-circle-btn'
               }`}
             >
               <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
@@ -3949,9 +3949,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               data-action="close-inspect-book"
               onClick={requestClose}
               aria-label="Close book details"
-              className="min-h-[48px] min-w-[48px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-all active:scale-95"
+              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
             >
-              <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
+              <Icon name="close" className="w-5 h-5" />
             </button>
           </div>
         </div>
