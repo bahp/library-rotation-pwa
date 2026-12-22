@@ -4143,7 +4143,7 @@ export function createAppStore(storage, deps = {}) {
     });
 
     if (!readChanged || (!nextReadBool && preservePriorRead)) {
-      await commit({
+      await commitFast({
         ...state,
         rotations: nextRotations,
       });
@@ -4190,7 +4190,7 @@ export function createAppStore(storage, deps = {}) {
       return b;
     });
 
-    await commit({
+    await commitFast({
       ...state,
       books: nextBooks,
       profiles: nextProfiles,
