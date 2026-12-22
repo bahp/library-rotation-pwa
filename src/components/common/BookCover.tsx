@@ -110,9 +110,11 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
     book.title.length > 34 ? `${book.title.slice(0, 32).trim()}…` : book.title;
   const authorLast = (book.authors[0] || '').split(' ').pop() || '';
 
-  // Configurable cover badges grouped by corner position
+  const isSmallCover = size === 'xs' || size === 'sm';
+
+  // Configurable cover badges grouped by corner position (hidden on small covers)
   const activeBadges: Array<{ key: CoverBadgeKey; suffix?: string }> = [];
-  if (showBadges) {
+  if (showBadges && !isSmallCover) {
     if (book.collectionStatus === 'wishlist') {
       activeBadges.push({ key: 'wishlist' });
     } else if (book.collectionStatus === 'library') {
@@ -167,9 +169,9 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
     badgesByCorner[cfg.position].push(item);
   }
 
-  // Non-shared child owners (opt-in via Settings → Appearance → Book Cards)
+  // Non-shared child owners (opt-in via Settings → Appearance → Book Cards; hidden on small covers)
   const nonSharedOwners =
-    showBadges && showOwners && Array.isArray(book.owners)
+    showBadges && !isSmallCover && showOwners && Array.isArray(book.owners)
       ? book.owners.filter((o) => o !== 'shared')
       : [];
 

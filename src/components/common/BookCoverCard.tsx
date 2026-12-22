@@ -273,19 +273,6 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   const status = normalizeCollectionStatus(book.collectionStatus);
   const condition = normalizeBookCondition(book.condition);
 
-  const catalogConditionLabel =
-    status === 'wishlist'
-      ? 'Wishlist'
-      : status === 'library'
-        ? 'Loan'
-        : status === 'interested'
-          ? null
-          : condition !== 'good'
-            ? condition === 'torn'
-              ? 'Torn'
-              : 'Damaged'
-            : null;
-
   const ageLabel = formatBookAgeLabel(book.ageMin, book.ageMax);
   const showAgeField = fieldSet.has('age');
   const showFormatField = fieldSet.has('format');
@@ -313,6 +300,47 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
     const listTitleVisible = infoPlacement !== 'cover-only' || fieldSet.has('title');
     const isListBorderless = cardFrame === 'borderless';
     const isListFullBleed = cardFrame === 'full-bleed';
+
+    const listStatusIcons: Array<{
+      key: CoverBadgeKey;
+      icon: string;
+      color: string;
+      label: string;
+    }> = [];
+    if (status === 'wishlist') {
+      const cfg = badgeConfig.wishlist;
+      listStatusIcons.push({ key: 'wishlist', icon: cfg.icon, color: cfg.color, label: cfg.label });
+    } else if (status === 'library') {
+      const cfg = badgeConfig.loan;
+      listStatusIcons.push({ key: 'loan', icon: cfg.icon, color: cfg.color, label: cfg.label });
+    } else if (status !== 'interested' && condition !== 'good') {
+      const condKey: CoverBadgeKey = condition === 'torn' ? 'torn' : 'broken';
+      const cfg = badgeConfig[condKey];
+      listStatusIcons.push({ key: condKey, icon: cfg.icon, color: cfg.color, label: cfg.label });
+    } else if (
+      showCoverOverlays &&
+      !hideOwnedBadge &&
+      status === 'owned' &&
+      badgeConfig.owned?.enabled
+    ) {
+      const cfg = badgeConfig.owned;
+      listStatusIcons.push({
+        key: 'owned',
+        icon: cfg.icon,
+        color: cfg.color,
+        label: 'Owned · At home',
+      });
+    }
+    if (showCoverOverlays && book.loved && badgeConfig.loved?.enabled !== false) {
+      const cfg = badgeConfig.loved;
+      listStatusIcons.push({
+        key: 'loved',
+        icon: cfg.icon,
+        color: cfg.color,
+        label: 'Loved favorite',
+      });
+    }
+
     return (
       <article
         data-book-card={dataBookCard ?? book.id}
@@ -357,8 +385,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               size={sizeTier === 'large' ? 'md' : sizeTier === 'regular' ? 'sm' : 'xs'}
               aspectRatio={aspectRatio}
               cornerStyle={cornerStyle}
-              showBadges={showCoverOverlays && !hideBookCoverInternalBadges}
-              hideRotationAdorno={!showCoverOverlays || !showUsageAdorno}
+              showBadges={false}
+              hideRotationAdorno
               hideOwnedBadge={hideOwnedBadge}
               activeProfile={activeProfile}
               profiles={profiles}
@@ -374,7 +402,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
 
           <div className="flex-1 min-w-0">
             {listTitleVisible && (
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <h2
                   className={`font-sans text-sm sm:text-[15px] font-semibold text-ink leading-tight truncate group-hover:text-primary transition-colors ${
                     isRead ? 'opacity-80' : ''
@@ -382,21 +410,20 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                 >
                   {book.title}
                 </h2>
-                {catalogConditionLabel ? (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-surface-elevated border border-edge text-[10px] font-semibold text-ink-secondary">
-                    {catalogConditionLabel}
+                {listStatusIcons.length > 0 && (
+                  <span className="shrink-0 inline-flex items-center gap-1">
+                    {listStatusIcons.map((item) => (
+                      <span
+                        key={item.key}
+                        title={item.label}
+                        aria-label={item.label}
+                        style={{ color: item.color }}
+                        className="shrink-0 inline-flex items-center justify-center"
+                      >
+                        <Icon name={item.icon} className="w-3.5 h-3.5" strokeWidth={2.2} />
+                      </span>
+                    ))}
                   </span>
-                ) : (
-                  showCoverOverlays &&
-                  status === 'owned' && (
-                    <span
-                      title="Owned · At home"
-                      aria-label="Owned at home"
-                      className="shrink-0 inline-flex items-center justify-center text-primary/80"
-                    >
-                      <Icon name="homeFilled" className="w-3 h-3" strokeWidth={2.2} />
-                    </span>
-                  )
                 )}
               </div>
             )}
@@ -461,14 +488,6 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                 );
               })}
             </div>
-          )}
-          {showCoverOverlays && book.loved && !listTrailingAction && (
-            <span
-              className="w-6 h-6 rounded-full bg-surface-elevated text-danger inline-flex items-center justify-center border border-edge"
-              title="Loved favorite"
-            >
-              <Icon name="heartFilled" className="w-3.5 h-3.5" />
-            </span>
           )}
           {listTrailingAction || (
             <button

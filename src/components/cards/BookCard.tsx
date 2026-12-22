@@ -3,8 +3,16 @@ import { useApp } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { extractBookPublicationYear } from '../common/BookCoverCard.js';
 import { Icon } from '../common/Icon.js';
+import {
+  useCoverBadgeSettings,
+  type CoverBadgeKey,
+} from '../../context/CoverBadgeContext.js';
 import { resolveBookCardDisplayConfig } from '../../config/index.js';
-import { formatReadingStage } from '../../types/models.js';
+import {
+  formatReadingStage,
+  normalizeBookCondition,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
 import type { Book, BookCardSize, BookViewMode, ChildProfile } from '../../types/models.js';
 
 interface BookCardProps {
@@ -47,6 +55,7 @@ export const BookCard: React.FC<BookCardProps> = ({
   className = '',
 }) => {
   const { state, setInspectedBookId } = useApp();
+  const { badgeConfig } = useCoverBadgeSettings();
   const displayConfig = resolveBookCardDisplayConfig(state.settings);
   const coverAspect = aspectRatio || displayConfig.aspectRatio;
   const showCoverAdornos = state.settings?.showCoverUsageAdornos !== false;
@@ -85,6 +94,35 @@ export const BookCard: React.FC<BookCardProps> = ({
       })
       .slice(0, 3);
 
+    const status = normalizeCollectionStatus(book.collectionStatus);
+    const condition = normalizeBookCondition(book.condition);
+    const listStatusIcons: Array<{
+      key: CoverBadgeKey;
+      icon: string;
+      color: string;
+      label: string;
+    }> = [];
+    if (status === 'wishlist') {
+      const cfg = badgeConfig.wishlist;
+      listStatusIcons.push({ key: 'wishlist', icon: cfg.icon, color: cfg.color, label: cfg.label });
+    } else if (status === 'library') {
+      const cfg = badgeConfig.loan;
+      listStatusIcons.push({ key: 'loan', icon: cfg.icon, color: cfg.color, label: cfg.label });
+    } else if (status !== 'interested' && condition !== 'good') {
+      const condKey: CoverBadgeKey = condition === 'torn' ? 'torn' : 'broken';
+      const cfg = badgeConfig[condKey];
+      listStatusIcons.push({ key: condKey, icon: cfg.icon, color: cfg.color, label: cfg.label });
+    }
+    if (book.loved && !onToggleLoved && badgeConfig.loved?.enabled !== false) {
+      const cfg = badgeConfig.loved;
+      listStatusIcons.push({
+        key: 'loved',
+        icon: cfg.icon,
+        color: cfg.color,
+        label: 'Loved favorite',
+      });
+    }
+
     return (
       <div
         data-book-card={book.id}
@@ -104,8 +142,8 @@ export const BookCard: React.FC<BookCardProps> = ({
             book={book}
             size="sm"
             aspectRatio={coverAspect}
-            showBadges={variant !== 'grid'}
-            hideRotationAdorno={!showCoverAdornos}
+            showBadges={false}
+            hideRotationAdorno
             activeProfile={activeProfile}
             profiles={profiles}
             isOnActiveShelf={isOnShelf}
@@ -121,9 +159,26 @@ export const BookCard: React.FC<BookCardProps> = ({
           onClick={handleCardClick}
           className="flex-1 min-w-0 py-1 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded"
         >
-          <h4 className="font-display text-sm sm:text-base font-semibold text-ink truncate leading-snug group-hover:text-primary transition-colors">
-            {book.title}
-          </h4>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h4 className="font-display text-sm sm:text-base font-semibold text-ink truncate leading-snug group-hover:text-primary transition-colors">
+              {book.title}
+            </h4>
+            {listStatusIcons.length > 0 && (
+              <span className="shrink-0 inline-flex items-center gap-1">
+                {listStatusIcons.map((item) => (
+                  <span
+                    key={item.key}
+                    title={item.label}
+                    aria-label={item.label}
+                    style={{ color: item.color }}
+                    className="shrink-0 inline-flex items-center justify-center"
+                  >
+                    <Icon name={item.icon} className="w-3.5 h-3.5" strokeWidth={2.2} />
+                  </span>
+                ))}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-ink-secondary truncate leading-tight mt-0.5">
             {primaryAuthor}
           </p>
