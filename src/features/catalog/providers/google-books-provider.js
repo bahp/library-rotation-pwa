@@ -52,6 +52,9 @@ export function setDeviceBooksProxyUrl(url, storageImpl) {
     } else {
       store.removeItem(DEVICE_BOOKS_PROXY_STORAGE_KEY);
     }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event('bunko:books-proxy-change'));
+    }
   } catch (_) {}
 }
 

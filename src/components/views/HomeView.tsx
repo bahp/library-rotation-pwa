@@ -1484,6 +1484,28 @@ export const HomeView: React.FC = () => {
               const progressPct =
                 rotBooks.length > 0 ? Math.round((completedCount / rotBooks.length) * 100) : 0;
               const sched = activeProfile ? computeRotationSchedule(rot, activeProfile) : null;
+              const isOverdue = Boolean(sched?.isDue && sched.daysOverdue > 0);
+              const isDueToday = Boolean(sched?.isDue && sched.daysOverdue === 0);
+              const isDueSoon = Boolean(!sched?.isDue && sched?.isDueSoon);
+              const isWarning = isDueToday || isDueSoon;
+              const dueTagLabel = isOverdue
+                ? `${sched!.daysOverdue}d overdue`
+                : isDueToday
+                  ? 'Swap today'
+                  : isDueSoon
+                    ? `Due ${sched!.countdownLabel}`
+                    : null;
+              const dotClass = isOverdue
+                ? 'bg-danger ring-4 ring-danger/20'
+                : isWarning
+                  ? 'bg-warning ring-4 ring-warning/20'
+                  : 'bg-success ring-4 ring-success/15';
+              const dueTagClass = isOverdue
+                ? 'bg-danger/12 text-danger border border-danger/30'
+                : 'bg-warning/15 text-warning border border-warning/35';
+              const scheduleDateRange = sched
+                ? `Set ${sched.startedDateLabel} · Swap ${sched.dueDateLabel}`
+                : '';
 
               const handleCardBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
                 if (!useRotationCard) return;
@@ -1510,7 +1532,7 @@ export const HomeView: React.FC = () => {
                     type="button"
                     data-action="open-home-rotation-sheet"
                     onClick={() => setSheetRotationId(rot.id)}
-                    aria-label={`Open ${rot.title} details (${completedCount} of ${rotBooks.length} read, ${progressPct}%)`}
+                    aria-label={`Open ${rot.title} details (${completedCount} of ${rotBooks.length} read, ${progressPct}%${dueTagLabel ? `, ${dueTagLabel}` : ''})`}
                     className={
                       useRotationCard
                         ? 'group w-full text-left flex items-center justify-between gap-3 pb-2.5 sm:pb-3 border-b border-edge-subtle cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary transition-colors'
@@ -1520,14 +1542,25 @@ export const HomeView: React.FC = () => {
                     <div className="min-w-0 flex-1 space-y-1">
                       {useRotationCard ? (
                         <>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center flex-wrap gap-2">
                             <span
                               aria-hidden="true"
-                              className="w-2 h-2 rounded-full bg-success ring-4 ring-success/15 lr-active-dot-pulse shrink-0"
+                              title={dueTagLabel || 'Active shelf'}
+                              className={`w-2 h-2 rounded-full lr-active-dot-pulse shrink-0 ${dotClass}`}
                             />
                             <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
                               Active Rotation
                             </span>
+                            {dueTagLabel && (
+                              <span
+                                data-rotation-due-tag={
+                                  isOverdue ? 'overdue' : isDueToday ? 'due-today' : 'due-soon'
+                                }
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-badge)] text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 font-mono-tabular ${dueTagClass}`}
+                              >
+                                {dueTagLabel}
+                              </span>
+                            )}
                           </div>
                           {idx === 0 && activeRotations.length === 1 ? (
                             <h1
@@ -1546,8 +1579,8 @@ export const HomeView: React.FC = () => {
                         <div className="flex items-start gap-2.5 min-w-0">
                           <span
                             aria-hidden="true"
-                            title="Active shelf"
-                            className="w-2.5 h-2.5 rounded-full bg-success ring-4 ring-success/15 lr-active-dot-pulse shrink-0 mt-2 sm:mt-2.5"
+                            title={dueTagLabel || 'Active shelf'}
+                            className={`w-2.5 h-2.5 rounded-full lr-active-dot-pulse shrink-0 mt-2 sm:mt-2.5 ${dotClass}`}
                           />
                           {idx === 0 && activeRotations.length === 1 ? (
                             <h1
@@ -1565,19 +1598,31 @@ export const HomeView: React.FC = () => {
                       )}
 
                       {sched && (
-                        <p
+                        <div
                           data-rotation-schedule="active"
-                          className={`${useRotationCard ? '' : 'pl-5 '}flex items-center gap-1.5 text-xs leading-tight ${
-                            sched.isDue
-                              ? 'font-semibold text-accent'
-                              : sched.isDueSoon
-                                ? 'font-semibold text-primary'
+                          className={`${useRotationCard ? '' : 'pl-5 '}flex items-center gap-1.5 text-xs leading-tight min-w-0 ${
+                            isOverdue
+                              ? 'font-semibold text-danger'
+                              : isWarning
+                                ? 'font-semibold text-warning'
                                 : 'text-ink-secondary font-medium'
                           }`}
                         >
+                          {!useRotationCard && dueTagLabel && (
+                            <span
+                              data-rotation-due-tag={
+                                isOverdue ? 'overdue' : isDueToday ? 'due-today' : 'due-soon'
+                              }
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-badge)] text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 font-mono-tabular ${dueTagClass}`}
+                            >
+                              {dueTagLabel}
+                            </span>
+                          )}
                           <Icon name="calendar" className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                          <span className="truncate">{sched.activeScheduleLine}</span>
-                        </p>
+                          <span className="truncate">
+                            {dueTagLabel ? scheduleDateRange : sched.activeScheduleLine}
+                          </span>
+                        </div>
                       )}
                     </div>
 
@@ -2173,6 +2218,22 @@ export const HomeView: React.FC = () => {
           sheetRotation,
           activeProfile || state.profiles[0]
         );
+        const isSheetOverdue = isSheetActive && sheetSchedule.isDue && sheetSchedule.daysOverdue > 0;
+        const isSheetDueToday = isSheetActive && sheetSchedule.isDue && sheetSchedule.daysOverdue === 0;
+        const isSheetDueSoon = isSheetActive && !sheetSchedule.isDue && sheetSchedule.isDueSoon;
+        const isSheetWarning = isSheetDueToday || isSheetDueSoon;
+        const sheetDueTagLabel = isSheetOverdue
+          ? `${sheetSchedule.daysOverdue}d overdue`
+          : isSheetDueToday
+            ? 'Swap today'
+            : isSheetDueSoon
+              ? `Due ${sheetSchedule.countdownLabel}`
+              : null;
+        const sheetDotClass = isSheetOverdue
+          ? 'bg-danger ring-[3px] ring-danger/20'
+          : isSheetWarning
+            ? 'bg-warning ring-[3px] ring-warning/20'
+            : 'bg-success ring-[3px] ring-success/20';
 
         return (
           <div
@@ -2198,7 +2259,8 @@ export const HomeView: React.FC = () => {
                     {isSheetActive && (
                       <span
                         aria-hidden="true"
-                        className="w-2 h-2 rounded-full bg-success ring-[3px] ring-success/20 lr-active-dot-pulse shrink-0"
+                        title={sheetDueTagLabel || 'Active shelf'}
+                        className={`w-2 h-2 rounded-full lr-active-dot-pulse shrink-0 ${sheetDotClass}`}
                       />
                     )}
                     <h2
@@ -2207,6 +2269,17 @@ export const HomeView: React.FC = () => {
                     >
                       {sheetRotation.title}
                     </h2>
+                    {sheetDueTagLabel && (
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-badge)] text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 font-mono-tabular ${
+                          isSheetOverdue
+                            ? 'bg-danger/12 text-danger border border-danger/30'
+                            : 'bg-warning/15 text-warning border border-warning/35'
+                        }`}
+                      >
+                        {sheetDueTagLabel}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] font-mono-tabular text-ink-secondary mt-0.5 truncate">
                     {isSheetActive

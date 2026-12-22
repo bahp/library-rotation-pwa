@@ -102,10 +102,15 @@ export const ProviderAttribution: React.FC<ProviderAttributionProps> = ({
   const list = Array.isArray(sources) ? sources : [];
   const uniqueMap = new Map<string, { id: string; label: string; externalId?: string }>();
 
+  let sawOnlyBunkoCatalog = false;
   for (const item of list) {
     const rawId = String(item?.provider || '').trim();
     if (!rawId) continue;
     const lower = rawId.toLowerCase();
+    if (lower === 'canonical-catalog') {
+      sawOnlyBunkoCatalog = true;
+      continue;
+    }
     if (!includeAi && lower.startsWith('ai:')) continue;
     const cleanedExt = cleanProviderExternalId(item?.externalId);
     const existing = uniqueMap.get(lower);
@@ -131,7 +136,7 @@ export const ProviderAttribution: React.FC<ProviderAttributionProps> = ({
   }
 
   if (ordered.length === 0) {
-    if (list.length === 0) return null;
+    if (list.length === 0 || sawOnlyBunkoCatalog) return null;
     ordered.push({ id: 'manual', label: 'Manual Entry' });
   }
 
