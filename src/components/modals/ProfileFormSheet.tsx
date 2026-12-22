@@ -238,11 +238,11 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Maya, Lucas, Leo"
-          className="w-full px-3.5 py-2.5 rounded-lg bg-canvas border border-edge text-sm focus:outline-2 focus:outline-primary text-ink placeholder:text-ink-muted"
+          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-canvas border border-edge text-sm focus:outline-2 focus:outline-primary text-ink placeholder:text-ink-muted"
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
           <div className="flex items-center justify-between mb-1">
             <label
@@ -263,7 +263,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
             id="profile-birth-date"
             value={birthDate}
             onChange={(e) => handleBirthDateChange(e.target.value)}
-            className="w-full text-left px-3.5 py-2.5 rounded-lg bg-canvas border border-edge text-sm focus:outline-2 focus:outline-primary text-ink"
+            className="w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl bg-canvas border border-edge text-sm focus:outline-2 focus:outline-primary text-ink"
           />
         </div>
 
@@ -274,7 +274,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
           <select
             value={readingStage}
             onChange={(e) => setReadingStage(e.target.value as ReadingStage)}
-            className="w-full px-3.5 py-2.5 rounded-lg bg-canvas border border-edge text-sm focus:outline-2 focus:outline-primary text-ink"
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-canvas border border-edge text-sm focus:outline-2 focus:outline-primary text-ink"
           >
             <option value="board-toddler">Board Book (Ages 0–3)</option>
             <option value="picture-book">Picture Book (Ages 3–6)</option>
@@ -450,7 +450,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
                         type="button"
                         aria-pressed={vote === 'like'}
                         onClick={() => handleToggleTasteVote(book.id, 'like')}
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                           vote === 'like'
                             ? 'bg-primary text-primary-fg'
                             : 'bg-surface border border-edge text-ink hover:bg-surface-elevated'
@@ -458,7 +458,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
                       >
                         <Icon
                           name={vote === 'like' ? 'heartFilled' : 'heart'}
-                          className="w-2.5 h-2.5"
+                          className="w-3 h-3"
                         />
                         <span>Love</span>
                       </button>
@@ -466,13 +466,13 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
                         type="button"
                         aria-pressed={vote === 'dislike'}
                         onClick={() => handleToggleTasteVote(book.id, 'dislike')}
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                           vote === 'dislike'
                             ? 'bg-danger-solid text-danger-solid-fg'
                             : 'bg-surface border border-edge text-ink-secondary hover:bg-surface-elevated'
                         }`}
                       >
-                        <Icon name="eyeOff" className="w-2.5 h-2.5" />
+                        <Icon name="eyeOff" className="w-3 h-3" />
                         <span>Skip</span>
                       </button>
                     </div>
@@ -492,64 +492,94 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
       aria-modal="true"
       aria-labelledby="profile-form-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto${
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
         isClosing ? ' is-closing' : ''
       }`}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full max-w-lg sm:max-w-xl bg-surface rounded-t-2xl sm:rounded-xl border border-edge shadow-2xl px-5 pt-3 pb-5 sm:p-6 my-auto max-h-[92vh] flex flex-col pb-safe sm:pb-6"
+        className="animate-sheet-up w-full max-w-lg sm:max-w-xl h-[92dvh] sm:h-auto sm:max-h-[88dvh] bg-surface rounded-t-3xl sm:rounded-2xl border border-edge shadow-2xl flex flex-col overflow-hidden pb-safe sm:pb-0"
       >
-        <div className="w-10 h-1 bg-edge rounded-full mx-auto mb-3 shrink-0 sm:hidden" aria-hidden="true" />
-        <div className="flex items-center justify-between pb-3 border-b border-edge-subtle gap-2">
+        <div
+          className="w-10 h-1.5 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+          aria-hidden="true"
+        />
+
+        {/* Pinned Header */}
+        <div className="px-5 pt-3.5 pb-3 border-b border-edge-subtle flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-lg bg-surface-elevated border border-edge text-primary flex items-center justify-center shrink-0">
               <Icon name="profiles" className="w-4 h-4" />
             </span>
             <div className="min-w-0">
               <h2
                 id="profile-form-title"
-                className="font-display text-xl font-semibold text-ink truncate"
+                className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight truncate"
               >
-                {existingProfile ? `Edit ${existingProfile.name}’s Profile` : 'Add Reader Profile'}
+                {existingProfile ? `Edit ${existingProfile.name}` : 'Add Profile'}
               </h2>
-              {isGuidedSteps && (
-                <p className="text-[11px] font-medium text-ink-secondary">
-                  Step {wizardStep} of 2 · {wizardStep === 1 ? 'Reader details & stage' : 'Interests & shelf rules'}
+              {isGuidedSteps ? (
+                <p className="text-xs text-ink-secondary mt-0.5 truncate">
+                  Step {wizardStep} of 2 · {wizardStep === 1 ? 'Details & stage' : 'Interests & shelf rules'}
+                </p>
+              ) : (
+                <p className="text-xs text-ink-secondary mt-0.5 truncate">
+                  {existingProfile ? 'Update reading stage & shelf rules' : 'Personalize shelves & recommendations'}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {canUseWizard && (
-              <button
-                type="button"
-                onClick={() => setWizardMode((m) => !m)}
-                className="text-[11px] font-semibold text-primary hover:underline px-2 py-1 cursor-pointer"
-              >
-                {wizardMode ? 'Full Form' : 'Guided Steps'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close profile form"
-              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-subtle transition-all active:scale-95 flex items-center justify-center cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close profile form"
+            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
+          >
+            <Icon name="close" className="w-5 h-5" />
+          </button>
         </div>
 
-        {error && (
-          <div className="mt-3 p-2.5 rounded-lg bg-danger/10 border border-danger/35 text-xs text-danger font-medium">
-            {error}
+        {/* Optional compact step/mode bar */}
+        {canUseWizard && (
+          <div className="px-5 py-2 bg-surface-subtle/60 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5" aria-hidden="true">
+              <span
+                className={`h-1.5 rounded-full transition-all ${
+                  !isGuidedSteps || wizardStep === 1 ? 'w-6 bg-primary' : 'w-2 bg-primary/35'
+                }`}
+              />
+              {isGuidedSteps && (
+                <span
+                  className={`h-1.5 rounded-full transition-all ${
+                    wizardStep === 2 ? 'w-6 bg-primary' : 'w-2 bg-edge'
+                  }`}
+                />
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setWizardMode((m) => !m)}
+              className="text-xs font-semibold text-primary hover:underline py-0.5 cursor-pointer"
+            >
+              {wizardMode ? 'Show full form' : 'Use guided steps'}
+            </button>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto flex-1 py-4 space-y-5">
+        {/* Scrollable Form Body */}
+        <form
+          id="profile-form"
+          onSubmit={handleSubmit}
+          className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5"
+        >
+          {error && (
+            <div className="p-3 rounded-xl bg-danger/10 border border-danger/35 text-xs text-danger font-medium">
+              {error}
+            </div>
+          )}
+
           {isGuidedSteps ? (
             wizardStep === 1 ? (
               renderIdentityFields()
@@ -559,56 +589,57 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
           ) : (
             <>
               {renderIdentityFields()}
-              <div className="pt-2 border-t border-edge-subtle">
+              <div className="pt-3 border-t border-edge-subtle">
                 {renderInterestsAndRulesFields()}
               </div>
             </>
           )}
+        </form>
 
-          {/* Footer Actions */}
-          <div className="pt-4 border-t border-edge-subtle flex items-center justify-between gap-2">
-            <div>
-              {isGuidedSteps && wizardStep === 2 && (
-                <button
-                  type="button"
-                  onClick={() => setWizardStep(1)}
-                  className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-surface-subtle active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  ← Back
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
+        {/* Pinned Footer Actions */}
+        <div className="px-5 pt-3 pb-4 border-t border-edge-subtle bg-surface shrink-0 flex items-center justify-between gap-2.5">
+          <div>
+            {isGuidedSteps && wizardStep === 2 && (
               <button
                 type="button"
-                onClick={onClose}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-surface-subtle active:scale-[0.98] transition-all cursor-pointer"
+                onClick={() => setWizardStep(1)}
+                className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-edge bg-surface-subtle hover:bg-surface-elevated text-xs font-semibold text-ink active:scale-[0.98] transition-all cursor-pointer"
               >
-                Cancel
+                ← Back
               </button>
-
-              {isGuidedSteps && wizardStep === 1 ? (
-                <button
-                  key="wizard-next-step"
-                  type="button"
-                  onClick={handleWizardNext}
-                  className="min-h-[44px] sm:min-h-[38px] px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shadow-xs transition-all active:scale-[0.98] cursor-pointer"
-                >
-                  Next: Interests →
-                </button>
-              ) : (
-                <button
-                  key="wizard-submit-profile"
-                  type="submit"
-                  className="min-h-[44px] sm:min-h-[38px] px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shadow-xs transition-all active:scale-[0.98] cursor-pointer"
-                >
-                  {existingProfile ? 'Save Changes' : 'Create Reader Profile'}
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        </form>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-surface-subtle active:scale-[0.98] transition-all cursor-pointer"
+            >
+              Cancel
+            </button>
+
+            {isGuidedSteps && wizardStep === 1 ? (
+              <button
+                key="wizard-next-step"
+                type="button"
+                onClick={handleWizardNext}
+                className="min-h-[44px] sm:min-h-[40px] px-5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+              >
+                Next: Interests →
+              </button>
+            ) : (
+              <button
+                key="wizard-submit-profile"
+                type="submit"
+                form="profile-form"
+                className="min-h-[44px] sm:min-h-[40px] px-5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+              >
+                {existingProfile ? 'Save Changes' : 'Add Profile'}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

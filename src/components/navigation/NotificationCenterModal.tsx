@@ -195,22 +195,22 @@ export const NotificationCenterModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="notification-center-title"
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
         isClosing ? ' is-closing' : ''
       }`}
       onClick={closeModal}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full max-w-lg max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+        className="animate-sheet-up w-full max-w-lg h-[92dvh] sm:h-auto sm:max-h-[85dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
       >
         <div
-          className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+          className="w-10 h-1.5 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
           aria-hidden="true"
         />
 
         {/* Header */}
-        <div className="px-5 py-4 border-b border-edge-subtle flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 pt-3.5 pb-3 border-b border-edge-subtle flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-lg bg-surface-elevated border border-edge text-primary flex items-center justify-center shrink-0">
               <Icon name="bell" className="w-4 h-4" />
@@ -218,11 +218,11 @@ export const NotificationCenterModal: React.FC = () => {
             <div className="min-w-0">
               <h2
                 id="notification-center-title"
-                className="font-display text-xl font-semibold text-ink leading-tight truncate"
+                className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight truncate"
               >
                 Notifications &amp; Alerts
               </h2>
-              <p className="text-xs text-ink-secondary mt-0.5">
+              <p className="text-xs text-ink-secondary mt-0.5 truncate">
                 {unreadCount > 0
                   ? `${unreadCount} unread reminder${unreadCount === 1 ? '' : 's'}`
                   : notifications.length > 0
@@ -236,7 +236,7 @@ export const NotificationCenterModal: React.FC = () => {
             type="button"
             onClick={closeModal}
             aria-label="Close notifications"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-lg text-ink-secondary hover:bg-surface-elevated flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
           >
             <Icon name="close" className="w-5 h-5" />
           </button>
@@ -270,7 +270,7 @@ export const NotificationCenterModal: React.FC = () => {
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5">
           {notifications.length === 0 ? (
             <div className="rounded-xl bg-surface-subtle border border-edge p-8 text-center space-y-2.5">
               <div className="w-11 h-11 rounded-lg bg-surface-elevated border border-edge text-ink-secondary mx-auto flex items-center justify-center">

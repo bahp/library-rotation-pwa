@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { AVATAR_TONES, resolveEffectiveThemeConfig } from '../../config/index.js';
 import { SIDEBAR_ILLUSTRATIONS } from '../../config/illustrations.js';
-import { formatProfileAgeLabel } from '../../types/models.js';
+import { formatProfileAgeLabel, normalizeCollectionStatus } from '../../types/models.js';
 import type {
   RouteId,
   SidebarArtworkMode,
@@ -86,6 +86,12 @@ export const Sidebar: React.FC = () => {
 
   const hideTooltip = () => setHoveredTip(null);
 
+  const ownedBooksCount = useMemo(
+    () =>
+      state.books.filter((b) => normalizeCollectionStatus(b.collectionStatus) === 'owned').length,
+    [state.books]
+  );
+
   const primaryNav: Array<{
     id: RouteId;
     label: string;
@@ -97,7 +103,7 @@ export const Sidebar: React.FC = () => {
       id: 'library',
       label: t('nav.library'),
       icon: 'library',
-      badge: state.books.length > 0 ? state.books.length : undefined,
+      badge: ownedBooksCount > 0 ? ownedBooksCount : undefined,
     },
     { id: 'librarian', label: t('nav.librarian'), icon: 'sparkles' },
     { id: 'rotations', label: t('nav.rotations'), icon: 'rotations' },
@@ -563,16 +569,16 @@ export const Sidebar: React.FC = () => {
               setEditingProfileId(null);
               setIsProfileFormOpen(true);
             }}
-            aria-label="Add Reader Profile"
-            title={sidebarCollapsed ? 'Add Reader Profile' : undefined}
-            onMouseEnter={(e) => showTooltip(e.currentTarget, 'Add Reader Profile')}
+            aria-label="Add Profile"
+            title={sidebarCollapsed ? 'Add Profile' : undefined}
+            onMouseEnter={(e) => showTooltip(e.currentTarget, 'Add Profile')}
             onMouseLeave={hideTooltip}
             className={`w-full min-h-[48px] ${
               sidebarCollapsed ? 'p-1.5' : 'p-2.5 gap-2'
             } rounded-lg bg-sidebar-surface/75 hover:bg-sidebar-surface active:scale-[0.99] border border-sidebar-border text-xs font-semibold text-sidebar-text flex items-center justify-center transition-all cursor-pointer`}
           >
             <Icon name="plus" className="w-4 h-4 text-sidebar-accent shrink-0" />
-            {!sidebarCollapsed && <span>Add Reader Profile</span>}
+            {!sidebarCollapsed && <span>Add Profile</span>}
           </button>
         )}
       </div>
