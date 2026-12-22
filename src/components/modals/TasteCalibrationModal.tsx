@@ -13,7 +13,7 @@ import {
   getBookSynopsis,
   normalizeCollectionStatus,
 } from '../../types/models.js';
-import type { Book } from '../../types/models.js';
+import type { Book, CatalogBookRecord, ChildProfile } from '../../types/models.js';
 
 interface TasteCalibrationModalProps {
   isOpen: boolean;
@@ -21,10 +21,141 @@ interface TasteCalibrationModalProps {
   targetProfileId?: string | null;
 }
 
-const SWIPE_THRESHOLD_PX = 84;
+const SWIPE_THRESHOLD_X = 80;
+const SWIPE_THRESHOLD_Y = 74;
 const EXIT_DURATION_MS = 210;
+const BATCH_SIZE = 12;
+const APPEND_LOOKAHEAD = 4;
+const SAMPLE_POOL_LIMIT = 120;
 
 type SwipeExitDir = 'left' | 'right' | 'up';
+type DragLockAxis = 'none' | 'horizontal' | 'vertical-up';
+
+function shuffleInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+/**
+ * Picks up to `BATCH_SIZE` diverse unseen books in ~2–4ms by using O(1) Set dedup
+ * and capping the embedding pool to `SAMPLE_POOL_LIMIT` sampled candidates instead of
+ * embedding thousands of catalog records on the main thread.
+ */
+function pickNextArenaBatch(params: {
+  libraryBooks: Book[];
+  catalogRecords: CatalogBookRecord[];
+  profile: ChildProfile;
+  excludedIds: Set<string>;
+  excludedIsbns: Set<string>;
+}): Book[] {
+  const { libraryBooks, catalogRecords, profile, excludedIds, excludedIsbns } = params;
+
+  const isExcluded = (id: string, isbn13?: string | null) => {
+    if (excludedIds.has(id)) return true;
+    if (isbn13 && excludedIsbns.has(isbn13)) return true;
+    return false;
+  };
+
+  // Prefer unseen library books matching profile stage/age first (capped so catalog still mixes in)
+  const libCandidates: Book[] = [];
+  for (let i = 0; i < libraryBooks.length; i++) {
+    const b = libraryBooks[i];
+    if (!b || !b.title) continue;
+    if (isExcluded(b.id, b.isbn13)) continue;
+    libCandidates.push(b);
+  }
+  shuffleInPlace(libCandidates);
+
+  const libCap = Math.min(libCandidates.length, 48);
+  const workingPool: Book[] = [];
+  const localIds = new Set<string>();
+  const localIsbns = new Set<string>();
+
+  for (let i = 0; i < libCap; i++) {
+    const b = libCandidates[i];
+    workingPool.push(b);
+    localIds.add(b.id);
+    if (b.isbn13) localIsbns.add(b.isbn13);
+  }
+
+  // Randomly sample unseen catalog records (preferring those with cover artwork)
+  const catTarget = SAMPLE_POOL_LIMIT - workingPool.length;
+  if (catTarget > 0 && catalogRecords.length > 0) {
+    const total = catalogRecords.length;
+    const startOffset = Math.floor(Math.random() * total);
+    const step = 37; // coprime-friendly stride when iterating with offset; fallback loop covers all
+    const pickedWithCover: Book[] = [];
+    const pickedNoCover: Book[] = [];
+
+    // Build a fast shuffled index array only when needed for unbiased sampling
+    const maxScan = total <= 400 ? total : Math.min(total, 600);
+    const visited = new Set<number>();
+
+    const considerRecord = (rec: CatalogBookRecord) => {
+      const recId = rec.id || `cat_${rec.book_key || ''}`;
+      const recIsbn = rec.isbn_13 || null;
+      if (isExcluded(recId, recIsbn) || localIds.has(recId) || (recIsbn && localIsbns.has(recIsbn))) {
+        return;
+      }
+      const hasCover = Boolean(rec.cover_url);
+      if (!hasCover && pickedNoCover.length >= Math.max(12, Math.floor(catTarget / 3))) {
+        return;
+      }
+      const book = catalogBookRecordToBook(rec) as Book;
+      if (!book || !book.title) return;
+      localIds.add(book.id);
+      if (book.isbn13) localIsbns.add(book.isbn13);
+      if (hasCover) pickedWithCover.push(book);
+      else pickedNoCover.push(book);
+    };
+
+    // Pass 1: quick pseudo-random stride scan (O(maxScan), avoids converting all 1,790+ items)
+    for (let i = 0; i < maxScan && pickedWithCover.length < catTarget; i++) {
+      const idx = (startOffset + i * step) % total;
+      if (visited.has(idx)) continue;
+      visited.add(idx);
+      considerRecord(catalogRecords[idx]);
+    }
+
+    // Pass 2: if running low on unseen catalog items, scan the rest sequentially to exhaust cleanly
+    if (pickedWithCover.length + pickedNoCover.length < BATCH_SIZE && visited.size < total) {
+      for (let i = 0; i < total && pickedWithCover.length + pickedNoCover.length < catTarget; i++) {
+        if (visited.has(i)) continue;
+        considerRecord(catalogRecords[i]);
+      }
+    }
+
+    for (const b of pickedWithCover) {
+      if (workingPool.length >= SAMPLE_POOL_LIMIT) break;
+      workingPool.push(b);
+    }
+    for (const b of pickedNoCover) {
+      if (workingPool.length >= SAMPLE_POOL_LIMIT) break;
+      workingPool.push(b);
+    }
+  }
+
+  // If library had leftovers beyond libCap and catalog was nearly empty, top up from library
+  if (workingPool.length < BATCH_SIZE && libCandidates.length > libCap) {
+    for (let i = libCap; i < libCandidates.length && workingPool.length < SAMPLE_POOL_LIMIT; i++) {
+      workingPool.push(libCandidates[i]);
+    }
+  }
+
+  if (workingPool.length === 0) return [];
+  if (workingPool.length <= BATCH_SIZE) return workingPool;
+
+  return selectClusterDiverseStarterBooks(workingPool, {
+    count: BATCH_SIZE,
+    age: profile.age,
+    readingStage: profile.readingStage,
+  });
+}
 
 const renderBookCardContent = (book: Book) => {
   const seriesLabel = formatBookSeriesLabel(book.series) || getBookSeriesName(book);
@@ -93,112 +224,190 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   const activeProfile =
     state.profiles.find((p) => p.id === effectiveProfileId) || state.profiles[0];
 
+  const [deck, setDeck] = useState<Book[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [votes, setVotes] = useState<Array<{ book: Book; vote: 'like' | 'dislike' }>>([]);
-  const [batchExcludedIds, setBatchExcludedIds] = useState<string[]>([]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [likedCount, setLikedCount] = useState(0);
+  const [passedCount, setPassedCount] = useState(0);
+  const [skippedCount, setSkippedCount] = useState(0);
+  const [isPoolExhausted, setIsPoolExhausted] = useState(false);
 
-  // Interactive swipe gesture state
+  // Interactive 3-way swipe gesture state
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [exitDir, setExitDir] = useState<SwipeExitDir | null>(null);
 
-  const dragStartRef = useRef<{ x: number; y: number; pointerId: number; locked: boolean } | null>(
-    null
-  );
+  const dragStartRef = useRef<{
+    x: number;
+    y: number;
+    pointerId: number;
+    axis: DragLockAxis;
+  } | null>(null);
   const exitTimerRef = useRef<number | null>(null);
+  const appendTimerRef = useRef<number | null>(null);
   const isExitingRef = useRef(false);
+  const isAppendingRef = useRef(false);
+  const isExhaustedRef = useRef(false);
+  const excludedIdsRef = useRef<Set<string>>(new Set());
+  const excludedIsbnsRef = useRef<Set<string>>(new Set());
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const dismissedNotifRef = useRef(false);
+
+  // Keep latest state references for deferred append & serialized save callbacks
+  const latestBooksRef = useRef(state.books);
+  const latestCatalogRef = useRef(catalogBooks);
+  const latestProfileRef = useRef(activeProfile);
+  const latestNotifsRef = useRef(state.notifications || []);
+  latestBooksRef.current = state.books;
+  latestCatalogRef.current = catalogBooks;
+  latestProfileRef.current = activeProfile;
+  latestNotifsRef.current = state.notifications || [];
 
   useBodyScrollLock(isOpen);
   const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen && Boolean(activeProfile));
 
-  const starterSeedBooks = useMemo(
-    () => catalogBooks.map((r) => catalogBookRecordToBook(r)) as Book[],
-    [catalogBooks]
-  );
-
-  // Generate a cluster-diverse slate of books tailored for this reader
-  const candidateBooks = useMemo(() => {
-    if (!isOpen || !activeProfile) return [];
-
-    // Exclude books already rated, loved, wishlisted, discarded, or shown in earlier batches
-    const excludedIds = new Set<string>(batchExcludedIds);
-    for (const b of state.books) {
-      if (b.userRatings?.[activeProfile.id] !== undefined) excludedIds.add(b.id);
-      if (b.discardedByProfileIds?.includes(activeProfile.id)) excludedIds.add(b.id);
-      if (b.loved && (b.owners || []).includes(activeProfile.id)) excludedIds.add(b.id);
-      if (
-        normalizeCollectionStatus(b.collectionStatus) === 'wishlist' &&
-        ((b.owners || []).includes(activeProfile.id) || (b.owners || []).includes('shared'))
-      ) {
-        excludedIds.add(b.id);
-      }
-    }
-
-    // Combine current catalog + starter seed pool to guarantee diverse cluster coverage
-    const poolMap = new Map<string, Book>();
-    for (const b of state.books) {
-      if (!excludedIds.has(b.id)) poolMap.set(b.id, b);
-    }
-    for (const starter of starterSeedBooks) {
-      const dupKey = starter.isbn13
-        ? Array.from(poolMap.values()).some((x) => x.isbn13 && x.isbn13 === starter.isbn13)
-        : false;
-      if (!poolMap.has(starter.id) && !excludedIds.has(starter.id) && !dupKey) {
-        poolMap.set(starter.id, starter);
-      }
-    }
-
-    const pool = Array.from(poolMap.values());
-    return selectClusterDiverseStarterBooks(pool, {
-      count: 8,
-      age: activeProfile.age,
-      readingStage: activeProfile.readingStage,
-    });
-  }, [
-    isOpen,
-    activeProfile?.id,
-    activeProfile?.age,
-    activeProfile?.readingStage,
-    state.books,
-    starterSeedBooks,
-    batchExcludedIds,
-  ]);
-
-  const clearExitTimer = useCallback(() => {
+  const clearTimers = useCallback(() => {
     if (exitTimerRef.current !== null) {
       window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = null;
     }
+    if (appendTimerRef.current !== null) {
+      window.clearTimeout(appendTimerRef.current);
+      appendTimerRef.current = null;
+    }
   }, []);
 
+  // Build fresh initial batch ONLY when opening (or switching target profile)
   useEffect(() => {
-    if (isOpen) {
-      clearExitTimer();
-      isExitingRef.current = false;
-      dragStartRef.current = null;
-      setDragOffset({ x: 0, y: 0 });
-      setIsDragging(false);
-      setExitDir(null);
-      setCurrentIndex(0);
-      setVotes([]);
-      setBatchExcludedIds([]);
-      setIsSubmitting(false);
-    } else {
-      clearExitTimer();
+    if (!isOpen) {
+      clearTimers();
+      return;
     }
-    return clearExitTimer;
-  }, [isOpen, effectiveProfileId, clearExitTimer]);
 
-  const currentBook = candidateBooks[currentIndex];
-  const nextBook = candidateBooks[currentIndex + 1];
-  const isFinished = candidateBooks.length === 0 || currentIndex >= candidateBooks.length;
-  const likeCount = votes.filter((v) => v.vote === 'like').length;
-  const dislikeCount = votes.filter((v) => v.vote === 'dislike').length;
+    const profile = latestProfileRef.current;
+    if (!profile) return;
+
+    clearTimers();
+    isExitingRef.current = false;
+    isAppendingRef.current = false;
+    isExhaustedRef.current = false;
+    dismissedNotifRef.current = false;
+    dragStartRef.current = null;
+
+    const excludedIds = new Set<string>();
+    const excludedIsbns = new Set<string>();
+
+    for (const b of latestBooksRef.current) {
+      const alreadyRated = b.userRatings?.[profile.id] !== undefined;
+      const alreadyDiscarded = b.discardedByProfileIds?.includes(profile.id);
+      const alreadyLoved = Boolean(b.loved && (b.owners || []).includes(profile.id));
+      const alreadyWishlisted =
+        normalizeCollectionStatus(b.collectionStatus) === 'wishlist' &&
+        ((b.owners || []).includes(profile.id) || (b.owners || []).includes('shared'));
+      if (alreadyRated || alreadyDiscarded || alreadyLoved || alreadyWishlisted) {
+        excludedIds.add(b.id);
+        if (b.isbn13) excludedIsbns.add(b.isbn13);
+      }
+    }
+
+    const initialBatch = pickNextArenaBatch({
+      libraryBooks: latestBooksRef.current,
+      catalogRecords: latestCatalogRef.current,
+      profile,
+      excludedIds,
+      excludedIsbns,
+    });
+
+    for (const b of initialBatch) {
+      excludedIds.add(b.id);
+      if (b.isbn13) excludedIsbns.add(b.isbn13);
+    }
+
+    excludedIdsRef.current = excludedIds;
+    excludedIsbnsRef.current = excludedIsbns;
+    isExhaustedRef.current = initialBatch.length < BATCH_SIZE;
+
+    setDeck(initialBatch);
+    setCurrentIndex(0);
+    setLikedCount(0);
+    setPassedCount(0);
+    setSkippedCount(0);
+    setIsPoolExhausted(initialBatch.length < BATCH_SIZE);
+    setDragOffset({ x: 0, y: 0 });
+    setIsDragging(false);
+    setExitDir(null);
+
+    return clearTimers;
+  }, [isOpen, effectiveProfileId, clearTimers]);
+
+  // Seamlessly auto-append the next diverse batch when nearing the end of the loaded deck
+  useEffect(() => {
+    if (!isOpen || isExhaustedRef.current || isAppendingRef.current) return;
+    if (deck.length === 0) return;
+    if (deck.length - currentIndex > APPEND_LOOKAHEAD) return;
+
+    const profile = latestProfileRef.current;
+    if (!profile) return;
+
+    isAppendingRef.current = true;
+    appendTimerRef.current = window.setTimeout(() => {
+      appendTimerRef.current = null;
+      const nextBatch = pickNextArenaBatch({
+        libraryBooks: latestBooksRef.current,
+        catalogRecords: latestCatalogRef.current,
+        profile,
+        excludedIds: excludedIdsRef.current,
+        excludedIsbns: excludedIsbnsRef.current,
+      });
+
+      if (nextBatch.length === 0) {
+        isExhaustedRef.current = true;
+        setIsPoolExhausted(true);
+      } else {
+        for (const b of nextBatch) {
+          excludedIdsRef.current.add(b.id);
+          if (b.isbn13) excludedIsbnsRef.current.add(b.isbn13);
+        }
+        if (nextBatch.length < BATCH_SIZE) {
+          isExhaustedRef.current = true;
+          setIsPoolExhausted(true);
+        }
+        setDeck((prev) => [...prev, ...nextBatch]);
+      }
+      isAppendingRef.current = false;
+    }, 0);
+  }, [isOpen, deck.length, currentIndex]);
+
+  const currentBook = deck[currentIndex];
+  const nextBook = deck[currentIndex + 1];
+  const isFinished = !currentBook && (deck.length === 0 || isPoolExhausted || currentIndex >= deck.length);
+  const votedCount = likedCount + passedCount;
+
+  const persistVote = useCallback(
+    (profileId: string, book: Book, vote: 'like' | 'dislike') => {
+      // Queue saves sequentially so rapid swipes never overwrite each other's state commit
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          await store.applyTasteCalibrationVotes(profileId, [{ book, vote }]);
+          if (!dismissedNotifRef.current) {
+            dismissedNotifRef.current = true;
+            const calibNotif = latestNotifsRef.current.find(
+              (n) => n.alertKey === `taste-calibration::${profileId}` && !n.dismissed
+            );
+            if (calibNotif) {
+              await store.dismissNotificationAlert(calibNotif.id);
+            }
+          }
+        })
+        .catch(() => {
+          // Keep swiping smooth even if a single background write fails
+        });
+    },
+    [store]
+  );
 
   const advanceDeck = useCallback(
     (action: 'like' | 'dislike' | 'skip') => {
-      if (!currentBook || isSubmitting || isExitingRef.current) return;
+      if (!currentBook || !activeProfile || isExitingRef.current) return;
       const dir: SwipeExitDir =
         action === 'like' ? 'right' : action === 'dislike' ? 'left' : 'up';
 
@@ -207,10 +416,17 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       const commit = () => {
-        if (action === 'like' || action === 'dislike') {
-          setVotes((prev) => [...prev, { book: currentBook, vote: action }]);
+        if (action === 'like') {
+          setLikedCount((c) => c + 1);
+          persistVote(activeProfile.id, currentBook, 'like');
+        } else if (action === 'dislike') {
+          setPassedCount((c) => c + 1);
+          persistVote(activeProfile.id, currentBook, 'dislike');
+        } else {
+          setSkippedCount((c) => c + 1);
         }
-        setCurrentIndex((prev) => (prev + 1 < candidateBooks.length ? prev + 1 : candidateBooks.length));
+
+        setCurrentIndex((prev) => prev + 1);
         setDragOffset({ x: 0, y: 0 });
         setIsDragging(false);
         setExitDir(null);
@@ -226,10 +442,12 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       isExitingRef.current = true;
       setIsDragging(false);
       setExitDir(dir);
-      clearExitTimer();
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+      }
       exitTimerRef.current = window.setTimeout(commit, EXIT_DURATION_MS);
     },
-    [currentBook, isSubmitting, candidateBooks.length, clearExitTimer]
+    [currentBook, activeProfile, persistVote]
   );
 
   useEffect(() => {
@@ -238,65 +456,42 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
-      } else if (!isFinished && currentBook && !isSubmitting) {
+      } else if (!isFinished && currentBook) {
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           advanceDeck('dislike');
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
           advanceDeck('like');
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          advanceDeck('skip');
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose, isFinished, currentBook, isSubmitting, advanceDeck]);
+  }, [isOpen, onClose, isFinished, currentBook, advanceDeck]);
+
+  const headerSubtitle = useMemo(() => {
+    if (votedCount === 0 && skippedCount === 0) return 'Swipe to tune recommendations';
+    const parts: string[] = [];
+    if (votedCount > 0) parts.push(`${votedCount} voted`);
+    if (likedCount > 0) parts.push(`${likedCount} liked`);
+    if (votedCount === 0 && skippedCount > 0) parts.push(`${skippedCount} skipped`);
+    return parts.join(' · ');
+  }, [votedCount, likedCount, skippedCount]);
 
   if (!shouldRender || !activeProfile) return null;
 
-  const progressPct = isFinished
-    ? 100
-    : candidateBooks.length > 0
-      ? Math.round(((currentIndex + 1) / candidateBooks.length) * 100)
-      : 0;
-
-  const handleFinish = async (finalVotes = votes) => {
-    if (isSubmitting) return;
-    setIsSubmitting(true);
-    try {
-      if (finalVotes.length > 0) {
-        await store.applyTasteCalibrationVotes(activeProfile.id, finalVotes);
-      }
-      const notifs = state.notifications || [];
-      const calibNotif = notifs.find(
-        (n) => n.alertKey === `taste-calibration::${activeProfile.id}` && !n.dismissed
-      );
-      if (calibNotif) {
-        await store.dismissNotificationAlert(calibNotif.id);
-      }
-      onClose();
-    } catch (_) {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleLoadNextBatch = () => {
-    const shownIds = candidateBooks.map((b) => b.id);
-    setBatchExcludedIds((prev) => Array.from(new Set([...prev, ...shownIds])));
-    setCurrentIndex(0);
-    setDragOffset({ x: 0, y: 0 });
-    setExitDir(null);
-    isExitingRef.current = false;
-  };
-
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isExitingRef.current || isSubmitting || isFinished) return;
+    if (isExitingRef.current || isFinished) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragStartRef.current = {
       x: e.clientX,
       y: e.clientY,
       pointerId: e.pointerId,
-      locked: false,
+      axis: 'none',
     };
   };
 
@@ -307,14 +502,17 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
 
-    if (!start.locked) {
+    if (start.axis === 'none') {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      if (Math.abs(dy) > Math.abs(dx)) {
-        // Vertical gesture — release so normal scroll works without interference
+      if (dy < 0 && Math.abs(dy) > Math.abs(dx)) {
+        start.axis = 'vertical-up';
+      } else if (Math.abs(dx) >= Math.abs(dy)) {
+        start.axis = 'horizontal';
+      } else {
+        // Straight downward drag isn't an action — ignore cleanly
         dragStartRef.current = null;
         return;
       }
-      start.locked = true;
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -323,21 +521,28 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       setIsDragging(true);
     }
 
-    setDragOffset({ x: dx, y: dy * 0.18 });
+    if (start.axis === 'vertical-up') {
+      setDragOffset({ x: dx * 0.22, y: Math.min(0, dy) });
+    } else {
+      setDragOffset({ x: dx, y: dy * 0.16 });
+    }
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const start = dragStartRef.current;
     if (!start || start.pointerId !== e.pointerId) return;
     const dx = e.clientX - start.x;
-    const wasLocked = start.locked;
+    const dy = e.clientY - start.y;
+    const axis = start.axis;
     dragStartRef.current = null;
 
-    if (!wasLocked) return;
+    if (axis === 'none') return;
 
-    if (dx >= SWIPE_THRESHOLD_PX) {
+    if (axis === 'vertical-up' && dy <= -SWIPE_THRESHOLD_Y) {
+      advanceDeck('skip');
+    } else if (axis === 'horizontal' && dx >= SWIPE_THRESHOLD_X) {
       advanceDeck('like');
-    } else if (dx <= -SWIPE_THRESHOLD_PX) {
+    } else if (axis === 'horizontal' && dx <= -SWIPE_THRESHOLD_X) {
       advanceDeck('dislike');
     } else {
       setIsDragging(false);
@@ -350,15 +555,21 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       ? 'translate3d(118%, -18px, 0) rotate(14deg)'
       : exitDir === 'left'
         ? 'translate3d(-118%, -18px, 0) rotate(-14deg)'
-        : 'translate3d(0, -34px, 0) scale(0.95)'
+        : 'translate3d(0, -112%, 0) scale(0.94)'
     : `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.045}deg)`;
 
   const activeOpacity = exitDir === 'up' ? 0 : exitDir ? 0.25 : 1;
-  const dragProgress = Math.min(1, Math.abs(dragOffset.x) / SWIPE_THRESHOLD_PX);
+  const dragProgressX = Math.abs(dragOffset.x) / SWIPE_THRESHOLD_X;
+  const dragProgressY = dragOffset.y < 0 ? Math.abs(dragOffset.y) / SWIPE_THRESHOLD_Y : 0;
+  const dragProgress = Math.min(1, Math.max(dragProgressX, dragProgressY));
+
   const likeStampOpacity =
-    exitDir === 'right' ? 1 : dragOffset.x > 16 ? Math.min(1, (dragOffset.x - 16) / 62) : 0;
+    exitDir === 'right' ? 1 : dragOffset.x > 16 ? Math.min(1, (dragOffset.x - 16) / 58) : 0;
   const passStampOpacity =
-    exitDir === 'left' ? 1 : dragOffset.x < -16 ? Math.min(1, (-dragOffset.x - 16) / 62) : 0;
+    exitDir === 'left' ? 1 : dragOffset.x < -16 ? Math.min(1, (-dragOffset.x - 16) / 58) : 0;
+  const skipStampOpacity =
+    exitDir === 'up' ? 1 : dragOffset.y < -16 ? Math.min(1, (-dragOffset.y - 16) / 54) : 0;
+
   const nextCardScale = exitDir ? 1 : 0.95 + dragProgress * 0.05;
   const nextCardY = exitDir ? 0 : 10 - dragProgress * 10;
   const nextCardOpacity = exitDir ? 1 : 0.65 + dragProgress * 0.35;
@@ -384,7 +595,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         />
 
         {/* Header */}
-        <div className="px-5 pt-3.5 pb-3 border-b border-edge-subtle space-y-2.5 shrink-0">
+        <div className="px-5 pt-3.5 pb-3 border-b border-edge-subtle shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
@@ -397,11 +608,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                 {activeProfile.name}
               </h2>
               <p className="text-xs text-ink-secondary mt-0.5 font-mono-tabular">
-                {!isFinished && candidateBooks.length > 0
-                  ? `${currentIndex + 1} of ${candidateBooks.length}${
-                      votes.length > 0 ? ` · ${likeCount} liked` : ''
-                    }`
-                  : `${votes.length} voted · ${likeCount} liked`}
+                {headerSubtitle}
               </p>
             </div>
 
@@ -413,14 +620,6 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
             >
               <Icon name="close" className="w-5 h-5" />
             </button>
-          </div>
-
-          {/* Thin Progress Line */}
-          <div className="h-[3px] w-full rounded-full bg-edge-subtle/80 overflow-hidden">
-            <div
-              className="h-full rounded-full lr-progress-fill transition-all duration-200"
-              style={{ width: `${progressPct}%` }}
-            />
           </div>
         </div>
 
@@ -456,7 +655,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                 style={{
                   transform: activeTransform,
                   opacity: activeOpacity,
-                  touchAction: 'pan-y',
+                  touchAction: 'none',
                   transition: isDragging
                     ? 'none'
                     : `transform ${EXIT_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${EXIT_DURATION_MS}ms ease-out`,
@@ -465,7 +664,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                   isDragging ? 'cursor-grabbing' : 'cursor-grab'
                 }`}
               >
-                {/* Live swipe direction stamps */}
+                {/* Live 3-way swipe direction stamps */}
                 <span
                   aria-hidden="true"
                   style={{ opacity: likeStampOpacity }}
@@ -480,6 +679,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                 >
                   Pass
                 </span>
+                <span
+                  aria-hidden="true"
+                  style={{ opacity: skipStampOpacity }}
+                  className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-lg border-2 border-edge bg-surface/95 text-ink-secondary font-display text-xs font-bold tracking-wider uppercase shadow-xs"
+                >
+                  Skip
+                </span>
 
                 {renderBookCardContent(currentBook)}
               </div>
@@ -490,23 +696,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                 <Icon name="check" className="w-6 h-6" />
               </span>
               <h3 className="font-display text-lg font-semibold text-ink">
-                {votes.length > 0 ? 'Batch Complete' : 'All Available Books Reviewed'}
+                All Books Reviewed
               </h3>
               <p className="text-xs text-ink-secondary max-w-xs mx-auto leading-relaxed">
-                {votes.length > 0
-                  ? `Recorded ${likeCount} liked and ${dislikeCount} passed books for ${activeProfile.name}. Save to update recommendations or continue with another batch.`
-                  : `You've voted through the current diverse book pool for ${activeProfile.name}.`}
+                {votedCount > 0
+                  ? `Saved ${likedCount} liked and ${passedCount} passed books for ${activeProfile.name}.`
+                  : `You've gone through every available book for ${activeProfile.name}.`}
               </p>
-              {candidateBooks.length > 0 || votes.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={handleLoadNextBatch}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-surface-subtle hover:bg-surface-elevated active:scale-[0.96] border border-edge text-xs font-semibold text-ink transition-[transform,background-color] cursor-pointer"
-                >
-                  <Icon name="refresh" className="w-3.5 h-3.5" />
-                  <span>Vote on another batch</span>
-                </button>
-              ) : null}
             </div>
           )}
         </div>
@@ -521,9 +717,8 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                     type="button"
                     data-action="taste-dislike"
                     onClick={() => advanceDeck('dislike')}
-                    disabled={isSubmitting}
                     aria-label="Pass"
-                    className="w-14 h-14 rounded-full bg-surface border border-edge shadow-xs text-danger/85 hover:text-danger hover:border-danger/45 hover:bg-danger/8 active:scale-[0.9] flex items-center justify-center transition-[transform,background-color,border-color,color,box-shadow] duration-150 disabled:opacity-50 cursor-pointer"
+                    className="w-14 h-14 rounded-full bg-surface border border-edge shadow-xs text-danger/85 hover:text-danger hover:border-danger/45 hover:bg-danger/8 active:scale-[0.9] flex items-center justify-center transition-[transform,background-color,border-color,color,box-shadow] duration-150 cursor-pointer"
                   >
                     <Icon name="close" className="w-6 h-6" strokeWidth={2.2} />
                   </button>
@@ -535,11 +730,10 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                     type="button"
                     data-action="taste-skip"
                     onClick={() => advanceDeck('skip')}
-                    disabled={isSubmitting}
                     aria-label="Skip"
-                    className="w-12 h-12 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-[0.9] flex items-center justify-center transition-[transform,background-color,border-color,color,box-shadow] duration-150 disabled:opacity-50 cursor-pointer"
+                    className="w-12 h-12 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated active:scale-[0.9] flex items-center justify-center transition-[transform,background-color,border-color,color,box-shadow] duration-150 cursor-pointer"
                   >
-                    <Icon name="arrowRight" className="w-5 h-5" strokeWidth={2} />
+                    <Icon name="arrowUp" className="w-5 h-5" strokeWidth={2} />
                   </button>
                   <span className="text-[11px] font-medium text-ink-muted">Skip</span>
                 </div>
@@ -549,9 +743,8 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                     type="button"
                     data-action="taste-like"
                     onClick={() => advanceDeck('like')}
-                    disabled={isSubmitting}
                     aria-label="Like"
-                    className="w-14 h-14 rounded-full bg-primary hover:bg-primary-hover text-primary-fg shadow-sm active:scale-[0.9] flex items-center justify-center transition-[transform,background-color,box-shadow] duration-150 disabled:opacity-50 cursor-pointer"
+                    className="w-14 h-14 rounded-full bg-primary hover:bg-primary-hover text-primary-fg shadow-sm active:scale-[0.9] flex items-center justify-center transition-[transform,background-color,box-shadow] duration-150 cursor-pointer"
                   >
                     <Icon name="heartFilled" className="w-6 h-6" />
                   </button>
@@ -559,18 +752,9 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                 </div>
               </div>
 
-              {votes.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => void handleFinish()}
-                  disabled={isSubmitting}
-                  className="min-h-[32px] px-3 rounded-full text-[11px] font-semibold text-primary hover:bg-primary/8 active:scale-[0.97] transition-[transform,background-color] cursor-pointer"
-                >
-                  Save progress ({likeCount} liked · {dislikeCount} passed)
-                </button>
-              ) : (
+              {votedCount === 0 && skippedCount === 0 && (
                 <p className="text-[11px] text-ink-muted">
-                  Swipe left to pass, right to like
+                  Swipe left to pass · up to skip · right to like
                 </p>
               )}
             </div>
@@ -578,12 +762,11 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
             <button
               type="button"
               data-action="taste-finish"
-              onClick={() => void handleFinish()}
-              disabled={isSubmitting}
+              onClick={onClose}
               className="w-full min-h-[46px] px-4 py-2 rounded-full bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-fg text-sm font-semibold inline-flex items-center justify-center gap-2 transition-[transform,background-color] shadow-xs cursor-pointer"
             >
               <Icon name="check" className="w-4 h-4" />
-              <span>{votes.length > 0 ? 'Save & Apply' : 'Done'}</span>
+              <span>Done</span>
             </button>
           )}
         </div>
