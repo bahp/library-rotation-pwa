@@ -47,7 +47,7 @@ export const StarRating: React.FC<StarRatingProps> = ({
           return (
             <span
               key={starIndex}
-              className={`${sizeClasses} ${isFilled ? 'text-accent fill-accent' : 'text-edge'}`}
+              className={`${sizeClasses} ${isFilled ? 'text-accent fill-accent' : 'text-edge lr-star-empty'}`}
               aria-hidden="true"
             >
               <Icon name={isFilled ? 'starFilled' : 'star'} className={sizeClasses} />
@@ -69,7 +69,7 @@ export const StarRating: React.FC<StarRatingProps> = ({
             } transition-transform hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer ${
               isFilled
                 ? 'text-accent hover:text-primary'
-                : 'text-edge hover:text-accent'
+                : 'text-edge lr-star-empty hover:text-accent'
             }`}
           >
             <Icon name={isFilled ? 'starFilled' : 'star'} className={sizeClasses} />

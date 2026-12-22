@@ -1850,7 +1850,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       className={
         useSectionCards
           ? 'lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 overflow-hidden text-xs'
-          : 'pt-4 border-t border-edge-subtle space-y-2 text-xs'
+          : 'space-y-2 text-xs'
       }
     >
       <div
@@ -1863,7 +1863,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         <span className="text-[10px] uppercase font-semibold tracking-[0.14em] text-ink-muted">
           Community Reviews &amp; Catalog
         </span>
-        <span className="text-[10px] text-ink-muted">Read reviews ↗</span>
       </div>
 
       <div className="grid grid-cols-3 divide-x divide-edge-subtle">
@@ -1916,14 +1915,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const descriptionSection = (
     <section
       aria-label="Book description"
-      className="pt-4 border-t border-edge-subtle space-y-3.5 text-xs"
+      className={
+        useSectionCards
+          ? 'pt-4 border-t border-edge-subtle space-y-3.5 text-xs'
+          : 'space-y-5 text-xs'
+      }
     >
       {/* 1-Sentence Pitch */}
       <div
         className={
           useSectionCards
             ? 'rounded-xl bg-surface-subtle/85 border border-edge/85 px-3.5 py-2.5 space-y-1.5'
-            : 'pb-3 border-b border-edge-subtle/70 space-y-1'
+            : 'space-y-1.5'
         }
       >
         <div className="flex items-center justify-between gap-2">
@@ -1950,7 +1953,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             type="button"
             data-editorial-field="summaryPitch"
             onClick={() => setActiveEditorialField('summaryPitch')}
-            className="text-left text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
+            className="w-full rounded-xl bg-surface-subtle/50 hover:bg-surface-subtle border border-dashed border-edge px-3.5 py-2.5 text-left text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
           >
             Add a 1-sentence pitch shown on discovery cards…
           </button>
@@ -2057,7 +2060,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const quotesAndNotesSection = (
     <section
       aria-label="Quotes, notes, and voice recordings"
-      className="pt-4 border-t border-edge-subtle space-y-2.5 text-xs"
+      className={
+        useSectionCards
+          ? 'pt-4 border-t border-edge-subtle space-y-2.5 text-xs'
+          : 'space-y-2.5 text-xs'
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
@@ -2173,9 +2180,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         <button
           type="button"
           onClick={() => setQuoteSheetState({ isOpen: true, note: null })}
-          className="w-full text-left py-1 font-serif-italic italic text-sm text-ink-muted hover:text-ink transition-colors cursor-pointer"
+          className="w-full text-left py-1 font-serif-italic italic text-sm text-ink-muted hover:text-ink transition-colors cursor-pointer truncate"
         >
-          Tap Note or Voice to save a favorite quote, photo, or bedtime memory…
+          Save a quote, photo, or voice note…
         </button>
       )}
     </section>
@@ -2194,7 +2201,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       className={
         useSectionCards
           ? 'lr-card rounded-2xl bg-surface-subtle/80 border border-edge/80 p-4 space-y-3 text-xs text-ink-secondary'
-          : 'pt-4 border-t border-edge-subtle space-y-3 text-xs text-ink-secondary'
+          : 'space-y-3 text-xs text-ink-secondary'
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2344,7 +2351,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         className={
           useSectionCards
             ? 'lr-card rounded-2xl bg-surface-subtle/80 border border-edge/80 p-4 space-y-5 text-xs'
-            : 'pt-4 border-t border-edge-subtle space-y-5 text-xs'
+            : 'space-y-6 text-xs'
         }
       >
         {seriesAndSimilar.seriesBooks.length > 0 && (
@@ -2370,7 +2377,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         {seriesAndSimilar.similarBooks.length > 0 && (
           <div
             className={`space-y-2.5 ${
-              seriesAndSimilar.seriesBooks.length > 0 ? 'pt-4 border-t border-edge-subtle' : ''
+              seriesAndSimilar.seriesBooks.length > 0
+                ? useSectionCards
+                  ? 'pt-4 border-t border-edge-subtle'
+                  : 'pt-2'
+                : ''
             }`}
           >
             <strong className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
@@ -3126,7 +3137,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             </div>
 
             {/* Right Column (Desktop: Independently Scrolling Metadata, Notes & Discovery; Mobile: Continues Flow) */}
-            <div className="relative z-10 lg:bg-surface px-4 sm:px-5 lg:px-7 lg:pt-14 pb-[max(1.75rem,calc(env(safe-area-inset-bottom,0px)+1rem))] lg:overflow-y-auto no-scrollbar space-y-4">
+            <div
+              className={`relative z-10 lg:bg-surface px-4 sm:px-5 lg:px-7 lg:pt-14 pb-[max(1.75rem,calc(env(safe-area-inset-bottom,0px)+1rem))] lg:overflow-y-auto no-scrollbar ${
+                useSectionCards ? 'space-y-4' : 'space-y-8'
+              }`}
+            >
               {/* Contextual Scan Verification Card ("Is this the right book?") */}
               {book.needsScanReview && (
                 <section
@@ -3552,7 +3567,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   className={
                     useSectionCards
                       ? 'lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 divide-y divide-edge-subtle overflow-hidden'
-                      : 'pt-4 border-t border-edge-subtle divide-y divide-edge-subtle'
+                      : 'divide-y divide-edge-subtle/60'
                   }
                 >
                   <button
@@ -3625,7 +3640,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     className={
                       useSectionCards
                         ? 'lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 p-4 space-y-3 text-xs'
-                        : 'pt-4 border-t border-edge-subtle space-y-3 text-xs'
+                        : 'space-y-3 text-xs'
                     }
                   >
                     {otherProfiles.length > 0 && (

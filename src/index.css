@@ -2375,6 +2375,10 @@ body {
   color: var(--lr-book-accent-ink);
 }
 
+.lr-book-accent-scope[data-book-accent="cover"] .lr-star-empty {
+  color: color-mix(in srgb, var(--lr-book-accent-ink) 52%, var(--border));
+}
+
 .lr-book-accent-scope[data-book-accent="cover"] .border-primary {
   border-color: var(--lr-book-accent);
 }
