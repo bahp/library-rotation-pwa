@@ -183,6 +183,7 @@ interface VoiceWaveformPlayerProps {
   authorProfile?: ChildProfile | null;
   forProfile?: ChildProfile | null;
   onSelect?: () => void;
+  cardClassName?: string;
 }
 
 export const VoiceWaveformPlayer: React.FC<VoiceWaveformPlayerProps> = ({
@@ -191,6 +192,7 @@ export const VoiceWaveformPlayer: React.FC<VoiceWaveformPlayerProps> = ({
   authorProfile,
   forProfile,
   onSelect,
+  cardClassName,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -268,7 +270,9 @@ export const VoiceWaveformPlayer: React.FC<VoiceWaveformPlayerProps> = ({
             }
           : undefined
       }
-      className={`rounded-2xl bg-surface-subtle/85 border border-edge/85 px-3.5 py-2.5 flex items-center gap-2.5 sm:gap-3 min-w-0 ${
+      className={`${
+        cardClassName || 'rounded-2xl bg-surface-subtle/85 border border-edge/85'
+      } px-3.5 py-2.5 flex items-center gap-2.5 sm:gap-3 min-w-0 ${
         onSelect ? 'hover:bg-surface-elevated/60 transition-colors cursor-pointer' : ''
       }`}
     >

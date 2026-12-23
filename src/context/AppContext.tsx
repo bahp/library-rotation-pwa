@@ -631,6 +631,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       query?: Record<string, string>,
       options?: { replace?: boolean; preserveScroll?: boolean }
     ) => {
+      if (inspectedBookStackRef.current.length > 0) {
+        inspectedBookStackRef.current = [];
+        pushedBookHistoryCountRef.current = 0;
+        setInspectedBookStack([]);
+        if (
+          typeof window !== 'undefined' &&
+          window.history?.replaceState &&
+          window.history.state?.__bunkoBookStack
+        ) {
+          const nextState = { ...window.history.state };
+          delete nextState.__bunkoBookStack;
+          window.history.replaceState(nextState, '', window.location.href);
+        }
+      }
       router.navigate(route, query, options);
     },
     []

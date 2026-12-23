@@ -44,6 +44,7 @@ import type {
   LibrarianProgressStep,
 } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
+import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.js';
 
 type PrimarySectionKey =
   | 'find'
@@ -477,6 +478,7 @@ export const LibrarianView: React.FC = () => {
     catalogBooks,
     catalogService,
     pwaStatus,
+    routeParams,
     navigate,
     goBackOrNavigate,
     setInspectedBookId,
@@ -676,8 +678,13 @@ export const LibrarianView: React.FC = () => {
 
   const messages = draftMessages.length > 0 ? draftMessages : (activeConversation ? activeConversation.messages : []);
 
-  // Reset active thread cleanly when switching reader profile
+  // Reset active thread cleanly only when switching reader profile (never on initial mount / StrictMode remount)
+  const prevProfileIdRef = useRef<string>(profileId);
+  const appliedRouteBookIdRef = useRef<string>('');
   useEffect(() => {
+    if (prevProfileIdRef.current === profileId) return;
+    prevProfileIdRef.current = profileId;
+    appliedRouteBookIdRef.current = '';
     setActiveConversationId(null);
     setDraftMessages([]);
     setFocusedBook(null);
@@ -688,6 +695,84 @@ export const LibrarianView: React.FC = () => {
     setShowSuggestionsBar(false);
     setIsMobileSidebarOpen(false);
   }, [profileId]);
+
+  // Pre-select a book when arriving from Book Detail ("Ask Librarian")
+  useEffect(() => {
+    const paramBookId = routeParams.get('bookId')?.trim() || '';
+    if (!paramBookId) {
+      appliedRouteBookIdRef.current = '';
+      return;
+    }
+    const effectKey = `${profileId}::${paramBookId}`;
+    if (appliedRouteBookIdRef.current === effectKey) return;
+
+    const libraryMatch = booksById.get(paramBookId);
+    let targetBook: Book | null = libraryMatch || null;
+    let matchSource: LibrarianFocusedBook['matchSource'] = libraryMatch
+      ? normalizeCollectionStatus(libraryMatch.collectionStatus)
+      : 'external';
+
+    if (!targetBook) {
+      const cleanKey = paramBookId.replace(/^cat_/, '');
+      const catalogMatch = catalogBooks.find(
+        (r) =>
+          r.id === paramBookId ||
+          r.book_key === paramBookId ||
+          r.book_key === cleanKey ||
+          r.canonical_id === paramBookId ||
+          r.canonical_id === cleanKey
+      );
+      if (catalogMatch) {
+        targetBook = catalogBookRecordToBook(catalogMatch) as Book;
+        matchSource = 'external';
+      }
+    }
+
+    if (!targetBook) return;
+    appliedRouteBookIdRef.current = effectKey;
+
+    const pitch = getBookSummaryPitch(targetBook);
+    const synopsis = getBookSynopsis(targetBook);
+    const seriesName = getBookSeriesName(targetBook);
+    const focused: LibrarianFocusedBook = {
+      key: targetBook.id,
+      ...(libraryMatch ? { bookId: targetBook.id } : {}),
+      title: targetBook.title,
+      authors:
+        Array.isArray(targetBook.authors) && targetBook.authors.length > 0
+          ? targetBook.authors
+          : ['Unknown Author'],
+      ...(targetBook.coverUrl ? { coverUrl: targetBook.coverUrl } : {}),
+      ...(targetBook.isbn13 ? { isbn13: targetBook.isbn13 } : {}),
+      ...(typeof targetBook.ageMin === 'number' ? { ageMin: targetBook.ageMin } : {}),
+      ...(typeof targetBook.ageMax === 'number' ? { ageMax: targetBook.ageMax } : {}),
+      ...(targetBook.readingStage ? { readingStage: targetBook.readingStage } : {}),
+      ...(targetBook.format ? { format: targetBook.format } : {}),
+      tags: getBookTagSlugs(targetBook),
+      ...(seriesName ? { seriesName } : {}),
+      ...(pitch ? { summaryPitch: pitch } : {}),
+      ...(synopsis ? { synopsis } : {}),
+      ...(typeof targetBook.publishedYear === 'number'
+        ? { publishedYear: targetBook.publishedYear }
+        : {}),
+      ...(typeof targetBook.pageCount === 'number' ? { pageCount: targetBook.pageCount } : {}),
+      ...(typeof targetBook.averageRating === 'number'
+        ? { averageRating: targetBook.averageRating }
+        : {}),
+      ...(typeof targetBook.ratingsCount === 'number'
+        ? { ratingsCount: targetBook.ratingsCount }
+        : {}),
+      matchSource,
+    };
+
+    setActiveConversationId(null);
+    setDraftMessages([]);
+    setFocusedBook(focused);
+    setMode('chat');
+    setPickerMode('none');
+    setIsAttachmentMenuOpen(false);
+    window.setTimeout(() => inputRef.current?.focus(), 60);
+  }, [routeParams, profileId, booksById, catalogBooks]);
 
   // Close popovers (+ menu, quick suggestions, agent status menu) on outside click or Escape
   useEffect(() => {
@@ -1218,6 +1303,7 @@ export const LibrarianView: React.FC = () => {
   };
 
   const handleStartNewChat = () => {
+    appliedRouteBookIdRef.current = '';
     setActiveConversationId(null);
     setDraftMessages([]);
     setFocusedBook(null);
@@ -1225,6 +1311,9 @@ export const LibrarianView: React.FC = () => {
     setCompareSelection([]);
     setIsAttachmentMenuOpen(false);
     setMode('landing');
+    if (routeParams.get('bookId')) {
+      navigate('librarian', undefined, { replace: true });
+    }
   };
 
   const handleChatAboutBook = (pick: LibrarianBookPick) => {
@@ -1318,7 +1407,13 @@ export const LibrarianView: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setFocusedBook(null)}
+            onClick={() => {
+              appliedRouteBookIdRef.current = '';
+              setFocusedBook(null);
+              if (routeParams.get('bookId')) {
+                navigate('librarian', undefined, { replace: true });
+              }
+            }}
             aria-label="Clear focused book"
             title="Return to general library chat"
             className="min-h-[26px] min-w-[26px] rounded-lg text-ink-muted hover:text-ink hover:bg-surface/60 flex items-center justify-center shrink-0 cursor-pointer"
@@ -2098,6 +2193,53 @@ export const LibrarianView: React.FC = () => {
 
             {mode === 'chat' && (
               <div className="space-y-5">
+                {messages.length === 0 && focusedBook && !isThinking && (
+                  <section
+                    data-librarian-focused-empty="true"
+                    className="py-6 sm:py-10 flex flex-col items-center text-center gap-4"
+                  >
+                    <div className="w-20 sm:w-24 rounded-xl overflow-hidden shadow-cover ring-1 ring-hairline bg-surface-subtle">
+                      <BookCover
+                        book={{
+                          id: focusedBook.bookId || focusedBook.key,
+                          title: focusedBook.title,
+                          authors: focusedBook.authors,
+                          coverUrl: focusedBook.coverUrl,
+                          isbn13: focusedBook.isbn13,
+                        } as Book}
+                        size="grid"
+                        aspectRatio={coverAspectRatio}
+                        noShadow
+                      />
+                    </div>
+                    <div className="space-y-1 max-w-md">
+                      <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight">
+                        {focusedBook.title}
+                      </h2>
+                      {focusedBook.authors.length > 0 && (
+                        <p className="text-xs sm:text-sm text-ink-secondary italic font-serif-italic">
+                          by {focusedBook.authors.join(', ')}
+                        </p>
+                      )}
+                      <p className="text-xs text-ink-muted pt-1">
+                        Ask anything about this book, or pick a prompt to get started.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 max-w-lg pt-1">
+                      {contextualSuggestions.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => void executeTurn({ userText: prompt })}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge text-xs font-medium text-ink transition-colors cursor-pointer"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
                 {messages.map((msg) => (
                   <LibrarianMessageCard
                     key={msg.id}
