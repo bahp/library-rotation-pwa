@@ -291,6 +291,8 @@ interface LibrarianMessageCardProps {
   }) => void;
   onSendFollowUp: (prompt: string, intentOverride?: string) => void;
   onChatAboutBook?: (pick: LibrarianBookPick) => void;
+  isTypingNew?: boolean;
+  onTypingComplete?: (messageId: string) => void;
 }
 
 function toPseudoBook(pick: LibrarianBookPick, existing?: Book): Book {
@@ -322,6 +324,8 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   booksById,
   activeProfile,
   coverAspectRatio,
+  isTypingNew = false,
+  onTypingComplete,
   onInspectBook,
   onInspectCandidate,
   onAddExternalToWishlist,
@@ -332,6 +336,41 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   onSendFollowUp,
   onChatAboutBook,
 }) => {
+  const fullText = message.text || '';
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const shouldAnimateTyping =
+    message.role === 'bunko' && isTypingNew && !prefersReducedMotion && fullText.length > 0;
+  const [visibleChars, setVisibleChars] = useState<number>(() =>
+    shouldAnimateTyping ? 0 : fullText.length
+  );
+  const onTypingCompleteRef = useRef(onTypingComplete);
+  onTypingCompleteRef.current = onTypingComplete;
+
+  useEffect(() => {
+    if (!shouldAnimateTyping) {
+      setVisibleChars(fullText.length);
+      return;
+    }
+    setVisibleChars(0);
+    // Keep typing snappy (~0.6s - 1.6s total) regardless of reply length
+    const stepSize = Math.max(2, Math.ceil(fullText.length / 42));
+    const intervalId = window.setInterval(() => {
+      setVisibleChars((prev) => {
+        const next = Math.min(fullText.length, prev + stepSize);
+        if (next >= fullText.length) {
+          window.clearInterval(intervalId);
+          window.setTimeout(() => onTypingCompleteRef.current?.(message.id), 40);
+        }
+        return next;
+      });
+    }, 26);
+    return () => window.clearInterval(intervalId);
+  }, [shouldAnimateTyping, fullText, message.id]);
+
+  const isActivelyTyping = shouldAnimateTyping && visibleChars < fullText.length;
+  const displayedText = isActivelyTyping ? fullText.slice(0, visibleChars) : fullText;
   const [expandedWhyKeys, setExpandedWhyKeys] = useState<Record<string, boolean>>({});
   const [addedWishlistKeys, setAddedWishlistKeys] = useState<Record<string, boolean>>({});
   const [expandedCards, setExpandedCards] = useState(false);
@@ -535,7 +574,15 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
 
         {/* Main Spoken Reply (clean unboxed prose like Gemini/ChatGPT; redundant source pill omitted since steps trace shows sources) */}
         <div className="px-0.5 py-0.5 space-y-2.5">
-          <p className="text-[15px] sm:text-sm text-ink leading-relaxed">{message.text}</p>
+          <p className="text-[15px] sm:text-sm text-ink leading-relaxed">
+            {displayedText}
+            {isActivelyTyping && (
+              <span
+                aria-hidden="true"
+                className="inline-block w-[2px] h-[1em] ml-0.5 -mb-0.5 bg-primary/80 animate-pulse align-baseline"
+              />
+            )}
+          </p>
 
           {message.offlineNotice && (
             <p className="text-xs text-ink-secondary rounded-lg bg-surface-subtle border border-edge-subtle px-3 py-2 flex items-start gap-2">
@@ -940,14 +987,14 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
           </section>
         )}
 
-        {/* Disambiguation Picker (Pills for authors/moods/topics, List for books) */}
+        {/* Disambiguation Picker (Compact single-line scrollable pills for authors/moods/topics, list for books) */}
         {message.disambiguation && (
-          <section className="rounded-2xl bg-surface border border-edge p-3.5 space-y-2.5 shadow-2xs">
-            <p className="text-xs font-semibold text-ink-secondary">
-              {message.disambiguation.prompt}
-            </p>
-            {message.disambiguation.options.every((opt) => opt.kind !== 'book') ? (
-              <div className="flex flex-wrap gap-1.5">
+          message.disambiguation.options.every((opt) => opt.kind !== 'book') ? (
+            <div className="space-y-1.5 min-w-0">
+              <p className="text-[11px] font-medium text-ink-muted px-0.5">
+                {message.disambiguation.prompt}
+              </p>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
                 {message.disambiguation.options.map((opt) => (
                   <button
                     key={opt.id}
@@ -959,18 +1006,23 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                       })
                     }
                     title={opt.sublabel || opt.label}
-                    className="min-h-[34px] px-3 py-1.5 rounded-full bg-surface-subtle hover:bg-primary/10 border border-edge hover:border-primary/40 text-xs font-medium text-ink hover:text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[34px] px-3 py-1 rounded-full bg-surface-subtle hover:bg-primary/10 border border-edge hover:border-primary/40 text-xs font-medium text-ink hover:text-primary inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
                     <span>{opt.label}</span>
                     {opt.sublabel && /^\d+/.test(opt.sublabel.trim()) && (
-                      <span className="text-[10px] text-ink-muted font-mono-tabular">
+                      <span className="px-1.5 py-0.5 rounded-full bg-surface border border-edge-subtle text-[10px] text-ink-muted font-mono-tabular leading-none">
                         {opt.sublabel.trim().match(/^\d+/)?.[0]}
                       </span>
                     )}
                   </button>
                 ))}
               </div>
-            ) : (
+            </div>
+          ) : (
+            <section className="rounded-2xl bg-surface border border-edge p-3.5 space-y-2.5 shadow-2xs">
+              <p className="text-xs font-semibold text-ink-secondary">
+                {message.disambiguation.prompt}
+              </p>
               <div className="divide-y divide-edge-subtle rounded-xl border border-edge-subtle overflow-hidden">
                 {message.disambiguation.options.map((opt) => (
                   <button
@@ -994,8 +1046,8 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                   </button>
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )
         )}
 
         {/* Empty Library / Zero Match Helpful Action Bar */}

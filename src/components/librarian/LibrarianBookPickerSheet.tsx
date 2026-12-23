@@ -1,0 +1,182 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../common/Icon.js';
+import { BookCover } from '../common/BookCover.js';
+import { BunkoIllustration } from './BunkoIllustration.js';
+import type { Book, CoverAspectRatio } from '../../types/models.js';
+
+interface LibrarianBookPickerSheetProps {
+  isOpen: boolean;
+  books: Book[];
+  coverAspectRatio: CoverAspectRatio;
+  onSelectBook: (book: Book) => void;
+  onClose: () => void;
+}
+
+export const LibrarianBookPickerSheet: React.FC<LibrarianBookPickerSheetProps> = ({
+  isOpen,
+  books,
+  coverAspectRatio,
+  onSelectBook,
+  onClose,
+}) => {
+  const [query, setQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setQuery('');
+    const timer = window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 80);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  const filteredBooks = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return books.slice(0, 60);
+    return books
+      .filter((b) => {
+        const title = (b.title || '').toLowerCase();
+        const authors = Array.isArray(b.authors) ? b.authors.join(' ').toLowerCase() : '';
+        const series = (b.series?.name || '').toLowerCase();
+        const isbn = (b.isbn13 || '').toLowerCase();
+        return (
+          title.includes(q) ||
+          authors.includes(q) ||
+          series.includes(q) ||
+          isbn.includes(q)
+        );
+      })
+      .slice(0, 60);
+  }, [books, query]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      data-backdrop-action="close-librarian-book-picker"
+      onClick={onClose}
+      className="sheet-backdrop fixed inset-0 z-[70] bg-scrim-dense flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="librarian-book-picker-title"
+        onClick={(e) => e.stopPropagation()}
+        className="animate-sheet-up w-full max-w-lg max-h-[82dvh] sm:max-h-[76vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border-0 sm:border border-edge shadow-2xl overflow-hidden"
+      >
+        <div className="pt-2.5 sm:pt-0 shrink-0">
+          <div
+            className="w-10 h-1 rounded-full bg-ink/20 mx-auto sm:hidden mb-2"
+            aria-hidden="true"
+          />
+          <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 border-b border-edge-subtle">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BunkoIllustration variant="avatar" className="w-8 h-8 shrink-0" />
+              <div className="min-w-0">
+                <h2
+                  id="librarian-book-picker-title"
+                  className="font-display text-base font-semibold text-ink leading-tight truncate"
+                >
+                  Ask Bunko about a book
+                </h2>
+                <p className="text-[11px] text-ink-muted leading-tight">
+                  Search your library to attach a book
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close book picker"
+              className="w-9 h-9 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Icon name="close" className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="px-4 sm:px-5 py-3 border-b border-edge-subtle">
+            <div className="relative flex items-center">
+              <Icon
+                name="search"
+                className="w-4 h-4 text-ink-muted absolute left-3 pointer-events-none"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search title, author, series, or ISBN…"
+                aria-label="Search books to ask Bunko about"
+                className="w-full min-h-[42px] pl-9 pr-9 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-primary/70 transition-colors"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="w-7 h-7 rounded-full text-ink-muted hover:text-ink hover:bg-surface-elevated flex items-center justify-center absolute right-2 cursor-pointer"
+                >
+                  <Icon name="close" className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 py-2 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+          {filteredBooks.length > 0 ? (
+            <div className="divide-y divide-edge-subtle/70">
+              {filteredBooks.map((book) => (
+                <button
+                  key={book.id}
+                  type="button"
+                  onClick={() => onSelectBook(book)}
+                  className="w-full min-h-[58px] px-2 py-2.5 flex items-center gap-3 text-left rounded-xl hover:bg-surface-subtle/70 transition-colors cursor-pointer"
+                >
+                  <div className="w-9 shrink-0 rounded-md overflow-hidden ring-1 ring-hairline bg-surface-subtle">
+                    <BookCover
+                      book={book}
+                      size="xs"
+                      aspectRatio={coverAspectRatio}
+                      noShadow
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-display text-sm font-semibold text-ink truncate">
+                      {book.title}
+                    </p>
+                    <p className="text-xs text-ink-secondary truncate">
+                      {Array.isArray(book.authors) && book.authors.length > 0
+                        ? book.authors.join(', ')
+                        : 'Unknown Author'}
+                      {book.series?.name ? ` · ${book.series.name}` : ''}
+                    </p>
+                  </div>
+                  <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="py-10 px-4 text-center space-y-1.5">
+              <p className="text-sm font-medium text-ink">No matching books</p>
+              <p className="text-xs text-ink-muted">
+                Try searching by a different title, author, or series name.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

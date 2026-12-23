@@ -2082,7 +2082,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       aria-label="Quotes, notes, and voice recordings"
       className={
         useSectionCards
-          ? 'space-y-1 text-xs'
+          ? 'flex flex-col text-xs'
           : 'pt-5 border-t border-edge-subtle space-y-2.5 text-xs'
       }
     >
@@ -2090,7 +2090,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         className={
           useSectionCards
             ? totalNotesAndVoiceCount > 0
-              ? 'lr-card rounded-t-2xl rounded-b-md bg-surface-subtle/90 border border-edge/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2'
+              ? 'lr-card relative z-0 rounded-t-2xl rounded-b-none bg-surface-subtle/90 border border-edge/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2'
               : 'lr-card rounded-2xl bg-surface-subtle/90 border border-edge/90 px-4 py-3 space-y-2'
             : 'flex flex-wrap items-center justify-between gap-2'
         }
@@ -2099,7 +2099,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           <span className="inline-flex items-center gap-2.5 shrink-0">
             <Icon name="quote" className="w-4 h-4 text-ink-secondary" />
             <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
-              Quotes &amp; Notes ({totalNotesAndVoiceCount})
+              Quotes &amp; Notes
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-surface-elevated border border-edge-subtle text-[10px] font-semibold font-mono-tabular text-ink-secondary leading-none">
+              {totalNotesAndVoiceCount}
             </span>
           </span>
           <div className="flex items-center gap-1.5">
@@ -2141,7 +2144,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         <div
           className={
             useSectionCards
-              ? 'space-y-1'
+              ? '-mt-px -space-y-px'
               : 'divide-y divide-edge-subtle'
           }
         >
@@ -2163,8 +2166,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 aria-label={`Edit note by ${authorName}`}
                 className={
                   useSectionCards
-                    ? `lr-card w-full ${
-                        isLastEntry ? 'rounded-t-md rounded-b-2xl' : 'rounded-md'
+                    ? `lr-card relative z-0 hover:z-10 w-full ${
+                        isLastEntry ? 'rounded-t-none rounded-b-2xl' : 'rounded-none'
                       } bg-surface-subtle/90 hover:bg-surface-elevated/60 border border-edge/90 px-4 py-3 flex items-center gap-3 text-left transition-colors cursor-pointer`
                     : 'w-full -mx-2 px-2 py-3 rounded-lg flex items-center gap-3 text-left hover:bg-surface-subtle/60 transition-colors cursor-pointer'
                 }
@@ -2202,9 +2205,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         </div>
       )}
 
-      {/* Voice Notes & Read-Alouds directly below in the same segmented stack */}
+      {/* Voice Notes & Read-Alouds directly below in the same flush stack */}
       {recordingsList.length > 0 && (
-        <div className={useSectionCards ? 'space-y-1' : 'space-y-2'}>
+        <div className={useSectionCards ? '-mt-px -space-y-px' : 'space-y-2'}>
           {recordingsList.map((rec, idx) => {
             const recAuthor = state.profiles.find((p) => p.id === rec.authorProfileId) || null;
             const recFor = state.profiles.find((p) => p.id === rec.forProfileId) || null;
@@ -2219,8 +2222,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 onSelect={() => setEditingRecording(rec)}
                 cardClassName={
                   useSectionCards
-                    ? `lr-card ${
-                        isLastEntry ? 'rounded-t-md rounded-b-2xl' : 'rounded-md'
+                    ? `lr-card relative z-0 hover:z-10 ${
+                        isLastEntry ? 'rounded-t-none rounded-b-2xl' : 'rounded-none'
                       } bg-surface-subtle/90 border border-edge/90`
                     : undefined
                 }
@@ -2262,7 +2265,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         <span className="inline-flex items-center gap-2.5 shrink-0">
           <Icon name="tag" className="w-4 h-4 text-ink-secondary" />
           <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
-            Genres &amp; Topics ({structuredTags.length})
+            Genres &amp; Topics
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-surface-elevated border border-edge-subtle text-[10px] font-semibold font-mono-tabular text-ink-secondary leading-none">
+            {structuredTags.length}
           </span>
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -2376,8 +2382,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           data-catalog-subjects="true"
           className="pt-2.5 border-t border-edge-subtle space-y-1.5"
         >
-          <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-            Catalog Subjects ({catalogSubjects.length})
+          <span className="inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+            <span>Catalog Subjects</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-surface-elevated border border-edge-subtle text-[10px] font-semibold font-mono-tabular text-ink-muted leading-none">
+              {catalogSubjects.length}
+            </span>
           </span>
           <p className="text-xs text-ink-secondary leading-relaxed">
             {catalogSubjects.join(' · ')}
