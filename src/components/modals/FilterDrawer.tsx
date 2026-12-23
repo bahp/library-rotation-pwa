@@ -1188,7 +1188,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
       ref={backdropRef}
       data-library-filter-drawer="true"
       data-backdrop-action="close-library-filters"
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 lg:hidden${
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden lg:hidden${
         isClosing ? ' is-closing' : ''
       }`}
       role="dialog"
@@ -1196,24 +1196,34 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
       aria-labelledby="library-filter-drawer-title"
       onClick={onClose}
     >
-      <aside
+      <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full sm:max-w-xl max-h-[88dvh] bg-surface rounded-t-3xl sm:rounded-2xl border-t sm:border border-edge shadow-2xl flex flex-col overflow-hidden"
+        className="animate-sheet-up w-full max-w-lg sm:max-w-xl h-[92dvh] sm:h-auto sm:max-h-[88dvh] bg-surface rounded-t-3xl sm:rounded-2xl border border-edge shadow-2xl flex flex-col overflow-hidden pb-safe sm:pb-0"
       >
         <div
-          className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+          className="w-10 h-1.5 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
           aria-hidden="true"
         />
 
-        <div className="px-5 pt-2.5 pb-3 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <Icon name="filter" className="w-4 h-4 text-primary" />
-            <h2
-              id="library-filter-drawer-title"
-              className="font-display text-lg sm:text-xl font-semibold text-ink"
-            >
-              Filter Library
-            </h2>
+        {/* Pinned Header */}
+        <div className="px-5 pt-3.5 pb-3 border-b border-edge-subtle flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-lg bg-surface-elevated border border-edge text-primary flex items-center justify-center shrink-0">
+              <Icon name="filter" className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="library-filter-drawer-title"
+                className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight truncate"
+              >
+                Filter Library
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5 truncate">
+                {activeFilterCount > 0
+                  ? `${activeFilterCount} active filter${activeFilterCount === 1 ? '' : 's'} · ${filteredCount.toLocaleString()} ${filteredCount === 1 ? 'book' : 'books'}`
+                  : 'Refine by shelf, type, reader & more'}
+              </p>
+            </div>
           </div>
 
           <button
@@ -1221,23 +1231,25 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             data-action="close-library-filters"
             onClick={onClose}
             aria-label="Close filters sheet"
-            className="min-h-[44px] min-w-[44px] -mr-1.5 rounded-full text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
           >
             <Icon name="close" className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-y-contain px-5 py-4">
+        {/* Scrollable Filter Controls */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-5 py-4">
           <LibraryFilterControls {...controlProps} />
         </div>
 
-        <div className="p-4 pb-safe border-t border-edge-subtle bg-surface-subtle flex items-center justify-between gap-2.5 shrink-0">
+        {/* Pinned Footer Actions */}
+        <div className="px-5 pt-3 pb-4 border-t border-edge-subtle bg-surface shrink-0 flex items-center justify-between gap-2.5">
           <button
             type="button"
             data-action="reset-library-filters"
             disabled={activeFilterCount === 0}
             onClick={onResetAll}
-            className="min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-surface hover:bg-surface-elevated disabled:opacity-45 border border-edge text-xs font-semibold text-ink transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated disabled:opacity-45 border border-edge text-xs font-semibold text-ink transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
           >
             Reset
           </button>
@@ -1246,13 +1258,13 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             type="button"
             data-action="close-library-filters"
             onClick={onClose}
-            className="flex-1 min-h-[48px] sm:min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs sm:text-sm font-semibold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
+            className="flex-1 min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
           >
             Show <span className="font-mono-tabular">{filteredCount}</span>{' '}
             {filteredCount === 1 ? 'Book' : 'Books'}
           </button>
         </div>
-      </aside>
+      </div>
     </div>
   );
 };

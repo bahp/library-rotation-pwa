@@ -360,11 +360,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
     const isEditorial = variant === 'editorial';
     const shellClass = isEditorial
-      ? 'pointer-events-auto h-11 pl-2 pr-2 rounded-full bg-surface-subtle/95 border border-edge shadow-float text-ink flex items-center gap-1.5 shrink-0'
-      : 'min-h-[38px] pl-2 pr-1.5 py-1 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink font-semibold inline-flex items-center gap-1.5 shrink-0';
-    const iconSizeClass = isEditorial ? 'w-7 h-7' : 'w-6 h-6';
+      ? 'pointer-events-auto h-11 pl-1.5 pr-1.5 rounded-full bg-surface-subtle/95 border border-edge shadow-float text-ink flex items-center gap-0.5 shrink-0'
+      : 'min-h-[38px] pl-1 pr-1 py-0.5 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink font-semibold inline-flex items-center gap-0.5 shrink-0';
+    const iconSizeClass = isEditorial ? 'w-8 h-8' : 'w-6 h-6';
     const badgeClass = isEditorial
-      ? 'h-7 min-w-[28px] px-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge/80 text-[11px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer font-mono-tabular'
+      ? 'h-8 min-w-[32px] px-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge/80 text-[11px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer font-mono-tabular'
       : 'h-6 min-w-[24px] px-1.5 rounded-full bg-surface hover:bg-surface-elevated border border-edge-subtle text-[10px] font-semibold text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer font-mono-tabular';
 
     const renderThumb = (entry: { id: string; index: number; title: string; coverUrl: string }) => (
@@ -411,13 +411,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               ? `Back to ${previousBookInfo.title}`
               : 'Back to previous book'
           }
-          className={`${isEditorial ? 'w-7 h-7' : 'w-6 h-6'} rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer`}
+          className={`${isEditorial ? 'w-8 h-8' : 'w-6 h-6'} rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer`}
         >
           <Icon name="arrowLeft" className={isEditorial ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
         </button>
 
         {/* Tight/mobile screens: optional +N badge + last clicked book */}
-        <div className="flex lg:hidden items-center gap-1 shrink-0">
+        <div className="flex lg:hidden items-center gap-0.5 shrink-0">
           {compactHiddenCount > 0 && (
             <button
               type="button"
@@ -434,7 +434,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         </div>
 
         {/* Desktop screens: optional +N overflow + up to 5 previous book icons */}
-        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+        <div className="hidden lg:flex items-center gap-1 shrink-0">
           {desktopHiddenCount > 0 && (
             <button
               type="button"
@@ -1849,23 +1849,32 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       aria-label="Community rating and external catalog links"
       className={
         useSectionCards
-          ? 'lr-card rounded-2xl bg-surface-subtle/85 border border-edge/85 overflow-hidden text-xs'
+          ? 'lr-card rounded-2xl bg-surface-subtle/90 border border-edge/90 overflow-hidden text-xs'
           : 'space-y-2 text-xs'
       }
     >
       <div
         className={
           useSectionCards
-            ? 'px-3.5 py-2 border-b border-edge-subtle flex items-center justify-between gap-1 text-[11px] font-medium text-ink-muted'
-            : 'flex items-center justify-between gap-2 text-[11px] font-medium text-ink-muted'
+            ? 'px-4 pt-3 pb-1 flex items-center justify-between gap-2'
+            : 'flex items-center justify-between gap-2'
         }
       >
-        <span className="text-[10px] uppercase font-semibold tracking-[0.14em] text-ink-muted">
-          Community Reviews &amp; Catalog
+        <span className="inline-flex items-center gap-2.5 shrink-0">
+          <Icon name="globe" className="w-4 h-4 text-ink-secondary" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
+            Community Reviews &amp; Catalog
+          </span>
         </span>
       </div>
 
-      <div className="grid grid-cols-3 divide-x divide-edge-subtle">
+      <div
+        className={
+          useSectionCards
+            ? 'grid grid-cols-3 gap-1 px-1.5 pb-1.5'
+            : 'grid grid-cols-3 gap-1'
+        }
+      >
         {catalogLinks.map((ext) => {
           const hasProviderRating = ext.id === ratingProvider && Boolean(book.averageRating);
           return (
@@ -1879,7 +1888,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   ? `View ${book.averageRating}★ community reviews on ${ext.label}`
                   : `${ext.label} — ${ext.desc}`
               }
-              className={`group min-h-[64px] px-2 py-2 flex flex-col items-center justify-center gap-1 hover:bg-surface-subtle/70 transition-colors text-center relative ${
+              className={`group min-h-[72px] px-2 py-2.5 rounded-xl flex flex-col items-center justify-end gap-1 hover:bg-surface-elevated/60 transition-colors text-center relative ${
                 hasProviderRating ? 'bg-primary/5' : ''
               }`}
             >
@@ -1917,142 +1926,149 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       aria-label="Book description"
       className={
         useSectionCards
-          ? 'pt-4 border-t border-edge-subtle space-y-3.5 text-xs'
+          ? 'space-y-4 text-xs'
           : 'space-y-5 text-xs'
       }
     >
-      {/* 1-Sentence Pitch */}
-      <div
+      {/* 1-Sentence Pitch — whole area clickable to edit, matching Edition header */}
+      <button
+        type="button"
+        data-editorial-field="summaryPitch"
+        onClick={() => setActiveEditorialField('summaryPitch')}
+        aria-label={summaryPitchText ? 'Edit 1-sentence pitch' : 'Add 1-sentence pitch'}
         className={
           useSectionCards
-            ? 'rounded-xl bg-surface-subtle/85 border border-edge/85 px-3.5 py-2.5 space-y-1.5'
-            : 'space-y-1.5'
+            ? 'lr-card block w-full rounded-2xl bg-surface-subtle/90 hover:bg-surface-elevated/45 border border-edge/90 px-4 py-3 space-y-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer'
+            : 'block w-[calc(100%+1rem)] -mx-2 px-2 py-1.5 rounded-xl hover:bg-surface-subtle/60 space-y-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer'
         }
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
-            <Icon name="bookmark" className="w-3 h-3" />
-            <span>1-Sentence Pitch</span>
+        <span className="inline-flex items-center gap-2.5 shrink-0">
+          <Icon name="bookmark" className="w-4 h-4 text-ink-secondary" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
+            1-Sentence Pitch
           </span>
-          <button
-            type="button"
-            data-editorial-field="summaryPitch"
-            onClick={() => setActiveEditorialField('summaryPitch')}
-            className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Icon name="edit" className="w-3 h-3" />
-            <span>{book.summaryPitch ? 'Edit' : summaryPitchText ? 'Customize' : 'Add'}</span>
-          </button>
-        </div>
+        </span>
         {summaryPitchText ? (
           <p className="text-[13px] sm:text-sm font-medium text-ink leading-relaxed">
             {summaryPitchText}
           </p>
         ) : (
-          <button
-            type="button"
-            data-editorial-field="summaryPitch"
-            onClick={() => setActiveEditorialField('summaryPitch')}
-            className="w-full rounded-xl bg-surface-subtle/50 hover:bg-surface-subtle border border-dashed border-edge px-3.5 py-2.5 text-left text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
-          >
+          <p className="text-xs italic text-ink-muted leading-relaxed">
             Add a 1-sentence pitch shown on discovery cards…
-          </button>
+          </p>
         )}
-      </div>
+      </button>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-          <Icon name="bookOpen" className="w-3.5 h-3.5 text-primary" />
-          <span>About This Book</span>
-        </span>
-        <div className="flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            data-action="toggle-description-visibility"
-            onClick={() => setDescriptionHidden((prev) => !prev)}
-            aria-expanded={!descriptionHidden}
-            className="text-[11px] font-semibold text-ink-muted hover:text-ink cursor-pointer"
-          >
-            {descriptionHidden ? 'Show' : 'Hide'}
-          </button>
-          <button
-            type="button"
-            data-editorial-field="description"
-            onClick={() => setActiveEditorialField('description')}
-            className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Icon name="edit" className="w-3 h-3" />
-            <span>{cleanDesc ? 'Edit' : 'Add'}</span>
-          </button>
-        </div>
-      </div>
+      {/* Collapsible About This Book — dropdown chevron like Edition, click text area to edit */}
+      <div
+        className={
+          useSectionCards
+            ? 'lr-card rounded-2xl bg-surface-subtle/90 border border-edge/90 overflow-hidden'
+            : 'space-y-1'
+        }
+      >
+        <button
+          type="button"
+          data-action="toggle-description-visibility"
+          onClick={() => setDescriptionHidden((prev) => !prev)}
+          aria-expanded={!descriptionHidden}
+          aria-label={descriptionHidden ? 'Expand About This Book' : 'Collapse About This Book'}
+          className={
+            useSectionCards
+              ? 'w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-surface-elevated/40 transition-colors'
+              : 'w-full py-2 flex items-center justify-between gap-3 text-left cursor-pointer hover:opacity-80 transition-opacity'
+          }
+        >
+          <span className="inline-flex items-center gap-2.5 shrink-0">
+            <Icon name="bookOpen" className="w-4 h-4 text-ink-secondary" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
+              About This Book
+            </span>
+          </span>
+          <Icon
+            name="chevronDown"
+            className={`w-4 h-4 text-ink-secondary shrink-0 transition-transform ${
+              !descriptionHidden ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
 
-      {!descriptionHidden &&
-        (cleanDesc ? (
-          <div
-            className={
-              useSectionCards
-                ? 'rounded-2xl bg-surface-subtle/85 border border-edge/85 p-3.5 space-y-3'
-                : 'space-y-3'
-            }
-          >
-            {isLongDesc && descriptionTakeaways.length > 0 && (
-              <div
-                data-description-highlights="true"
-                className="rounded-xl bg-surface-subtle/70 px-3.5 py-2.5 space-y-1.5"
-              >
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-primary">
-                  <Icon name="sparkles" className="w-3 h-3" />
-                  <span>Key Highlights</span>
-                </span>
-                <ul className="space-y-1 text-xs text-ink-secondary leading-snug">
-                  {descriptionTakeaways.map((point, idx) => (
-                    <li key={idx} className="flex items-start gap-1.5">
-                      <span aria-hidden="true" className="text-primary font-bold mt-0.5">
-                        •
-                      </span>
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div
-              className={`space-y-2.5 ${
-                !descriptionExpanded && isLongDesc ? 'line-clamp-5' : ''
-              }`}
-            >
-              {descriptionParagraphs.map((para, idx) => (
-                <p
-                  key={idx}
-                  className="text-[13px] sm:text-sm text-ink-secondary leading-relaxed hyphens-auto"
+        {!descriptionHidden && (
+          <div className={useSectionCards ? 'px-4 pb-3.5 space-y-2.5' : 'pt-1 space-y-2.5'}>
+            {cleanDesc ? (
+              <>
+                <button
+                  type="button"
+                  data-editorial-field="description"
+                  onClick={() => setActiveEditorialField('description')}
+                  aria-label="Edit book description"
+                  className={
+                    useSectionCards
+                      ? 'block w-[calc(100%+0.75rem)] -mx-1.5 px-1.5 py-1 rounded-xl text-left space-y-3 hover:bg-surface-elevated/40 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer'
+                      : 'block w-[calc(100%+1rem)] -mx-2 px-2 py-1 rounded-xl text-left space-y-3 hover:bg-surface-subtle/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer'
+                  }
                 >
-                  {para}
-                </p>
-              ))}
-            </div>
+                  {isLongDesc && descriptionTakeaways.length > 0 && (
+                    <div
+                      data-description-highlights="true"
+                      className="rounded-xl bg-surface-subtle/70 px-3.5 py-2.5 space-y-1.5"
+                    >
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-primary">
+                        <Icon name="sparkles" className="w-3 h-3" />
+                        <span>Key Highlights</span>
+                      </span>
+                      <ul className="space-y-1 text-xs text-ink-secondary leading-snug">
+                        {descriptionTakeaways.map((point, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <span aria-hidden="true" className="text-primary font-bold mt-0.5">
+                              •
+                            </span>
+                            <span>{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
-            {isLongDesc && (
+                  <div
+                    className={`space-y-2.5 ${
+                      !descriptionExpanded && isLongDesc ? 'line-clamp-5' : ''
+                    }`}
+                  >
+                    {descriptionParagraphs.map((para, idx) => (
+                      <p
+                        key={idx}
+                        className="text-[13px] sm:text-sm text-ink-secondary leading-relaxed hyphens-auto"
+                      >
+                        {para}
+                      </p>
+                    ))}
+                  </div>
+                </button>
+
+                {isLongDesc && (
+                  <button
+                    type="button"
+                    onClick={() => setDescriptionExpanded((prev) => !prev)}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    {descriptionExpanded ? 'Show less' : 'Read more'}
+                  </button>
+                )}
+              </>
+            ) : (
               <button
                 type="button"
-                onClick={() => setDescriptionExpanded((prev) => !prev)}
-                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                data-editorial-field="description"
+                onClick={() => setActiveEditorialField('description')}
+                className="w-full rounded-xl bg-surface-subtle/50 hover:bg-surface-subtle border border-dashed border-edge px-3.5 py-2.5 text-left text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
               >
-                {descriptionExpanded ? 'Show less' : 'Read more'}
+                Add a short story blurb or description…
               </button>
             )}
           </div>
-        ) : (
-          <button
-            type="button"
-            data-editorial-field="description"
-            onClick={() => setActiveEditorialField('description')}
-            className="w-full rounded-xl bg-surface-subtle/50 hover:bg-surface-subtle border border-dashed border-edge px-3.5 py-2.5 text-left text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
-          >
-            Add a short story blurb or description…
-          </button>
-        ))}
+        )}
+      </div>
     </section>
   );
 
@@ -2067,9 +2083,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-          <Icon name="quote" className="w-3.5 h-3.5 text-primary" />
-          <span>Quotes &amp; Notes ({totalNotesAndVoiceCount})</span>
+        <span className="inline-flex items-center gap-2.5 shrink-0">
+          <Icon name="quote" className="w-4 h-4 text-ink-secondary" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
+            Quotes &amp; Notes ({totalNotesAndVoiceCount})
+          </span>
         </span>
         <div className="flex items-center gap-1.5">
           <button
@@ -3686,8 +3704,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         otherProfiles.length > 0 ? 'pt-3 border-t border-edge-subtle ' : ''
                       }w-full flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity cursor-pointer`}
                     >
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted shrink-0">
-                        Owners
+                      <span className="inline-flex items-center gap-2.5 shrink-0">
+                        <Icon name="profiles" className="w-4 h-4 text-ink-secondary" />
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-secondary">
+                          Owners
+                        </span>
                       </span>
                       <span className="inline-flex items-center justify-end gap-2 min-w-0">
                         <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-ink">

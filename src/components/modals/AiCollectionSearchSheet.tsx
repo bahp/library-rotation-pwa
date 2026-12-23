@@ -43,31 +43,34 @@ export const AiCollectionSearchSheet: React.FC<AiCollectionSearchSheetProps> = (
       aria-labelledby="ai-collection-search-title"
       data-ai-search-sheet="true"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
+      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
         isClosing ? ' is-closing' : ''
       }`}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full max-w-md bg-surface rounded-t-2xl sm:rounded-xl border border-edge shadow-2xl px-5 pt-3 pb-5 sm:p-6 pb-safe sm:pb-6 flex flex-col max-h-[85vh]"
+        className="animate-sheet-up w-full max-w-md max-h-[88dvh] bg-surface rounded-t-3xl sm:rounded-2xl border border-edge shadow-2xl flex flex-col overflow-hidden pb-safe sm:pb-0"
       >
-        <div className="w-10 h-1 bg-edge rounded-full mx-auto mb-3 sm:hidden" aria-hidden="true" />
+        <div
+          className="w-10 h-1.5 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+          aria-hidden="true"
+        />
 
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-edge-subtle shrink-0">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-lg bg-surface-elevated border border-edge text-accent flex items-center justify-center">
+        {/* Pinned Header */}
+        <div className="px-5 pt-3.5 pb-3 border-b border-edge-subtle flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-lg bg-surface-elevated border border-edge text-accent flex items-center justify-center shrink-0">
               <Icon name="sparkles" className="w-4 h-4" />
             </span>
-            <div className="text-left">
+            <div className="text-left min-w-0">
               <h2
                 id="ai-collection-search-title"
-                className="font-display text-lg font-semibold text-ink leading-tight"
+                className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight truncate"
               >
                 AI Book Search
               </h2>
-              <p className="text-[11px] text-ink-muted">
+              <p className="text-xs text-ink-secondary mt-0.5 truncate">
                 Find books by theme, mood, age, or reading habits
               </p>
             </div>
@@ -77,14 +80,14 @@ export const AiCollectionSearchSheet: React.FC<AiCollectionSearchSheetProps> = (
             type="button"
             onClick={onClose}
             aria-label="Close AI search"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg text-ink-muted hover:text-ink hover:bg-surface-elevated transition-all active:scale-95 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
           >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
+            <Icon name="close" className="w-5 h-5" />
           </button>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto pt-4 space-y-4 text-left">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-5 py-4 space-y-4 text-left">
           <div>
             <label
               htmlFor="ai-collection-prompt"
@@ -191,7 +194,7 @@ export const AiCollectionSearchSheet: React.FC<AiCollectionSearchSheetProps> = (
           )}
 
           {/* Footer Actions */}
-          <div className="pt-2 flex items-center justify-between gap-2.5">
+          <div className="pt-3 border-t border-edge-subtle flex items-center justify-between gap-2.5">
             <button
               type="button"
               disabled={!prompt}
@@ -199,14 +202,14 @@ export const AiCollectionSearchSheet: React.FC<AiCollectionSearchSheetProps> = (
                 setPrompt('');
                 setPreviewNotice(false);
               }}
-              className="min-h-[44px] px-4 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated disabled:opacity-45 border border-edge text-xs font-semibold text-ink transition-all cursor-pointer"
+              className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated disabled:opacity-45 border border-edge text-xs font-semibold text-ink transition-all active:scale-[0.98] cursor-pointer"
             >
               Clear
             </button>
 
             <button
               type="submit"
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              className="flex-1 min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-fg text-xs sm:text-sm font-semibold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
             >
               <Icon name="sparkles" className="w-4 h-4" />
               <span>Find Books</span>
