@@ -117,7 +117,7 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}', 'data/*.json'],
-          globIgnores: ['**/assets/illustrations/**', '**/assets/aistudio/**'],
+          globIgnores: ['**/assets/illustrations/**', '**/assets/aistudio/**', '**/data/similarity.json'],
           cleanupOutdatedCaches: true,
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /\/docs\/.*/],
@@ -127,6 +127,18 @@ export default defineConfig(() => {
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'canonical-catalog-json',
+                expiration: {
+                  maxEntries: 2,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /\/data\/similarity\.json(?:\?.*)?$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'similarity-json',
                 expiration: {
                   maxEntries: 2,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
