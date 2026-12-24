@@ -304,16 +304,18 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          data-action="open-entity-directory"
-          data-hub-kind={hubKind}
-          onClick={() => onOpenDirectory(hubKind, title, items)}
-          className="min-h-[36px] pl-2 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <span>See all ({items.length})</span>
-          <Icon name="chevronRight" className="w-3.5 h-3.5" />
-        </button>
+        {hasMore && (
+          <button
+            type="button"
+            data-action="open-entity-directory"
+            data-hub-kind={hubKind}
+            onClick={() => onOpenDirectory(hubKind, title, items)}
+            className="min-h-[36px] pl-2 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span>Explore all</span>
+            <Icon name="chevronRight" className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       <div className="min-w-0 relative group/carousel -mx-4 sm:-mx-6 lg:-mx-8">
@@ -364,17 +366,14 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
               data-action="open-entity-directory-tile"
               data-hub-kind={hubKind}
               onClick={() => onOpenDirectory(hubKind, title, items)}
-              aria-label={`Browse all ${items.length} in ${title}`}
+              aria-label={`Explore all in ${title}`}
               className="group min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer"
             >
               <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors">
                 <Icon name="chevronRight" className="w-6 h-6" />
               </span>
               <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
-                Browse all
-              </span>
-              <span className="text-[10px] sm:text-[11px] text-ink-muted font-mono-tabular leading-tight">
-                {items.length} total
+                Explore all
               </span>
             </button>
           )}

@@ -61,6 +61,7 @@ import {
   type BookCardDisplayConfig,
   type BookCardAgeFormat,
   type BookCardTextAlign,
+  type BookCardSuggestionHintMode,
   type BookCardShadowMode,
   type HomeActiveRotationStyle,
   type HomeActiveRotationProgressStyle,
@@ -724,6 +725,7 @@ export const SettingsView: React.FC = () => {
       if (patch.fields !== undefined) updates.bookCardFields = patch.fields;
       if (patch.ageFormat !== undefined) updates.bookCardAgeFormat = patch.ageFormat;
       if (patch.textAlign !== undefined) updates.bookCardTextAlign = patch.textAlign;
+      if (patch.suggestionHint !== undefined) updates.bookCardSuggestionHint = patch.suggestionHint;
       await store.updateSettings(updates as any);
       return;
     }
@@ -757,6 +759,7 @@ export const SettingsView: React.FC = () => {
         bookCardFields: ['title', 'author', 'age', 'format', 'usage'],
         bookCardAgeFormat: 'full',
         bookCardTextAlign: 'left',
+        bookCardSuggestionHint: 'off',
       });
       return;
     }
@@ -2099,6 +2102,15 @@ export const SettingsView: React.FC = () => {
                                     fields={scopedConfig.fields}
                                     ageFormat={scopedConfig.ageFormat}
                                     textAlign={scopedConfig.textAlign}
+                                    customMetaLine={
+                                      scopedConfig.suggestionHint === 'ownership'
+                                        ? 'Owned'
+                                        : scopedConfig.suggestionHint === 'reason'
+                                          ? idx === 0
+                                            ? 'Owned · Similar to Bear Snores On'
+                                            : 'Owned'
+                                          : null
+                                    }
                                     usage={{
                                       compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Rotated 14d ago',
                                       isCurrentlyOnActiveShelf: idx === 0,
@@ -2130,6 +2142,15 @@ export const SettingsView: React.FC = () => {
                                     fields={scopedConfig.fields}
                                     ageFormat={scopedConfig.ageFormat}
                                     textAlign={scopedConfig.textAlign}
+                                    customMetaLine={
+                                      scopedConfig.suggestionHint === 'ownership'
+                                        ? 'Owned'
+                                        : scopedConfig.suggestionHint === 'reason'
+                                          ? idx === 0
+                                            ? 'Owned · Similar to Bear Snores On'
+                                            : 'Owned'
+                                          : null
+                                    }
                                     usage={{
                                       compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Fresh pick',
                                       isCurrentlyOnActiveShelf: idx === 0,
@@ -2163,6 +2184,15 @@ export const SettingsView: React.FC = () => {
                                     fields={scopedConfig.fields}
                                     ageFormat={scopedConfig.ageFormat}
                                     textAlign={scopedConfig.textAlign}
+                                    customMetaLine={
+                                      scopedConfig.suggestionHint === 'ownership'
+                                        ? 'Owned'
+                                        : scopedConfig.suggestionHint === 'reason'
+                                          ? idx === 0
+                                            ? 'Owned · Similar to Bear Snores On'
+                                            : 'Owned'
+                                          : null
+                                    }
                                     usage={{
                                       compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Fresh pick',
                                       isCurrentlyOnActiveShelf: idx === 0,
@@ -2584,6 +2614,57 @@ export const SettingsView: React.FC = () => {
                             Align title, author, age badge, and details on cards.
                           </p>
                         </div>
+                      </div>
+
+                      {/* Suggestion Hint (Home Carousels) */}
+                      <div className="pt-3 border-t border-edge-subtle space-y-2 max-w-md">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <p className="text-xs font-semibold text-ink">Suggestion Hint</p>
+                          <span className="text-[11px] text-ink-muted">Home carousels</span>
+                        </div>
+                        <SlidingSegmented
+                          activeKey={scopedConfig.suggestionHint}
+                          thumbRadiusClass="rounded-md"
+                          thumbClassName="bg-primary shadow-xs"
+                          role="group"
+                          aria-label="Suggestion hint mode"
+                          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge"
+                        >
+                          {(
+                            [
+                              { id: 'off' as BookCardSuggestionHintMode, label: 'Off' },
+                              { id: 'ownership' as BookCardSuggestionHintMode, label: 'Ownership' },
+                              { id: 'reason' as BookCardSuggestionHintMode, label: 'Reason' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = scopedConfig.suggestionHint === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                data-suggestion-hint-option={opt.id}
+                                aria-pressed={active}
+                                onClick={() =>
+                                  void updateScopedBookCardConfig({ suggestionHint: opt.id })
+                                }
+                                className={`relative z-10 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                  active
+                                    ? 'text-primary-fg'
+                                    : 'text-ink-secondary hover:text-ink'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </SlidingSegmented>
+                        <p className="text-[11px] text-ink-secondary">
+                          {scopedConfig.suggestionHint === 'off'
+                            ? 'Keeps suggestion cards clean with only your selected fields.'
+                            : scopedConfig.suggestionHint === 'ownership'
+                              ? 'Shows Owned, On Wishlist, or On Loan (omits unowned catalog labels).'
+                              : 'Shows ownership plus per-book reasons that do not repeat the shelf title.'}
+                        </p>
                       </div>
                     </div>
                   </div>

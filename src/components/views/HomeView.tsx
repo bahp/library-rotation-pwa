@@ -160,6 +160,7 @@ type DiscoveryShelfDescriptor =
       badgeText?: string;
       size: BookCardSize;
       hubLink?: HomeEntityHubItem;
+      hasMoreItems?: boolean;
       items: Array<{ book: Book; matchReasons: string[] }>;
       targetRotation?: RotationShelf | null;
       anchorBook?: Book;
@@ -1410,6 +1411,41 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     );
   };
 
+  const buildSuggestionMetaLine = (
+    ownershipLabel: string | null,
+    rawReason: string,
+    shelfTitle?: string,
+    shelfSubtitle?: string
+  ): string | null => {
+    const mode = suggestedCardConfig.suggestionHint || 'off';
+    if (mode === 'off') return null;
+    if (mode === 'ownership') return ownershipLabel;
+
+    const cleanReason = String(rawReason || '').trim();
+    const norm = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    const rNorm = norm(cleanReason);
+    const tNorm = norm(shelfTitle || '');
+    const sNorm = norm(shelfSubtitle || '');
+    const isRedundant =
+      !rNorm ||
+      rNorm === 'bunko catalog' ||
+      rNorm === 'in catalog' ||
+      rNorm === 'new pick' ||
+      (tNorm && (rNorm === tNorm || tNorm.includes(rNorm) || rNorm.includes(tNorm))) ||
+      (sNorm && (rNorm === sNorm || sNorm.includes(rNorm) || rNorm.includes(sNorm)));
+    const meaningfulReason = isRedundant ? '' : cleanReason;
+    if (ownershipLabel && meaningfulReason) {
+      return meaningfulReason.toLowerCase().includes(ownershipLabel.toLowerCase())
+        ? meaningfulReason
+        : `${ownershipLabel} · ${meaningfulReason}`;
+    }
+    return meaningfulReason || ownershipLabel || null;
+  };
+
   const renderRecCoverCard = (
     book: Book,
     matchReasons: string[],
@@ -1419,7 +1455,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     rankNumber?: number,
     showQuickAdd = false,
     priority = false,
-    fetchPriority?: 'high' | 'low' | 'auto'
+    fetchPriority?: 'high' | 'low' | 'auto',
+    shelfTitle?: string,
+    shelfSubtitle?: string
   ) => {
     const isOverlay = suggestedCardConfig.infoPlacement === 'overlay';
     const addAction =
@@ -1446,19 +1484,20 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       ) : undefined;
 
     const colStatus = normalizeCollectionStatus(book.collectionStatus);
-    const reason = matchReasons[0] || '';
-    const ownershipPrefix =
+    const ownershipLabel =
       colStatus === 'wishlist'
         ? 'On Wishlist'
         : colStatus === 'library'
           ? 'On Loan'
           : colStatus === 'interested'
-            ? 'In Catalog'
+            ? null
             : 'Owned';
-    const recMetaLine =
-      reason && !reason.toLowerCase().includes(ownershipPrefix.toLowerCase())
-        ? `${ownershipPrefix} · ${reason}`
-        : reason || ownershipPrefix;
+    const recMetaLine = buildSuggestionMetaLine(
+      ownershipLabel,
+      matchReasons[0] || '',
+      shelfTitle,
+      shelfSubtitle
+    );
 
     return (
       <BookCoverCard
@@ -1494,7 +1533,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     cardSize: BookCardSize,
     rankNumber?: number,
     priority = false,
-    fetchPriority?: 'high' | 'low' | 'auto'
+    fetchPriority?: 'high' | 'low' | 'auto',
+    shelfTitle?: string,
+    shelfSubtitle?: string
   ) => {
     const { candidate, matchReasons, savedBook } = entry;
     // dedupedExternalDiscoveryItems already runs matchCandidateInLibrary and attaches savedBook.
@@ -1515,18 +1556,20 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       tags: candidate.tags || [],
     };
 
-    const discoveryReason =
-      matchReasons?.[0] || (candidate.publishedYear ? String(candidate.publishedYear) : '');
-    const metaHint =
+    const ownershipLabel =
       matchedBook && matchedStatus && matchedStatus !== 'interested'
         ? matchedStatus === 'wishlist'
           ? 'On Wishlist'
           : matchedStatus === 'library'
             ? 'On Loan'
             : `${formatCollectionStatus(matchedBook.collectionStatus)}`
-        : discoveryReason
-          ? `New Pick · ${discoveryReason}`
-          : 'New Pick';
+        : null;
+    const metaHint = buildSuggestionMetaLine(
+      ownershipLabel,
+      matchReasons?.[0] || '',
+      shelfTitle,
+      shelfSubtitle
+    );
 
     return (
       <BookCoverCard
@@ -2167,7 +2210,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                       shelf.size,
                       idx + 1,
                       shouldEagerLoad,
-                      shelfFetchPriority
+                      shelfFetchPriority,
+                      shelf.title,
+                      shelf.subtitle
                     )
                   )}
                   {renderQueryMoreBooksTile(shelf, Boolean(feedState?.loadingMore), Boolean(feedState?.loaded))}
@@ -2258,7 +2303,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                 </button>
               )}
 
-              {shelf.kind === 'config-shelf' && shelf.hubLink && (
+              {shelf.kind === 'config-shelf' &&
+                shelf.hubLink &&
+                (shelf.hasMoreItems ||
+                  (homeHubClickScope === 'target-age-only' && structuralHomeProfile
+                    ? shelf.hubLink.ageMatchedCount
+                    : shelf.hubLink.totalCount) > shelf.items.length) && (
                 <button
                   type="button"
                   onClick={() => handleSelectEntityHub(shelf.hubLink!)}
@@ -2292,7 +2342,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                   shelf.ranked ? idx + 1 : undefined,
                   Boolean(shelf.showQuickAdd),
                   shouldEagerLoad,
-                  shelfFetchPriority
+                  shelfFetchPriority,
+                  shelf.title,
+                  shelf.subtitle
                 )
               )}
               {extraDiscoveryItems.map((entry) =>
@@ -2302,7 +2354,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                   shelf.size,
                   undefined,
                   shouldEagerLoad,
-                  shelfFetchPriority
+                  shelfFetchPriority,
+                  shelf.title,
+                  shelf.subtitle
                 )
               )}
               {shelf.kind !== 'config-shelf' &&
@@ -2321,6 +2375,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
           dedupedExternalDiscoveryItems,
           suggestedCardConfig,
           filterHomeHubsByAge,
+          homeHubClickScope,
           structuralHomeProfile,
           structuralProfiles,
           deferredPrimaryActiveRotation,

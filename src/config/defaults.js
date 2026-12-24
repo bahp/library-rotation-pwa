@@ -206,6 +206,7 @@ const VALID_COVER_ASPECT_RATIOS = new Set(['square', 'portrait']);
 const VALID_COVER_CORNERS = new Set(['sharp', 'rounded']);
 const VALID_BOOK_CARD_AGE_FORMATS = new Set(['full', 'short', 'pill']);
 const VALID_BOOK_CARD_TEXT_ALIGNS = new Set(['left', 'center']);
+const VALID_BOOK_CARD_SUGGESTION_HINTS = new Set(['off', 'ownership', 'reason']);
 /** @type {Set<string>} */
 const VALID_BOOK_CARD_FIELDS_SET = new Set(ALL_BOOK_CARD_FIELDS);
 /** @type {Set<string>} */
@@ -299,6 +300,18 @@ export function normalizeBookCardTextAlign(rawTextAlign) {
 }
 
 /**
+ * @param {unknown} rawHint
+ * @returns {import('../types/models.js').BookCardSuggestionHintMode}
+ */
+export function normalizeBookCardSuggestionHint(rawHint) {
+  const val = String(rawHint || '').trim().toLowerCase();
+  if (VALID_BOOK_CARD_SUGGESTION_HINTS.has(val)) {
+    return /** @type {import('../types/models.js').BookCardSuggestionHintMode} */ (val);
+  }
+  return 'off';
+}
+
+/**
  * @param {unknown} rawFields
  * @param {readonly import('../types/models.js').BookCardMetaField[]} [fallback]
  * @returns {import('../types/models.js').BookCardMetaField[]}
@@ -382,6 +395,15 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
         cfg.textAlign
       );
     }
+    if (
+      typeof cfg.suggestionHint === 'string' &&
+      VALID_BOOK_CARD_SUGGESTION_HINTS.has(cfg.suggestionHint)
+    ) {
+      nextCfg.suggestionHint =
+        /** @type {import('../types/models.js').BookCardSuggestionHintMode} */ (
+          cfg.suggestionHint
+        );
+    }
     if (Object.keys(nextCfg).length > 0) {
       result[/** @type {import('../types/models.js').BookCardSectionKey} */ (sectionKey)] = nextCfg;
     }
@@ -403,6 +425,7 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
  *   fields: import('../types/models.js').BookCardMetaField[],
  *   ageFormat: import('../types/models.js').BookCardAgeFormat,
  *   textAlign: import('../types/models.js').BookCardTextAlign,
+ *   suggestionHint: import('../types/models.js').BookCardSuggestionHintMode,
  *   aspectRatio: import('../types/models.js').CoverAspectRatio,
  *   coverCorners: import('../types/models.js').CoverCornerStyle,
  *   hasCustomOverride: boolean,
@@ -419,6 +442,7 @@ export function resolveBookCardDisplayConfig(settings, section) {
     : [...DEFAULT_BOOK_CARD_FIELDS];
   const globalAgeFormat = normalizeBookCardAgeFormat(settings?.bookCardAgeFormat);
   const globalTextAlign = normalizeBookCardTextAlign(settings?.bookCardTextAlign);
+  const globalSuggestionHint = normalizeBookCardSuggestionHint(settings?.bookCardSuggestionHint);
   const globalAspectRatio = settings?.coverAspectRatio === 'square' ? 'square' : 'portrait';
   const globalCoverCorners = normalizeCoverCorners(settings?.coverCorners);
 
@@ -448,6 +472,9 @@ export function resolveBookCardDisplayConfig(settings, section) {
     textAlign: sectionOverride?.textAlign
       ? normalizeBookCardTextAlign(sectionOverride.textAlign)
       : globalTextAlign,
+    suggestionHint: sectionOverride?.suggestionHint
+      ? normalizeBookCardSuggestionHint(sectionOverride.suggestionHint)
+      : globalSuggestionHint,
     aspectRatio: sectionOverride?.aspectRatio || globalAspectRatio,
     coverCorners: sectionOverride?.coverCorners
       ? normalizeCoverCorners(sectionOverride.coverCorners)
@@ -489,6 +516,7 @@ export function createDefaultAppSettings() {
     bookCardFields: [...DEFAULT_BOOK_CARD_FIELDS],
     bookCardAgeFormat: 'full',
     bookCardTextAlign: 'left',
+    bookCardSuggestionHint: 'off',
     bookCardSectionOverrides: {},
     sidebarArtworkMode: 'theme',
     sidebarArtworkId: 'books-reading-lamp',

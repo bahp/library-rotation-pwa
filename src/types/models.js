@@ -80,6 +80,10 @@
  */
 
 /**
+ * @typedef {'off' | 'ownership' | 'reason'} BookCardSuggestionHintMode
+ */
+
+/**
  * @typedef {Object} BookCardDisplayConfig
  * @property {BookCardSize} [size]
  * @property {number} [customWidth]
@@ -91,6 +95,7 @@
  * @property {BookCardMetaField[]} [fields]
  * @property {BookCardAgeFormat} [ageFormat]
  * @property {BookCardTextAlign} [textAlign]
+ * @property {BookCardSuggestionHintMode} [suggestionHint]
  */
 
 /**
@@ -681,6 +686,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {BookCardMetaField[]} [bookCardFields] - Ordered list of metadata fields displayed on book cards
  * @property {BookCardAgeFormat} [bookCardAgeFormat] - How age ranges display on book cards ('full' | 'short' | 'pill')
  * @property {BookCardTextAlign} [bookCardTextAlign] - Text alignment for book card details ('left' | 'center')
+ * @property {BookCardSuggestionHintMode} [bookCardSuggestionHint] - Optional recommendation hint line on Home suggestion cards ('off' | 'ownership' | 'reason', default: 'off')
  * @property {Partial<Record<BookCardSectionKey, BookCardDisplayConfig>>} [bookCardSectionOverrides] - Optional per-view card display overrides
  * @property {SidebarArtworkMode} [sidebarArtworkMode] - Sidebar decorative illustration style ('theme' | 'engraving' | 'illustration' | 'none')
  * @property {string} [sidebarArtworkId] - Selected sidebar illustration ID from the unified artwork library, or 'random' for daily rotation

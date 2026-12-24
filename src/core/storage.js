@@ -33,6 +33,7 @@ import {
   normalizeBookCardFields,
   normalizeBookCardAgeFormat,
   normalizeBookCardTextAlign,
+  normalizeBookCardSuggestionHint,
   normalizeBookCardFrame,
   normalizeCoverCorners,
   normalizeCoverBadgeConfig,
@@ -630,6 +631,7 @@ export function createSafeDefaultSettings(overrides = {}) {
       bookCardFields: normalizeBookCardFields(overrides.bookCardFields),
       bookCardAgeFormat: normalizeBookCardAgeFormat(overrides.bookCardAgeFormat),
       bookCardTextAlign: normalizeBookCardTextAlign(overrides.bookCardTextAlign),
+      bookCardSuggestionHint: normalizeBookCardSuggestionHint(overrides.bookCardSuggestionHint),
       bookCardSectionOverrides: normalizeBookCardSectionOverrides(
         overrides.bookCardSectionOverrides
       ),

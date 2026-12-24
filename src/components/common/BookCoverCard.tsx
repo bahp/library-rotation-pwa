@@ -454,50 +454,55 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             )}
 
             {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted leading-tight mt-0.5 font-mono-tabular min-w-0">
-                {agePillLabel && (
-                  <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
-                    {agePillLabel}
-                  </span>
+              <div className="space-y-0.5 text-[11px] text-ink-muted leading-tight mt-0.5 font-mono-tabular min-w-0">
+                {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText) && (
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+                    {agePillLabel && (
+                      <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
+                        {agePillLabel}
+                      </span>
+                    )}
+                    {(inlineSpecs.length > 0 || resolvedUsageText) && (
+                      <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
+                        {inlineSpecs.map((spec, idx) => (
+                          <React.Fragment key={`${spec}-${idx}`}>
+                            {idx > 0 && (
+                              <span aria-hidden="true" className="opacity-60">
+                                ·
+                              </span>
+                            )}
+                            <span className="font-sans whitespace-nowrap">{spec}</span>
+                          </React.Fragment>
+                        ))}
+                        {resolvedUsageText && (
+                          <>
+                            {inlineSpecs.length > 0 && (
+                              <span aria-hidden="true" className="opacity-60">
+                                ·
+                              </span>
+                            )}
+                            <span
+                              data-library-usage-line="true"
+                              className={`font-sans whitespace-nowrap ${
+                                usage?.inCooldown
+                                  ? 'text-accent font-medium'
+                                  : usage?.isCurrentlyOnActiveShelf || isRead || isPicked
+                                    ? 'text-primary font-semibold'
+                                    : ''
+                              }`}
+                            >
+                              {resolvedUsageText}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </div>
                 )}
-                {customMetaLine ? (
-                  <span className="font-sans text-primary font-semibold truncate">{customMetaLine}</span>
-                ) : (
-                  (inlineSpecs.length > 0 || resolvedUsageText) && (
-                    <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
-                      {inlineSpecs.map((spec, idx) => (
-                        <React.Fragment key={`${spec}-${idx}`}>
-                          {idx > 0 && (
-                            <span aria-hidden="true" className="opacity-60">
-                              ·
-                            </span>
-                          )}
-                          <span className="font-sans whitespace-nowrap">{spec}</span>
-                        </React.Fragment>
-                      ))}
-                      {resolvedUsageText && (
-                        <>
-                          {inlineSpecs.length > 0 && (
-                            <span aria-hidden="true" className="opacity-60">
-                              ·
-                            </span>
-                          )}
-                          <span
-                            data-library-usage-line="true"
-                            className={`font-sans whitespace-nowrap ${
-                              usage?.inCooldown
-                                ? 'text-accent font-medium'
-                                : usage?.isCurrentlyOnActiveShelf || isRead || isPicked
-                                  ? 'text-primary font-semibold'
-                                  : ''
-                            }`}
-                          >
-                            {resolvedUsageText}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                  )
+                {customMetaLine && (
+                  <p className="font-sans text-[10.5px] text-primary font-semibold truncate">
+                    {customMetaLine}
+                  </p>
                 )}
               </div>
             )}
@@ -848,7 +853,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                     {primaryAuthor}
                   </p>
                 )}
-                {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
+                {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText) && (
                   <div
                     className={`w-full flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 min-w-0 ${
                       isCentered ? 'justify-center' : 'justify-start'
@@ -859,31 +864,36 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                         {agePillLabel}
                       </span>
                     )}
-                    {(customMetaLine || inlineSpecs.length > 0 || resolvedUsageText) && (
+                    {(inlineSpecs.length > 0 || resolvedUsageText) && (
                       <p
                         className={`text-[9.5px] lr-cover-overlay-muted leading-tight font-mono-tabular min-w-0 max-w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 ${
                           isCentered ? 'justify-center' : 'justify-start'
                         }`}
                       >
-                        {customMetaLine ? (
-                          <span className="truncate max-w-full">{customMetaLine}</span>
-                        ) : (
-                          [...inlineSpecs, resolvedUsageText]
-                            .filter(Boolean)
-                            .map((item, idx) => (
-                              <React.Fragment key={`${item}-${idx}`}>
-                                {idx > 0 && (
-                                  <span aria-hidden="true" className="opacity-65">
-                                    ·
-                                  </span>
-                                )}
-                                <span className="whitespace-nowrap">{item}</span>
-                              </React.Fragment>
-                            ))
-                        )}
+                        {[...inlineSpecs, resolvedUsageText]
+                          .filter(Boolean)
+                          .map((item, idx) => (
+                            <React.Fragment key={`${item}-${idx}`}>
+                              {idx > 0 && (
+                                <span aria-hidden="true" className="opacity-65">
+                                  ·
+                                </span>
+                              )}
+                              <span className="whitespace-nowrap">{item}</span>
+                            </React.Fragment>
+                          ))}
                       </p>
                     )}
                   </div>
+                )}
+                {customMetaLine && (
+                  <p
+                    className={`w-full text-[9.5px] font-semibold lr-cover-overlay-muted truncate leading-tight mt-0.5 ${
+                      isCentered ? 'text-center' : 'text-left'
+                    }`}
+                  >
+                    {customMetaLine}
+                  </p>
                 )}
               </button>
             )}

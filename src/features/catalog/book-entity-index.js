@@ -1374,6 +1374,7 @@ export function evaluateClientConfigShelves(input) {
 
       /** @type {typeof poolEntries} */
       const matched = [];
+      let hasMoreItems = false;
       for (const e of poolEntries) {
         if (!matchesOwnership(e, ownership) || excludeBookIds.has(e.book.id)) continue;
         if (filterByAge && !doesBookMatchProfileAge(e.book, profile)) continue;
@@ -1385,8 +1386,11 @@ export function evaluateClientConfigShelves(input) {
               ? bookMatchesSeries(e.book, chosen, entryCorpus, precompiledSpotlight || undefined)
               : bookMatchesEntityHub(e.book, chosen);
         if (ok) {
+          if (matched.length >= maxItems) {
+            hasMoreItems = true;
+            break;
+          }
           matched.push(e);
-          if (matched.length >= maxItems) break;
         }
       }
 
@@ -1408,6 +1412,7 @@ export function evaluateClientConfigShelves(input) {
         badgeText: def.badge || undefined,
         size: 'regular',
         hubLink: chosen,
+        hasMoreItems,
         items: matched.map((e) => ({
           book: e.book,
           matchReasons: [resolvedTitle],
