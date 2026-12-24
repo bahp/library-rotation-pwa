@@ -6,7 +6,7 @@
       "name": "Julia Donaldson",
       "aliases": [],
       "roles": ["author"],
-      "image_url": "images/creators/julia-donaldson.jpeg",
+      "image_url": "assets/images/creators/julia-donaldson.jpeg",
       "note": "Rhyming read-aloud classics and recurring woodland characters",
       "tags": [
         "narrative:rhyming-verse",
@@ -18,7 +18,7 @@
       "name": "Axel Scheffler",
       "aliases": [],
       "roles": ["illustrator"],
-      "image_url": "images/creators/axel-scheffler.jpeg",
+      "image_url": "assets/images/creators/axel-scheffler.jpeg",
       "note": "Warm, expressive ink-and-watercolour illustrations packed with visual details",
       "tags": []
     },
@@ -27,7 +27,7 @@
       "name": "Judith Kerr",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/judith-kerr.jpeg",
+      "image_url": "assets/images/creators/judith-kerr.jpeg",
       "note": "Timeless domestic humour and gentle storytelling",
       "tags": []
     },
@@ -36,7 +36,7 @@
       "name": "Beatrix Potter",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/beatrix-potter.jpeg",
+      "image_url": "assets/images/creators/beatrix-potter.jpeg",
       "note": "Classic illustrated animal stories, woodland settings and timeless storytelling",
       "tags": ["theme:animals", "theme:nature"]
     },
@@ -45,7 +45,7 @@
       "name": "Michael Bond",
       "aliases": [],
       "roles": ["author"],
-      "image_url": "images/creators/michael-bond.jpeg",
+      "image_url": "assets/images/creators/michael-bond.jpeg",
       "note": "Paddington Bear adventures, gentle humour and British family life",
       "tags": ["tone:gentle", "narrative:adventure"]
     },
@@ -54,7 +54,7 @@
       "name": "Roald Dahl",
       "aliases": [],
       "roles": ["author"],
-      "image_url": "images/creators/roald-dahl.jpeg",
+      "image_url": "assets/images/creators/roald-dahl.jpeg",
       "note": "Imaginative adventures, eccentric characters, humour and unexpected twists",
       "tags": ["tone:humorous", "narrative:adventure"]
     },
@@ -63,7 +63,7 @@
       "name": "Quentin Blake",
       "aliases": [],
       "roles": ["illustrator"],
-      "image_url": "images/creators/quentin-blake.jpeg",
+      "image_url": "assets/images/creators/quentin-blake.jpeg",
       "note": "Expressive, energetic pen-and-ink illustrations",
       "tags": []
     },
@@ -72,7 +72,7 @@
       "name": "Raymond Briggs",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/raymond-briggs.jpeg",
+      "image_url": "assets/images/creators/raymond-briggs.jpeg",
       "note": "Distinctive visual storytelling, gentle humour and emotional warmth",
       "tags": ["tone:gentle"]
     },
@@ -81,7 +81,7 @@
       "name": "Shirley Hughes",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/shirley-hughes.jpeg",
+      "image_url": "assets/images/creators/shirley-hughes.jpeg",
       "note": "Warm everyday childhood experiences and detailed illustrations",
       "tags": ["theme:everyday-life", "tone:gentle"]
     },
@@ -90,7 +90,7 @@
       "name": "David McKee",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/david-mckee.jpeg",
+      "image_url": "assets/images/creators/david-mckee.jpeg",
       "note": "Colourful illustrations, individuality and playful storytelling",
       "tags": ["theme:friendship", "theme:individuality"]
     },
@@ -108,7 +108,7 @@
       "name": "Oliver Jeffers",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/oliver-jeffers.jpeg",
+      "image_url": "assets/images/creators/oliver-jeffers.jpeg",
       "note": "Minimalist illustrations, imagination and emotionally engaging storytelling",
       "tags": ["theme:imagination"]
     },
@@ -162,7 +162,7 @@
       "name": "Dr. Seuss",
       "aliases": ["Theodor Seuss Geisel"],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/dr-seuss.jpeg",
+      "image_url": "assets/images/creators/dr-seuss.jpeg",
       "note": "Inventive rhymes, imaginative characters and playful language",
       "tags": ["narrative:rhyming-verse", "tone:humorous"]
     },
@@ -171,7 +171,7 @@
       "name": "Eric Carle",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "images/creators/eric-carle.jpeg",
+      "image_url": "assets/images/creators/eric-carle.jpeg",
       "note": "Recognisable collage illustrations and engaging nature-themed stories",
       "tags": ["theme:nature", "theme:animals"]
     },
@@ -301,7 +301,7 @@
       "aliases": ["Paddington"],
       "match_terms": ["Paddington", "Paddington Bear"],
       "creator_ids": ["michael-bond"],
-      "image_url": "/images/characters/paddington-v1.jpeg",
+      "image_url": "assets/images/characters/paddington-v1.jpeg",
       "note": "Polite bear, humorous adventures and warm-hearted storytelling",
       "tags": ["tone:gentle", "tone:humorous", "theme:adventure"]
     },
@@ -311,7 +311,7 @@
       "aliases": ["Peter"],
       "match_terms": ["Peter Rabbit"],
       "creator_ids": ["beatrix-potter"],
-      "image_url": "/images/characters/peter-rabbit-v4.webp",
+      "image_url": "assets/images/characters/peter-rabbit-v4.webp",
       "note": "Classic woodland adventures and animal characters",
       "tags": ["theme:animals", "theme:nature"]
     },
@@ -351,7 +351,7 @@
       "aliases": ["Gruffalo"],
       "match_terms": ["The Gruffalo", "Gruffalo"],
       "creator_ids": ["julia-donaldson", "axel-scheffler"],
-      "image_url": "/images/characters/gruffalo-v1.png",
+      "image_url": "assets/images/characters/gruffalo-v1.png",
       "note": "Memorable woodland monster and imaginative rhyming adventure",
       "tags": ["narrative:rhyming-verse", "theme:woodland"]
     },
@@ -361,7 +361,7 @@
       "aliases": [],
       "match_terms": ["Stick Man", "Stickman"],
       "creator_ids": ["julia-donaldson", "axel-scheffler"],
-      "image_url": "/images/characters/stickman-v1.jpg",
+      "image_url": "assets/images/characters/stickman-v1.jpg",
       "note": "Woodland adventure and a heartwarming journey home",
       "tags": ["theme:family", "theme:adventure"]
     },

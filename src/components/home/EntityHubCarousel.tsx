@@ -45,6 +45,10 @@ function formatHubKindSingular(kind: HomeEntityHubKind): string {
   }
 }
 
+function isCreatorCardKind(kind: HomeEntityHubKind): boolean {
+  return kind === 'author' || kind === 'illustrator';
+}
+
 export interface EntityHubCircleAvatarProps {
   item: Pick<HomeEntityHubItem, 'name' | 'kind' | 'imageUrl' | 'fallbackCoverUrls'>;
   sizeClass?: string;
@@ -59,11 +63,18 @@ export interface EntityHubCircleAvatarProps {
  */
 export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   item,
-  sizeClass = 'w-20 h-20 sm:w-24 sm:h-24',
+  sizeClass,
   className = '',
   priority = false,
   fetchPriority,
 }) => {
+  const isCreatorCard = isCreatorCardKind(item.kind);
+  const resolvedSizeClass =
+    sizeClass ||
+    (isCreatorCard
+      ? 'w-[136px] aspect-[4/3] sm:w-[152px]'
+      : 'w-20 h-20 sm:w-24 sm:h-24');
+
   const candidateUrls = useMemo(() => {
     const raw = [item.imageUrl, ...(item.fallbackCoverUrls || [])];
     const seen = new Set<string>();
@@ -85,12 +96,17 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   }, [candidateKey]);
 
   const activeUrl = attemptIdx < candidateUrls.length ? candidateUrls[attemptIdx] : null;
+  const cleanPrimaryUrl = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
+  const isFallbackCoverInCard =
+    isCreatorCard && Boolean(activeUrl) && activeUrl !== cleanPrimaryUrl;
   const toneClass = INITIAL_ACCENT_STYLES[resolveToneIndex(item.name)];
   const initials = computeEntityInitials(item.name);
 
   return (
     <span
-      className={`relative inline-flex items-center justify-center rounded-full overflow-hidden shrink-0 border border-edge bg-surface-subtle ${sizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center overflow-hidden shrink-0 border border-edge bg-surface-subtle ${
+        isCreatorCard ? 'rounded-2xl' : 'rounded-full'
+      } ${resolvedSizeClass} ${className}`}
     >
       {activeUrl ? (
         <img
@@ -101,7 +117,11 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setAttemptIdx((prev) => prev + 1)}
-          className="w-full h-full object-cover object-center"
+          className={
+            isFallbackCoverInCard
+              ? 'w-full h-full object-contain object-center p-1.5 drop-shadow-xs'
+              : 'w-full h-full object-cover object-center'
+          }
         />
       ) : (
         <span
@@ -132,6 +152,7 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
   priority = false,
   fetchPriority,
 }) => {
+  const isCreatorCard = isCreatorCardKind(item.kind);
   const activeCount = filterByAge ? item.ageMatchedCount : item.totalCount;
   const countLabel =
     item.ownedCount > 0 && item.ownedCount < activeCount
@@ -146,14 +167,23 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
       aria-label={`${item.name} (${formatHubKindSingular(item.kind)}, ${countLabel})`}
       className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-2xl p-1 transition-colors hover:bg-surface-subtle/60 ${
         variant === 'carousel'
-          ? 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] shrink-0'
+          ? isCreatorCard
+            ? 'w-[144px] sm:w-[160px] shrink-0'
+            : 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] shrink-0'
           : 'w-full'
       }`}
     >
-      <div className="relative">
+      <div className={variant === 'grid' && isCreatorCard ? 'relative w-full' : 'relative'}>
         <EntityHubCircleAvatar
           item={item}
-          sizeClass="w-20 h-20 sm:w-24 sm:h-24 shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
+          sizeClass={
+            isCreatorCard
+              ? variant === 'grid'
+                ? 'w-full aspect-[4/3]'
+                : 'w-[136px] aspect-[4/3] sm:w-[152px]'
+              : 'w-20 h-20 sm:w-24 sm:h-24'
+          }
+          className="shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
           priority={priority}
           fetchPriority={fetchPriority}
         />
@@ -161,7 +191,9 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
           <span
             aria-hidden="true"
             title={`${item.ownedCount} in your library`}
-            className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface"
+            className={`absolute w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface ${
+              isCreatorCard ? 'bottom-1.5 right-1.5' : 'bottom-1 right-1'
+            }`}
           />
         )}
       </div>
@@ -218,6 +250,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   });
   const { canScrollLeft, canScrollRight } = scrollBounds;
 
+  const isCreatorHub = isCreatorCardKind(hubKind);
   const inlineItems = items.slice(0, maxInline);
   const hasMore = items.length > maxInline;
 
@@ -324,7 +357,9 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
             type="button"
             onClick={() => scrollByStep(-1)}
             aria-label={`Scroll ${title} left`}
-            className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute left-3 top-[52px] -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+            className={`hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute left-3 ${
+              isCreatorHub ? 'top-[62px]' : 'top-[52px]'
+            } -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer`}
           >
             <Icon name="chevronLeft" className="w-4 h-4" />
           </button>
@@ -335,7 +370,9 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
             type="button"
             onClick={() => scrollByStep(1)}
             aria-label={`Scroll ${title} right`}
-            className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute right-3 top-[52px] -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+            className={`hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute right-3 ${
+              isCreatorHub ? 'top-[62px]' : 'top-[52px]'
+            } -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer`}
           >
             <Icon name="chevronRight" className="w-4 h-4" />
           </button>
@@ -367,9 +404,19 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
               data-hub-kind={hubKind}
               onClick={() => onOpenDirectory(hubKind, title, items)}
               aria-label={`Explore all in ${title}`}
-              className="group min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer"
+              className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer ${
+                isCreatorHub
+                  ? 'w-[144px] sm:w-[160px]'
+                  : 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px]'
+              }`}
             >
-              <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors">
+              <span
+                className={`${
+                  isCreatorHub
+                    ? 'w-[136px] aspect-[4/3] sm:w-[152px] rounded-2xl'
+                    : 'w-20 h-20 sm:w-24 sm:h-24 rounded-full'
+                } border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors`}
+              >
                 <Icon name="chevronRight" className="w-6 h-6" />
               </span>
               <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
@@ -519,7 +566,13 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
 
         <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 sm:px-5 pt-2 pb-4 sm:pb-5">
           {filtered.length > 0 ? (
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4">
+            <div
+              className={
+                hubKind && isCreatorCardKind(hubKind)
+                  ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4'
+                  : 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4'
+              }
+            >
               {filtered.map((item) => (
                 <EntityHubCircleButton
                   key={`${item.kind}-${item.id}`}

@@ -1951,7 +1951,11 @@ export const LibraryView: React.FC = () => {
                       imageUrl: activeHubFilter.imageUrl,
                       fallbackCoverUrls: hubStats.fallbackCoverUrls,
                     }}
-                    sizeClass="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+                    sizeClass={
+                      activeHubFilter.kind === 'author' || activeHubFilter.kind === 'illustrator'
+                        ? 'w-20 sm:w-24 aspect-[4/3] shrink-0'
+                        : 'w-11 h-11 sm:w-12 sm:h-12 shrink-0'
+                    }
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
