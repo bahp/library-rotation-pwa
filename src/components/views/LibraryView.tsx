@@ -2142,6 +2142,8 @@ export const LibraryView: React.FC = () => {
                         showUsageAdorno={showCoverUsageAdornos}
                         showRotationHistory={showRotationHistory}
                         fields={libraryCardConfig.fields}
+                        ageFormat={libraryCardConfig.ageFormat}
+                        textAlign={libraryCardConfig.textAlign}
                         usage={bookUsage}
                         hideBookCoverInternalBadges
                         priority={idx < 18}
@@ -2391,6 +2393,8 @@ export const LibraryView: React.FC = () => {
                         showUsageAdorno={showCoverUsageAdornos}
                         showRotationHistory={showRotationHistory}
                         fields={libraryCardConfig.fields}
+                        ageFormat={libraryCardConfig.ageFormat}
+                        textAlign={libraryCardConfig.textAlign}
                         usage={bookUsage}
                         hideBookCoverInternalBadges
                         priority={idx < 18}

@@ -6045,6 +6045,8 @@ export function createAppStore(storage, deps = {}) {
       bookCardFrame: state.settings.bookCardFrame,
       showBookCoverOverlays: state.settings.showBookCoverOverlays,
       bookCardFields: state.settings.bookCardFields,
+      bookCardAgeFormat: state.settings.bookCardAgeFormat,
+      bookCardTextAlign: state.settings.bookCardTextAlign,
       bookCardSectionOverrides: state.settings.bookCardSectionOverrides,
       sidebarArtworkMode: state.settings.sidebarArtworkMode,
       sidebarArtworkId: state.settings.sidebarArtworkId,

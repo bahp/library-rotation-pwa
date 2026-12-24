@@ -31,6 +31,8 @@ import {
   detectDeviceLanguage,
   normalizeBookCardCustomWidth,
   normalizeBookCardFields,
+  normalizeBookCardAgeFormat,
+  normalizeBookCardTextAlign,
   normalizeBookCardFrame,
   normalizeCoverCorners,
   normalizeCoverBadgeConfig,
@@ -626,6 +628,8 @@ export function createSafeDefaultSettings(overrides = {}) {
       bookCardFrame: normalizeBookCardFrame(overrides.bookCardFrame),
       showBookCoverOverlays: overrides.showBookCoverOverlays !== false,
       bookCardFields: normalizeBookCardFields(overrides.bookCardFields),
+      bookCardAgeFormat: normalizeBookCardAgeFormat(overrides.bookCardAgeFormat),
+      bookCardTextAlign: normalizeBookCardTextAlign(overrides.bookCardTextAlign),
       bookCardSectionOverrides: normalizeBookCardSectionOverrides(
         overrides.bookCardSectionOverrides
       ),
@@ -1115,23 +1119,87 @@ export function migrateState(state, referenceDate = new Date()) {
       const cleanList = rawList
         .filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && Array.isArray(c.messages))
         .slice(0, 25)
-        .map((c) => ({
-          id: String(c.id).trim(),
-          profileId: cleanPid,
-          title: String(c.title || 'Conversation with Bunko').trim().slice(0, 100),
-          ...(typeof c.category === 'string' && c.category ? { category: c.category } : {}),
-          messages: c.messages
-            .filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && typeof m.text === 'string')
-            .slice(-60),
-          createdAt:
-            typeof c.createdAt === 'string' && c.createdAt
-              ? c.createdAt
-              : new Date().toISOString(),
-          updatedAt:
-            typeof c.updatedAt === 'string' && c.updatedAt
-              ? c.updatedAt
-              : new Date().toISOString(),
-        }));
+        .map((c) => {
+          const fb =
+            c.focusedBook &&
+            typeof c.focusedBook === 'object' &&
+            typeof c.focusedBook.title === 'string' &&
+            c.focusedBook.title.trim()
+              ? {
+                  key: String(c.focusedBook.key || c.focusedBook.bookId || c.focusedBook.title).trim(),
+                  ...(typeof c.focusedBook.bookId === 'string' && c.focusedBook.bookId.trim()
+                    ? { bookId: c.focusedBook.bookId.trim() }
+                    : {}),
+                  title: c.focusedBook.title.trim(),
+                  authors: Array.isArray(c.focusedBook.authors)
+                    ? c.focusedBook.authors.map((a) => String(a).trim()).filter(Boolean)
+                    : [],
+                  ...(typeof c.focusedBook.coverUrl === 'string' && c.focusedBook.coverUrl
+                    ? { coverUrl: c.focusedBook.coverUrl }
+                    : {}),
+                  ...(typeof c.focusedBook.isbn13 === 'string' && c.focusedBook.isbn13
+                    ? { isbn13: c.focusedBook.isbn13 }
+                    : {}),
+                  ...(typeof c.focusedBook.ageMin === 'number'
+                    ? { ageMin: c.focusedBook.ageMin }
+                    : {}),
+                  ...(typeof c.focusedBook.ageMax === 'number'
+                    ? { ageMax: c.focusedBook.ageMax }
+                    : {}),
+                  ...(typeof c.focusedBook.readingStage === 'string' && c.focusedBook.readingStage
+                    ? { readingStage: c.focusedBook.readingStage }
+                    : {}),
+                  ...(typeof c.focusedBook.format === 'string' && c.focusedBook.format
+                    ? { format: c.focusedBook.format }
+                    : {}),
+                  ...(Array.isArray(c.focusedBook.tags)
+                    ? { tags: c.focusedBook.tags.map((t) => String(t)).filter(Boolean) }
+                    : {}),
+                  ...(typeof c.focusedBook.seriesName === 'string' && c.focusedBook.seriesName
+                    ? { seriesName: c.focusedBook.seriesName }
+                    : {}),
+                  ...(typeof c.focusedBook.summaryPitch === 'string' && c.focusedBook.summaryPitch
+                    ? { summaryPitch: c.focusedBook.summaryPitch }
+                    : {}),
+                  ...(typeof c.focusedBook.synopsis === 'string' && c.focusedBook.synopsis
+                    ? { synopsis: c.focusedBook.synopsis }
+                    : {}),
+                  ...(typeof c.focusedBook.publishedYear === 'number'
+                    ? { publishedYear: c.focusedBook.publishedYear }
+                    : {}),
+                  ...(typeof c.focusedBook.pageCount === 'number'
+                    ? { pageCount: c.focusedBook.pageCount }
+                    : {}),
+                  ...(typeof c.focusedBook.averageRating === 'number'
+                    ? { averageRating: c.focusedBook.averageRating }
+                    : {}),
+                  ...(typeof c.focusedBook.ratingsCount === 'number'
+                    ? { ratingsCount: c.focusedBook.ratingsCount }
+                    : {}),
+                  ...(typeof c.focusedBook.matchSource === 'string' && c.focusedBook.matchSource
+                    ? { matchSource: c.focusedBook.matchSource }
+                    : {}),
+                }
+              : null;
+          return {
+            id: String(c.id).trim(),
+            profileId: cleanPid,
+            title: String(c.title || 'Conversation with Bunko').trim().slice(0, 100),
+            ...(typeof c.category === 'string' && c.category ? { category: c.category } : {}),
+            ...(fb ? { focusedBook: fb } : {}),
+            messages: c.messages
+              .filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && typeof m.text === 'string')
+              .slice(-60),
+            createdAt:
+              typeof c.createdAt === 'string' && c.createdAt
+                ? c.createdAt
+                : new Date().toISOString(),
+            updatedAt:
+              typeof c.updatedAt === 'string' && c.updatedAt
+                ? c.updatedAt
+                : new Date().toISOString(),
+          };
+        });
       if (cleanList.length > 0) {
         normalizedLibrarianConvos[cleanPid] = cleanList;
       }

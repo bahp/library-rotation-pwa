@@ -22,10 +22,12 @@ import {
 } from '../../config/index.js';
 import type {
   Book,
+  BookCardAgeFormat,
   BookCardFrame,
   BookCardInfoPlacement,
   BookCardMetaField,
   BookCardSize,
+  BookCardTextAlign,
   ChildProfile,
   CoverAspectRatio,
   CoverCornerStyle,
@@ -190,6 +192,8 @@ export interface BookCoverCardProps {
   hideOwnedBadge?: boolean;
   showRotationHistory?: boolean;
   fields?: readonly BookCardMetaField[];
+  ageFormat?: BookCardAgeFormat;
+  textAlign?: BookCardTextAlign;
   usage?: BookCardUsageMeta | null;
   customMetaLine?: string | null;
   customStatusText?: string | null;
@@ -236,6 +240,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   hideOwnedBadge = false,
   showRotationHistory = true,
   fields = DEFAULT_BOOK_CARD_FIELDS,
+  ageFormat = 'full',
+  textAlign = 'left',
   usage = null,
   customMetaLine = null,
   customStatusText = null,
@@ -273,13 +279,26 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   const status = normalizeCollectionStatus(book.collectionStatus);
   const condition = normalizeBookCondition(book.condition);
 
-  const ageLabel = formatBookAgeLabel(book.ageMin, book.ageMax);
+  const isAgePill = ageFormat === 'pill';
+  const isCentered = textAlign === 'center';
+  const resolvedAgeMin =
+    typeof book.ageMin === 'number' && Number.isFinite(book.ageMin)
+      ? book.ageMin
+      : book.targetAgeRange?.min;
+  const resolvedAgeMax =
+    typeof book.ageMax === 'number' && Number.isFinite(book.ageMax)
+      ? book.ageMax
+      : book.targetAgeRange?.max;
+  const ageLabel = formatBookAgeLabel(resolvedAgeMin, resolvedAgeMax, {
+    withPrefix: ageFormat === 'full',
+  });
   const showAgeField = fieldSet.has('age');
+  const agePillLabel = showAgeField && isAgePill && ageLabel ? ageLabel : null;
   const showFormatField = fieldSet.has('format');
   const inlineSpecs: string[] = [];
   if (fieldSet.has('year') && yearLabel) inlineSpecs.push(yearLabel);
   if (fieldSet.has('pages') && pagesLabel) inlineSpecs.push(pagesLabel);
-  if (showAgeField && ageLabel) inlineSpecs.push(ageLabel);
+  if (showAgeField && ageLabel && !isAgePill) inlineSpecs.push(ageLabel);
   const bindingLabel = formatBookBinding(book.format);
   if (showFormatField && bindingLabel) inlineSpecs.push(bindingLabel);
 
@@ -434,39 +453,53 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               </p>
             )}
 
-            {(inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
-              <p className="text-[11px] text-ink-muted truncate leading-tight mt-0.5 font-mono-tabular">
-                {customMetaLine ? (
-                  <span className="font-sans text-primary font-semibold">{customMetaLine}</span>
-                ) : (
-                  <>
-                    {inlineSpecs.length > 0 && (
-                      <span className="font-sans">{inlineSpecs.join(' · ')}</span>
-                    )}
-                    {resolvedUsageText && (
-                      <>
-                        {inlineSpecs.length > 0 && (
-                          <span aria-hidden="true" className="mx-1">
-                            ·
-                          </span>
-                        )}
-                        <span
-                          data-library-usage-line="true"
-                          className={`font-sans ${
-                            usage?.inCooldown
-                              ? 'text-accent font-medium'
-                              : usage?.isCurrentlyOnActiveShelf || isRead || isPicked
-                                ? 'text-primary font-semibold'
-                                : ''
-                          }`}
-                        >
-                          {resolvedUsageText}
-                        </span>
-                      </>
-                    )}
-                  </>
+            {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted leading-tight mt-0.5 font-mono-tabular min-w-0">
+                {agePillLabel && (
+                  <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
+                    {agePillLabel}
+                  </span>
                 )}
-              </p>
+                {customMetaLine ? (
+                  <span className="font-sans text-primary font-semibold truncate">{customMetaLine}</span>
+                ) : (
+                  (inlineSpecs.length > 0 || resolvedUsageText) && (
+                    <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
+                      {inlineSpecs.map((spec, idx) => (
+                        <React.Fragment key={`${spec}-${idx}`}>
+                          {idx > 0 && (
+                            <span aria-hidden="true" className="opacity-60">
+                              ·
+                            </span>
+                          )}
+                          <span className="font-sans whitespace-nowrap">{spec}</span>
+                        </React.Fragment>
+                      ))}
+                      {resolvedUsageText && (
+                        <>
+                          {inlineSpecs.length > 0 && (
+                            <span aria-hidden="true" className="opacity-60">
+                              ·
+                            </span>
+                          )}
+                          <span
+                            data-library-usage-line="true"
+                            className={`font-sans whitespace-nowrap ${
+                              usage?.inCooldown
+                                ? 'text-accent font-medium'
+                                : usage?.isCurrentlyOnActiveShelf || isRead || isPicked
+                                  ? 'text-primary font-semibold'
+                                  : ''
+                            }`}
+                          >
+                            {resolvedUsageText}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  )
+                )}
+              </div>
             )}
           </div>
         </button>
@@ -604,6 +637,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
     isOverlay &&
     (fieldSet.has('title') ||
       fieldSet.has('author') ||
+      Boolean(agePillLabel) ||
       inlineSpecs.length > 0 ||
       Boolean(resolvedUsageText) ||
       Boolean(customMetaLine));
@@ -775,9 +809,19 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
 
         {/* Bottom Overlay Scrim Info Mode */}
         {isOverlay && (hasOverlayText || bottomLeftCoverAction || bottomRightCoverAction) && (
-          <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-8 pb-2 px-2 lr-cover-overlay-scrim flex items-end justify-between gap-1.5 ${overlayScrimCornerClass}`}>
+          <div
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-8 pb-2 px-2 lr-cover-overlay-scrim flex items-end gap-1.5 ${
+              isCentered ? 'justify-center' : 'justify-between'
+            } ${overlayScrimCornerClass}`}
+          >
             {bottomLeftCoverAction && (
-              <div className="pointer-events-auto shrink-0 relative z-10">
+              <div
+                className={
+                  isCentered
+                    ? 'pointer-events-auto absolute bottom-2 left-2 z-10'
+                    : 'pointer-events-auto shrink-0 relative z-10'
+                }
+              >
                 {bottomLeftCoverAction}
               </div>
             )}
@@ -786,11 +830,13 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               <button
                 type="button"
                 onClick={() => onInspect(book)}
-                className="pointer-events-auto flex-1 min-w-0 text-left cursor-pointer"
+                className={`pointer-events-auto flex-1 min-w-0 cursor-pointer flex flex-col ${
+                  isCentered ? 'text-center items-center' : 'text-left items-start'
+                }`}
               >
                 {fieldSet.has('title') && (
                   <h2
-                    className={`font-sans ${
+                    className={`font-sans w-full ${
                       sizeTier === 'large' ? 'text-[13px] sm:text-sm' : 'text-[11px] sm:text-xs'
                     } font-semibold leading-tight line-clamp-2 drop-shadow-xs`}
                   >
@@ -798,21 +844,58 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                   </h2>
                 )}
                 {fieldSet.has('author') && (
-                  <p className="text-[10px] lr-cover-overlay-muted truncate leading-tight mt-0.5">
+                  <p className="w-full text-[10px] lr-cover-overlay-muted truncate leading-tight mt-0.5">
                     {primaryAuthor}
                   </p>
                 )}
-                {(inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
-                  <p className="text-[9.5px] lr-cover-overlay-muted truncate leading-tight mt-0.5 font-mono-tabular">
-                    {customMetaLine ||
-                      [...inlineSpecs, resolvedUsageText].filter(Boolean).join(' · ')}
-                  </p>
+                {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
+                  <div
+                    className={`w-full flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 min-w-0 ${
+                      isCentered ? 'justify-center' : 'justify-start'
+                    }`}
+                  >
+                    {agePillLabel && (
+                      <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9px] font-semibold leading-tight font-mono-tabular border lr-cover-overlay-pill shrink-0">
+                        {agePillLabel}
+                      </span>
+                    )}
+                    {(customMetaLine || inlineSpecs.length > 0 || resolvedUsageText) && (
+                      <p
+                        className={`text-[9.5px] lr-cover-overlay-muted leading-tight font-mono-tabular min-w-0 max-w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 ${
+                          isCentered ? 'justify-center' : 'justify-start'
+                        }`}
+                      >
+                        {customMetaLine ? (
+                          <span className="truncate max-w-full">{customMetaLine}</span>
+                        ) : (
+                          [...inlineSpecs, resolvedUsageText]
+                            .filter(Boolean)
+                            .map((item, idx) => (
+                              <React.Fragment key={`${item}-${idx}`}>
+                                {idx > 0 && (
+                                  <span aria-hidden="true" className="opacity-65">
+                                    ·
+                                  </span>
+                                )}
+                                <span className="whitespace-nowrap">{item}</span>
+                              </React.Fragment>
+                            ))
+                        )}
+                      </p>
+                    )}
+                  </div>
                 )}
               </button>
             )}
 
             {bottomRightCoverAction && (
-              <div className="pointer-events-auto shrink-0 relative z-10">
+              <div
+                className={
+                  isCentered
+                    ? 'pointer-events-auto absolute bottom-2 right-2 z-10'
+                    : 'pointer-events-auto shrink-0 relative z-10'
+                }
+              >
                 {bottomRightCoverAction}
               </div>
             )}
@@ -830,6 +913,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
       {infoPlacement === 'below' &&
         (fieldSet.has('title') ||
           fieldSet.has('author') ||
+          Boolean(agePillLabel) ||
           inlineSpecs.length > 0 ||
           resolvedUsageText ||
           customMetaLine) && (
@@ -848,7 +932,9 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                         : 'px-2.5 pt-2 pb-2.5'
                   }`
                 : `mt-1.5 ${isBorderless ? 'px-0 pb-0' : 'px-0.5 pb-0.5'}`
-            } text-left min-w-0 flex-1 flex flex-col justify-between ${
+            } ${
+              isCentered ? 'text-center items-center' : 'text-left'
+            } min-w-0 flex-1 flex flex-col justify-between ${
               isFullBleed ? 'rounded-none' : 'rounded'
             } cursor-pointer`}
           >
@@ -869,16 +955,42 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               )}
             </div>
 
-            {(inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
+            {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
               <div
                 className={`mt-1 pt-1 border-t ${
                   isBorderless ? 'border-edge-subtle/60' : 'border-edge-subtle'
                 } space-y-0.5 w-full min-w-0`}
               >
-                {inlineSpecs.length > 0 && (
-                  <p className="text-[10px] text-ink-secondary truncate leading-tight font-mono-tabular">
-                    <span className="font-sans">{inlineSpecs.join(' · ')}</span>
-                  </p>
+                {(agePillLabel || inlineSpecs.length > 0) && (
+                  <div
+                    className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 ${
+                      isCentered ? 'justify-center' : 'justify-start'
+                    }`}
+                  >
+                    {agePillLabel && (
+                      <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold font-mono-tabular leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
+                        {agePillLabel}
+                      </span>
+                    )}
+                    {inlineSpecs.length > 0 && (
+                      <p
+                        className={`text-[10px] text-ink-secondary leading-tight font-mono-tabular max-w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 ${
+                          isCentered ? 'justify-center' : 'justify-start'
+                        }`}
+                      >
+                        {inlineSpecs.map((spec, idx) => (
+                          <React.Fragment key={`${spec}-${idx}`}>
+                            {idx > 0 && (
+                              <span aria-hidden="true" className="opacity-60">
+                                ·
+                              </span>
+                            )}
+                            <span className="font-sans whitespace-nowrap">{spec}</span>
+                          </React.Fragment>
+                        ))}
+                      </p>
+                    )}
+                  </div>
                 )}
                 {customMetaLine && (
                   <p className="text-[10px] font-semibold text-primary truncate leading-tight">

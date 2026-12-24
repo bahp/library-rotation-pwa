@@ -204,6 +204,8 @@ const VALID_BOOK_CARD_PLACEMENTS = new Set(['below', 'overlay', 'cover-only']);
 const VALID_BOOK_CARD_FRAMES = new Set(['framed', 'full-bleed', 'borderless']);
 const VALID_COVER_ASPECT_RATIOS = new Set(['square', 'portrait']);
 const VALID_COVER_CORNERS = new Set(['sharp', 'rounded']);
+const VALID_BOOK_CARD_AGE_FORMATS = new Set(['full', 'short', 'pill']);
+const VALID_BOOK_CARD_TEXT_ALIGNS = new Set(['left', 'center']);
 /** @type {Set<string>} */
 const VALID_BOOK_CARD_FIELDS_SET = new Set(ALL_BOOK_CARD_FIELDS);
 /** @type {Set<string>} */
@@ -270,6 +272,30 @@ export function normalizeCoverCorners(rawCorners) {
     return /** @type {import('../types/models.js').CoverCornerStyle} */ (val);
   }
   return 'sharp';
+}
+
+/**
+ * @param {unknown} rawAgeFormat
+ * @returns {import('../types/models.js').BookCardAgeFormat}
+ */
+export function normalizeBookCardAgeFormat(rawAgeFormat) {
+  const val = String(rawAgeFormat || '').trim().toLowerCase();
+  if (VALID_BOOK_CARD_AGE_FORMATS.has(val)) {
+    return /** @type {import('../types/models.js').BookCardAgeFormat} */ (val);
+  }
+  return 'full';
+}
+
+/**
+ * @param {unknown} rawTextAlign
+ * @returns {import('../types/models.js').BookCardTextAlign}
+ */
+export function normalizeBookCardTextAlign(rawTextAlign) {
+  const val = String(rawTextAlign || '').trim().toLowerCase();
+  if (VALID_BOOK_CARD_TEXT_ALIGNS.has(val)) {
+    return /** @type {import('../types/models.js').BookCardTextAlign} */ (val);
+  }
+  return 'left';
 }
 
 /**
@@ -346,6 +372,16 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
     if (Array.isArray(cfg.fields)) {
       nextCfg.fields = normalizeBookCardFields(cfg.fields);
     }
+    if (typeof cfg.ageFormat === 'string' && VALID_BOOK_CARD_AGE_FORMATS.has(cfg.ageFormat)) {
+      nextCfg.ageFormat = /** @type {import('../types/models.js').BookCardAgeFormat} */ (
+        cfg.ageFormat
+      );
+    }
+    if (typeof cfg.textAlign === 'string' && VALID_BOOK_CARD_TEXT_ALIGNS.has(cfg.textAlign)) {
+      nextCfg.textAlign = /** @type {import('../types/models.js').BookCardTextAlign} */ (
+        cfg.textAlign
+      );
+    }
     if (Object.keys(nextCfg).length > 0) {
       result[/** @type {import('../types/models.js').BookCardSectionKey} */ (sectionKey)] = nextCfg;
     }
@@ -365,6 +401,8 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
  *   cardFrame: import('../types/models.js').BookCardFrame,
  *   showCoverOverlays: boolean,
  *   fields: import('../types/models.js').BookCardMetaField[],
+ *   ageFormat: import('../types/models.js').BookCardAgeFormat,
+ *   textAlign: import('../types/models.js').BookCardTextAlign,
  *   aspectRatio: import('../types/models.js').CoverAspectRatio,
  *   coverCorners: import('../types/models.js').CoverCornerStyle,
  *   hasCustomOverride: boolean,
@@ -379,6 +417,8 @@ export function resolveBookCardDisplayConfig(settings, section) {
   const globalFields = Array.isArray(settings?.bookCardFields)
     ? normalizeBookCardFields(settings.bookCardFields)
     : [...DEFAULT_BOOK_CARD_FIELDS];
+  const globalAgeFormat = normalizeBookCardAgeFormat(settings?.bookCardAgeFormat);
+  const globalTextAlign = normalizeBookCardTextAlign(settings?.bookCardTextAlign);
   const globalAspectRatio = settings?.coverAspectRatio === 'square' ? 'square' : 'portrait';
   const globalCoverCorners = normalizeCoverCorners(settings?.coverCorners);
 
@@ -402,6 +442,12 @@ export function resolveBookCardDisplayConfig(settings, section) {
     fields: Array.isArray(sectionOverride?.fields)
       ? normalizeBookCardFields(sectionOverride.fields)
       : globalFields,
+    ageFormat: sectionOverride?.ageFormat
+      ? normalizeBookCardAgeFormat(sectionOverride.ageFormat)
+      : globalAgeFormat,
+    textAlign: sectionOverride?.textAlign
+      ? normalizeBookCardTextAlign(sectionOverride.textAlign)
+      : globalTextAlign,
     aspectRatio: sectionOverride?.aspectRatio || globalAspectRatio,
     coverCorners: sectionOverride?.coverCorners
       ? normalizeCoverCorners(sectionOverride.coverCorners)
@@ -441,6 +487,8 @@ export function createDefaultAppSettings() {
     coverBadgeConfig: createDefaultCoverBadgeConfig(),
     coverBadgePaletteVersion: COVER_BADGE_PALETTE_VERSION,
     bookCardFields: [...DEFAULT_BOOK_CARD_FIELDS],
+    bookCardAgeFormat: 'full',
+    bookCardTextAlign: 'left',
     bookCardSectionOverrides: {},
     sidebarArtworkMode: 'theme',
     sidebarArtworkId: 'books-reading-lamp',

@@ -1169,7 +1169,12 @@ ${bunkoDirective}
 Mode: ${promptMode}.
 IMPORTANT PRIVACY & GROUNDING RULES:
 - Never invent books as "already in the library". Only treat books listed in anonymizedContext.libraryDigest as owned/saved.
-- Keep your tone gentle, thoughtful, and concise (${focusedBook?.title ? '3–5' : '2–4'} sentences in replyText), directly answering the user's question and acknowledging prior turns if relevant.
+- Keep your tone gentle, thoughtful, and easy to scan—never write a dense wall of text.
+- Formatting & NO-REPETITION rule:
+  - For short replies or intros before book cards: write 1–2 concise sentences only (no bullets, no headings).
+  - For richer answers${focusedBook?.title ? ' (e.g., book overview, reader reception, age fit)' : ''}: write ONE short bottom-line sentence first (the direct verdict only—do NOT summarize the bullets inside it), then a blank line (\\n\\n), then 3–4 short bullets, one per line separated by \\n, formatted as \`- **Label:** new concrete detail.\` Every bullet MUST add new information and never repeat the opening sentence.
+  - Omit section headings unless separating two genuinely different topics (at most 1–2 short headings).
+- Acknowledge prior turns naturally if relevant.
 ${homeAvailabilityRule}
 ${bookQaRule}
 - Avoid any topics listed in anonymizedContext.learnedMemory.avoidedTopics.
@@ -1239,7 +1244,7 @@ ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCus
             properties: {
               replyText: {
                 type: 'STRING',
-                description: 'Warm, concise librarian reply (2-5 sentences).',
+                description: 'Warm, concise, non-repetitive reply. Either 1-2 plain sentences, OR 1 short verdict sentence + blank line (\\n\\n) + 3-4 newline-separated `- **Label:** new detail.` bullets that never repeat the verdict.',
               },
               whyHighlight: {
                 type: 'STRING',
@@ -1302,7 +1307,7 @@ ${settings?.llmCustomPromptHint ? `Family reading preferences: ${settings.llmCus
   return {
     replyText:
       typeof data.replyText === 'string' && data.replyText.trim()
-        ? data.replyText.trim().slice(0, 1100)
+        ? data.replyText.trim().slice(0, 1800)
         : '',
     whyHighlight:
       typeof data.whyHighlight === 'string' ? data.whyHighlight.trim().slice(0, 220) : '',

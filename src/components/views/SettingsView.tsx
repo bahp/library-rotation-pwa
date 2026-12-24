@@ -59,6 +59,8 @@ import {
   type BookCardMetaField,
   type BookCardSectionKey,
   type BookCardDisplayConfig,
+  type BookCardAgeFormat,
+  type BookCardTextAlign,
   type BookCardShadowMode,
   type HomeActiveRotationStyle,
   type HomeActiveRotationProgressStyle,
@@ -720,6 +722,8 @@ export const SettingsView: React.FC = () => {
         updates.showBookCoverOverlays = patch.showCoverOverlays;
       }
       if (patch.fields !== undefined) updates.bookCardFields = patch.fields;
+      if (patch.ageFormat !== undefined) updates.bookCardAgeFormat = patch.ageFormat;
+      if (patch.textAlign !== undefined) updates.bookCardTextAlign = patch.textAlign;
       await store.updateSettings(updates as any);
       return;
     }
@@ -751,6 +755,8 @@ export const SettingsView: React.FC = () => {
         bookCardFrame: 'borderless',
         showBookCoverOverlays: true,
         bookCardFields: ['title', 'author', 'age', 'format', 'usage'],
+        bookCardAgeFormat: 'full',
+        bookCardTextAlign: 'left',
       });
       return;
     }
@@ -1921,9 +1927,8 @@ export const SettingsView: React.FC = () => {
                             authors: ['Maurice Sendak'],
                             publishedYear: 1963,
                             pageCount: 48,
-                            format: 'hardcover',
-                            ageMin: 3,
-                            ageMax: 8,
+                            format: 'paperback',
+                            ageMin: 5,
                             readingStage: 'picture-book',
                             tags: normalizeBookTags(['imagination', 'animals']),
                             subjects: ['Monsters', 'Imagination'],
@@ -1948,7 +1953,7 @@ export const SettingsView: React.FC = () => {
                             readingStage: 'board-toddler',
                             tags: normalizeBookTags(['bedtime']),
                             subjects: ['Bedtime'],
-                            collectionStatus: 'wishlist',
+                            collectionStatus: 'owned',
                             condition: 'good',
                             loved: false,
                             owners: ['shared'],
@@ -1957,8 +1962,62 @@ export const SettingsView: React.FC = () => {
                             addedAt: '',
                           },
                         ];
+                        const scoredLibraryBooks =
+                          state.books.length > 0
+                            ? state.books
+                                .map((book, originalIndex) => {
+                                  const status = String(book.collectionStatus || 'owned');
+                                  const isRotatable =
+                                    !book.excludeFromRotations &&
+                                    (status === 'owned' || status === 'library') &&
+                                    book.condition !== 'broken';
+                                  const hasAge =
+                                    typeof book.ageMin === 'number' ||
+                                    typeof book.targetAgeRange?.min === 'number';
+                                  const hasFormat = Boolean(book.format);
+                                  const hasYear = Boolean(book.publishedYear);
+                                  const hasPages =
+                                    typeof book.pageCount === 'number' && book.pageCount > 0;
+                                  const score =
+                                    (isRotatable ? 8 : 0) +
+                                    (hasAge ? 4 : 0) +
+                                    (hasFormat ? 3 : 0) +
+                                    (hasYear ? 1 : 0) +
+                                    (hasPages ? 1 : 0);
+                                  return { book, score, originalIndex };
+                                })
+                                .sort((a, b) => b.score - a.score || a.originalIndex - b.originalIndex)
+                                .slice(0, 3)
+                                .map(({ book }, idx) => {
+                                  const sample = fallbackSamples[idx] || fallbackSamples[0];
+                                  const hasAge =
+                                    typeof book.ageMin === 'number' ||
+                                    typeof book.targetAgeRange?.min === 'number';
+                                  const status = String(book.collectionStatus || 'owned');
+                                  const isRotatable =
+                                    !book.excludeFromRotations &&
+                                    (status === 'owned' || status === 'library') &&
+                                    book.condition !== 'broken';
+                                  return {
+                                    ...book,
+                                    publishedYear: book.publishedYear ?? sample.publishedYear,
+                                    pageCount:
+                                      typeof book.pageCount === 'number' && book.pageCount > 0
+                                        ? book.pageCount
+                                        : sample.pageCount,
+                                    format: book.format || sample.format,
+                                    ageMin: hasAge ? book.ageMin : sample.ageMin,
+                                    ageMax: hasAge ? book.ageMax : sample.ageMax,
+                                    collectionStatus: isRotatable ? book.collectionStatus : 'owned',
+                                    condition: isRotatable ? book.condition : 'good',
+                                    excludeFromRotations: isRotatable
+                                      ? book.excludeFromRotations
+                                      : false,
+                                  };
+                                })
+                            : [];
                         const previewBooks =
-                          state.books.length > 0 ? state.books.slice(0, 3) : fallbackSamples;
+                          scoredLibraryBooks.length > 0 ? scoredLibraryBooks : fallbackSamples;
                         const tokens = getBookCardWidthTokens(
                           scopedConfig.size,
                           scopedConfig.customWidth,
@@ -2038,6 +2097,8 @@ export const SettingsView: React.FC = () => {
                                     cardFrame={scopedConfig.cardFrame}
                                     showCoverOverlays={scopedConfig.showCoverOverlays}
                                     fields={scopedConfig.fields}
+                                    ageFormat={scopedConfig.ageFormat}
+                                    textAlign={scopedConfig.textAlign}
                                     usage={{
                                       compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Rotated 14d ago',
                                       isCurrentlyOnActiveShelf: idx === 0,
@@ -2067,6 +2128,8 @@ export const SettingsView: React.FC = () => {
                                     cardFrame={scopedConfig.cardFrame}
                                     showCoverOverlays={scopedConfig.showCoverOverlays}
                                     fields={scopedConfig.fields}
+                                    ageFormat={scopedConfig.ageFormat}
+                                    textAlign={scopedConfig.textAlign}
                                     usage={{
                                       compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Fresh pick',
                                       isCurrentlyOnActiveShelf: idx === 0,
@@ -2098,6 +2161,8 @@ export const SettingsView: React.FC = () => {
                                     cardFrame={scopedConfig.cardFrame}
                                     showCoverOverlays={scopedConfig.showCoverOverlays}
                                     fields={scopedConfig.fields}
+                                    ageFormat={scopedConfig.ageFormat}
+                                    textAlign={scopedConfig.textAlign}
                                     usage={{
                                       compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Fresh pick',
                                       isCurrentlyOnActiveShelf: idx === 0,
@@ -2412,6 +2477,112 @@ export const SettingsView: React.FC = () => {
                               </button>
                             );
                           })}
+                        </div>
+                      </div>
+
+                      {/* Age Format & Info Alignment */}
+                      <div className="pt-3 border-t border-edge-subtle grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <p className="text-xs font-semibold text-ink">Age Format</p>
+                            {!scopedConfig.fields.includes('age') && (
+                              <span className="text-[11px] text-ink-muted">Ages hidden</span>
+                            )}
+                          </div>
+                          <SlidingSegmented
+                            activeKey={scopedConfig.ageFormat}
+                            thumbRadiusClass="rounded-md"
+                            thumbClassName="bg-primary shadow-xs"
+                            role="group"
+                            aria-label="Age format"
+                            className={`mt-2 grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge ${
+                              !scopedConfig.fields.includes('age') ? 'opacity-65' : ''
+                            }`}
+                          >
+                            {(
+                              [
+                                { id: 'full' as BookCardAgeFormat, label: 'Ages 2–5' },
+                                { id: 'short' as BookCardAgeFormat, label: '2–5' },
+                                { id: 'pill' as BookCardAgeFormat, label: 'Pill' },
+                              ] as const
+                            ).map((opt) => {
+                              const active = scopedConfig.ageFormat === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  data-age-format-option={opt.id}
+                                  aria-pressed={active}
+                                  onClick={() =>
+                                    void updateScopedBookCardConfig({ ageFormat: opt.id })
+                                  }
+                                  className={`relative z-10 min-h-[38px] px-2 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                    active
+                                      ? 'text-primary-fg'
+                                      : 'text-ink-secondary hover:text-ink'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </SlidingSegmented>
+                          <p className="text-[11px] text-ink-secondary mt-1">
+                            {scopedConfig.ageFormat === 'full'
+                              ? 'Shows “Ages 2–5” or “Ages 5+” inline.'
+                              : scopedConfig.ageFormat === 'short'
+                                ? 'Compact “2–5” or “5+” without the word Ages.'
+                                : 'Displays “2–5” or “5+” in a compact pill badge.'}
+                          </p>
+                        </div>
+
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <p className="text-xs font-semibold text-ink">Info Alignment</p>
+                            {scopedConfig.infoPlacement === 'cover-only' && (
+                              <span className="text-[11px] text-ink-muted">Grid hidden</span>
+                            )}
+                          </div>
+                          <SlidingSegmented
+                            activeKey={scopedConfig.textAlign}
+                            thumbRadiusClass="rounded-md"
+                            thumbClassName="bg-primary shadow-xs"
+                            role="group"
+                            aria-label="Info alignment"
+                            className={`mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge ${
+                              scopedConfig.infoPlacement === 'cover-only' ? 'opacity-65' : ''
+                            }`}
+                          >
+                            {(
+                              [
+                                { id: 'left' as BookCardTextAlign, label: 'Left' },
+                                { id: 'center' as BookCardTextAlign, label: 'Center' },
+                              ] as const
+                            ).map((opt) => {
+                              const active = scopedConfig.textAlign === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  data-text-align-option={opt.id}
+                                  aria-pressed={active}
+                                  onClick={() =>
+                                    void updateScopedBookCardConfig({ textAlign: opt.id })
+                                  }
+                                  className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                                    active
+                                      ? 'text-primary-fg'
+                                      : 'text-ink-secondary hover:text-ink'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </SlidingSegmented>
+                          <p className="text-[11px] text-ink-secondary mt-1">
+                            Align title, author, age badge, and details on cards.
+                          </p>
                         </div>
                       </div>
                     </div>

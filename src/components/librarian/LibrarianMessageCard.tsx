@@ -319,6 +319,274 @@ function toPseudoBook(pick: LibrarianBookPick, existing?: Book): Book {
   };
 }
 
+const ABBREV_END_RE = /\b(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|etc|e\.g|i\.e|p|pp|No)\.$/i;
+
+function splitLongParagraph(text: string): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length < 340) return [trimmed];
+  const rawParts = trimmed.split(/(?<=[.!?])\s+(?=[A-Z“"'])/);
+  if (rawParts.length < 4) return [trimmed];
+
+  const sentences: string[] = [];
+  for (const part of rawParts) {
+    const clean = part.trim();
+    if (!clean) continue;
+    const prev = sentences[sentences.length - 1];
+    if (prev && (ABBREV_END_RE.test(prev) || /\b[A-Z]\.$/.test(prev))) {
+      sentences[sentences.length - 1] = `${prev} ${clean}`;
+    } else {
+      sentences.push(clean);
+    }
+  }
+  if (sentences.length < 4) return [trimmed];
+
+  const chunks: string[] = [];
+  for (let i = 0; i < sentences.length; i += 2) {
+    chunks.push(sentences.slice(i, i + 2).join(' ').trim());
+  }
+  return chunks.filter(Boolean);
+}
+
+function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const pattern = /\*\*([^*]+?)\*\*|\*([^*\n]+?)\*/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(
+        <React.Fragment key={`${keyPrefix}-t-${idx++}`}>
+          {text.slice(lastIndex, match.index)}
+        </React.Fragment>
+      );
+    }
+    if (match[1] !== undefined) {
+      nodes.push(
+        <strong key={`${keyPrefix}-b-${idx++}`} className="font-semibold text-ink">
+          {match[1]}
+        </strong>
+      );
+    } else if (match[2] !== undefined) {
+      nodes.push(
+        <em key={`${keyPrefix}-i-${idx++}`} className="italic">
+          {match[2]}
+        </em>
+      );
+    }
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(
+      <React.Fragment key={`${keyPrefix}-t-${idx++}`}>{text.slice(lastIndex)}</React.Fragment>
+    );
+  }
+  return nodes;
+}
+
+type ReplyBlock =
+  | { type: 'heading'; text: string }
+  | { type: 'ul'; items: string[] }
+  | { type: 'ol'; items: string[] }
+  | { type: 'p'; text: string };
+
+function normalizeReplyLineBreaks(rawText: string): string {
+  let text = rawText.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
+  // Put inline bold headings (e.g. "...sentence. **Why it fits Leonardo:**") onto a new line
+  text = text.replace(/([.!?:"”])\s+(\*\*[^*\n]{2,64}\*\*\s*:?)/g, (match, punct, heading, offset, full) => {
+    // Only promote to a new block if it is standalone/followed by a colon, newline, end-of-string, or bullet
+    const after = full.slice(offset + match.length);
+    if (/:\s*\*?\*?$|^$/.test(heading.trim()) || /^\s*(?:$|\n|[-*•]\s|\d+\.\s)/.test(after)) {
+      return `${punct}\n\n${heading}`;
+    }
+    return match;
+  });
+  // Put inline bullets onto separate lines when a model omits newlines inside JSON
+  text = text.replace(/([.!?:”"])\s+([-*•])\s+(?=\*\*|[A-Z])/g, '$1\n$2 ');
+  text = text.replace(/([.!?:”"])\s+•\s+/g, '$1\n• ');
+  text = text.replace(/(\*\*[^*\n]{2,64}\*\*\s*:?)\s+([-*•])\s+/g, '$1\n$2 ');
+  text = text.replace(/\s+(#{1,4}\s+[^\n]+)/g, '\n\n$1');
+  return text;
+}
+
+function parseReplyBlocks(rawText: string, stripTrailingMarkers: boolean): ReplyBlock[] {
+  const normalized = normalizeReplyLineBreaks(rawText);
+  const cleaned = stripTrailingMarkers
+    ? normalized.replace(/\*\*([^*\n]*)$/, '$1').replace(/\*([^*\n]*)$/, '$1')
+    : normalized;
+  const lines = cleaned.split('\n');
+  const blocks: ReplyBlock[] = [];
+  let paragraphLines: string[] = [];
+  let ulItems: string[] = [];
+  let olItems: string[] = [];
+
+  const flushParagraph = () => {
+    if (paragraphLines.length === 0) return;
+    const joined = paragraphLines.join(' ').trim();
+    paragraphLines = [];
+    if (!joined) return;
+    for (const chunk of splitLongParagraph(joined)) {
+      blocks.push({ type: 'p', text: chunk });
+    }
+  };
+
+  const flushLists = () => {
+    if (ulItems.length > 0) {
+      blocks.push({ type: 'ul', items: ulItems });
+      ulItems = [];
+    }
+    if (olItems.length > 0) {
+      blocks.push({ type: 'ol', items: olItems });
+      olItems = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushParagraph();
+      flushLists();
+      continue;
+    }
+
+    const mdHeadingMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (mdHeadingMatch) {
+      flushParagraph();
+      flushLists();
+      blocks.push({ type: 'heading', text: mdHeadingMatch[1].replace(/\*\*/g, '').replace(/:$/, '').trim() });
+      continue;
+    }
+
+    const standaloneBoldMatch = line.match(/^\*\*([^*]+)\*\*\s*:?$/);
+    if (standaloneBoldMatch && standaloneBoldMatch[1].trim().length <= 64) {
+      flushParagraph();
+      flushLists();
+      blocks.push({ type: 'heading', text: standaloneBoldMatch[1].replace(/:$/, '').trim() });
+      continue;
+    }
+
+    const ulMatch = line.match(/^(?:[-*•])\s+(.+)$/);
+    if (ulMatch) {
+      flushParagraph();
+      if (olItems.length > 0) {
+        blocks.push({ type: 'ol', items: olItems });
+        olItems = [];
+      }
+      ulItems.push(ulMatch[1].trim());
+      continue;
+    }
+
+    const olMatch = line.match(/^\d+\.\s+(.+)$/);
+    if (olMatch) {
+      flushParagraph();
+      if (ulItems.length > 0) {
+        blocks.push({ type: 'ul', items: ulItems });
+        ulItems = [];
+      }
+      olItems.push(olMatch[1].trim());
+      continue;
+    }
+
+    // If a continuation line belongs inside a bullet item right above? Keep simple: start paragraph.
+    flushLists();
+    paragraphLines.push(line);
+  }
+
+  flushParagraph();
+  flushLists();
+  return blocks;
+}
+
+function renderFormattedReply(text: string, isActivelyTyping: boolean): React.ReactNode {
+  const blocks = parseReplyBlocks(text, isActivelyTyping);
+  if (blocks.length === 0) return null;
+
+  const caret = isActivelyTyping ? (
+    <span
+      aria-hidden="true"
+      className="inline-block w-[2px] h-[1em] ml-0.5 -mb-0.5 bg-primary/80 animate-pulse align-baseline"
+    />
+  ) : null;
+
+  return (
+    <div className="text-[15px] sm:text-sm text-ink leading-relaxed">
+      {blocks.map((block, bIdx) => {
+        const isLastBlock = bIdx === blocks.length - 1;
+        const prevType = bIdx > 0 ? blocks[bIdx - 1].type : null;
+        const spacingClass =
+          bIdx === 0
+            ? ''
+            : block.type === 'heading'
+              ? 'mt-3.5'
+              : prevType === 'heading'
+                ? 'mt-1.5'
+                : 'mt-2.5';
+
+        if (block.type === 'heading') {
+          return (
+            <h4
+              key={`blk-${bIdx}`}
+              className={`text-[13px] font-semibold text-ink tracking-tight ${spacingClass}`}
+            >
+              {block.text}
+              {isLastBlock && caret}
+            </h4>
+          );
+        }
+        if (block.type === 'ul') {
+          return (
+            <ul key={`blk-${bIdx}`} className={`space-y-1.5 pl-0.5 ${spacingClass}`}>
+              {block.items.map((item, iIdx) => {
+                const isLastItem = isLastBlock && iIdx === block.items.length - 1;
+                return (
+                  <li key={`ul-${bIdx}-${iIdx}`} className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-primary/65 shrink-0 mt-[0.58em]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      {renderInlineMarkdown(item, `ul-${bIdx}-${iIdx}`)}
+                      {isLastItem && caret}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        }
+        if (block.type === 'ol') {
+          return (
+            <ol key={`blk-${bIdx}`} className={`space-y-1.5 pl-0.5 ${spacingClass}`}>
+              {block.items.map((item, iIdx) => {
+                const isLastItem = isLastBlock && iIdx === block.items.length - 1;
+                return (
+                  <li key={`ol-${bIdx}-${iIdx}`} className="flex items-start gap-2">
+                    <span className="text-xs font-mono-tabular font-semibold text-primary shrink-0 mt-[0.18em] min-w-[1.1rem]">
+                      {iIdx + 1}.
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      {renderInlineMarkdown(item, `ol-${bIdx}-${iIdx}`)}
+                      {isLastItem && caret}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          );
+        }
+        return (
+          <p key={`blk-${bIdx}`} className={spacingClass}>
+            {renderInlineMarkdown(block.text, `p-${bIdx}`)}
+            {isLastBlock && caret}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   message,
   booksById,
@@ -348,28 +616,39 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
   const onTypingCompleteRef = useRef(onTypingComplete);
   onTypingCompleteRef.current = onTypingComplete;
 
+  const hasAnimatedRef = useRef(false);
+  if (shouldAnimateTyping) {
+    hasAnimatedRef.current = true;
+  }
+
   useEffect(() => {
     if (!shouldAnimateTyping) {
       setVisibleChars(fullText.length);
       return;
     }
     setVisibleChars(0);
-    // Keep typing snappy (~0.6s - 1.6s total) regardless of reply length
-    const stepSize = Math.max(2, Math.ceil(fullText.length / 42));
+    // Keep typing crisp and brief (~0.2s - 0.36s total) regardless of reply length
+    const stepSize = Math.max(6, Math.ceil(fullText.length / 18));
     const intervalId = window.setInterval(() => {
       setVisibleChars((prev) => {
         const next = Math.min(fullText.length, prev + stepSize);
         if (next >= fullText.length) {
           window.clearInterval(intervalId);
-          window.setTimeout(() => onTypingCompleteRef.current?.(message.id), 40);
         }
         return next;
       });
-    }, 26);
+    }, 18);
     return () => window.clearInterval(intervalId);
   }, [shouldAnimateTyping, fullText, message.id]);
 
   const isActivelyTyping = shouldAnimateTyping && visibleChars < fullText.length;
+
+  useEffect(() => {
+    if (shouldAnimateTyping && visibleChars >= fullText.length) {
+      onTypingCompleteRef.current?.(message.id);
+    }
+  }, [shouldAnimateTyping, visibleChars, fullText.length, message.id]);
+
   const displayedText = isActivelyTyping ? fullText.slice(0, visibleChars) : fullText;
   const [expandedWhyKeys, setExpandedWhyKeys] = useState<Record<string, boolean>>({});
   const [addedWishlistKeys, setAddedWishlistKeys] = useState<Record<string, boolean>>({});
@@ -572,19 +851,11 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
         {/* Completed Steps Trace (same component as live thinking state; click to expand) */}
         {progressSteps.length > 0 && <LibrarianStepsAccordion steps={progressSteps} />}
 
-        {/* Main Spoken Reply (clean unboxed prose like Gemini/ChatGPT; redundant source pill omitted since steps trace shows sources) */}
+        {/* Main Spoken Reply (clean unboxed AI Overview style formatting) */}
         <div className="px-0.5 py-0.5 space-y-2.5">
-          <p className="text-[15px] sm:text-sm text-ink leading-relaxed">
-            {displayedText}
-            {isActivelyTyping && (
-              <span
-                aria-hidden="true"
-                className="inline-block w-[2px] h-[1em] ml-0.5 -mb-0.5 bg-primary/80 animate-pulse align-baseline"
-              />
-            )}
-          </p>
+          {renderFormattedReply(displayedText, isActivelyTyping)}
 
-          {message.offlineNotice && (
+          {!isActivelyTyping && message.offlineNotice && (
             <p className="text-xs text-ink-secondary rounded-lg bg-surface-subtle border border-edge-subtle px-3 py-2 flex items-start gap-2">
               <Icon name="info" className="w-3.5 h-3.5 shrink-0 text-accent mt-0.5" />
               <span>{message.offlineNotice}</span>
@@ -592,6 +863,9 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
           )}
         </div>
 
+        {/* Structured cards, carousels, and pills appear strictly after typing finishes */}
+        {!isActivelyTyping && (
+          <div className={`space-y-2.5 ${hasAnimatedRef.current ? 'animate-page-fade' : ''}`}>
         {/* Rotation Confirmation Card ("A new rotation for you") */}
         {message.rotationProposal && (
           <section
@@ -1006,11 +1280,11 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
                       })
                     }
                     title={opt.sublabel || opt.label}
-                    className="min-h-[34px] px-3 py-1 rounded-full bg-surface-subtle hover:bg-primary/10 border border-edge hover:border-primary/40 text-xs font-medium text-ink hover:text-primary inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    className="group min-h-[34px] px-3 py-1 rounded-full bg-surface hover:bg-primary/10 border border-edge hover:border-primary/40 text-xs font-medium text-ink hover:text-primary inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
                     <span>{opt.label}</span>
                     {opt.sublabel && /^\d+/.test(opt.sublabel.trim()) && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-surface border border-edge-subtle text-[10px] text-ink-muted font-mono-tabular leading-none">
+                      <span className="text-[11px] text-ink-muted group-hover:text-primary/80 font-mono-tabular leading-none">
                         {opt.sublabel.trim().match(/^\d+/)?.[0]}
                       </span>
                     )}
@@ -1073,6 +1347,9 @@ export const LibrarianMessageCard: React.FC<LibrarianMessageCardProps> = ({
             </button>
           </div>
         )}
+          </div>
+        )}
+        {/* Empty Library / Zero Match Helpful Action Bar end */}
       </div>
     </div>
   );

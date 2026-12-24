@@ -1323,10 +1323,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         : `Mark ${book.title} as picked and read`;
 
     const isFlushBadge = badgePlacement === 'flush';
-    const unreadShapeClass = isFlushBadge ? 'rounded-none rounded-tr-lg' : 'rounded-full';
+    const buttonCorner = isOverlay ? 'top-left' : 'bottom-left';
+    const unreadShapeClass = isFlushBadge
+      ? isOverlay
+        ? 'rounded-none rounded-br-lg'
+        : 'rounded-none rounded-tr-lg'
+      : 'rounded-full';
     const unreadBorderClass = showBorder
       ? isFlushBadge
-        ? 'border border-b-0 border-l-0 border-edge'
+        ? isOverlay
+          ? 'border border-t-0 border-l-0 border-edge'
+          : 'border border-b-0 border-l-0 border-edge'
         : 'border border-edge'
       : 'border-0';
     const unreadSurfaceClass =
@@ -1343,20 +1350,22 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         title={isReadPreviously && !isRead && !isPicked ? 'Read previously (not picked in this rotation)' : badgeAriaLabel}
         className={
           isOverlay
-            ? 'min-h-[36px] min-w-[36px] flex items-end justify-start cursor-pointer'
+            ? isFlushBadge
+              ? 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-0 cursor-pointer'
+              : 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-1.5 cursor-pointer'
             : isFlushBadge
               ? 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-0 cursor-pointer'
               : 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-1.5 cursor-pointer'
         }
       >
         {isRead ? (
-          <CoverBadgeChip badgeKey="read" corner="bottom-left" size="sm" />
+          <CoverBadgeChip badgeKey="read" corner={buttonCorner} size="sm" />
         ) : isPicked ? (
-          <CoverBadgeChip badgeKey="picked" corner="bottom-left" size="sm" />
+          <CoverBadgeChip badgeKey="picked" corner={buttonCorner} size="sm" />
         ) : isReadPreviously ? (
           <CoverBadgeChip
             badgeKey="read"
-            corner="bottom-left"
+            corner={buttonCorner}
             size="sm"
             className="opacity-80"
           />
@@ -1387,11 +1396,14 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         showUsageAdorno={false}
         hideOwnedBadge={true}
         fields={shelfCardConfig.fields}
+        ageFormat={shelfCardConfig.ageFormat}
+        textAlign={shelfCardConfig.textAlign}
         isRead={isRead}
         isPicked={isPicked}
         highlightState={isRead ? 'read' : isPicked ? 'picked' : 'none'}
         onInspect={handleInspectBook}
-        bottomLeftCoverAction={pickedButton}
+        topLeftCoverAction={isOverlay ? pickedButton : undefined}
+        bottomLeftCoverAction={!isOverlay ? pickedButton : undefined}
         priority={priority}
         fetchPriority={fetchPriority}
       />
@@ -1464,6 +1476,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         showCoverOverlays={suggestedCardConfig.showCoverOverlays}
         showUsageAdorno={false}
         fields={suggestedCardConfig.fields}
+        ageFormat={suggestedCardConfig.ageFormat}
+        textAlign={suggestedCardConfig.textAlign}
         rankNumber={rankNumber}
         customMetaLine={recMetaLine}
         onInspect={handleInspectBook}
@@ -1530,6 +1544,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         showCoverOverlays={Boolean(matchedBook && matchedStatus !== 'interested')}
         showUsageAdorno={false}
         fields={suggestedCardConfig.fields}
+        ageFormat={suggestedCardConfig.ageFormat}
+        textAlign={suggestedCardConfig.textAlign}
         rankNumber={rankNumber}
         customMetaLine={metaHint}
         priority={priority}

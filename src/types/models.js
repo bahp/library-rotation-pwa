@@ -72,6 +72,14 @@
  */
 
 /**
+ * @typedef {'full' | 'short' | 'pill'} BookCardAgeFormat
+ */
+
+/**
+ * @typedef {'left' | 'center'} BookCardTextAlign
+ */
+
+/**
  * @typedef {Object} BookCardDisplayConfig
  * @property {BookCardSize} [size]
  * @property {number} [customWidth]
@@ -81,6 +89,8 @@
  * @property {BookCardFrame} [cardFrame]
  * @property {boolean} [showCoverOverlays]
  * @property {BookCardMetaField[]} [fields]
+ * @property {BookCardAgeFormat} [ageFormat]
+ * @property {BookCardTextAlign} [textAlign]
  */
 
 /**
@@ -669,6 +679,8 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {Record<string, { enabled: boolean, icon: string, color: string, label: string, position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right', display: 'icon' | 'text' | 'both' }>} [coverBadgeConfig] - Per-badge visual overrides for book covers
  * @property {number} [coverBadgePaletteVersion] - Schema version for built-in cover badge default colors
  * @property {BookCardMetaField[]} [bookCardFields] - Ordered list of metadata fields displayed on book cards
+ * @property {BookCardAgeFormat} [bookCardAgeFormat] - How age ranges display on book cards ('full' | 'short' | 'pill')
+ * @property {BookCardTextAlign} [bookCardTextAlign] - Text alignment for book card details ('left' | 'center')
  * @property {Partial<Record<BookCardSectionKey, BookCardDisplayConfig>>} [bookCardSectionOverrides] - Optional per-view card display overrides
  * @property {SidebarArtworkMode} [sidebarArtworkMode] - Sidebar decorative illustration style ('theme' | 'engraving' | 'illustration' | 'none')
  * @property {string} [sidebarArtworkId] - Selected sidebar illustration ID from the unified artwork library, or 'random' for daily rotation
@@ -1600,12 +1612,18 @@ export function formatBookAgeLabel(ageMin, ageMax, options = {}) {
  * @returns {string}
  */
 export function formatBookBinding(format) {
-  switch (format) {
+  const key = String(format || '')
+    .trim()
+    .toLowerCase();
+  switch (key) {
     case 'board-book':
+    case 'board book':
       return 'Board Book';
     case 'hardcover':
+    case 'hardback':
       return 'Hardcover';
     case 'paperback':
+    case 'softcover':
       return 'Paperback';
     default:
       return '';

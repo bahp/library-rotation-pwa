@@ -46,6 +46,8 @@ export {
   normalizeBookCardFrame,
   normalizeCoverCorners,
   normalizeBookCardFields,
+  normalizeBookCardAgeFormat,
+  normalizeBookCardTextAlign,
   normalizeBookCardSectionOverrides,
   resolveBookCardDisplayConfig,
   createDefaultAppSettings,

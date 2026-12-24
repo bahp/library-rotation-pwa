@@ -374,6 +374,8 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
                   showUsageAdorno={false}
                   hideOwnedBadge={rotation.status === 'active'}
                   fields={rotCardConfig.fields}
+                  ageFormat={rotCardConfig.ageFormat}
+                  textAlign={rotCardConfig.textAlign}
                   isRead={isBookRead}
                   isPicked={isBookPicked}
                   highlightState={isBookRead ? 'read' : isBookPicked ? 'picked' : 'none'}
@@ -426,6 +428,8 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
                   showCoverOverlays={rotCardConfig.showCoverOverlays}
                   hideOwnedBadge={rotation.status === 'active'}
                   fields={rotCardConfig.fields}
+                  ageFormat={rotCardConfig.ageFormat}
+                  textAlign={rotCardConfig.textAlign}
                   isRead={isBookRead}
                   isPicked={isBookPicked}
                   highlightState={isBookPicked ? 'picked' : isBookRead ? 'read' : 'none'}
