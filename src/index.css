@@ -2749,6 +2749,33 @@ body {
   border-color: var(--reader-emerald);
 }
 
+/* Soft tinted reader-color pills (gentle reader-colored background + matching border) */
+.lr-reader-soft-teal {
+  background-color: color-mix(in srgb, var(--reader-teal) 15%, var(--surface));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--reader-teal) 45%, transparent);
+}
+.lr-reader-soft-amber {
+  background-color: color-mix(in srgb, var(--reader-amber) 16%, var(--surface));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--reader-amber) 48%, transparent);
+}
+.lr-reader-soft-indigo {
+  background-color: color-mix(in srgb, var(--reader-indigo) 15%, var(--surface));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--reader-indigo) 45%, transparent);
+}
+.lr-reader-soft-rose {
+  background-color: color-mix(in srgb, var(--reader-rose) 15%, var(--surface));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--reader-rose) 45%, transparent);
+}
+.lr-reader-soft-emerald {
+  background-color: color-mix(in srgb, var(--reader-emerald) 15%, var(--surface));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--reader-emerald) 45%, transparent);
+}
+
 /* Scanner Lock / Sweep Glow Utilities */
 .lr-scanner-locked-frame {
   border-color: var(--scanner-locked);

@@ -7,6 +7,11 @@
  */
 
 import { normalizeIsbn } from '../../types/models.js';
+import {
+  normalizeBookLanguageToIso2,
+  normalizeBookSearchLanguages,
+  toOpenLibraryLanguageCode,
+} from '../../config/i18n.js';
 import { stripDiacritics } from '../tagging/rule-tagger.js';
 import { mergeBookCandidates } from './normalizer.js';
 import { createHttpClient } from './providers/http-client.js';
@@ -231,7 +236,8 @@ export function createCatalogService(config = {}) {
    *   langRestrict?: string,
    *   page?: number,
    *   sort?: string,
-   *   language?: string
+   *   language?: string,
+   *   preferredLanguages?: string[]
    * }} [options]
    * @returns {Promise<{
    *   candidates: import('./normalizer.js').BookCandidate[],
@@ -259,6 +265,12 @@ export function createCatalogService(config = {}) {
     const providerLimit = requestedLimit > 0 ? requestedLimit : 8;
     const returnLimit = requestedLimit > 0 ? requestedLimit : 12;
 
+    const preferredLangs = normalizeBookSearchLanguages(options.preferredLanguages);
+    const singlePref = preferredLangs.length === 1 ? preferredLangs[0] : undefined;
+    const effectiveLangRestrict = options.langRestrict || singlePref;
+    const effectiveOlLanguage =
+      options.language || (singlePref ? toOpenLibraryLanguageCode(singlePref) : undefined);
+
     const settled = await Promise.allSettled(
       activeProviders.map((provider) =>
         provider.searchBooks(
@@ -269,10 +281,10 @@ export function createCatalogService(config = {}) {
             limit: providerLimit,
             ...(typeof options.startIndex === 'number' ? { startIndex: options.startIndex } : {}),
             ...(options.orderBy ? { orderBy: options.orderBy } : {}),
-            ...(options.langRestrict ? { langRestrict: options.langRestrict } : {}),
+            ...(effectiveLangRestrict ? { langRestrict: effectiveLangRestrict } : {}),
             ...(typeof options.page === 'number' ? { page: options.page } : {}),
             ...(options.sort ? { sort: options.sort } : {}),
-            ...(options.language ? { language: options.language } : {}),
+            ...(effectiveOlLanguage ? { language: effectiveOlLanguage } : {}),
           }
         )
       )
@@ -309,8 +321,16 @@ export function createCatalogService(config = {}) {
     }
 
     const ranked = Array.from(deduped.values()).sort((a, b) => {
-      const aScore = (a.coverUrl ? 2 : 0) + (a.isbn13 ? 1 : 0);
-      const bScore = (b.coverUrl ? 2 : 0) + (b.isbn13 ? 1 : 0);
+      let aLangBoost = 0;
+      let bLangBoost = 0;
+      if (preferredLangs.length > 0) {
+        const aIso = normalizeBookLanguageToIso2(a.language);
+        const bIso = normalizeBookLanguageToIso2(b.language);
+        aLangBoost = aIso ? (preferredLangs.includes(aIso) ? 10 : -5) : 0;
+        bLangBoost = bIso ? (preferredLangs.includes(bIso) ? 10 : -5) : 0;
+      }
+      const aScore = aLangBoost + (a.coverUrl ? 2 : 0) + (a.isbn13 ? 1 : 0);
+      const bScore = bLangBoost + (b.coverUrl ? 2 : 0) + (b.isbn13 ? 1 : 0);
       return bScore - aScore;
     });
 

@@ -461,7 +461,7 @@ describe('Onboarding, Household Settings & Dev/QA Store Flows', () => {
     );
 
     // 2. Onboarding slides config & AppSettings normalization
-    assert.equal(ONBOARDING_LANDING_DEFAULT_MODE, 'slideshow');
+    assert.equal(ONBOARDING_LANDING_DEFAULT_MODE, 'compact');
     assert.equal(ONBOARDING_INTRO_SLIDES.length, 4);
     assert.equal(ONBOARDING_INTRO_SLIDES[0].id, 'instant-scan');
     assert.equal(ONBOARDING_INTRO_SLIDES[1].id, 'smart-rotations');

@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useReducer, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { SlidingSegmented } from '../common/SlidingSegmented.js';
+import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
 import { BookCover } from '../common/BookCover.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { ToggleSwitch } from '../common/ToggleSwitch.js';
@@ -13,8 +13,9 @@ import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.j
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 import {
   AVATAR_TONES,
-  AVATAR_TONE_BORDER_STYLES,
+  AVATAR_TONE_SOFT_STYLES,
   AVATAR_TONE_TEXT_STYLES,
+  BOOK_SEARCH_LANGUAGE_OPTIONS,
   ONBOARDING_INTRO_SLIDES,
   ONBOARDING_LANDING_DEFAULT_MODE,
   PROFILE_AVATAR_TONE_OPTIONS,
@@ -22,7 +23,9 @@ import {
   THEME_PRESETS,
   LIGHT_THEME_PRESET_IDS,
   DARK_THEME_PRESET_IDS,
+  getDefaultBookSearchLanguages,
   normalizeLanguage,
+  resolveEffectiveBookSearchLanguages,
   resolveEffectiveThemeConfig,
 } from '../../config/index.js';
 import type { AppLanguage } from '../../config/i18n.js';
@@ -81,68 +84,20 @@ function formatTopicLabel(topicId: string, t?: (key: string) => string): string 
     .join(' ');
 }
 
-const BOOK_TYPE_OPTIONS: Array<{
-  id: string;
-  labelKey: string;
-  hintKey: string;
-  icon: string;
-  fullWidth?: boolean;
-}> = [
-  {
-    id: 'picture-books',
-    labelKey: 'onboarding.bookTypePictureBooks',
-    hintKey: 'onboarding.bookTypePictureBooksHint',
-    icon: 'image',
-  },
-  {
-    id: 'board-books',
-    labelKey: 'onboarding.bookTypeBoardBooks',
-    hintKey: 'onboarding.bookTypeBoardBooksHint',
-    icon: 'book',
-  },
-  {
-    id: 'early-readers',
-    labelKey: 'onboarding.bookTypeEarlyReaders',
-    hintKey: 'onboarding.bookTypeEarlyReadersHint',
-    icon: 'bookOpen',
-  },
-  {
-    id: 'illustrated-non-fiction',
-    labelKey: 'onboarding.bookTypeNonFiction',
-    hintKey: 'onboarding.bookTypeNonFictionHint',
-    icon: 'compass',
-  },
-  {
-    id: 'chapter-books',
-    labelKey: 'onboarding.bookTypeChapterBooks',
-    hintKey: 'onboarding.bookTypeChapterBooksHint',
-    icon: 'layers',
-  },
-  {
-    id: 'graphic-novels',
-    labelKey: 'onboarding.bookTypeGraphicNovels',
-    hintKey: 'onboarding.bookTypeGraphicNovelsHint',
-    icon: 'grid',
-  },
-  {
-    id: 'bilingual',
-    labelKey: 'onboarding.bookTypeBilingual',
-    hintKey: 'onboarding.bookTypeBilingualHint',
-    icon: 'globe',
-    fullWidth: true,
-  },
-];
-
 const STEP_META = [
   { step: 1, labelKey: 'onboarding.stepNames.household' },
   { step: 2, labelKey: 'onboarding.stepNames.readers' },
   { step: 3, labelKey: 'onboarding.stepNames.interests' },
-  { step: 4, labelKey: 'onboarding.stepNames.bookTypes' },
-  { step: 5, labelKey: 'onboarding.stepNames.library' },
-  { step: 6, labelKey: 'onboarding.stepNames.ready' },
+  { step: 4, labelKey: 'onboarding.stepNames.library' },
+  { step: 5, labelKey: 'onboarding.stepNames.ready' },
 ];
 
 const TOTAL_SETUP_STEPS = STEP_META.length;
+
+function getCanonicalBookKey(book: Book): string {
+  if (book.isbn13) return `isbn:${book.isbn13}`;
+  return `ta:${(book.title || '').trim().toLowerCase()}|${(book.authors?.[0] || '').trim().toLowerCase()}`;
+}
 
 function computeBirthDateForAgeYears(years: number): string {
   const clamped = Math.max(0, Math.min(120, Math.trunc(years)));
@@ -170,9 +125,16 @@ interface WizardState {
   tasteVotesByReaderId: Record<string, Record<string, 'like' | 'dislike'>>;
   tasteExcludedByReaderId: Record<string, string[]>;
   step3Error: string;
+  bookLangHint: string;
+  isTastePickerOpen: boolean;
+  tastePickerQuery: string;
+  tastePickerDraftKeys: string[];
+  savingTasteDefaults: boolean;
   selectedBookTypes: string[];
   finishing: boolean;
+  exitingPreview: boolean;
   confirmSkipOpen: boolean;
+  confirmExitPreviewOpen: boolean;
 }
 
 type WizardAction =
@@ -211,8 +173,43 @@ export const OnboardingWizard: React.FC = () => {
   const currentLanguageMeta =
     SUPPORTED_LANGUAGES.find((item) => item.code === currentLanguage) || SUPPORTED_LANGUAGES[0];
 
+  const effectiveSearchLanguages = useMemo(
+    () => resolveEffectiveBookSearchLanguages(state.settings.searchLanguages, currentLanguage),
+    [state.settings.searchLanguages, currentLanguage]
+  );
+
+  const handleToggleSearchLanguage = async (code: string) => {
+    const exists = effectiveSearchLanguages.includes(code);
+    if (exists && effectiveSearchLanguages.length <= 1) {
+      dispatch({
+        type: 'SET_FIELD',
+        field: 'bookLangHint',
+        value: t('onboarding.bookLanguagesMinOneHint'),
+      });
+      return;
+    }
+    dispatch({ type: 'SET_FIELD', field: 'bookLangHint', value: '' });
+    const next = exists
+      ? effectiveSearchLanguages.filter((c) => c !== code)
+      : [...effectiveSearchLanguages, code];
+    await store.updateSettings({ searchLanguages: next });
+  };
+
   const handleLanguageChange = async (lang: AppLanguage) => {
-    await store.updateSettings({ language: normalizeLanguage(lang) });
+    const normalized = normalizeLanguage(lang);
+    const hadExplicitSearchLangs =
+      Array.isArray(state.settings.searchLanguages) && state.settings.searchLanguages.length > 0;
+    const prevDefaults = getDefaultBookSearchLanguages(currentLanguage);
+    const matchesOldDefaults =
+      !hadExplicitSearchLangs ||
+      (state.settings.searchLanguages!.length === prevDefaults.length &&
+        state.settings.searchLanguages!.every((c) => prevDefaults.includes(c)));
+    await store.updateSettings({
+      language: normalized,
+      ...(matchesOldDefaults
+        ? { searchLanguages: getDefaultBookSearchLanguages(normalized) }
+        : {}),
+    });
   };
 
   const householdInputRef = useRef<HTMLInputElement>(null);
@@ -245,12 +242,21 @@ export const OnboardingWizard: React.FC = () => {
     tasteVotesByReaderId: {},
     tasteExcludedByReaderId: {},
     step3Error: '',
+    bookLangHint: '',
+    isTastePickerOpen: false,
+    tastePickerQuery: '',
+    tastePickerDraftKeys: [],
+    savingTasteDefaults: false,
     selectedBookTypes: initialBookTypes,
     finishing: false,
+    exitingPreview: false,
     confirmSkipOpen: false,
+    confirmExitPreviewOpen: false,
   }));
 
-  useBodyScrollLock(wizard.isReaderSheetOpen);
+  useBodyScrollLock(
+    wizard.isReaderSheetOpen || wizard.isTastePickerOpen || wizard.confirmExitPreviewOpen
+  );
 
   useEffect(() => {
     dispatch({
@@ -523,35 +529,171 @@ export const OnboardingWizard: React.FC = () => {
     (p) => !p.favoriteTopics || p.favoriteTopics.length === 0
   );
 
+  // Memoize catalog conversion strictly on catalogBooks so book mutations don't rebuild the catalog pool
+  const catalogBookPool = useMemo(() => {
+    return catalogBooks.map((r) => catalogBookRecordToBook(r));
+  }, [catalogBooks]);
+
   const starterBookPool = useMemo(() => {
-    const catalogPool = catalogBooks.map((r) => catalogBookRecordToBook(r));
+    // Only deduplicate full pool when needed (Step 3 or taste picker)
+    if (currentStep !== 3 && !wizard.isTastePickerOpen) return [];
     const seen = new Set<string>();
     const combined: Book[] = [];
-    for (const b of [...state.books, ...catalogPool]) {
-      const k = b.isbn13 ? `isbn:${b.isbn13}` : `ta:${b.title.toLowerCase()}|${(b.authors?.[0] || '').toLowerCase()}`;
+    for (const b of state.books) {
+      const k = getCanonicalBookKey(b);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      combined.push(b);
+    }
+    for (const b of catalogBookPool) {
+      const k = getCanonicalBookKey(b);
       if (seen.has(k)) continue;
       seen.add(k);
       combined.push(b);
     }
     return combined;
-  }, [state.books, catalogBooks]);
+  }, [currentStep, wizard.isTastePickerOpen, state.books, catalogBookPool]);
 
   const activeCalibrationReader =
     state.profiles.find((p) => p.id === wizard.activeTopicsReaderId) || state.profiles[0] || null;
-  const activeReaderExcludedIds = activeCalibrationReader
-    ? wizard.tasteExcludedByReaderId[activeCalibrationReader.id] || []
-    : [];
+  const activeReaderExcludedIds = useMemo(
+    () =>
+      activeCalibrationReader
+        ? wizard.tasteExcludedByReaderId[activeCalibrationReader.id] || []
+        : [],
+    [activeCalibrationReader, wizard.tasteExcludedByReaderId]
+  );
+
+  const pinnedTasteKeys = useMemo(
+    () =>
+      Array.isArray(state.settings.tasteCalibrationDefaultKeys)
+        ? state.settings.tasteCalibrationDefaultKeys.filter(Boolean)
+        : [],
+    [state.settings.tasteCalibrationDefaultKeys]
+  );
 
   const calibrationBooks = useMemo(() => {
-    if (!activeCalibrationReader) return [];
+    if (currentStep !== 3 || !activeCalibrationReader || starterBookPool.length === 0) return [];
+    if (pinnedTasteKeys.length > 0 && activeReaderExcludedIds.length === 0) {
+      const byKey = new Map<string, Book>();
+      for (const b of starterBookPool) {
+        byKey.set(getCanonicalBookKey(b), b);
+        byKey.set(b.id, b);
+      }
+      const pinnedBooks: Book[] = [];
+      const seenIds = new Set<string>();
+      for (const key of pinnedTasteKeys) {
+        const match = byKey.get(key);
+        if (match && !seenIds.has(match.id)) {
+          seenIds.add(match.id);
+          pinnedBooks.push(match);
+        }
+      }
+      if (pinnedBooks.length > 0) return pinnedBooks.slice(0, 6);
+    }
+
     const age = getEffectiveProfileAge(activeCalibrationReader);
-    return selectClusterDiverseStarterBooks(starterBookPool, {
+    // Bound candidate pool fed into TF-IDF clustering for instant Step 3 responsiveness
+    const excludedSet = new Set(activeReaderExcludedIds);
+    const filteredPool: Book[] = [];
+    for (const b of starterBookPool) {
+      if (excludedSet.has(b.id)) continue;
+      filteredPool.push(b);
+      if (filteredPool.length >= 72) break;
+    }
+    return selectClusterDiverseStarterBooks(filteredPool, {
       count: 6,
       age,
       readingStage: activeCalibrationReader.readingStage,
       excludeBookIds: activeReaderExcludedIds,
     });
-  }, [starterBookPool, activeCalibrationReader, activeReaderExcludedIds]);
+  }, [
+    currentStep,
+    starterBookPool,
+    activeCalibrationReader,
+    activeReaderExcludedIds,
+    pinnedTasteKeys,
+  ]);
+
+  const tastePickerResults = useMemo(() => {
+    if (!wizard.isTastePickerOpen) return [];
+    const q = wizard.tastePickerQuery.trim().toLowerCase();
+    const list = q
+      ? starterBookPool.filter((b) => {
+          const hay = `${b.title} ${(b.authors || []).join(' ')} ${b.isbn13 || ''}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : starterBookPool;
+    return list.slice(0, 36);
+  }, [wizard.isTastePickerOpen, wizard.tastePickerQuery, starterBookPool]);
+
+  const openTastePicker = useCallback(() => {
+    dispatch({
+      type: 'PATCH',
+      patch: {
+        isTastePickerOpen: true,
+        tastePickerQuery: '',
+        tastePickerDraftKeys: [...pinnedTasteKeys],
+      },
+    });
+  }, [pinnedTasteKeys]);
+
+  const closeTastePicker = useCallback(() => {
+    dispatch({
+      type: 'PATCH',
+      patch: {
+        isTastePickerOpen: false,
+        tastePickerQuery: '',
+        savingTasteDefaults: false,
+      },
+    });
+  }, []);
+
+  const handleToggleTasteDraftKey = (bookKey: string) => {
+    const exists = wizard.tastePickerDraftKeys.includes(bookKey);
+    const next = exists
+      ? wizard.tastePickerDraftKeys.filter((k) => k !== bookKey)
+      : [...wizard.tastePickerDraftKeys, bookKey].slice(0, 12);
+    dispatch({ type: 'SET_FIELD', field: 'tastePickerDraftKeys', value: next });
+  };
+
+  const handleSaveTastePickerDefaults = async () => {
+    if (wizard.savingTasteDefaults) return;
+    dispatch({ type: 'SET_FIELD', field: 'savingTasteDefaults', value: true });
+    try {
+      await store.updateSettings({
+        tasteCalibrationDefaultKeys: wizard.tastePickerDraftKeys,
+      });
+      // Reset excluded list so newly pinned defaults show immediately
+      dispatch({
+        type: 'PATCH',
+        patch: {
+          tasteExcludedByReaderId: {},
+          isTastePickerOpen: false,
+          tastePickerQuery: '',
+        },
+      });
+    } finally {
+      dispatch({ type: 'SET_FIELD', field: 'savingTasteDefaults', value: false });
+    }
+  };
+
+  const handleResetTastePickerDefaults = async () => {
+    dispatch({ type: 'SET_FIELD', field: 'savingTasteDefaults', value: true });
+    try {
+      await store.updateSettings({ tasteCalibrationDefaultKeys: [] });
+      dispatch({
+        type: 'PATCH',
+        patch: {
+          tastePickerDraftKeys: [],
+          tasteExcludedByReaderId: {},
+          isTastePickerOpen: false,
+        },
+      });
+    } finally {
+      dispatch({ type: 'SET_FIELD', field: 'savingTasteDefaults', value: false });
+    }
+  };
 
   const handleToggleCalibrationVote = (
     readerId: string,
@@ -578,7 +720,6 @@ export const OnboardingWizard: React.FC = () => {
   const handleRefreshCalibrationBooks = (readerId: string, displayedIds: string[]) => {
     const prevExcluded = wizard.tasteExcludedByReaderId[readerId] || [];
     const nextExcluded = Array.from(new Set([...prevExcluded, ...displayedIds]));
-    // Wrap around if fewer than 4 candidates remain
     const remainingCount = starterBookPool.filter((b) => !nextExcluded.includes(b.id)).length;
     dispatch({
       type: 'SET_FIELD',
@@ -618,23 +759,7 @@ export const OnboardingWizard: React.FC = () => {
     await goToStep(4, 3);
   };
 
-  // Step 4: Preferred Book Types
-  const handleToggleBookType = (typeId: string) => {
-    const exists = wizard.selectedBookTypes.includes(typeId);
-    const next = exists
-      ? wizard.selectedBookTypes.filter((id) => id !== typeId)
-      : [...wizard.selectedBookTypes, typeId];
-    dispatch({ type: 'SET_FIELD', field: 'selectedBookTypes', value: next });
-  };
-
-  const handleStep4Continue = async () => {
-    await store.updateSettings({
-      preferredBookTypes: wizard.selectedBookTypes,
-    });
-    await goToStep(5, 4);
-  };
-
-  // Step 6: Finish & Open Library
+  // Step 5 (Final): Finish & Open Library
   const handleToggleNotifications = async () => {
     const nextVal = !state.settings.notificationsEnabled;
     if (nextVal && typeof window !== 'undefined' && 'Notification' in window) {
@@ -694,6 +819,18 @@ export const OnboardingWizard: React.FC = () => {
     navigate('home');
   };
 
+  const handleConfirmExitPreview = async () => {
+    if (wizard.exitingPreview) return;
+    dispatch({ type: 'SET_FIELD', field: 'exitingPreview', value: true });
+    try {
+      await store.exitPreviewOnboarding();
+      dispatch({ type: 'SET_FIELD', field: 'confirmExitPreviewOpen', value: false });
+      navigate('home');
+    } finally {
+      dispatch({ type: 'SET_FIELD', field: 'exitingPreview', value: false });
+    }
+  };
+
   const shouldReduceMotion = useReducedMotion();
 
   const slideVariants = {
@@ -701,8 +838,8 @@ export const OnboardingWizard: React.FC = () => {
       shouldReduceMotion
         ? { opacity: 0 }
         : {
-            opacity: 0.92,
-            x: dir > 0 ? '100%' : '-100%',
+            opacity: 0,
+            x: dir > 0 ? 18 : -18,
           },
     center: {
       opacity: 1,
@@ -712,8 +849,8 @@ export const OnboardingWizard: React.FC = () => {
       shouldReduceMotion
         ? { opacity: 0 }
         : {
-            opacity: 0.92,
-            x: dir > 0 ? '-100%' : '100%',
+            opacity: 0,
+            x: dir > 0 ? -18 : 18,
           },
   };
 
@@ -803,36 +940,37 @@ export const OnboardingWizard: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => store.exitPreviewOnboarding()}
-              className="min-h-[34px] px-3 py-1 rounded-lg bg-primary text-primary-fg font-semibold text-xs whitespace-nowrap cursor-pointer shrink-0"
+              data-action="onboarding-exit-preview"
+              onClick={() =>
+                dispatch({ type: 'SET_FIELD', field: 'confirmExitPreviewOpen', value: true })
+              }
+              className="min-h-[34px] px-3 py-1 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.97] text-primary-fg font-semibold text-xs whitespace-nowrap cursor-pointer shrink-0 transition-all"
             >
-              {t('onboarding.exitPreview')}
+              {t('onboarding.exitPreviewBtn')}
             </button>
           </div>
         </div>
       )}
 
-      {/* HEADER: Minimal Single-Line Bar */}
+      {/* HEADER: Consistent Single-Line Bar Matching Mobile/Desktop Shell */}
       {currentStep === 0 ? (
         <header className="shrink-0 z-30 border-b border-edge-subtle bg-surface/90 backdrop-blur-md pt-safe">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2.5">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-lg bg-primary text-primary-fg border border-accent/35 flex items-center justify-center shrink-0 shadow-2xs">
-                <Icon name="rotations" className="w-4 h-4" />
-              </span>
-              <span className="font-display font-semibold text-lg sm:text-xl text-ink tracking-tight whitespace-nowrap truncate">
-                Library Rotation
+              <BrandEmblem presetId={activeThemeConfig.id} size="sm" />
+              <span className="font-display font-semibold text-xl text-ink tracking-tight whitespace-nowrap truncate">
+                {resolveBrandWordmark(activeThemeConfig.id)}
               </span>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* Detected Language Switcher Pill */}
-              <label className="relative inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-surface-subtle border border-edge text-[11px] font-semibold text-ink hover:border-primary/50 cursor-pointer">
-                <Icon name="globe" className="w-3.5 h-3.5 text-primary" />
+              {/* App Language Switcher */}
+              <label className="relative inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 rounded-lg bg-surface-subtle border border-edge text-xs font-semibold text-ink hover:border-primary/50 cursor-pointer transition-colors">
+                <Icon name="globe" className="w-3.5 h-3.5 text-primary shrink-0" />
                 <span className="uppercase">{currentLanguageMeta.code}</span>
-                <Icon name="chevronDown" className="w-3 h-3 text-ink-muted" />
+                <Icon name="chevronDown" className="w-3 h-3 text-ink-muted shrink-0" />
                 <select
-                  aria-label={t('settings.languageLabel')}
+                  aria-label={t('onboarding.appLanguageTitle')}
                   data-action="onboarding-header-language"
                   value={currentLanguage}
                   onChange={(e) => handleLanguageChange(e.target.value as AppLanguage)}
@@ -846,56 +984,30 @@ export const OnboardingWizard: React.FC = () => {
                 </select>
               </label>
 
-              {/* Landing Mode Switcher (Interactive Tour | Overview) */}
-              <SlidingSegmented
-                role="group"
-                aria-label="Intro view style"
-                activeKey={landingMode}
-                thumbRadiusClass="rounded-md"
-                thumbClassName="bg-primary shadow-2xs"
-                className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge"
-              >
-                <button
-                  type="button"
-                  data-action="landing-mode-slideshow"
-                  aria-pressed={landingMode === 'slideshow'}
-                  onClick={() => store.updateSettings({ onboardingLandingMode: 'slideshow' })}
-                  className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                    landingMode === 'slideshow'
-                      ? 'text-primary-fg'
-                      : 'text-ink-secondary hover:text-ink'
-                  }`}
-                >
-                  {t('onboarding.landingSlideLabel')}
-                </button>
+              {landingMode === 'slideshow' && (
                 <button
                   type="button"
                   data-action="landing-mode-compact"
-                  aria-pressed={landingMode === 'compact'}
                   onClick={() => store.updateSettings({ onboardingLandingMode: 'compact' })}
-                  className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                    landingMode === 'compact'
-                      ? 'text-primary-fg'
-                      : 'text-ink-secondary hover:text-ink'
-                  }`}
+                  className="min-h-[38px] px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  {t('onboarding.landingSummaryLabel')}
+                  {t('onboarding.backToOverviewCta')}
                 </button>
-              </SlidingSegmented>
+              )}
 
               {!wizard.confirmSkipOpen ? (
                 <button
                   type="button"
                   onClick={() => {
                     if (isOnboardingPreview) {
-                      store.exitPreviewOnboarding();
+                      dispatch({ type: 'SET_FIELD', field: 'confirmExitPreviewOpen', value: true });
                     } else {
                       dispatch({ type: 'SET_FIELD', field: 'confirmSkipOpen', value: true });
                     }
                   }}
-                  className="min-h-[44px] px-2 rounded-lg text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-surface-elevated whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  className="min-h-[40px] px-2.5 rounded-lg text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-surface-elevated whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
-                  {isOnboardingPreview ? t('onboarding.exitPreview') : t('onboarding.skipTour')}
+                  {isOnboardingPreview ? t('onboarding.exitPreviewBtn') : t('onboarding.skipTour')}
                 </button>
               ) : (
                 <div className="flex items-center gap-1.5">
@@ -922,18 +1034,26 @@ export const OnboardingWizard: React.FC = () => {
         </header>
       ) : (
         <header className="shrink-0 z-30 border-b border-edge-subtle bg-surface/95 backdrop-blur-md pt-safe">
-          <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2.5 sm:gap-4">
-            {/* Left: Single Back Arrow Button */}
-            <button
-              type="button"
-              onClick={() => goToStep(currentStep - 1)}
-              aria-label={t('onboarding.backBtn')}
-              className="min-h-[44px] min-w-[44px] rounded-lg text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center shrink-0 cursor-pointer transition-all"
-            >
-              <Icon name="chevronLeft" className="w-5 h-5" />
-            </button>
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2.5 sm:gap-4">
+            {/* Left: Back button on mobile; Bunko logo + back on desktop */}
+            <div className="flex items-center gap-2 shrink-0 min-w-0">
+              <button
+                type="button"
+                onClick={() => goToStep(currentStep - 1)}
+                aria-label={t('onboarding.backBtn')}
+                className="min-h-[42px] min-w-[42px] rounded-lg text-ink hover:bg-surface-elevated active:scale-95 flex items-center justify-center shrink-0 cursor-pointer transition-all"
+              >
+                <Icon name="chevronLeft" className="w-5 h-5" />
+              </button>
+              <div className="hidden lg:flex items-center gap-2 pr-2 border-r border-edge-subtle">
+                <BrandEmblem presetId={activeThemeConfig.id} size="sm" />
+                <span className="font-display font-semibold text-lg text-ink tracking-tight whitespace-nowrap">
+                  {resolveBrandWordmark(activeThemeConfig.id)}
+                </span>
+              </div>
+            </div>
 
-            {/* Center: Centered Dot Progress Indicator (active dot slightly larger) */}
+            {/* Center: Progress Dots */}
             <div
               role="progressbar"
               aria-valuenow={currentStep}
@@ -952,7 +1072,7 @@ export const OnboardingWizard: React.FC = () => {
                   <span
                     key={m.step}
                     title={t(m.labelKey)}
-                    className={`rounded-full transition-all duration-300 ${
+                    className={`rounded-full transition-all duration-200 ${
                       isCurrent
                         ? 'w-6 h-2.5 bg-primary'
                         : isDone
@@ -964,7 +1084,7 @@ export const OnboardingWizard: React.FC = () => {
               })}
             </div>
 
-            {/* Right: Step Counter + Skip */}
+            {/* Right: Step Counter + Skip / Exit Preview */}
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="text-xs font-mono-tabular font-semibold text-ink-secondary whitespace-nowrap">
                 {currentStep}/{TOTAL_SETUP_STEPS}
@@ -974,14 +1094,14 @@ export const OnboardingWizard: React.FC = () => {
                   type="button"
                   onClick={() => {
                     if (isOnboardingPreview) {
-                      store.exitPreviewOnboarding();
+                      dispatch({ type: 'SET_FIELD', field: 'confirmExitPreviewOpen', value: true });
                     } else {
                       dispatch({ type: 'SET_FIELD', field: 'confirmSkipOpen', value: true });
                     }
                   }}
-                  className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-ink-secondary hover:text-ink whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  className="min-h-[40px] px-2.5 rounded-lg text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-surface-elevated whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
-                  {isOnboardingPreview ? t('onboarding.exitPreview') : t('onboarding.skipTour')}
+                  {isOnboardingPreview ? t('onboarding.exitPreviewBtn') : t('onboarding.skipTour')}
                 </button>
               ) : (
                 <div className="flex items-center gap-1">
@@ -1022,7 +1142,7 @@ export const OnboardingWizard: React.FC = () => {
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
               className="flex-1 min-h-0 flex flex-col"
             >
               {landingMode === 'slideshow' ? (
@@ -1225,6 +1345,18 @@ export const OnboardingWizard: React.FC = () => {
                         <span>{t('onboarding.beginSetupCta')}</span>
                         <Icon name="chevronRight" className="w-4 h-4" />
                       </button>
+                      <button
+                        type="button"
+                        data-action="landing-mode-slideshow"
+                        onClick={() => {
+                          dispatch({ type: 'SET_FIELD', field: 'slideIndex', value: 0 });
+                          void store.updateSettings({ onboardingLandingMode: 'slideshow' });
+                        }}
+                        className="w-full min-h-[42px] px-5 py-2 rounded-lg bg-surface hover:bg-surface-elevated active:scale-[0.98] border border-edge text-ink font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Icon name="compass" className="w-3.5 h-3.5 text-primary" />
+                        <span>{t('onboarding.takeTourCta')}</span>
+                      </button>
                     </div>
                   </div>
 
@@ -1294,6 +1426,18 @@ export const OnboardingWizard: React.FC = () => {
                         <span>{t('onboarding.beginSetupCta')}</span>
                         <Icon name="chevronRight" className="w-4 h-4" />
                       </button>
+                      <button
+                        type="button"
+                        data-action="landing-mode-slideshow-desktop"
+                        onClick={() => {
+                          dispatch({ type: 'SET_FIELD', field: 'slideIndex', value: 0 });
+                          void store.updateSettings({ onboardingLandingMode: 'slideshow' });
+                        }}
+                        className="min-h-[48px] px-6 py-3 rounded-lg bg-surface hover:bg-surface-elevated active:scale-[0.98] border border-edge text-ink font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+                      >
+                        <Icon name="compass" className="w-4 h-4 text-primary" />
+                        <span>{t('onboarding.takeTourCta')}</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1312,7 +1456,7 @@ export const OnboardingWizard: React.FC = () => {
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
               className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-10 lg:items-start lg:px-8 lg:py-10"
             >
               {/* Desktop Left Guidance Rail */}
@@ -1404,20 +1548,25 @@ export const OnboardingWizard: React.FC = () => {
                         </p>
                       </div>
 
-                      {/* Explicit Language Selector inside Step 1 so every user confirms language */}
-                      <div className="rounded-xl bg-surface border border-edge p-3.5 space-y-2.5 shadow-2xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary inline-flex items-center gap-1.5">
-                            <Icon name="globe" className="w-3.5 h-3.5 text-primary" />
-                            <span>{t('onboarding.languageCardTitle')}</span>
-                          </span>
-                          <span className="text-[11px] text-ink-muted">
+                      {/* App Language Selector */}
+                      <div className="rounded-xl bg-surface border border-edge p-4 space-y-2.5 shadow-2xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+                              <Icon name="globe" className="w-3.5 h-3.5 text-primary" />
+                              <span>{t('onboarding.appLanguageTitle')}</span>
+                            </span>
+                            <p className="text-[11px] text-ink-secondary mt-0.5">
+                              {t('onboarding.appLanguageDesc')}
+                            </p>
+                          </div>
+                          <span className="text-[11px] font-medium text-ink-muted shrink-0">
                             {currentLanguageMeta.nativeLabel}
                           </span>
                         </div>
                         <div
                           role="group"
-                          aria-label={t('onboarding.languageCardTitle')}
+                          aria-label={t('onboarding.appLanguageTitle')}
                           className="grid grid-cols-3 gap-2"
                         >
                           {SUPPORTED_LANGUAGES.map((lang) => {
@@ -1429,19 +1578,65 @@ export const OnboardingWizard: React.FC = () => {
                                 data-action={`onboarding-lang-${lang.code}`}
                                 aria-pressed={selected}
                                 onClick={() => handleLanguageChange(lang.code as AppLanguage)}
-                                className={`min-h-[42px] px-2.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer ${
                                   selected
                                     ? 'bg-primary text-primary-fg shadow-2xs'
                                     : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
                                 }`}
                               >
+                                <span aria-hidden="true">{lang.flag}</span>
                                 <span className="truncate">{lang.nativeLabel}</span>
                               </button>
                             );
                           })}
                         </div>
+                      </div>
+
+                      {/* Book Search Languages Selector (Google Books, Open Library, etc.) */}
+                      <div className="rounded-xl bg-surface border border-edge p-4 space-y-2.5 shadow-2xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+                              <Icon name="bookOpen" className="w-3.5 h-3.5 text-primary" />
+                              <span>{t('onboarding.bookLanguagesTitle')}</span>
+                            </span>
+                            <p className="text-[11px] text-ink-secondary mt-0.5 leading-snug">
+                              {t('onboarding.bookLanguagesDesc')}
+                            </p>
+                          </div>
+                          <span className="text-[11px] font-mono-tabular font-semibold text-ink-muted shrink-0">
+                            {effectiveSearchLanguages.length}
+                          </span>
+                        </div>
+                        <div
+                          role="group"
+                          aria-label={t('onboarding.bookLanguagesTitle')}
+                          className="flex flex-wrap gap-2"
+                        >
+                          {BOOK_SEARCH_LANGUAGE_OPTIONS.map((opt) => {
+                            const selected = effectiveSearchLanguages.includes(opt.code);
+                            return (
+                              <button
+                                key={opt.code}
+                                type="button"
+                                data-action={`onboarding-book-lang-${opt.code}`}
+                                aria-pressed={selected}
+                                onClick={() => handleToggleSearchLanguage(opt.code)}
+                                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer ${
+                                  selected
+                                    ? 'bg-primary text-primary-fg border-primary shadow-2xs'
+                                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
+                                }`}
+                              >
+                                <span aria-hidden="true">{opt.flag}</span>
+                                <span>{opt.nativeLabel}</span>
+                                {selected && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
                         <p className="text-[11px] text-ink-muted">
-                          {t('onboarding.languageCardHint')}
+                          {wizard.bookLangHint || t('onboarding.bookLanguagesDefaultHint')}
                         </p>
                       </div>
                     </div>
@@ -1596,8 +1791,8 @@ export const OnboardingWizard: React.FC = () => {
                     ])
                   );
                   const activeToneKey = topicsTargetProfile?.avatarTone || 'teal';
-                  const activeTopicBorderClass =
-                    AVATAR_TONE_BORDER_STYLES[activeToneKey] || AVATAR_TONE_BORDER_STYLES.teal;
+                  const activeTopicSoftClass =
+                    AVATAR_TONE_SOFT_STYLES[activeToneKey] || AVATAR_TONE_SOFT_STYLES.teal;
                   const activeTopicIconClass =
                     AVATAR_TONE_TEXT_STYLES[activeToneKey] || AVATAR_TONE_TEXT_STYLES.teal;
                   const canAdvance =
@@ -1605,7 +1800,7 @@ export const OnboardingWizard: React.FC = () => {
 
                   return (
                     <div className="flex-1 min-h-0 flex flex-col justify-between lg:block lg:space-y-5">
-                      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-4 pb-2 lg:p-0 space-y-3.5 text-left">
+                      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-4 pb-2 lg:p-0 space-y-4 text-left">
                         <div>
                           <h1 className="font-display text-2xl sm:text-3xl font-semibold leading-tight tracking-tight text-ink">
                             {topicsTargetProfile
@@ -1630,14 +1825,14 @@ export const OnboardingWizard: React.FC = () => {
 
                         {state.profiles.length > 0 ? (
                           <>
-                            {/* Per-Reader Selector Pills (Standard Sized) */}
+                            {/* Per-Reader Selector Pills (Soft Reader-Colored Background) */}
                             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                               {state.profiles.map((p) => {
                                 const isCurrent = topicsTargetProfile?.id === p.id;
                                 const toneKey = p.avatarTone || 'teal';
                                 const tone = AVATAR_TONES[toneKey] || AVATAR_TONES.teal;
                                 const readerSelectedStyle =
-                                  AVATAR_TONE_BORDER_STYLES[toneKey] || AVATAR_TONE_BORDER_STYLES.teal;
+                                  AVATAR_TONE_SOFT_STYLES[toneKey] || AVATAR_TONE_SOFT_STYLES.teal;
                                 const count = (p.favoriteTopics || []).length;
                                 return (
                                   <button
@@ -1652,14 +1847,14 @@ export const OnboardingWizard: React.FC = () => {
                                         },
                                       })
                                     }
-                                    className={`min-h-[40px] pl-2 pr-3 py-1.5 rounded-lg inline-flex items-center gap-2 shrink-0 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+                                    className={`min-h-[42px] pl-2.5 pr-3.5 py-1.5 rounded-xl inline-flex items-center gap-2 shrink-0 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                                       isCurrent
                                         ? readerSelectedStyle
                                         : 'bg-surface border border-edge text-ink hover:border-primary/50'
                                     }`}
                                   >
                                     <span
-                                      className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${tone}`}
+                                      className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${tone}`}
                                     >
                                       {p.name.slice(0, 1).toUpperCase()}
                                     </span>
@@ -1676,8 +1871,8 @@ export const OnboardingWizard: React.FC = () => {
                               })}
                             </div>
 
-                            {/* Smaller, Thinner Topic Pills Colored Along Border by Profile Tone */}
-                            <div className="flex flex-wrap gap-1.5">
+                            {/* Topic Pills with Soft Reader-Colored Selected Background */}
+                            <div className="flex flex-wrap gap-2">
                               {READER_TOPIC_OPTIONS.map((topic) => {
                                 const selected = selectedTopics.includes(topic.id);
                                 return (
@@ -1686,22 +1881,22 @@ export const OnboardingWizard: React.FC = () => {
                                     type="button"
                                     aria-pressed={selected}
                                     onClick={() => handleToggleReaderTopic(topic.id)}
-                                    className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
+                                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
                                       selected
-                                        ? activeTopicBorderClass
+                                        ? activeTopicSoftClass
                                         : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:border-primary/50'
                                     }`}
                                   >
                                     <Icon
                                       name={topic.icon}
                                       strokeWidth={1.75}
-                                      className={`w-3 h-3 shrink-0 ${
+                                      className={`w-3.5 h-3.5 shrink-0 ${
                                         selected ? activeTopicIconClass : 'text-ink-muted'
                                       }`}
                                     />
                                     <span>{t(topic.labelKey)}</span>
                                     {selected && (
-                                      <Icon name="check" className={`w-3 h-3 ${activeTopicIconClass} shrink-0`} />
+                                      <Icon name="check" className={`w-3.5 h-3.5 ${activeTopicIconClass} shrink-0`} />
                                     )}
                                   </button>
                                 );
@@ -1715,22 +1910,22 @@ export const OnboardingWizard: React.FC = () => {
                                     type="button"
                                     aria-pressed={selected}
                                     onClick={() => handleToggleReaderTopic(topicId)}
-                                    className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
+                                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
                                       selected
-                                        ? activeTopicBorderClass
+                                        ? activeTopicSoftClass
                                         : 'bg-surface border border-edge text-ink-secondary hover:text-ink hover:border-primary/50'
                                     }`}
                                   >
                                     <Icon
                                       name="tag"
                                       strokeWidth={1.75}
-                                      className={`w-3 h-3 shrink-0 ${
+                                      className={`w-3.5 h-3.5 shrink-0 ${
                                         selected ? activeTopicIconClass : 'text-ink-muted'
                                       }`}
                                     />
                                     <span>{formatTopicLabel(topicId, t)}</span>
                                     {selected && (
-                                      <Icon name="check" className={`w-3 h-3 ${activeTopicIconClass} shrink-0`} />
+                                      <Icon name="check" className={`w-3.5 h-3.5 ${activeTopicIconClass} shrink-0`} />
                                     )}
                                   </button>
                                 );
@@ -1775,37 +1970,48 @@ export const OnboardingWizard: React.FC = () => {
                               </button>
                             </div>
 
-                            {/* Quick Book Taste Check (Cluster-Diverse Picks) */}
+                            {/* Quick Book Taste Check (Optional, Bigger Buttons, Customizable Defaults) */}
                             {topicsTargetProfile && calibrationBooks.length > 0 && (
                               <div
                                 data-taste-calibration="onboarding"
-                                className="pt-3 border-t border-edge-subtle space-y-2.5"
+                                className="pt-4 border-t border-edge-subtle space-y-3"
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div>
-                                    <p className="text-xs font-semibold text-ink">
-                                      Quick Book Taste Check (Optional)
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-ink">
+                                      {t('onboarding.tasteCheckTitle')}
                                     </p>
-                                    <p className="text-[11px] text-ink-secondary">
-                                      Rate a few diverse titles so recommendations match {topicsTargetProfile.name} right away.
+                                    <p className="text-xs text-ink-secondary mt-0.5">
+                                      {t('onboarding.tasteCheckDesc')}
                                     </p>
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleRefreshCalibrationBooks(
-                                        topicsTargetProfile.id,
-                                        calibrationBooks.map((b) => b.id)
-                                      )
-                                    }
-                                    className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                                  >
-                                    <Icon name="refresh" className="w-3 h-3" />
-                                    <span>Refresh picks</span>
-                                  </button>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      data-action="onboarding-customize-taste-books"
+                                      onClick={openTastePicker}
+                                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.97] transition-all"
+                                    >
+                                      <Icon name="edit" className="w-3.5 h-3.5 text-primary" />
+                                      <span>{t('onboarding.tasteCustomizeBtn')}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleRefreshCalibrationBooks(
+                                          topicsTargetProfile.id,
+                                          calibrationBooks.map((b) => b.id)
+                                        )
+                                      }
+                                      className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold text-primary hover:bg-surface-elevated inline-flex items-center gap-1 cursor-pointer active:scale-[0.97] transition-all"
+                                    >
+                                      <Icon name="refresh" className="w-3.5 h-3.5" />
+                                      <span>Refresh</span>
+                                    </button>
+                                  </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                   {calibrationBooks.map((book) => {
                                     const currentVote =
                                       wizard.tasteVotesByReaderId[topicsTargetProfile.id]?.[book.id];
@@ -1815,68 +2021,75 @@ export const OnboardingWizard: React.FC = () => {
                                     return (
                                       <div
                                         key={book.id}
-                                        className={`rounded-xl border p-2 flex items-center gap-2.5 transition-colors ${
+                                        className={`rounded-xl border p-3 flex flex-col gap-2.5 transition-colors ${
                                           currentVote === 'like'
                                             ? 'bg-primary/8 border-primary/50'
                                             : currentVote === 'dislike'
-                                              ? 'bg-surface-subtle/60 border-edge opacity-65'
+                                              ? 'bg-surface-subtle/60 border-edge opacity-70'
                                               : 'bg-surface border-edge'
                                         }`}
                                       >
-                                        <div className="w-11 aspect-[3/4] rounded-md overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
-                                          <BookCover book={book} size="grid" aspectRatio="portrait" noShadow className="w-full h-full" />
-                                        </div>
-                                        <div className="min-w-0 flex-1">
-                                          <p className="text-xs font-semibold text-ink leading-tight line-clamp-1">
-                                            {book.title}
-                                          </p>
-                                          <p className="text-[10px] text-ink-secondary truncate">
-                                            {book.authors?.[0] || 'Classic'}
-                                            {topTag ? ` · ${topTag}` : ''}
-                                          </p>
-                                          <div className="mt-1.5 flex items-center gap-1.5">
-                                            <button
-                                              type="button"
-                                              aria-pressed={currentVote === 'like'}
-                                              onClick={() =>
-                                                handleToggleCalibrationVote(
-                                                  topicsTargetProfile.id,
-                                                  book.id,
-                                                  'like'
-                                                )
-                                              }
-                                              className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                                currentVote === 'like'
-                                                  ? 'bg-primary text-primary-fg'
-                                                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
-                                              }`}
-                                            >
-                                              <Icon
-                                                name={currentVote === 'like' ? 'heartFilled' : 'heart'}
-                                                className="w-2.5 h-2.5"
-                                              />
-                                              <span>Love</span>
-                                            </button>
-                                            <button
-                                              type="button"
-                                              aria-pressed={currentVote === 'dislike'}
-                                              onClick={() =>
-                                                handleToggleCalibrationVote(
-                                                  topicsTargetProfile.id,
-                                                  book.id,
-                                                  'dislike'
-                                                )
-                                              }
-                                              className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                                currentVote === 'dislike'
-                                                  ? 'bg-danger-solid text-danger-solid-fg'
-                                                  : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
-                                              }`}
-                                            >
-                                              <Icon name="eyeOff" className="w-2.5 h-2.5" />
-                                              <span>Not interested</span>
-                                            </button>
+                                        <div className="flex items-start gap-3">
+                                          <div className="w-14 sm:w-16 aspect-[3/4] rounded-lg overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle shadow-2xs">
+                                            <BookCover book={book} size="grid" aspectRatio="portrait" noShadow className="w-full h-full" />
                                           </div>
+                                          <div className="min-w-0 flex-1 space-y-1">
+                                            <p className="text-sm font-semibold text-ink leading-snug line-clamp-2">
+                                              {book.title}
+                                            </p>
+                                            <p className="text-xs text-ink-secondary truncate">
+                                              {book.authors?.[0] || 'Classic'}
+                                            </p>
+                                            {topTag && (
+                                              <p className="text-[11px] text-ink-muted capitalize truncate">
+                                                {topTag}
+                                              </p>
+                                            )}
+                                          </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <button
+                                            type="button"
+                                            aria-pressed={currentVote === 'like'}
+                                            onClick={() =>
+                                              handleToggleCalibrationVote(
+                                                topicsTargetProfile.id,
+                                                book.id,
+                                                'like'
+                                              )
+                                            }
+                                            className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer ${
+                                              currentVote === 'like'
+                                                ? 'bg-primary text-primary-fg shadow-2xs'
+                                                : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
+                                            }`}
+                                          >
+                                            <Icon
+                                              name={currentVote === 'like' ? 'check' : 'bookmark'}
+                                              className="w-3.5 h-3.5 shrink-0"
+                                            />
+                                            <span className="truncate">{t('onboarding.tasteInterestedBtn')}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            aria-pressed={currentVote === 'dislike'}
+                                            onClick={() =>
+                                              handleToggleCalibrationVote(
+                                                topicsTargetProfile.id,
+                                                book.id,
+                                                'dislike'
+                                              )
+                                            }
+                                            className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer ${
+                                              currentVote === 'dislike'
+                                                ? 'bg-danger-solid text-danger-solid-fg shadow-2xs'
+                                                : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
+                                            }`}
+                                          >
+                                            <Icon name="eyeOff" className="w-3.5 h-3.5 shrink-0" />
+                                            <span className="truncate">{t('onboarding.tasteNotInterestedBtn')}</span>
+                                          </button>
                                         </div>
                                       </div>
                                     );
@@ -1922,91 +2135,9 @@ export const OnboardingWizard: React.FC = () => {
                 })()}
 
                 {/* ---------------------------------------------------------- */}
-                {/* STEP 4: PREFERRED BOOK TYPES (ZERO-SCROLL 2-COL GRID)      */}
+                {/* STEP 4: BUILD YOUR INITIAL LIBRARY (OWNED BOOKS)           */}
                 {/* ---------------------------------------------------------- */}
                 {currentStep === 4 && (
-                  <div className="flex-1 min-h-0 flex flex-col justify-between lg:block lg:space-y-5">
-                    <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-4 pb-2 lg:p-0 space-y-4 text-left">
-                      <div>
-                        <h1 className="font-display text-2xl sm:text-3xl font-semibold leading-tight tracking-tight text-ink">
-                          {t('onboarding.step4BookTypesQuestion')}
-                        </h1>
-                        <p className="text-xs sm:text-sm text-ink-secondary mt-1">
-                          {t('onboarding.step4BookTypesSubtitle')}
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        {BOOK_TYPE_OPTIONS.map((opt) => {
-                          const selected = wizard.selectedBookTypes.includes(opt.id);
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => handleToggleBookType(opt.id)}
-                              className={`${opt.fullWidth ? 'col-span-2' : ''} min-h-[56px] p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98] cursor-pointer ${
-                                selected
-                                  ? 'bg-primary text-primary-fg border-primary shadow-2xs'
-                                  : 'bg-surface border-edge text-ink hover:border-primary/50'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <span
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                    selected
-                                      ? 'bg-overlay-tint text-primary-fg'
-                                      : 'bg-surface-elevated text-primary'
-                                  }`}
-                                >
-                                  <Icon name={opt.icon} strokeWidth={1.75} className="w-3.5 h-3.5" />
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="text-xs sm:text-sm font-semibold leading-tight">
-                                    {t(opt.labelKey)}
-                                  </p>
-                                  <p
-                                    className={`text-[11px] leading-tight mt-0.5 truncate ${
-                                      selected ? 'opacity-85' : 'text-ink-secondary'
-                                    }`}
-                                  >
-                                    {t(opt.hintKey)}
-                                  </p>
-                                </div>
-                              </div>
-                              <span
-                                className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                                  selected
-                                    ? 'bg-primary-fg text-[var(--primary)] dark:text-canvas border-primary-fg'
-                                    : 'border-edge'
-                                }`}
-                              >
-                                {selected && <Icon name="check" className="w-3 h-3" />}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 px-5 pt-2 pb-3 pb-safe lg:p-0 lg:pt-2 bg-canvas/95 lg:bg-transparent">
-                      <button
-                        type="button"
-                        data-action="onboarding-step4-next"
-                        onClick={handleStep4Continue}
-                        className="w-full lg:w-auto min-h-[48px] px-7 py-3 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-fg font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
-                      >
-                        <span>{t('onboarding.continueBtn')}</span>
-                        <Icon name="chevronRight" className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* ---------------------------------------------------------- */}
-                {/* STEP 5: BUILD YOUR INITIAL SHELF                           */}
-                {/* ---------------------------------------------------------- */}
-                {currentStep === 5 && (
                   <div className="flex-1 min-h-0 flex flex-col justify-between lg:block lg:space-y-5">
                     <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-4 pb-2 lg:p-0 space-y-4 text-left">
                       <div>
@@ -2026,8 +2157,8 @@ export const OnboardingWizard: React.FC = () => {
                     <div className="shrink-0 px-5 pt-2 pb-3 pb-safe lg:p-0 lg:pt-2 bg-canvas/95 lg:bg-transparent">
                       <button
                         type="button"
-                        data-action="onboarding-step5-next"
-                        onClick={() => goToStep(6, 5)}
+                        data-action="onboarding-step4-next"
+                        onClick={() => goToStep(5, 4)}
                         className="w-full lg:w-auto min-h-[48px] px-7 py-3 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-fg font-semibold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                       >
                         <span>{t('onboarding.continueBtn')}</span>
@@ -2038,9 +2169,9 @@ export const OnboardingWizard: React.FC = () => {
                 )}
 
                 {/* ---------------------------------------------------------- */}
-                {/* STEP 6: ORGANIZER & PARENT VIEW PREFERENCES                */}
+                {/* STEP 5: ORGANIZER & PARENT VIEW PREFERENCES                */}
                 {/* ---------------------------------------------------------- */}
-                {currentStep === 6 && (
+                {currentStep === 5 && (
                   <div className="flex-1 min-h-0 flex flex-col justify-between lg:block lg:space-y-5">
                     <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-4 pb-2 lg:p-0 space-y-4 text-left">
                       <div>
@@ -2280,7 +2411,7 @@ export const OnboardingWizard: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="animate-sheet-up w-full max-w-md max-h-[88dvh] flex flex-col rounded-t-2xl sm:rounded-xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+            className="animate-sheet-up w-full max-w-md max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
           >
             <div
               className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
@@ -2454,15 +2585,208 @@ export const OnboardingWizard: React.FC = () => {
                   data-action="onboarding-add-reader"
                   className="flex-1 min-h-[48px] px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] disabled:opacity-60 text-primary-fg text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                 >
-                  <Icon name={wizard.editingReaderId ? 'check' : 'plus'} className="w-4 h-4" />
+                  <Icon
+                    name={
+                      wizard.savingReader
+                        ? 'refresh'
+                        : wizard.editingReaderId
+                          ? 'check'
+                          : 'plus'
+                    }
+                    className={`w-4 h-4 ${wizard.savingReader ? 'animate-spin' : ''}`}
+                  />
                   <span>
-                    {wizard.editingReaderId
-                      ? t('onboarding.saveReaderBtn')
-                      : t('onboarding.addReaderModalTitle')}
+                    {wizard.savingReader
+                      ? t('onboarding.openingLibraryProgress')
+                      : wizard.editingReaderId
+                        ? t('onboarding.saveReaderBtn')
+                        : t('onboarding.addReaderModalTitle')}
                   </span>
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* EXIT PREVIEW CONFIRMATION MODAL                                    */}
+      {/* ================================================================== */}
+      {wizard.confirmExitPreviewOpen && (
+        <div
+          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('onboarding.exitPreviewTitle')}
+          onClick={() =>
+            !wizard.exitingPreview &&
+            dispatch({ type: 'SET_FIELD', field: 'confirmExitPreviewOpen', value: false })
+          }
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-sheet-up w-full max-w-sm rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+          >
+            <div
+              className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+              aria-hidden="true"
+            />
+            <div className="px-5 pt-4 pb-5 space-y-4">
+              <div className="space-y-1.5">
+                <h2 className="font-display text-lg font-semibold text-ink">
+                  {t('onboarding.exitPreviewTitle')}
+                </h2>
+                <p className="text-sm text-ink-secondary leading-relaxed">
+                  {t('onboarding.exitPreviewDesc')}
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={wizard.exitingPreview}
+                  onClick={() =>
+                    dispatch({ type: 'SET_FIELD', field: 'confirmExitPreviewOpen', value: false })
+                  }
+                  className="flex-1 min-h-[46px] px-4 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-sm font-semibold text-ink cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  {t('onboarding.stayBtn')}
+                </button>
+                <button
+                  type="button"
+                  disabled={wizard.exitingPreview}
+                  data-action="confirm-exit-preview-home"
+                  onClick={handleConfirmExitPreview}
+                  className="flex-1 min-h-[46px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-fg text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-60"
+                >
+                  {wizard.exitingPreview && (
+                    <Icon name="refresh" className="w-4 h-4 animate-spin" />
+                  )}
+                  <span>{t('onboarding.exitPreviewConfirm')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* STEP 3 BOTTOM SHEET: CUSTOMIZE DEFAULT TASTE CHECK BOOKS           */}
+      {/* ================================================================== */}
+      {wizard.isTastePickerOpen && (
+        <div
+          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('onboarding.tasteCustomizeTitle')}
+          onClick={closeTastePicker}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-sheet-up w-full max-w-lg max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+          >
+            <div
+              className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+              aria-hidden="true"
+            />
+            <div className="px-5 py-3.5 border-b border-edge-subtle flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h2 className="font-display text-lg font-semibold text-ink">
+                  {t('onboarding.tasteCustomizeTitle')}
+                </h2>
+                <p className="text-xs text-ink-secondary truncate">
+                  {t('onboarding.tasteCustomizeDesc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeTastePicker}
+                aria-label={t('common.close')}
+                className="min-h-[42px] min-w-[42px] rounded-lg text-ink-secondary hover:bg-surface-elevated flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-edge-subtle shrink-0">
+              <input
+                type="text"
+                value={wizard.tastePickerQuery}
+                onChange={(e) =>
+                  dispatch({
+                    type: 'SET_FIELD',
+                    field: 'tastePickerQuery',
+                    value: e.target.value,
+                  })
+                }
+                placeholder={t('onboarding.tasteCustomizeSearchPlaceholder')}
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2">
+              {tastePickerResults.map((book) => {
+                const key = getCanonicalBookKey(book);
+                const checked = wizard.tastePickerDraftKeys.includes(key);
+                return (
+                  <button
+                    key={book.id}
+                    type="button"
+                    aria-pressed={checked}
+                    onClick={() => handleToggleTasteDraftKey(key)}
+                    className={`w-full p-2.5 rounded-xl border flex items-center gap-3 text-left transition-all active:scale-[0.99] cursor-pointer ${
+                      checked
+                        ? 'bg-primary/10 border-primary/50'
+                        : 'bg-surface border-edge hover:border-primary/40'
+                    }`}
+                  >
+                    <div className="w-10 aspect-[3/4] rounded-md overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
+                      <BookCover book={book} size="grid" aspectRatio="portrait" noShadow className="w-full h-full" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs sm:text-sm font-semibold text-ink truncate">
+                        {book.title}
+                      </p>
+                      <p className="text-[11px] text-ink-secondary truncate">
+                        {book.authors?.[0] || 'Classic'}
+                      </p>
+                    </div>
+                    <span
+                      className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                        checked
+                          ? 'bg-primary border-primary text-primary-fg'
+                          : 'border-edge bg-surface-subtle'
+                      }`}
+                    >
+                      {checked && <Icon name="check" className="w-3.5 h-3.5" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-edge-subtle bg-surface flex items-center justify-between gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={wizard.savingTasteDefaults}
+                onClick={handleResetTastePickerDefaults}
+                className="min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-surface-elevated cursor-pointer transition-colors disabled:opacity-60"
+              >
+                {t('onboarding.tasteCustomizeReset')}
+              </button>
+              <button
+                type="button"
+                disabled={wizard.savingTasteDefaults}
+                onClick={handleSaveTastePickerDefaults}
+                className="min-h-[44px] px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-all disabled:opacity-60"
+              >
+                {wizard.savingTasteDefaults && (
+                  <Icon name="refresh" className="w-3.5 h-3.5 animate-spin" />
+                )}
+                <span>
+                  {t('onboarding.tasteCustomizeDone')} ({wizard.tastePickerDraftKeys.length})
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}

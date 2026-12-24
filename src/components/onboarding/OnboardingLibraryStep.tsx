@@ -10,6 +10,7 @@ import { SearchResultsSkeleton } from '../common/SkeletonLoaders.js';
 import { parseUnifiedCatalogQuery } from '../../features/catalog/query-parser.js';
 import { catalogBookRecordToCandidate } from '../../features/catalog/catalog-loader.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { resolveEffectiveBookSearchLanguages } from '../../config/index.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 import type {
   BookCondition,
@@ -33,7 +34,7 @@ interface OnboardingLibraryStepProps {
 export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   primaryProfileId,
 }) => {
-  const { state, catalogBooks, store, catalogService, pwaStatus, activeProfile, setInspectedBookId } =
+  const { state, catalogBooks, store, catalogService, pwaStatus, activeProfile, setInspectedBookId, t } =
     useApp();
 
   const isOffline = !pwaStatus.isOnline;
@@ -51,6 +52,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   const [notFoundIsbn, setNotFoundIsbn] = useState('');
   const [searchCandidates, setSearchCandidates] = useState<BookCandidate[]>([]);
   const [searchError, setSearchError] = useState('');
+  const [openingCandidateKey, setOpeningCandidateKey] = useState('');
 
   // Manual book state
   const [manualTitle, setManualTitle] = useState('');
@@ -64,11 +66,20 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   const [manualLoved, setManualLoved] = useState(false);
   const [manualAlreadyRead, setManualAlreadyRead] = useState(false);
   const [manualError, setManualError] = useState('');
+  const [savingManual, setSavingManual] = useState(false);
 
-  // Starter collection & Added-to-Shelf quick-mark state
+  // Starter collection & Owned Books tray state
   const [importingSample, setImportingSample] = useState(false);
+  const [starterProgress, setStarterProgress] = useState<{
+    current: number;
+    total: number;
+    title: string;
+  } | null>(null);
   const [starterImported, setStarterImported] = useState(false);
+  const [starterBanner, setStarterBanner] = useState('');
   const [showAllAddedBooks, setShowAllAddedBooks] = useState(false);
+  const [ownedViewMode, setOwnedViewMode] = useState<'grid' | 'list'>('grid');
+  const [newlyAddedIds, setNewlyAddedIds] = useState<string[]>([]);
   const [markingProfileId, setMarkingProfileId] = useState<string>(
     primaryProfileId || activeProfile?.id || ''
   );
@@ -92,7 +103,13 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   );
 
   const starterSublabel = useMemo(() => {
-    if (starterImported) return 'Added to shelf';
+    if (importingSample && starterProgress) {
+      return t('onboarding.starterAddingProgress', {
+        current: starterProgress.current,
+        total: starterProgress.total,
+      });
+    }
+    if (starterImported) return 'Added to library';
     if (readerAges.length === 0) return 'Curated classics';
     const minAge = Math.min(...readerAges);
     const maxAge = Math.max(...readerAges);
@@ -102,7 +119,17 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
     return minAge === maxAge
       ? `Tailored for age ${minAge}`
       : `Tailored for ages ${minAge}–${maxAge}`;
-  }, [readerAges, starterImported]);
+  }, [readerAges, starterImported, importingSample, starterProgress, t]);
+
+  const ownedBooks = useMemo(
+    () =>
+      state.books.filter(
+        (b) => !b.collectionStatus || b.collectionStatus === 'owned'
+      ),
+    [state.books]
+  );
+
+  const newlyAddedSet = useMemo(() => new Set(newlyAddedIds), [newlyAddedIds]);
 
   useEffect(() => {
     if (activeSheet === 'search') {
@@ -203,6 +230,10 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         {
           retainRaw: state.settings?.retainRawProviderPayloads,
           enabledProviderIds: state.settings?.enabledMetadataProviders,
+          preferredLanguages: resolveEffectiveBookSearchLanguages(
+            state.settings?.searchLanguages,
+            state.settings?.language
+          ),
           limit: 8,
         }
       );
@@ -238,11 +269,13 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingManual) return;
     setManualError('');
     if (!manualTitle.trim()) {
       setManualError('Book title is required.');
       return;
     }
+    setSavingManual(true);
     try {
       const targetOwner = primaryProfileId || activeProfile?.id || '';
       const baseAge = activeProfile?.age ?? 4;
@@ -272,6 +305,9 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         tags: manualCategory ? [manualCategory] : [],
         owners: targetOwner ? [targetOwner, 'shared'] : ['shared'],
       });
+      if (addedBook?.id) {
+        setNewlyAddedIds((prev) => [addedBook.id, ...prev]);
+      }
       if (manualAlreadyRead && addedBook?.id) {
         await store.setProfileBookReadingStatus(
           markingProfileId || targetOwner || activeProfile?.id,
@@ -285,21 +321,27 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
       setManualLoved(false);
       setManualAlreadyRead(false);
       setActiveSheet('none');
-      store.notify('Book added to your shelf!', 'success');
+      setStarterBanner(`Added “${manualTitle.trim()}” to your library.`);
+      store.notify('Book added to your library!', 'success');
     } catch (err) {
       setManualError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingManual(false);
     }
   };
 
   const handleImportStarterCollection = async () => {
     if (importingSample) return;
     setImportingSample(true);
+    setStarterBanner('');
+    setStarterProgress({ current: 0, total: 6, title: '' });
     try {
       const targetProfileId = primaryProfileId || activeProfile?.id || '';
       const records =
         catalogBooks.length > 0 ? catalogBooks : await store.getCanonicalCatalogBooks();
 
       if (records.length === 0) {
+        setStarterProgress(null);
         store.notify(
           'No catalog titles available offline right now—scan a barcode or search to add books.',
           'info'
@@ -335,26 +377,36 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
           !existingTitles.has(rec.title.trim().toLowerCase())
       );
       const picks = available.slice(0, 6);
-      let addedCount = 0;
+      const addedIds: string[] = [];
 
-      for (const rec of picks) {
+      for (let i = 0; i < picks.length; i++) {
+        const rec = picks[i];
+        setStarterProgress({ current: i + 1, total: picks.length, title: rec.title });
+        // Yield a tick so the progress bar paints immediately between writes
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
         const candidate = catalogBookRecordToCandidate(rec);
-        await store.addBookFromCandidate(candidate, {
+        const saved = await store.addBookFromCandidate(candidate, {
           collectionStatus: 'owned',
           condition: 'good',
           owners: targetProfileId ? [targetProfileId, 'shared'] : ['shared'],
         });
-        addedCount += 1;
+        if (saved?.id) addedIds.push(saved.id);
       }
 
+      if (addedIds.length > 0) {
+        setNewlyAddedIds((prev) => [...addedIds, ...prev]);
+      }
       setStarterImported(true);
-      store.notify(
-        addedCount > 0
-          ? `Added ${addedCount} catalog starter books to your shelf.`
-          : 'Starter catalog books are already on your shelf.',
-        addedCount > 0 ? 'success' : 'info'
-      );
+      if (picks.length > 0) {
+        const msg = t('onboarding.starterDoneBanner', { count: addedIds.length });
+        setStarterBanner(msg);
+        store.notify(msg, 'success');
+      } else {
+        setStarterBanner('Starter catalog books are already in your library.');
+        store.notify('Starter catalog books are already in your library.', 'info');
+      }
     } finally {
+      setStarterProgress(null);
       setImportingSample(false);
     }
   };
@@ -377,7 +429,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         ? [primaryProfileId || activeProfile!.id, 'shared']
         : ['shared'];
     const targetReaderId = markingProfileId || primaryProfileId || activeProfile?.id;
-    await store.addBookFromCandidate(candidate, {
+    const saved = await store.addBookFromCandidate(candidate, {
       collectionStatus: status,
       condition: opts?.condition || 'good',
       owners: opts?.owners || defaultOwners,
@@ -388,8 +440,13 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
       dominantColorSwatches: opts?.dominantColorSwatches,
       dominantColorMode: opts?.dominantColorMode,
     });
+    if (saved?.id && status === 'owned') {
+      setNewlyAddedIds((prev) => [saved.id, ...prev]);
+    }
+    setOpeningCandidateKey('');
     setFoundCandidate(null);
     setActiveSheet('none');
+    setStarterBanner(`Added “${candidate.title}” to ${status === 'owned' ? 'your library' : 'Wishlist'}.`);
     store.notify(
       `Added "${candidate.title}" to ${status === 'owned' ? 'Library' : 'Wishlist'}`,
       'success'
@@ -484,12 +541,15 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         >
           <div className="flex items-center justify-between w-full">
             <span className="w-8 h-8 rounded-lg bg-surface-subtle border border-edge text-accent flex items-center justify-center">
-              <Icon name={starterImported ? 'check' : 'sparkles'} className="w-4 h-4" />
+              <Icon
+                name={importingSample ? 'refresh' : starterImported ? 'check' : 'sparkles'}
+                className={`w-4 h-4 ${importingSample ? 'animate-spin' : ''}`}
+              />
             </span>
           </div>
           <div>
             <p className="text-sm font-semibold leading-tight">
-              {importingSample ? 'Adding…' : 'Starter Collection'}
+              {importingSample ? 'Adding books…' : 'Starter Collection'}
             </p>
             <p className="text-[11px] text-ink-secondary mt-0.5 leading-tight line-clamp-1">
               {starterSublabel}
@@ -497,6 +557,65 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
           </div>
         </button>
       </div>
+
+      {/* Starter Collection Live Progress Bar */}
+      {importingSample && starterProgress && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl bg-surface border border-primary/40 p-3.5 space-y-2 shadow-2xs"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-ink inline-flex items-center gap-2 min-w-0">
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-primary border-t-transparent animate-spin shrink-0" />
+              <span className="truncate">
+                {starterProgress.title
+                  ? t('onboarding.starterAddingBook', { title: starterProgress.title })
+                  : t('onboarding.starterAddingProgress', {
+                      current: starterProgress.current,
+                      total: starterProgress.total,
+                    })}
+              </span>
+            </span>
+            <span className="font-mono-tabular text-[11px] font-semibold text-primary shrink-0">
+              {starterProgress.current}/{starterProgress.total}
+            </span>
+          </div>
+          <div className="h-2 rounded-full lr-progress-track overflow-hidden">
+            <div
+              className="h-full rounded-full lr-progress-fill transition-all duration-200"
+              style={{
+                width: `${
+                  starterProgress.total > 0
+                    ? Math.min(100, Math.round((starterProgress.current / starterProgress.total) * 100))
+                    : 15
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Banner after adding book(s) */}
+      {!importingSample && starterBanner && (
+        <div
+          role="status"
+          className="rounded-xl bg-surface-elevated border border-primary/35 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-ink"
+        >
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <Icon name="checkCircle" className="w-4 h-4 text-primary shrink-0" />
+            <span className="truncate">{starterBanner}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setStarterBanner('')}
+            aria-label="Dismiss message"
+            className="p-1 rounded-md text-ink-muted hover:text-ink cursor-pointer shrink-0"
+          >
+            <Icon name="close" className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Live ISBN Lookup Status / Not Found Recovery */}
       {isSearching && pendingIsbn && (
@@ -525,7 +644,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         </div>
       )}
 
-      {/* Live Added-Books Counter & Quick-Mark Read/Favorite Tray */}
+      {/* Owned Books in Your Library — Spacious Grid/List with Quick Read & Love Controls */}
       {(() => {
         const targetReader =
           state.profiles.find((p) => p.id === markingProfileId) ||
@@ -533,38 +652,64 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
           state.profiles[0] ||
           null;
         const readSet = new Set(targetReader?.readHistoryBookIds || []);
-        const readCount = state.books.filter((b) => readSet.has(b.id)).length;
-        const lovedCount = state.books.filter((b) => b.loved).length;
-        const visibleBooks = showAllAddedBooks ? state.books : state.books.slice(0, 12);
+        const readCount = ownedBooks.filter((b) => readSet.has(b.id)).length;
+        const lovedCount = ownedBooks.filter((b) => b.loved).length;
+        const hasExistingBeforeSession =
+          ownedBooks.length > 0 && ownedBooks.some((b) => !newlyAddedSet.has(b.id));
+        const visibleBooks = showAllAddedBooks ? ownedBooks : ownedBooks.slice(0, 8);
 
         return (
-          <div className="rounded-xl bg-surface border border-edge p-3.5 space-y-2.5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-                  Added to Shelf
-                </span>
-                {state.books.length > 0 && (
-                  <p className="text-[11px] text-ink-muted">
-                    Tap Check (already read) or Heart (favorite) so Bunko starts calibrated
-                  </p>
-                )}
+          <div className="rounded-xl bg-surface border border-edge p-4 space-y-3 shadow-2xs">
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-ink">
+                    {t('onboarding.libraryOwnedHeading')}
+                  </h2>
+                  <span className="text-xs font-mono-tabular font-semibold text-primary">
+                    {ownedBooks.length} {ownedBooks.length === 1 ? 'book' : 'books'}
+                  </span>
+                </div>
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  {t('onboarding.libraryOwnedSubtitle')}
+                  {ownedBooks.length > 0 && ` · ${readCount} read · ${lovedCount} loved`}
+                </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {state.books.length > 0 && (
-                  <span className="text-[11px] font-mono-tabular text-ink-secondary">
-                    {readCount} read · {lovedCount} fav
-                  </span>
-                )}
-                <span className="text-xs font-mono-tabular font-semibold text-primary">
-                  {state.books.length} {state.books.length === 1 ? 'book' : 'books'}
-                </span>
-              </div>
+              {ownedBooks.length > 0 && (
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-edge shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={ownedViewMode === 'grid'}
+                    onClick={() => setOwnedViewMode('grid')}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      ownedViewMode === 'grid'
+                        ? 'bg-primary text-primary-fg shadow-2xs'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    <Icon name="grid" className="w-3.5 h-3.5" />
+                    <span>{t('onboarding.starterGridLabel')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={ownedViewMode === 'list'}
+                    onClick={() => setOwnedViewMode('list')}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      ownedViewMode === 'list'
+                        ? 'bg-primary text-primary-fg shadow-2xs'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    <Icon name="list" className="w-3.5 h-3.5" />
+                    <span>{t('onboarding.starterListLabel')}</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {state.books.length > 0 && state.profiles.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {ownedBooks.length > 0 && state.profiles.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-ink-secondary">Marking read for:</span>
                 {state.profiles.map((p) => {
                   const selected = (targetReader?.id || '') === p.id;
@@ -573,9 +718,9 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                       key={p.id}
                       type="button"
                       onClick={() => setMarkingProfileId(p.id)}
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                         selected
-                          ? 'bg-primary text-primary-fg'
+                          ? 'bg-primary text-primary-fg shadow-2xs'
                           : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
                       }`}
                     >
@@ -586,53 +731,140 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
               </div>
             )}
 
-            {state.books.length === 0 ? (
-              <div className="py-3 text-center">
-                <p className="text-xs text-ink-secondary">
-                  No books added yet · Scan a barcode or tap Starter Collection above.
+            {ownedBooks.length === 0 ? (
+              <div className="py-5 text-center rounded-xl bg-surface-subtle/50 border border-dashed border-edge px-3">
+                <p className="text-xs sm:text-sm text-ink-secondary">
+                  No books in your library yet. Scan a barcode, search titles, or tap Starter Collection above.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <div
                   className={
-                    showAllAddedBooks
-                      ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5'
-                      : 'flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1'
+                    ownedViewMode === 'grid'
+                      ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3'
+                      : 'space-y-2'
                   }
                 >
                   {visibleBooks.map((b) => {
                     const isRead = readSet.has(b.id);
                     const isLoved = Boolean(b.loved);
+                    const isNew = newlyAddedSet.has(b.id);
+
+                    if (ownedViewMode === 'list') {
+                      return (
+                        <div
+                          key={b.id}
+                          className="rounded-xl bg-surface-subtle/60 border border-edge-subtle p-2.5 flex items-center justify-between gap-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setInspectedBookId(b.id)}
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <div className="w-11 aspect-[3/4] rounded-md overflow-hidden shrink-0 border border-edge-subtle bg-surface">
+                              <BookCover
+                                book={b}
+                                size="sm"
+                                aspectRatio="portrait"
+                                showBadges={false}
+                                hideRotationAdorno={true}
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-ink truncate">{b.title}</p>
+                              <p className="text-xs text-ink-secondary truncate">
+                                {b.authors?.[0] || 'Unknown author'}
+                              </p>
+                              {hasExistingBeforeSession && (
+                                <span className="inline-block mt-0.5 text-[10px] font-medium text-ink-muted">
+                                  {isNew
+                                    ? t('onboarding.libraryAddedNowBadge')
+                                    : t('onboarding.libraryExistingBadge')}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              data-action="onboarding-toggle-read"
+                              data-book-id={b.id}
+                              aria-pressed={isRead}
+                              onClick={() =>
+                                void store.setProfileBookReadingStatus(
+                                  targetReader?.id,
+                                  b.id,
+                                  isRead ? 'to-read' : 'read'
+                                )
+                              }
+                              className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
+                                isRead
+                                  ? 'bg-success/15 border-success/40 text-success'
+                                  : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
+                              }`}
+                            >
+                              <Icon name={isRead ? 'checkCircle' : 'check'} className="w-3.5 h-3.5" />
+                              <span>{t('onboarding.starterReadLabel')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-action="onboarding-toggle-loved"
+                              data-book-id={b.id}
+                              aria-pressed={isLoved}
+                              onClick={() => void store.toggleBookLoved(b.id)}
+                              className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
+                                isLoved
+                                  ? 'bg-loved border-loved text-loved-fg shadow-2xs'
+                                  : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
+                              }`}
+                            >
+                              <Icon name={isLoved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+                              <span>{isLoved ? t('onboarding.starterLovedLabel') : t('onboarding.starterLoveLabel')}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={b.id}
-                        className={`${
-                          showAllAddedBooks ? 'w-full' : 'shrink-0 w-[86px]'
-                        } rounded-xl bg-surface-subtle/60 border border-edge-subtle p-1.5 flex flex-col justify-between gap-1.5`}
+                        className="rounded-xl bg-surface-subtle/60 border border-edge-subtle p-2.5 flex flex-col justify-between gap-2.5"
                       >
                         <button
                           type="button"
                           onClick={() => setInspectedBookId(b.id)}
                           title={`Inspect ${b.title}`}
-                          className="w-full text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-lg space-y-1"
+                          className="w-full text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-lg space-y-2"
                         >
-                          <div className="flex justify-center">
+                          <div className="w-full aspect-[3/4] max-h-[156px] mx-auto rounded-lg overflow-hidden border border-edge-subtle bg-surface flex items-center justify-center">
                             <BookCover
                               book={b}
-                              size="sm"
+                              size="grid"
                               aspectRatio="portrait"
                               showBadges={false}
                               hideRotationAdorno={true}
+                              noShadow
+                              className="w-full h-full"
                             />
                           </div>
-                          <p className="text-[10px] font-medium text-ink truncate">
-                            {b.title}
-                          </p>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-ink leading-snug line-clamp-2">
+                              {b.title}
+                            </p>
+                            {hasExistingBeforeSession && (
+                              <p className="text-[10px] text-ink-muted mt-0.5 truncate">
+                                {isNew
+                                  ? t('onboarding.libraryAddedNowBadge')
+                                  : t('onboarding.libraryExistingBadge')}
+                              </p>
+                            )}
+                          </div>
                         </button>
 
-                        {/* 1-Tap Read & Favorite toggles */}
-                        <div className="grid grid-cols-2 gap-1">
+                        {/* Bigger 1-Tap Read & Love toggles */}
+                        <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
                             data-action="onboarding-toggle-read"
@@ -643,7 +875,6 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                                 ? `Unmark ${b.title} as already read`
                                 : `Mark ${b.title} as already read`
                             }
-                            title={isRead ? 'Already read' : 'Mark as already read'}
                             onClick={() =>
                               void store.setProfileBookReadingStatus(
                                 targetReader?.id,
@@ -651,13 +882,14 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                                 isRead ? 'to-read' : 'read'
                               )
                             }
-                            className={`min-h-[28px] rounded-md flex items-center justify-center border text-[10px] font-semibold transition-colors cursor-pointer ${
+                            className={`min-h-[38px] px-1.5 rounded-lg flex items-center justify-center gap-1 border text-[11px] font-semibold transition-all active:scale-95 cursor-pointer ${
                               isRead
-                                ? 'bg-success/15 border-success/35 text-success'
-                                : 'bg-surface hover:bg-surface-elevated border-edge text-ink-muted hover:text-ink'
+                                ? 'bg-success/15 border-success/40 text-success'
+                                : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
                             }`}
                           >
-                            <Icon name={isRead ? 'checkCircle' : 'check'} className="w-3.5 h-3.5" />
+                            <Icon name={isRead ? 'checkCircle' : 'check'} className="w-3.5 h-3.5 shrink-0" />
+                            <span>{t('onboarding.starterReadLabel')}</span>
                           </button>
 
                           <button
@@ -670,15 +902,15 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                                 ? `Remove ${b.title} from favorites`
                                 : `Mark ${b.title} as favorite`
                             }
-                            title={isLoved ? 'Favorite' : 'Mark as favorite'}
                             onClick={() => void store.toggleBookLoved(b.id)}
-                            className={`min-h-[28px] rounded-md flex items-center justify-center border text-[10px] font-semibold transition-colors cursor-pointer ${
+                            className={`min-h-[38px] px-1.5 rounded-lg flex items-center justify-center gap-1 border text-[11px] font-semibold transition-all active:scale-95 cursor-pointer ${
                               isLoved
                                 ? 'bg-loved border-loved text-loved-fg shadow-2xs'
-                                : 'bg-surface hover:bg-surface-elevated border-edge text-ink-muted hover:text-loved'
+                                : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
                             }`}
                           >
-                            <Icon name={isLoved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+                            <Icon name={isLoved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5 shrink-0" />
+                            <span>{t('onboarding.starterLoveLabel')}</span>
                           </button>
                         </div>
                       </div>
@@ -686,16 +918,16 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                   })}
                 </div>
 
-                {state.books.length > 6 && (
-                  <div className="flex justify-end">
+                {ownedBooks.length > 8 && (
+                  <div className="flex justify-center pt-1">
                     <button
                       type="button"
                       onClick={() => setShowAllAddedBooks((prev) => !prev)}
-                      className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                      className="min-h-[38px] px-4 py-1.5 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-primary cursor-pointer transition-colors"
                     >
                       {showAllAddedBooks
-                        ? 'Collapse shelf row'
-                        : `Show all ${state.books.length} books to mark Read / Favorite`}
+                        ? 'Show fewer'
+                        : `Show all ${ownedBooks.length} books`}
                     </button>
                   </div>
                 )}
@@ -716,7 +948,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="animate-sheet-up w-full max-w-lg h-[82dvh] sm:h-auto sm:max-h-[82vh] flex flex-col rounded-t-2xl sm:rounded-xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+            className="animate-sheet-up w-full max-w-lg h-[86dvh] sm:h-auto sm:max-h-[84vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
           >
             <div className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden" />
 
@@ -864,10 +1096,18 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={() => setFoundCandidate(cand)}
-                          className="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-95 text-primary-fg text-xs font-semibold shrink-0 cursor-pointer transition-all"
+                          disabled={openingCandidateKey === cand.candidateKey}
+                          onClick={() => {
+                            setOpeningCandidateKey(cand.candidateKey);
+                            setFoundCandidate(cand);
+                            window.setTimeout(() => setOpeningCandidateKey(''), 180);
+                          }}
+                          className="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover active:scale-95 disabled:opacity-70 text-primary-fg text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-all"
                         >
-                          Add
+                          {openingCandidateKey === cand.candidateKey && (
+                            <Icon name="refresh" className="w-3.5 h-3.5 animate-spin" />
+                          )}
+                          <span>{openingCandidateKey === cand.candidateKey ? 'Opening…' : 'Add'}</span>
                         </button>
                       </div>
                     );
@@ -890,7 +1130,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="animate-sheet-up w-full max-w-lg max-h-[88dvh] flex flex-col rounded-t-2xl sm:rounded-xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+            className="animate-sheet-up w-full max-w-lg max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
           >
             <div className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden" />
 
@@ -1048,10 +1288,14 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="w-full min-h-[48px] px-5 py-3 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] text-primary-fg font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
+                  disabled={savingManual}
+                  className="w-full min-h-[48px] px-5 py-3 rounded-lg bg-primary hover:bg-primary-hover active:scale-[0.98] disabled:opacity-65 text-primary-fg font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
                 >
-                  <Icon name="plus" className="w-4 h-4" />
-                  <span>Add Book to Shelf</span>
+                  <Icon
+                    name={savingManual ? 'refresh' : 'plus'}
+                    className={`w-4 h-4 ${savingManual ? 'animate-spin' : ''}`}
+                  />
+                  <span>{savingManual ? 'Saving…' : 'Add Book to Library'}</span>
                 </button>
               </div>
             </form>

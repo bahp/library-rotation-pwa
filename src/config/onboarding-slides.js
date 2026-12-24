@@ -6,7 +6,7 @@
  */
 
 /** @type {'slideshow' | 'compact'} */
-export const ONBOARDING_LANDING_DEFAULT_MODE = 'slideshow';
+export const ONBOARDING_LANDING_DEFAULT_MODE = 'compact';
 
 /**
  * @typedef {Object} OnboardingSlideConfig

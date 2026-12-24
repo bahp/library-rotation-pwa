@@ -20,6 +20,7 @@ import {
   normalizeBookCardCustomWidth,
   normalizeDiscoverySettings,
   normalizeLanguage,
+  resolveEffectiveBookSearchLanguages,
   resolveEffectiveThemeConfig,
   resolveBookCardDisplayConfig,
 } from '../../config/index.js';
@@ -101,7 +102,17 @@ import {
   SettingsMenuRow,
   SettingsSubViewHeader,
   type SettingsSectionId,
+  type CatalogSubPageId,
+  type AiSubPageId,
 } from './settings/SettingsPrimitives.js';
+import {
+  CatalogSettingsSection,
+  CATALOG_SUB_PAGE_TITLES,
+} from './settings/CatalogSettingsSection.js';
+import {
+  AiSettingsSection,
+  AI_SUB_PAGE_TITLES,
+} from './settings/AiSettingsSection.js';
 import {
   WhatsNewSubView,
   IconLegendSubView,
@@ -142,6 +153,23 @@ const VALID_SECTIONS = new Set<SettingsSectionId>([
   'rate',
   'feedback',
   'donate',
+]);
+
+const VALID_CATALOG_SUBS = new Set<CatalogSubPageId>([
+  'search-data',
+  'library-sync',
+  'providers',
+  'google-api',
+  'bookstores',
+]);
+
+const VALID_AI_SUBS = new Set<AiSubPageId>([
+  'local-tagging',
+  'discovery',
+  'vectors',
+  'provider',
+  'enrichment',
+  'prompts',
 ]);
 
 const CLOUDFLARE_WORKER_SAMPLE_SCRIPT = [
@@ -239,12 +267,25 @@ export const SettingsView: React.FC = () => {
     [lang]
   );
 
-  // Hierarchical sub-menu navigation synced with URL query (?section=...)
+  // Hierarchical sub-menu navigation synced with URL query (?section=...&sub=...)
   const rawSection = routeParams.get('section') as SettingsSectionId | null;
   const activeSection: SettingsSectionId | null =
     rawSection && VALID_SECTIONS.has(rawSection) ? rawSection : null;
 
-  const prevSectionRef = useRef<SettingsSectionId | null>(activeSection);
+  const rawSub = routeParams.get('sub');
+  const activeCatalogSub: CatalogSubPageId | null =
+    activeSection === 'catalog' && rawSub && VALID_CATALOG_SUBS.has(rawSub as CatalogSubPageId)
+      ? (rawSub as CatalogSubPageId)
+      : null;
+  const activeAiSub: AiSubPageId | null =
+    activeSection === 'ai' && rawSub && VALID_AI_SUBS.has(rawSub as AiSubPageId)
+      ? (rawSub as AiSubPageId)
+      : null;
+  const activeSubPage: string | null = activeCatalogSub || activeAiSub;
+
+  const prevNavKeyRef = useRef<string>(
+    `${activeSection || ''}:${activeSubPage || ''}`
+  );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [navDirection, setNavDirection] = useState<'initial' | 'forward' | 'back'>('initial');
   const [isMobileHeaderScrolled, setIsMobileHeaderScrolled] = useState(false);
@@ -258,24 +299,31 @@ export const SettingsView: React.FC = () => {
   };
 
   useEffect(() => {
-    const prev = prevSectionRef.current;
-    if (prev !== activeSection) {
-      if (activeSection !== null) {
+    const nextKey = `${activeSection || ''}:${activeSubPage || ''}`;
+    const prevKey = prevNavKeyRef.current;
+    if (prevKey !== nextKey) {
+      const [prevSec, prevSub] = prevKey.split(':');
+      if (activeSection !== null && (prevSec === '' || (!prevSub && activeSubPage))) {
         setNavDirection('forward');
-      } else if (prev !== null) {
+      } else if (activeSection === null || (prevSub && !activeSubPage)) {
         setNavDirection('back');
       }
-      prevSectionRef.current = activeSection;
+      prevNavKeyRef.current = nextKey;
       if (scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = 0;
       }
       setIsMobileHeaderScrolled(false);
     }
-  }, [activeSection]);
+  }, [activeSection, activeSubPage]);
 
   const openSection = (section: SettingsSectionId) => {
     setNavDirection('forward');
     navigate('settings', { section });
+  };
+
+  const openSubPage = (section: 'catalog' | 'ai', sub: string) => {
+    setNavDirection('forward');
+    navigate('settings', { section, sub });
   };
 
   const goBackToRoot = () => {
@@ -287,7 +335,18 @@ export const SettingsView: React.FC = () => {
     navigate('settings', undefined, { replace: true });
   };
 
+  const goBackToHub = (section: 'catalog' | 'ai') => {
+    setNavDirection('back');
+    navigate('settings', { section }, { replace: true });
+  };
+
   const getMobileSectionTitle = (section: SettingsSectionId): string => {
+    if (section === 'catalog' && activeCatalogSub) {
+      return CATALOG_SUB_PAGE_TITLES[activeCatalogSub];
+    }
+    if (section === 'ai' && activeAiSub) {
+      return AI_SUB_PAGE_TITLES[activeAiSub];
+    }
     switch (section) {
       case 'profiles':
         return t('settings.profilesHeading');
@@ -369,13 +428,25 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 data-settings-mobile-back="true"
-                onClick={goBackToRoot}
+                onClick={() => {
+                  if (section === 'catalog' && activeCatalogSub) {
+                    goBackToHub('catalog');
+                  } else if (section === 'ai' && activeAiSub) {
+                    goBackToHub('ai');
+                  } else {
+                    goBackToRoot();
+                  }
+                }}
                 aria-label={
-                  activeReturnTarget?.label
-                    ? `Back to ${activeReturnTarget.label}`
-                    : activeReturnTarget
-                      ? 'Back'
-                      : t('settings.backToSettings')
+                  section === 'catalog' && activeCatalogSub
+                    ? `Back to ${t('settings.rowCatalogTitle')}`
+                    : section === 'ai' && activeAiSub
+                      ? `Back to ${t('settings.rowAiTitle')}`
+                      : activeReturnTarget?.label
+                        ? `Back to ${activeReturnTarget.label}`
+                        : activeReturnTarget
+                          ? 'Back'
+                          : t('settings.backToSettings')
                 }
                 className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer"
               >
@@ -4229,1787 +4300,190 @@ export const SettingsView: React.FC = () => {
 
         case 'catalog':
           return (
-            <>
-              <SettingsSubViewHeader
-                title={t('settings.metadataProvidersHeading')}
-                subtitle={t('settings.rowCatalogSubtitle')}
-                backLabel={backLabel}
-                onBack={goBackToRoot}
-              />
-
-              <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs">
-                <div className="divide-y divide-edge-subtle">
-                  {/* Provider 1: Google Books */}
-                  <div className="py-3 first:pt-1 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p
-                        id="label-provider-google"
-                        className="text-sm font-semibold text-ink"
-                      >
-                        {t('settings.googleBooksProviderTitle')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {t('settings.googleBooksProviderDesc')}
-                      </p>
-                    </div>
-                    <ToggleSwitch
-                      checked={state.settings.enabledMetadataProviders?.includes('google-books') ?? true}
-                      onChange={() => handleToggleMetadataProvider('google-books')}
-                      ariaLabelledBy="label-provider-google"
-                      onLabel={t('common.on')}
-                      offLabel={t('common.off')}
-                    />
-                  </div>
-
-                  {/* Provider 2: Open Library */}
-                  <div className="py-3 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p
-                        id="label-provider-openlibrary"
-                        className="text-sm font-semibold text-ink"
-                      >
-                        {t('settings.openLibraryProviderTitle')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {t('settings.openLibraryProviderDesc')}
-                      </p>
-                    </div>
-                    <ToggleSwitch
-                      checked={state.settings.enabledMetadataProviders?.includes('open-library') ?? true}
-                      onChange={() => handleToggleMetadataProvider('open-library')}
-                      ariaLabelledBy="label-provider-openlibrary"
-                      onLabel={t('common.on')}
-                      offLabel={t('common.off')}
-                    />
-                  </div>
-
-                  {/* Retain Raw Payload */}
-                  <div className="py-3 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p
-                        id="label-retain-raw"
-                        className="text-sm font-semibold text-ink"
-                      >
-                        {t('settings.retainRawTitle')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {t('settings.retainRawDesc')}
-                      </p>
-                    </div>
-                    <ToggleSwitch
-                      checked={Boolean(state.settings.retainRawProviderPayloads)}
-                      onChange={handleToggleRetainRaw}
-                      ariaLabelledBy="label-retain-raw"
-                      onLabel={t('common.on')}
-                      offLabel={t('common.off')}
-                    />
-                  </div>
-
-                  {/* Search While Typing */}
-                  <div className="py-3 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p
-                        id="label-search-while-typing"
-                        className="text-sm font-semibold text-ink"
-                      >
-                        {t('settings.searchWhileTypingTitle')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {t('settings.searchWhileTypingDesc')}
-                      </p>
-                    </div>
-                    <ToggleSwitch
-                      checked={Boolean(state.settings.searchWhileTyping)}
-                      onChange={handleToggleSearchWhileTyping}
-                      ariaLabelledBy="label-search-while-typing"
-                      dataAction="toggle-search-while-typing"
-                      onLabel={t('common.on')}
-                      offLabel={t('common.off')}
-                    />
-                  </div>
-
-                  {/* Google Books API Quota & Health Check */}
-                  <div className="pt-3.5 pb-3.5 flex flex-col gap-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div>
-                        <p className="text-sm font-semibold text-ink">
-                          {t('settings.googleQuotaTitle')}
-                        </p>
-                        <p className="text-xs text-ink-secondary mt-0.5">
-                          {t('settings.googleQuotaDesc')}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleVerifyGoogleBooks(false)}
-                        disabled={checkingGoogle}
-                        className={`min-h-[44px] px-3.5 py-2 rounded-lg disabled:opacity-60 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          googleTone === 'success'
-                            ? 'bg-secondary/15 hover:bg-secondary/25 text-ink border border-secondary/45'
-                            : googleTone === 'error'
-                              ? 'bg-danger/10 hover:bg-danger/20 text-danger border border-danger/35'
-                              : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
-                        }`}
-                      >
-                        {checkingGoogle ? (
-                          <Icon name="activity" className="w-3.5 h-3.5 animate-spin" />
-                        ) : googleTone === 'success' ? (
-                          <span className="inline-flex text-primary dark:text-secondary">
-                            <Icon name="check" className="w-3.5 h-3.5" />
-                          </span>
-                        ) : googleTone === 'error' ? (
-                          <span className="inline-flex text-danger">
-                            <Icon name="close" className="w-3.5 h-3.5" />
-                          </span>
-                        ) : (
-                          <Icon name="activity" className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {checkingGoogle
-                            ? t('settings.checkingGoogleApi')
-                            : t('settings.checkGoogleApiBtn')}
-                        </span>
-                      </button>
-                    </div>
-
-                    {googleReport && (
-                      <div
-                        role={googleTone === 'error' ? 'alert' : 'status'}
-                        className={`rounded-lg px-3.5 py-2.5 flex items-start gap-2.5 text-xs font-medium leading-relaxed ${
-                          googleTone === 'error'
-                            ? 'bg-danger/10 border border-danger/35 text-danger'
-                            : 'bg-secondary/12 border border-secondary/35 text-ink'
-                        }`}
-                      >
-                        <span
-                          className={`mt-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${
-                            googleTone === 'error'
-                              ? 'bg-danger-solid text-danger-solid-fg'
-                              : 'bg-primary text-primary-fg'
-                          }`}
-                        >
-                          <Icon name={googleTone === 'error' ? 'close' : 'check'} className="w-3 h-3" />
-                        </span>
-                        <span className="min-w-0 break-words">{googleReport}</span>
-                      </div>
-                    )}
-
-                    {proxyUrl ? (
-                      <div className="rounded-lg bg-surface-subtle border border-primary/35 px-3.5 py-3 flex items-start gap-2.5">
-                        <span className="mt-0.5 text-primary shrink-0">
-                          <Icon name="shield" className="w-4 h-4" />
-                        </span>
-                        <div className="text-xs leading-relaxed min-w-0">
-                          <p className="font-semibold text-primary">
-                            {t('settings.deviceProxyActiveTitle')}
-                          </p>
-                          <p className="text-ink-secondary mt-0.5 break-all">
-                            {t('settings.deviceProxyActiveDesc', { url: proxyUrl })}
-                          </p>
-                        </div>
-                      </div>
-                    ) : googleKeyStatus === 'configured' ? (
-                      <div className="rounded-lg bg-surface-subtle border border-primary/35 px-3.5 py-3 flex items-start gap-2.5">
-                        <span className="mt-0.5 text-primary shrink-0">
-                          <Icon name="shield" className="w-4 h-4" />
-                        </span>
-                        <div className="text-xs leading-relaxed">
-                          <p className="font-semibold text-primary">
-                            {t('settings.serverKeyConfiguredTitle')}
-                          </p>
-                          <p className="text-ink-secondary mt-0.5">
-                            {t('settings.serverKeyConfiguredDesc')}
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="rounded-lg bg-surface-subtle border border-edge px-3.5 py-3 flex items-start gap-2.5">
-                        <span className="mt-0.5 text-primary shrink-0">
-                          <Icon name="shield" className="w-4 h-4" />
-                        </span>
-                        <div className="text-xs leading-relaxed">
-                          <p className="font-semibold text-ink">
-                            {t('settings.safeQuotaGeneralTitle')}
-                          </p>
-                          <p className="text-ink-secondary mt-0.5">
-                            {t('settings.safeQuotaGeneralDesc')}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Live Query Usage & Limits Monitor Link */}
-                    <div className="rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="w-2 h-2 rounded-full bg-primary" />
-                        <span className="font-semibold text-ink">
-                          Today's Google Books calls: <strong className="font-mono-tabular">{queryLogger.getDailyCount('google-books')} / {queryLogger.getServiceQuota('google-books').limit}</strong>
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openSection('query-usage')}
-                        className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>View Query Monitor</span>
-                        <Icon name="chevronRight" className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {/* Collapsible Advanced Device Proxy Disclosure */}
-                    <details className="group rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5">
-                      <summary className="cursor-pointer list-none min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-primary">
-                        <span>{t('settings.advancedProxySummary')}</span>
-                        <span className="text-ink-secondary transition-transform group-open:rotate-180">
-                          <Icon name="chevronDown" className="w-4 h-4" />
-                        </span>
-                      </summary>
-
-                      <form
-                        onSubmit={handleSaveProxyUrl}
-                        className="pt-3 mt-2 border-t border-edge-subtle space-y-2.5"
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
-                          <div className="flex-1 min-w-0">
-                            <label
-                              htmlFor="device-books-proxy-url-input"
-                              className="block text-xs font-semibold text-ink mb-1"
-                            >
-                              {t('settings.deviceProxyLabel')}
-                            </label>
-                            <div className="relative min-w-0">
-                              <input
-                                id="device-books-proxy-url-input"
-                                type="url"
-                                value={proxyUrl}
-                                onChange={(e) => setProxyUrl(e.target.value)}
-                                placeholder="https://books-proxy.yourname.workers.dev"
-                                className="w-full h-11 pl-3.5 pr-9 rounded-lg bg-canvas border border-edge text-base sm:text-xs font-mono-tabular text-ink focus:outline-2 focus:outline-primary"
-                              />
-                              {proxyUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => setProxyUrl('')}
-                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-muted hover:text-ink"
-                                >
-                                  <Icon name="close" className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="submit"
-                              disabled={checkingGoogle}
-                              className="h-11 px-4 rounded-lg bg-primary hover:bg-primary-hover disabled:opacity-60 text-primary-fg text-xs font-semibold transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-                            >
-                              {checkingGoogle
-                                ? t('settings.verifyingBtn')
-                                : lang === 'en'
-                                  ? 'Save & Verify'
-                                  : t('settings.saveAndVerifyBtn')}
-                            </button>
-                            {proxyUrl && (
-                              <button
-                                type="button"
-                                onClick={handleClearProxyUrl}
-                                className="h-11 px-3 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink-secondary hover:text-ink transition-colors whitespace-nowrap cursor-pointer"
-                              >
-                                {t('common.clear')}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-ink-secondary leading-relaxed">
-                          {t('settings.proxyAutoCheckHint')}
-                          <a
-                            href={APP_DOCS_LINKS.cloudflareWorkerGuide}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold text-primary underline underline-offset-2 ml-1 whitespace-nowrap"
-                          >
-                            {t('settings.cloudflareGuideLinkText')}
-                          </a>
-                        </p>
-                        {proxyError && (
-                          <div
-                            role="alert"
-                            className="rounded-lg bg-danger/10 border border-danger/35 px-3 py-2 text-xs font-medium text-danger"
-                          >
-                            {proxyError}
-                          </div>
-                        )}
-                      </form>
-                    </details>
-
-                    {/* Collapsible Google Books Key Guide */}
-                    <details className="group rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5">
-                      <summary className="cursor-pointer list-none min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-primary">
-                        <span>{t('settings.googleGuideSummary')}</span>
-                        <span className="text-ink-secondary transition-transform group-open:rotate-180">
-                          <Icon name="chevronDown" className="w-4 h-4" />
-                        </span>
-                      </summary>
-                      <div className="pt-2.5 mt-2 border-t border-edge-subtle space-y-2 text-xs text-ink-secondary leading-relaxed">
-                        <p>
-                          <strong className="text-ink">
-                            {t('settings.googleGuideStep1')}
-                          </strong>{' '}
-                          In{' '}
-                          <a
-                            href={GOOGLE_CLOUD_CONSOLE_CREDENTIALS_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold text-primary underline underline-offset-2"
-                          >
-                            Google Cloud Console
-                          </a>{' '}
-                          &rarr; <strong>APIs &amp; Services &rarr; Library</strong>, enable{' '}
-                          <strong>Books API</strong>, create credentials, and restrict them to{' '}
-                          <strong>Books API</strong>.
-                        </p>
-                        <p>
-                          <strong className="text-ink">
-                            {t('settings.googleGuideStep2')}
-                          </strong>{' '}
-                          Set <code>GOOGLE_BOOKS_API_KEY=your_secret_here</code> in server environment
-                          variables or local <code>.env</code>.
-                        </p>
-                        <p>
-                          <strong className="text-ink">
-                            {t('settings.googleGuideStep3')}
-                          </strong>{' '}
-                          Or create a free Cloudflare Worker, paste the CORS proxy script below, set
-                          encrypted variable <code>GOOGLE_BOOKS_API_KEY</code>, and paste your Worker
-                          URL above:
-                        </p>
-                        <div className="relative group/code">
-                          <pre className="p-2.5 rounded-lg bg-code text-code-ink border border-code-edge font-mono-tabular text-[11px] overflow-x-auto">
-                            {GOOGLE_BOOKS_WORKER_SAMPLE_SCRIPT}
-                          </pre>
-                          <button
-                            type="button"
-                            onClick={() => copyToClipboard(GOOGLE_BOOKS_WORKER_SAMPLE_SCRIPT, 'books')}
-                            className="absolute top-2 right-2 px-2 py-1 rounded bg-code-surface hover:bg-code-surface-hover text-code-ink text-[10px] font-semibold transition-colors cursor-pointer"
-                          >
-                            {copiedBooksScript ? 'Copied!' : 'Copy'}
-                          </button>
-                        </div>
-                        <div className="pt-1 flex flex-wrap items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setIsWelcomeModalOpen(true)}
-                            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink transition-colors cursor-pointer"
-                          >
-                            {t('settings.openWelcomeModalBtn')}
-                          </button>
-                          <a
-                            href={APP_DOCS_LINKS.cloudflareWorkerGuide}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs font-semibold text-primary underline underline-offset-2"
-                          >
-                            {t('settings.openCloudflareGuideBtn')}
-                          </a>
-                        </div>
-                      </div>
-                    </details>
-                  </div>
-
-                  {/* Sync Library Metadata Row */}
-                  <div className="pt-3.5 flex flex-col gap-2.5">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-ink">
-                          {t('settings.syncLibraryTitle')}
-                        </p>
-                        <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
-                          {t('settings.syncLibraryDesc', {
-                            needed: booksNeedingGoogleSyncCount,
-                            total: state.books.length,
-                          })}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleSyncLibraryMetadata(false)}
-                          disabled={syncingCatalog || state.books.length === 0}
-                          className="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover disabled:opacity-60 text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-                        >
-                          <Icon
-                            name="rotations"
-                            className={syncingCatalog ? 'w-3.5 h-3.5 animate-spin' : 'w-3.5 h-3.5'}
-                          />
-                          <span>
-                            {syncingCatalog
-                              ? catalogSyncProgress || t('settings.syncingLibraryProgress')
-                              : t('settings.syncLibraryBtn', { count: booksNeedingGoogleSyncCount })}
-                          </span>
-                        </button>
-                        {state.books.length > 0 &&
-                          booksNeedingGoogleSyncCount < state.books.length && (
-                            <button
-                              type="button"
-                              onClick={() => handleSyncLibraryMetadata(true)}
-                              disabled={syncingCatalog}
-                              className="min-h-[44px] px-3 py-2 rounded-lg bg-surface hover:bg-surface-elevated border border-edge disabled:opacity-60 text-ink text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              <span>
-                                {t('settings.syncLibraryAllBtn', { total: state.books.length })}
-                              </span>
-                            </button>
-                          )}
-                      </div>
-                    </div>
-
-                    {catalogSyncReport && (
-                      <div
-                        role={catalogSyncTone === 'error' ? 'alert' : 'status'}
-                        className={`rounded-lg px-3.5 py-2.5 flex items-start gap-2.5 text-xs font-medium leading-relaxed ${
-                          catalogSyncTone === 'error'
-                            ? 'bg-danger/10 border border-danger/35 text-danger'
-                            : 'bg-secondary/12 border border-secondary/35 text-ink'
-                        }`}
-                      >
-                        <span
-                          className={`mt-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${
-                            catalogSyncTone === 'error'
-                              ? 'bg-danger-solid text-danger-solid-fg'
-                              : 'bg-primary text-primary-fg'
-                          }`}
-                        >
-                          <Icon
-                            name={catalogSyncTone === 'error' ? 'close' : 'check'}
-                            className="w-3 h-3"
-                          />
-                        </span>
-                        <span>{catalogSyncReport}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              {/* Gift or Buy a Copy — Bookstore Links Configuration */}
-              <section className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-3">
-                <div>
-                  <h3 className="font-display text-lg font-semibold text-ink">
-                    Gift &amp; Bookstore Links
-                  </h3>
-                  <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
-                    Choose which bookstores appear in “Gift or Buy a Copy” on each book detail page.
-                  </p>
-                </div>
-
-                <div className="divide-y divide-edge-subtle">
-                  <div className="py-3 first:pt-1 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p id="label-gift-bookshop" className="text-sm font-semibold text-ink">
-                        Bookshop.org
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        Supports local independent bookstores via title or ISBN search.
-                      </p>
-                    </div>
-                    <ToggleSwitch
-                      checked={(state.settings.enabledGiftStores ?? ['bookshop', 'amazon']).includes('bookshop')}
-                      onChange={() => handleToggleGiftStore('bookshop')}
-                      ariaLabelledBy="label-gift-bookshop"
-                      onLabel={t('common.on')}
-                      offLabel={t('common.off')}
-                    />
-                  </div>
-
-                  <div className="py-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <p id="label-gift-amazon" className="text-sm font-semibold text-ink">
-                          Amazon
-                        </p>
-                        <p className="text-xs text-ink-secondary mt-0.5">
-                          Quick gift link using your preferred regional Amazon storefront.
-                        </p>
-                      </div>
-                      <ToggleSwitch
-                        checked={(state.settings.enabledGiftStores ?? ['bookshop', 'amazon']).includes('amazon')}
-                        onChange={() => handleToggleGiftStore('amazon')}
-                        ariaLabelledBy="label-gift-amazon"
-                        onLabel={t('common.on')}
-                        offLabel={t('common.off')}
-                      />
-                    </div>
-
-                    {(state.settings.enabledGiftStores ?? ['bookshop', 'amazon']).includes('amazon') && (
-                      <div className="flex items-center justify-between gap-3 pt-1">
-                        <label
-                          htmlFor="setting-amazon-domain"
-                          className="text-xs font-semibold text-ink-secondary"
-                        >
-                          Amazon storefront
-                        </label>
-                        <select
-                          id="setting-amazon-domain"
-                          value={state.settings.amazonDomain || 'amazon.com'}
-                          onChange={(e) => handleAmazonDomainChange(e.target.value)}
-                          className="h-9 px-2.5 rounded-lg bg-surface-subtle border border-edge text-xs font-medium text-ink focus:outline-2 focus:outline-primary"
-                        >
-                          <option value="amazon.com">amazon.com (US)</option>
-                          <option value="amazon.co.uk">amazon.co.uk (UK)</option>
-                          <option value="amazon.es">amazon.es (ES)</option>
-                          <option value="amazon.it">amazon.it (IT)</option>
-                          <option value="amazon.de">amazon.de (DE)</option>
-                          <option value="amazon.fr">amazon.fr (FR)</option>
-                          <option value="amazon.ca">amazon.ca (CA)</option>
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  <form onSubmit={handleSaveCustomGiftStore} className="pt-3 space-y-2.5">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">
-                        Custom or Local Bookstore (Optional)
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
-                        Add any shop search URL. Use <code className="font-mono-tabular">{'{query}'}</code> where the ISBN or title should go, or leave a base search URL.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input
-                        type="text"
-                        aria-label="Custom bookstore name"
-                        value={customStoreNameDraft}
-                        onChange={(e) => setCustomStoreNameDraft(e.target.value)}
-                        placeholder="e.g. Powell's Books"
-                        className="h-10 px-3 rounded-lg bg-surface-subtle border border-edge text-xs text-ink placeholder:text-ink-muted focus:outline-2 focus:outline-primary"
-                      />
-                      <input
-                        type="url"
-                        aria-label="Custom bookstore search URL"
-                        value={customStoreUrlDraft}
-                        onChange={(e) => setCustomStoreUrlDraft(e.target.value)}
-                        placeholder="https://example.com/search?q={query}"
-                        className="h-10 px-3 rounded-lg bg-surface-subtle border border-edge text-xs font-mono-tabular text-ink placeholder:text-ink-muted focus:outline-2 focus:outline-primary"
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        className="min-h-[38px] px-4 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        Save Storefront
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </section>
-            </>
+            <CatalogSettingsSection
+              subPage={activeCatalogSub}
+              onOpenSubPage={(sub) => openSubPage('catalog', sub)}
+              onBack={activeCatalogSub ? () => goBackToHub('catalog') : goBackToRoot}
+              backLabel={activeCatalogSub ? t('settings.rowCatalogTitle') : backLabel}
+              onOpenQueryUsage={() => openSection('query-usage')}
+              onOpenWelcomeModal={() => setIsWelcomeModalOpen(true)}
+              t={t}
+              lang={lang}
+              enabledMetadataProviders={
+                state.settings.enabledMetadataProviders ?? ['google-books', 'open-library']
+              }
+              searchLanguages={resolveEffectiveBookSearchLanguages(
+                state.settings.searchLanguages,
+                state.settings.language
+              )}
+              retainRawProviderPayloads={Boolean(state.settings.retainRawProviderPayloads)}
+              searchWhileTyping={Boolean(state.settings.searchWhileTyping)}
+              enabledGiftStores={state.settings.enabledGiftStores ?? ['bookshop', 'amazon']}
+              amazonDomain={state.settings.amazonDomain || 'amazon.com'}
+              totalBooks={state.books.length}
+              booksNeedingGoogleSyncCount={booksNeedingGoogleSyncCount}
+              proxyUrl={proxyUrl}
+              proxyError={proxyError}
+              checkingGoogle={checkingGoogle}
+              googleReport={googleReport}
+              googleTone={googleTone}
+              googleKeyStatus={googleKeyStatus}
+              googleDailyCount={queryLogger.getDailyCount('google-books')}
+              googleDailyLimit={queryLogger.getServiceQuota('google-books').limit}
+              copiedBooksScript={copiedBooksScript}
+              googleBooksWorkerScript={GOOGLE_BOOKS_WORKER_SAMPLE_SCRIPT}
+              syncingCatalog={syncingCatalog}
+              catalogSyncProgress={catalogSyncProgress}
+              catalogSyncReport={catalogSyncReport}
+              catalogSyncTone={catalogSyncTone}
+              customStoreNameDraft={customStoreNameDraft}
+              customStoreUrlDraft={customStoreUrlDraft}
+              onCustomStoreNameChange={setCustomStoreNameDraft}
+              onCustomStoreUrlChange={setCustomStoreUrlDraft}
+              onToggleMetadataProvider={(providerId) => {
+                void handleToggleMetadataProvider(providerId);
+              }}
+              onToggleSearchLanguage={(code) => {
+                const current = resolveEffectiveBookSearchLanguages(
+                  state.settings.searchLanguages,
+                  state.settings.language
+                );
+                const exists = current.includes(code);
+                if (exists && current.length <= 1) return;
+                const next = exists ? current.filter((c) => c !== code) : [...current, code];
+                void store.updateSettings({ searchLanguages: next });
+              }}
+              onToggleRetainRaw={() => {
+                void handleToggleRetainRaw();
+              }}
+              onToggleSearchWhileTyping={() => {
+                void handleToggleSearchWhileTyping();
+              }}
+              onProxyUrlChange={setProxyUrl}
+              onVerifyGoogleBooks={(isProxySave) => {
+                void handleVerifyGoogleBooks(isProxySave);
+              }}
+              onSaveProxyUrl={(e) => {
+                void handleSaveProxyUrl(e);
+              }}
+              onClearProxyUrl={handleClearProxyUrl}
+              onCopyBooksScript={() => copyToClipboard(GOOGLE_BOOKS_WORKER_SAMPLE_SCRIPT, 'books')}
+              onSyncLibraryMetadata={(forceAll) => {
+                void handleSyncLibraryMetadata(forceAll);
+              }}
+              onToggleGiftStore={(storeId) => {
+                void handleToggleGiftStore(storeId);
+              }}
+              onAmazonDomainChange={(domain) => {
+                void handleAmazonDomainChange(domain);
+              }}
+              onSaveCustomGiftStore={(e) => {
+                void handleSaveCustomGiftStore(e);
+              }}
+            />
           );
 
         case 'ai':
           return (
-            <>
-              <SettingsSubViewHeader
-                title={t('settings.rowAiTitle')}
-                subtitle={t('settings.rowAiSubtitle')}
-                backLabel={backLabel}
-                onBack={goBackToRoot}
-              />
-
-              <div className="flex items-center gap-2">
-                <a
-                  href="#ai-prompts-section"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    document.getElementById('ai-prompts-section')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/25 text-primary text-xs font-semibold hover:bg-primary/15 transition-colors cursor-pointer"
-                >
-                  <Icon name="sparkles" className="w-3.5 h-3.5" />
-                  <span>Jump to AI Prompts &amp; Query Efficiency ({LLM_PROMPT_CATALOG.length} templates) ↓</span>
-                </a>
-              </div>
-
-              {/* AI Assistant & Free LLM Connection */}
-              <section
-                aria-labelledby="llm-connection-heading"
-                className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-4"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-edge-subtle">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                        <Icon name="sparkles" className="w-4 h-4" />
-                      </span>
-                      <h2
-                        id="llm-connection-heading"
-                        className="font-display text-lg font-semibold text-ink"
-                      >
-                        AI Assistant &amp; Free LLM
-                      </h2>
-                    </div>
-                    <p className="text-xs text-ink-secondary mt-1">
-                      Powers categorized book tagging (interactive formats &amp; themes), Smart Shelf
-                      Rotations, and Library Gap Recommendations.
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-primary shrink-0">
-                    {selectedLlmProvider === 'cloudflare-worker'
-                      ? 'Cloudflare Proxy'
-                      : selectedLlmProvider === 'byok-openai'
-                        ? 'OpenAI-Compatible'
-                        : selectedLlmProvider === 'byok-gemini'
-                          ? 'BYOK Gemini'
-                          : 'Google Gemini (Server)'}
-                  </span>
-                </div>
-
-                <form onSubmit={handleSaveLlmSettings} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-ink mb-2">
-                      Select LLM Provider:
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {[
-                        {
-                          id: 'server-gemini' as const,
-                          title: 'Google Gemini (Free Server)',
-                          desc: 'Uses built-in Gemini 3.8 Flash via backend. Zero client setup needed when server key is present.',
-                          badge: 'Server Key Ready',
-                        },
-                        {
-                          id: 'cloudflare-worker' as const,
-                          title: 'Cloudflare Worker for Gemini',
-                          desc: 'Run through your own free Cloudflare Worker reverse proxy to bypass quota or add your personal Gemini key.',
-                          badge: 'Recommended for Quotas',
-                        },
-                        {
-                          id: 'byok-gemini' as const,
-                          title: 'Personal Gemini API Key',
-                          desc: 'Bring your own Google AI Studio API key directly for dedicated personal quota.',
-                          badge: 'BYOK',
-                        },
-                        {
-                          id: 'byok-openai' as const,
-                          title: 'OpenAI-Compatible / Other LLMs',
-                          desc: 'Connect to Groq, OpenRouter, Mistral, Local Ollama, or Cloudflare Workers AI.',
-                          badge: 'Universal',
-                        },
-                      ].map((p) => {
-                        const isSelected = selectedLlmProvider === p.id;
-                        return (
-                          <label
-                            key={p.id}
-                            className={`cursor-pointer rounded-lg p-3 border transition-colors flex flex-col justify-between ${
-                              isSelected
-                                ? 'bg-surface-elevated border-primary shadow-2xs'
-                                : 'bg-surface-subtle border-edge hover:border-primary/50'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="radio"
-                                  name="llmProvider"
-                                  value={p.id}
-                                  checked={isSelected}
-                                  onChange={() => setSelectedLlmProvider(p.id)}
-                                  className="accent-primary h-4 w-4"
-                                />
-                                <span className="text-xs font-semibold text-ink">
-                                  {p.title}
-                                </span>
-                              </div>
-                              <span
-                                className={`text-[10px] font-semibold shrink-0 ${
-                                  isSelected
-                                    ? 'text-primary'
-                                    : 'text-ink-muted'
-                                }`}
-                              >
-                                {p.badge}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-ink-secondary mt-1.5 leading-relaxed">
-                              {p.desc}
-                            </p>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {selectedLlmProvider === 'cloudflare-worker' && (
-                    <div className="rounded-lg bg-surface-subtle border border-edge p-3.5 space-y-3">
-                      <div>
-                        <label
-                          htmlFor="llm-cloudflare-url-input"
-                          className="block text-xs font-semibold text-ink mb-1"
-                        >
-                          Cloudflare Worker Proxy URL
-                        </label>
-                        <div className="relative min-w-0">
-                          <input
-                            id="llm-cloudflare-url-input"
-                            type="url"
-                            value={llmCloudflareUrl}
-                            onChange={(e) => setLlmCloudflareUrl(e.target.value)}
-                            placeholder="https://gemini-proxy.yourname.workers.dev"
-                            className="w-full h-11 pl-3.5 pr-9 rounded-lg bg-canvas border border-edge text-base sm:text-xs font-mono-tabular text-ink focus:outline-2 focus:outline-primary"
-                          />
-                          {llmCloudflareUrl && (
-                            <button
-                              type="button"
-                              onClick={() => setLlmCloudflareUrl('')}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-muted hover:text-ink"
-                            >
-                              <Icon name="close" className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-ink-secondary mt-1">
-                          Your worker receives the prompt and calls the Gemini API server-side using
-                          your personal quota.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedLlmProvider === 'byok-openai' && (
-                    <div className="rounded-lg bg-surface-subtle border border-edge p-3.5 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label
-                            htmlFor="llm-base-url-input"
-                            className="block text-xs font-semibold text-ink mb-1"
-                          >
-                            Endpoint Base URL
-                          </label>
-                          <input
-                            id="llm-base-url-input"
-                            type="url"
-                            value={llmBaseUrl}
-                            onChange={(e) => setLlmBaseUrl(e.target.value)}
-                            placeholder="https://api.groq.com/openai/v1 or http://localhost:11434/v1"
-                            className="w-full h-11 px-3.5 rounded-lg bg-canvas border border-edge text-base sm:text-xs font-mono-tabular text-ink focus:outline-2 focus:outline-primary"
-                          />
-                        </div>
-                        <div>
-                          <label
-                            htmlFor="llm-openai-model-input"
-                            className="block text-xs font-semibold text-ink mb-1"
-                          >
-                            Model Name
-                          </label>
-                          <input
-                            id="llm-openai-model-input"
-                            type="text"
-                            value={llmModel}
-                            onChange={(e) => setLlmModel(e.target.value)}
-                            placeholder="llama-3.3-70b-versatile or mistral-small-latest"
-                            className="w-full h-11 px-3.5 rounded-lg bg-canvas border border-edge text-base sm:text-xs font-mono-tabular text-ink focus:outline-2 focus:outline-primary"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {(selectedLlmProvider === 'byok-gemini' ||
-                    selectedLlmProvider === 'byok-openai' ||
-                    selectedLlmProvider === 'cloudflare-worker') && (
-                    <div className="rounded-lg bg-surface-subtle border border-edge p-3.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="llm-api-key-input"
-                          className="text-xs font-semibold text-ink"
-                        >
-                          {selectedLlmProvider === 'byok-gemini'
-                            ? 'Google Gemini API Key'
-                            : selectedLlmProvider === 'cloudflare-worker'
-                              ? 'Optional Proxy Auth Bearer Token'
-                              : 'Provider API Key'}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => setShowLlmApiKey((prev) => !prev)}
-                          className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-                        >
-                          {showLlmApiKey ? 'Hide Key' : 'Show Key'}
-                        </button>
-                      </div>
-                      <input
-                        id="llm-api-key-input"
-                        type={showLlmApiKey ? 'text' : 'password'}
-                        value={llmApiKey}
-                        onChange={(e) => setLlmApiKey(e.target.value)}
-                        placeholder={
-                          selectedLlmProvider === 'byok-gemini' ? 'AIzaSy...' : 'sk-... or gsk_...'
-                        }
-                        className="w-full h-11 px-3.5 rounded-lg bg-canvas border border-edge text-base sm:text-xs font-mono-tabular text-ink focus:outline-2 focus:outline-primary"
-                      />
-                      <p className="text-[11px] text-ink-secondary">
-                        Stored locally in browser storage. Never logged or sent to third-party trackers.
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {selectedLlmProvider !== 'byok-openai' && (
-                      <div>
-                        <label
-                          htmlFor="llm-model-select"
-                          className="block text-xs font-semibold text-ink mb-1"
-                        >
-                          Gemini Model
-                        </label>
-                        <select
-                          id="llm-model-select"
-                          value={llmModel}
-                          onChange={(e) => setLlmModel(e.target.value)}
-                          className="w-full h-11 px-3 rounded-lg bg-canvas border border-edge text-xs font-semibold text-ink focus:outline-2 focus:outline-primary"
-                        >
-                          <option value="gemini-4-hydrogen">
-                            gemini-4-hydrogen (Recommended · Fast &amp; Balanced)
-                          </option>
-                          <option value="gemini-3.1-flash-lite">
-                            gemini-3.1-flash-lite (Ultra low latency)
-                          </option>
-                          <option value="gemini-4-neon">gemini-4-neon (Gemini 4 Reasoning)</option>
-                          <option value="gemini-4-argon">gemini-4-argon (Gemini 4 Flagship)</option>
-                        </select>
-                      </div>
-                    )}
-
-                    <div className={selectedLlmProvider === 'byok-openai' ? 'sm:col-span-2' : ''}>
-                      <label
-                        htmlFor="llm-custom-hint-input"
-                        className="block text-xs font-semibold text-ink mb-1"
-                      >
-                        Parenting / Library Focus (Optional)
-                      </label>
-                      <input
-                        id="llm-custom-hint-input"
-                        type="text"
-                        value={llmCustomPromptHint}
-                        onChange={(e) => setLlmCustomPromptHint(e.target.value)}
-                        placeholder="e.g. Montessori, hands-on sensory, Spanish bilingual, STEM"
-                        className="w-full h-11 px-3.5 rounded-lg bg-canvas border border-edge text-base sm:text-xs text-ink focus:outline-2 focus:outline-primary"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-edge-subtle">
-                    <button
-                      type="button"
-                      onClick={handleTestLlm}
-                      disabled={testingLlm}
-                      className="min-h-[44px] px-4 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge disabled:opacity-50 text-ink text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Icon
-                        name="activity"
-                        className={testingLlm ? 'w-3.5 h-3.5 animate-spin' : 'w-3.5 h-3.5'}
-                      />
-                      <span>{testingLlm ? 'Testing…' : 'Test Connection'}</span>
-                    </button>
-
-                    <button
-                      type="submit"
-                      className="min-h-[44px] px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-                    >
-                      <Icon name="check" className="w-4 h-4" />
-                      <span>Save AI Settings</span>
-                    </button>
-                  </div>
-
-                  {llmReport && (
-                    <div
-                      role="status"
-                      className={`rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-start gap-2 ${
-                        llmTone === 'error'
-                          ? 'bg-danger/10 text-danger border border-danger/35'
-                          : 'bg-secondary/12 text-ink border border-secondary/35'
-                      }`}
-                    >
-                      <span className="mt-0.5">
-                        <Icon name={llmTone === 'error' ? 'close' : 'check'} className="w-3.5 h-3.5" />
-                      </span>
-                      <span className="min-w-0 break-words leading-relaxed">{llmReport}</span>
-                    </div>
-                  )}
-                </form>
-
-                {/* Collapsible Cloudflare Worker Guide for Gemini */}
-                <details className="group rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5">
-                  <summary className="cursor-pointer list-none min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-primary">
-                    <span>How to set up a free Cloudflare Worker for Gemini API (Copy-Paste Script)</span>
-                    <span className="text-ink-secondary transition-transform group-open:rotate-180">
-                      <Icon name="chevronDown" className="w-4 h-4" />
-                    </span>
-                  </summary>
-
-                  <div className="pt-2.5 mt-2 border-t border-edge-subtle space-y-2.5 text-xs text-ink-secondary leading-relaxed">
-                    <p>
-                      A Cloudflare Worker acts as your own private gateway to the Google Gemini API
-                      with unlimited free monthly requests on Cloudflare’s free tier.
-                    </p>
-                    <ol className="list-decimal list-inside space-y-1 font-medium text-ink">
-                      <li>
-                        Log in to{' '}
-                        <a
-                          href="https://dash.cloudflare.com"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-primary underline"
-                        >
-                          Cloudflare Dashboard
-                        </a>{' '}
-                        &rarr; <strong>Workers &amp; Pages</strong> &rarr; <strong>Create Worker</strong>.
-                      </li>
-                      <li>
-                        Under <strong>Settings &rarr; Variables</strong>, add an Encrypted Secret named{' '}
-                        <code>GEMINI_API_KEY</code> with your Gemini key from Google AI Studio.
-                      </li>
-                      <li>Paste this script into your Worker and click <strong>Deploy</strong>:</li>
-                    </ol>
-                    <div className="relative group/llmcode">
-                      <pre className="p-3 rounded-lg bg-code text-code-ink border border-code-edge font-mono-tabular text-[11px] overflow-x-auto leading-relaxed">
-                        {CLOUDFLARE_WORKER_SAMPLE_SCRIPT}
-                      </pre>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(CLOUDFLARE_WORKER_SAMPLE_SCRIPT, 'llm')}
-                        className="absolute top-2 right-2 px-2.5 py-1 rounded bg-code-surface hover:bg-code-surface-hover text-code-ink text-[10px] font-semibold transition-colors cursor-pointer"
-                      >
-                        {copiedLlmScript ? 'Copied!' : 'Copy Script'}
-                      </button>
-                    </div>
-                    <p>
-                      4. Copy your Worker URL (e.g.{' '}
-                      <code>https://gemini-proxy.yourname.workers.dev</code>) and paste it into the
-                      Cloudflare Worker URL field above!
-                    </p>
-                  </div>
-                </details>
-
-                <div className="rounded-lg bg-surface-subtle border border-edge p-3 flex items-start gap-2.5">
-                  <span className="text-primary mt-0.5 shrink-0">
-                    <Icon name="shield" className="w-4 h-4" />
-                  </span>
-                  <div className="text-[11px] text-ink-secondary space-y-0.5 leading-relaxed">
-                    <p className="font-semibold text-ink">
-                      Quota-Conscious Design:
-                    </p>
-                      <p>
-                        All queries use compact, token-minimized prompts and cache recommendations locally.
-                        If you encounter a <code>RESOURCE_EXHAUSTED (429)</code> quota error, simply wait
-                        60 seconds for the free tier per-minute window to reset, or deploy the Cloudflare
-                        Worker above for dedicated quota.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Configured AI Prompts & Purpose Audit */}
-                  <details
-                    open
-                    id="ai-prompts-section"
-                    data-section="ai-prompts"
-                    className="group rounded-xl bg-surface-subtle border-2 border-primary/30 p-3.5 sm:p-4"
-                  >
-                    <summary className="cursor-pointer list-none min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-primary">
-                      <span className="inline-flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-primary" />
-                        <span>AI Prompts &amp; Query Efficiency ({LLM_PROMPT_CATALOG.length} active templates)</span>
-                      </span>
-                      <span className="text-ink-secondary transition-transform group-open:rotate-180">
-                        <Icon name="chevronDown" className="w-4 h-4" />
-                      </span>
-                    </summary>
-
-                    <div className="pt-3 mt-2 border-t border-edge-subtle space-y-3">
-                      <p className="text-[11px] text-ink-secondary leading-relaxed">
-                        Tagging, reading-stage estimation, key takeaways, and series detection are consolidated into a single request so AI features stay fast and low-quota. Customize any prompt below or restore its default.
-                      </p>
-
-                      <div className="space-y-3">
-                        {LLM_PROMPT_CATALOG.map((item) => {
-                          const defaultVal =
-                            (DEFAULT_LLM_PROMPTS as Record<string, string>)[item.id] || '';
-                          const currentVal = llmPromptsDraft[item.id] ?? defaultVal;
-                          const isModified = currentVal.trim() !== defaultVal.trim();
-                          return (
-                            <div
-                              key={item.id}
-                              data-prompt-editor={item.id}
-                              className="rounded-lg bg-surface border border-edge p-3 space-y-2"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <p className="text-xs font-semibold text-ink">{item.title}</p>
-                                  <p className="text-[11px] text-ink-secondary mt-0.5 leading-snug">
-                                    {item.purpose}
-                                  </p>
-                                  <p className="text-[10px] font-medium text-primary mt-1">
-                                    Runs: {item.whenItRuns}
-                                  </p>
-                                </div>
-                                {isModified && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleResetSingleLlmPrompt(item.id)}
-                                    className="min-h-[32px] px-2.5 py-1 rounded-md border border-edge bg-surface-subtle hover:bg-surface-elevated text-[11px] font-semibold text-ink-secondary hover:text-ink shrink-0 cursor-pointer"
-                                  >
-                                    Reset
-                                  </button>
-                                )}
-                              </div>
-                              <textarea
-                                rows={3}
-                                value={currentVal}
-                                aria-label={`${item.title} prompt template`}
-                                onChange={(e) => {
-                                  const nextVal = e.target.value;
-                                  setLlmPromptsDraft((prev) => ({ ...prev, [item.id]: nextVal }));
-                                }}
-                                className="w-full px-3 py-2 rounded-lg bg-canvas border border-edge text-xs text-ink font-sans leading-relaxed focus:outline-2 focus:outline-primary"
-                              />
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveLlmPrompts()}
-                          className="min-h-[40px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Icon name="check" className="w-3.5 h-3.5" />
-                          <span>Save Prompt Templates</span>
-                        </button>
-                      </div>
-                    </div>
-                  </details>
-                </section>
-
-              {/* Tagging & Pluggable AI Enrichment */}
-              <section
-                aria-labelledby="tagging-providers-heading"
-                className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-3.5"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-2.5 border-b border-edge-subtle">
-                  <div>
-                    <h2
-                      id="tagging-providers-heading"
-                      className="font-display text-lg font-semibold text-ink"
-                    >
-                      {t('settings.taggingHeading')}
-                    </h2>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      {t('settings.taggingDesc')}
-                    </p>
-                  </div>
-                  <span className="text-xs text-ink-secondary whitespace-nowrap">
-                    {t('settings.modeLabel')}:{' '}
-                    <strong className="font-semibold text-ink">
-                      {state.settings.aiEnrichmentOptIn
-                        ? t('settings.localPlusAdapter', {
-                            adapter: selectedAdapter ? selectedAdapter.label : state.settings.aiAdapterId,
-                          })
-                        : t('settings.localRulesOnly')}
-                    </strong>
-                  </span>
-                </div>
-
-                {/* Local Rule-based Tagging Switch */}
-                <div className="flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p
-                      id="label-auto-tagging"
-                      className="text-sm font-semibold text-ink"
-                    >
-                      {t('settings.autoTaggingTitle')}
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      {t('settings.autoTaggingDesc')}
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={state.settings.autoLocalTagging !== false}
-                    onChange={handleToggleAutoLocalTagging}
-                    ariaLabelledBy="label-auto-tagging"
-                    onLabel={t('common.on')}
-                    offLabel={t('common.off')}
-                  />
-                </div>
-
-                {/* Heuristic Age Range Inference Switch */}
-                <div className="pt-3 border-t border-edge-subtle flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p
-                      id="label-auto-infer-age"
-                      className="text-sm font-semibold text-ink"
-                    >
-                      {t('settings.autoInferAgeTitle')}
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      {t('settings.autoInferAgeDesc')}
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={Boolean(state.settings.autoInferAgeRange)}
-                    onChange={handleToggleAutoInferAgeRange}
-                    ariaLabelledBy="label-auto-infer-age"
-                    onLabel={t('common.on')}
-                    offLabel={t('common.off')}
-                  />
-                </div>
-
-                {/* AI Tag Enrichment Opt-In Switch */}
-                <div className="pt-3 border-t border-edge-subtle flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p
-                      id="label-ai-opt-in"
-                      className="text-sm font-semibold text-ink"
-                    >
-                      {t('settings.aiOptInTitle')}
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      {t('settings.aiOptInDesc')}
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={Boolean(state.settings.aiEnrichmentOptIn)}
-                    onChange={handleToggleAiOptIn}
-                    ariaLabelledBy="label-ai-opt-in"
-                    onLabel={t('common.on')}
-                    offLabel={t('common.off')}
-                  />
-                </div>
-
-                {/* Pluggable Adapter Selector Cards */}
-                <div className="pt-3 border-t border-edge-subtle">
-                  <p className="text-xs font-semibold text-ink">
-                    {t('settings.aiAdapterHeading')}
-                  </p>
-                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {adapterDiagnostics.map((adapter) => {
-                      const isSelected = adapter.id === state.settings.aiAdapterId;
-                      return (
-                        <button
-                          key={adapter.id}
-                          type="button"
-                          onClick={() => handleSelectAiAdapter(adapter.id)}
-                          className={`text-left rounded-lg p-3.5 border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-surface-elevated border-primary'
-                              : 'bg-surface-subtle border-edge hover:border-primary/50'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs sm:text-sm font-semibold text-ink">
-                              {adapter.label}
-                            </span>
-                            <span
-                              className={`text-[11px] font-medium ${
-                                isSelected
-                                  ? 'text-primary'
-                                  : 'text-ink-muted'
-                              }`}
-                            >
-                              {isSelected ? 'Selected' : 'Select'}
-                            </span>
-                          </div>
-                          <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
-                            {adapter.privacyNote}
-                          </p>
-                          <p
-                            className={`text-[11px] mt-1.5 ${
-                              adapter.available
-                                ? 'text-primary'
-                                : 'text-warning'
-                            }`}
-                          >
-                            {adapter.reason}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {state.settings.aiAdapterId === 'custom-endpoint' && (
-                    <form
-                      onSubmit={handleSaveCustomEndpoint}
-                      className="mt-4 pt-4 border-t border-edge-subtle space-y-3"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                        <div className="sm:col-span-8">
-                          <label
-                            htmlFor="ai-endpoint-url-input"
-                            className="block text-xs font-semibold text-ink mb-1"
-                          >
-                            Keyless HTTPS Proxy or Localhost Bridge URL
-                          </label>
-                          <div className="relative min-w-0">
-                            <input
-                              id="ai-endpoint-url-input"
-                              type="url"
-                              value={customEndpointUrl}
-                              onChange={(e) => setCustomEndpointUrl(e.target.value)}
-                              placeholder="https://your-proxy.example.com/api/enrich or http://localhost:11434/enrich"
-                              className="w-full h-12 pl-3.5 pr-9 rounded-lg bg-canvas border border-edge text-base sm:text-sm font-mono-tabular text-ink focus:outline-2 focus:outline-primary"
-                            />
-                            {customEndpointUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setCustomEndpointUrl('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-muted hover:text-ink"
-                              >
-                                <Icon name="close" className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <div className="sm:col-span-4">
-                          <label
-                            htmlFor="ai-timeout-select"
-                            className="block text-xs font-semibold text-ink mb-1"
-                          >
-                            Request Timeout
-                          </label>
-                          <select
-                            id="ai-timeout-select"
-                            value={customEndpointTimeout}
-                            onChange={(e) => setCustomEndpointTimeout(Number(e.target.value))}
-                            className="w-full h-12 px-3 rounded-lg bg-canvas border border-edge text-base sm:text-sm text-ink focus:outline-2 focus:outline-primary"
-                          >
-                            <option value={3000}>3 seconds (Fast fallback)</option>
-                            <option value={6000}>6 seconds (Balanced)</option>
-                            <option value={10000}>10 seconds (Local model)</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      {customEndpointError && (
-                        <p role="alert" className="text-xs font-medium text-danger">
-                          {customEndpointError}
-                        </p>
-                      )}
-
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <p className="text-[11px] text-ink-secondary">
-                          Never paste API keys in URLs. Upstream secrets must stay inside your proxy
-                          or local daemon.
-                        </p>
-                        <button
-                          type="submit"
-                          className="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-                        >
-                          Save Proxy Config
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-
-                {lastAdapterTestReport && (
-                  <div
-                    role="status"
-                    className="rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5 text-xs text-ink"
-                  >
-                    {lastAdapterTestReport}
-                  </div>
-                )}
-
-                <div className="pt-3 border-t border-edge-subtle flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleEnrichAllBooks}
-                    disabled={enrichingCatalog}
-                    className="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover disabled:opacity-60 text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-                  >
-                    <Icon name="sparkles" className="w-3.5 h-3.5" />
-                    <span>
-                      {enrichingCatalog
-                        ? t('settings.enrichingProgress')
-                        : t('settings.reEnrichBtn', { count: state.books.length })}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleTestAiAdapter}
-                    disabled={testingAdapter}
-                    className="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge disabled:opacity-60 text-ink text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <span>
-                      {testingAdapter ? t('settings.testingProgress') : t('settings.testPipelineBtn')}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleResetProviderDefaults}
-                    className="min-h-[44px] px-3.5 py-2 rounded-lg border border-edge hover:bg-surface-subtle text-ink-secondary hover:text-ink text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    {t('settings.safeDefaultsBtn')}
-                  </button>
-                </div>
-              </section>
-
-              {/* Smart Discovery & Home Feed Recommendations */}
-              <section
-                aria-labelledby="discovery-settings-heading"
-                className="rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-4"
-              >
-                <div className="pb-2.5 border-b border-edge-subtle">
-                  <h2
-                    id="discovery-settings-heading"
-                    className="font-display text-lg font-semibold text-ink"
-                  >
-                    Smart Discovery &amp; Home Feed
-                  </h2>
-                  <p className="text-xs text-ink-secondary mt-0.5">
-                    Configure two-stage candidate retrieval, semantic reranking, modern edition filtering, and shelf priorities.
-                  </p>
-                </div>
-
-                {/* Retrieval Pool Size */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="discovery-pool-size-range"
-                      className="text-sm font-semibold text-ink"
-                    >
-                      Candidate Retrieval Pool Size
-                    </label>
-                    <span className="font-mono-tabular text-xs font-semibold text-primary">
-                      {discoverySettings.candidatePoolSize} books / query
-                    </span>
-                  </div>
-                  <p className="text-xs text-ink-secondary">
-                    How many candidates are fetched from Google Books &amp; Open Library before semantic reranking and filtering. Larger pools (60–150) improve variety.
-                  </p>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
-                    <input
-                      id="discovery-pool-size-range"
-                      type="range"
-                      min={NUMERIC_BOUNDS.discoveryPoolSizeMin}
-                      max={NUMERIC_BOUNDS.discoveryPoolSizeMax}
-                      step={10}
-                      value={discoverySettings.candidatePoolSize}
-                      onChange={(e) => {
-                        void updateDiscoverySettings({
-                          candidatePoolSize: Number(e.target.value),
-                        });
-                      }}
-                      className="flex-1 accent-[var(--primary)] cursor-pointer"
-                    />
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {[30, 60, 100, 150].map((presetSize) => {
-                        const active = discoverySettings.candidatePoolSize === presetSize;
-                        return (
-                          <button
-                            key={presetSize}
-                            type="button"
-                            onClick={() => {
-                              void updateDiscoverySettings({ candidatePoolSize: presetSize });
-                            }}
-                            className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-mono-tabular font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-primary text-primary-fg'
-                                : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary'
-                            }`}
-                          >
-                            {presetSize}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Semantic Reranking Engine */}
-                <div className="pt-3 border-t border-edge-subtle space-y-2">
-                  <p className="text-sm font-semibold text-ink">
-                    Semantic Reranking Engine
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {(
-                      [
-                        {
-                          id: 'gemini-with-fallback',
-                          label: 'Gemini + Offline Fallback',
-                          desc: 'Uses Gemini embeddings when available and automatically falls back to local TF-IDF offline.',
-                        },
-                        {
-                          id: 'local-tfidf',
-                          label: 'Local TF-IDF Only',
-                          desc: 'Instant zero-network vector matching cached directly on your device.',
-                        },
-                        {
-                          id: 'transformers-browser',
-                          label: 'Transformers.js (Browser)',
-                          desc: 'On-device neural miniLM model cached in browser with TF-IDF fallback.',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = discoverySettings.embeddingEngine === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            void updateDiscoverySettings({ embeddingEngine: opt.id });
-                          }}
-                          className={`text-left rounded-lg p-3 border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-surface-elevated border-primary'
-                              : 'bg-surface-subtle border-edge hover:border-primary/50'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-ink">
-                              {opt.label}
-                            </span>
-                            {active && (
-                              <Icon name="check" className="w-3.5 h-3.5 text-primary shrink-0" />
-                            )}
-                          </div>
-                          <p className="text-[11px] text-ink-secondary mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Recency & Classics Filter */}
-                <div className="pt-3 border-t border-edge-subtle space-y-2">
-                  <p className="text-sm font-semibold text-ink">
-                    Edition Recency Filter
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {(
-                      [
-                        {
-                          id: 'modern',
-                          label: 'Modern Focus',
-                          desc: 'Prioritizes modern editions (1985+) and skips obscure old catalogs.',
-                        },
-                        {
-                          id: 'balanced',
-                          label: 'Balanced',
-                          desc: 'Allows mid-century works that have multiple modern editions.',
-                        },
-                        {
-                          id: 'include-classics',
-                          label: 'Include Classics',
-                          desc: 'Includes vintage & public-domain editions alongside modern releases.',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = discoverySettings.recencyPreference === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            void updateDiscoverySettings({ recencyPreference: opt.id });
-                          }}
-                          className={`text-left rounded-lg p-3 border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-surface-elevated border-primary'
-                              : 'bg-surface-subtle border-edge hover:border-primary/50'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-ink">
-                              {opt.label}
-                            </span>
-                            {active && (
-                              <Icon name="check" className="w-3.5 h-3.5 text-primary shrink-0" />
-                            )}
-                          </div>
-                          <p className="text-[11px] text-ink-secondary mt-1 leading-relaxed">
-                            {opt.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Discovery Refresh Cadence per Reader Profile */}
-                <div className="pt-3 border-t border-edge-subtle space-y-2">
-                  <div>
-                    <p className="text-sm font-semibold text-ink">
-                      Home Discovery Refresh Cadence
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      Controls how often each reader&apos;s Home feed queries Google Books &amp; Open Library automatically. Between refreshes, Home reranks your saved unreviewed Discovery picks locally.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {(
-                      [
-                        { hours: 24, label: 'Once daily', sub: 'Every 24h' },
-                        { hours: 12, label: 'Twice daily', sub: 'Every 12h' },
-                        { hours: 6, label: 'Every 6h', sub: '4× / day' },
-                        { hours: 0, label: 'Every visit', sub: 'Always fresh' },
-                        { hours: -1, label: 'Manual only', sub: 'Button tap' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = (discoverySettings.refreshIntervalHours ?? 24) === opt.hours;
-                      return (
-                        <button
-                          key={opt.hours}
-                          type="button"
-                          data-action="set-discovery-refresh-hours"
-                          data-hours={opt.hours}
-                          aria-pressed={active}
-                          onClick={() => {
-                            void updateDiscoverySettings({ refreshIntervalHours: opt.hours });
-                          }}
-                          className={`text-left rounded-lg px-3 py-2 border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-surface-elevated border-primary'
-                              : 'bg-surface-subtle border-edge hover:border-primary/50'
-                          }`}
-                        >
-                          <span className="block text-xs font-semibold text-ink">{opt.label}</span>
-                          <span className="block text-[10px] text-ink-muted">{opt.sub}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Flash Query Expansion & Auto-Save Discovery Switches */}
-                <div className="pt-3 border-t border-edge-subtle flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p
-                      id="label-flash-query-expansion"
-                      className="text-sm font-semibold text-ink"
-                    >
-                      Gemini Flash Query Expansion
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      Expands reader favorites &amp; topics into targeted search queries (falls back automatically to deterministic local queries offline).
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={discoverySettings.useFlashQueryExpansion}
-                    onChange={() => {
-                      void updateDiscoverySettings({
-                        useFlashQueryExpansion: !discoverySettings.useFlashQueryExpansion,
-                      });
-                    }}
-                    ariaLabelledBy="label-flash-query-expansion"
-                    onLabel={t('common.on')}
-                    offLabel={t('common.off')}
-                  />
-                </div>
-
-                <div className="pt-3 border-t border-edge-subtle flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p
-                      id="label-autosave-suggestions"
-                      className="text-sm font-semibold text-ink"
-                    >
-                      Auto-Save Queried Books to Discovery
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      Stores discovered &amp; searched books under Library → Discovery while keeping your Owned shelves tidy.
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={discoverySettings.autoSaveQueriedAsSuggestions}
-                    onChange={() => {
-                      void updateDiscoverySettings({
-                        autoSaveQueriedAsSuggestions: !discoverySettings.autoSaveQueriedAsSuggestions,
-                      });
-                    }}
-                    ariaLabelledBy="label-autosave-suggestions"
-                    onLabel={t('common.on')}
-                    offLabel={t('common.off')}
-                  />
-                </div>
-
-                {/* Home Hub Age Filtering & Click Behavior */}
-                <div className="pt-3 border-t border-edge-subtle space-y-3">
-                  <div>
-                    <p className="text-sm font-semibold text-ink">
-                      Author, Illustrator &amp; Character Circles
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      Control how circular discovery hubs filter against the catalog and open in Library.
-                    </p>
-                  </div>
-
-                  <div
-                    data-setting="filter-home-hubs-by-age"
-                    className="flex items-start justify-between gap-3 rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p
-                        id="label-filter-hubs-by-age"
-                        className="text-xs font-semibold text-ink"
-                      >
-                        Only show hubs with 2+ books for {activeProfile?.name || 'reader'}’s age
-                      </p>
-                      <p className="text-[11px] text-ink-secondary mt-0.5">
-                        When off, every character, author, illustrator &amp; series with 2+ catalog or library books appears on Home.
-                      </p>
-                    </div>
-                    <ToggleSwitch
-                      checked={Boolean(discoverySettings.filterHomeHubsByAge)}
-                      onChange={() => {
-                        void updateDiscoverySettings({
-                          filterHomeHubsByAge: !discoverySettings.filterHomeHubsByAge,
-                        });
-                      }}
-                      ariaLabelledBy="label-filter-hubs-by-age"
-                      onLabel={t('common.on')}
-                      offLabel={t('common.off')}
-                    />
-                  </div>
-
-                  <div
-                    data-setting="home-hub-click-scope"
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg bg-surface-subtle border border-edge px-3.5 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-ink">
-                        When tapping a Home circle
-                      </p>
-                      <p className="text-[11px] text-ink-secondary mt-0.5">
-                        Choose whether Library opens all matching books or starts filtered to the active reader’s age.
-                      </p>
-                    </div>
-                    <SlidingSegmented
-                      activeKey={discoverySettings.homeHubClickScope || 'all-books'}
-                      thumbRadiusClass="rounded-md"
-                      thumbClassName="bg-primary shadow-2xs"
-                      role="group"
-                      aria-label="Home hub click scope"
-                      className="inline-flex rounded-lg border border-edge bg-surface p-0.5 shrink-0"
-                    >
-                      <button
-                        type="button"
-                        data-hub-click-scope="all-books"
-                        aria-pressed={(discoverySettings.homeHubClickScope || 'all-books') === 'all-books'}
-                        onClick={() => {
-                          void updateDiscoverySettings({ homeHubClickScope: 'all-books' });
-                        }}
-                        className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
-                          (discoverySettings.homeHubClickScope || 'all-books') === 'all-books'
-                            ? 'text-primary-fg'
-                            : 'text-ink-secondary hover:text-ink'
-                        }`}
-                      >
-                        Show all books
-                      </button>
-                      <button
-                        type="button"
-                        data-hub-click-scope="target-age-only"
-                        aria-pressed={discoverySettings.homeHubClickScope === 'target-age-only'}
-                        onClick={() => {
-                          void updateDiscoverySettings({ homeHubClickScope: 'target-age-only' });
-                        }}
-                        className={`relative z-10 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 cursor-pointer ${
-                          discoverySettings.homeHubClickScope === 'target-age-only'
-                            ? 'text-primary-fg'
-                            : 'text-ink-secondary hover:text-ink'
-                        }`}
-                      >
-                        Target age only
-                      </button>
-                    </SlidingSegmented>
-                  </div>
-                </div>
-
-                {/* Pin / Hide Key Home Recommendation Shelves */}
-                <div className="pt-3 border-t border-edge-subtle space-y-2.5">
-                  <div>
-                    <p className="text-sm font-semibold text-ink">
-                      Home Recommendation Shelves
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      Pin shelves to always show them near the top of Home, or hide rows you prefer not to see.
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-surface-subtle border border-edge divide-y divide-edge-subtle">
-                    {configurableHomeShelves.map((shelf) => {
-                      const isPinned = discoverySettings.pinnedShelfKeys.includes(shelf.key);
-                      const isHidden = discoverySettings.disabledShelfKeys.includes(shelf.key);
-                      return (
-                        <div
-                          key={shelf.key}
-                          className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-ink">
-                              {shelf.label}
-                            </p>
-                            <p className="text-[11px] text-ink-secondary">
-                              {shelf.note}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void toggleDiscoveryShelfPin(shelf.key);
-                              }}
-                              aria-pressed={isPinned}
-                              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                                isPinned
-                                  ? 'bg-primary text-primary-fg border-primary'
-                                  : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
-                              }`}
-                            >
-                              {isPinned ? 'Pinned' : 'Pin top'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void toggleDiscoveryShelfDisabled(shelf.key);
-                              }}
-                              aria-pressed={isHidden}
-                              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                                isHidden
-                                  ? 'bg-danger/12 text-danger border-danger/35'
-                                  : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
-                              }`}
-                            >
-                              {isHidden ? 'Hidden' : 'Hide'}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Clear Vector Cache Action */}
-                <div className="pt-3 border-t border-edge-subtle flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-ink-secondary">
-                    Cached semantic vectors speed up Home reranking across reloads.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleClearVectorCache}
-                    disabled={clearingVectorCache}
-                    className="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
-                  >
-                    <Icon name="database" className="w-3.5 h-3.5 text-ink-secondary" />
-                    <span>{clearingVectorCache ? 'Clearing…' : 'Clear Local Vector Cache'}</span>
-                  </button>
-                </div>
-              </section>
-            </>
+            <AiSettingsSection
+              subPage={activeAiSub}
+              onOpenSubPage={(sub) => openSubPage('ai', sub)}
+              onBack={activeAiSub ? () => goBackToHub('ai') : goBackToRoot}
+              backLabel={activeAiSub ? t('settings.rowAiTitle') : backLabel}
+              t={t}
+              activeProfileName={activeProfile?.name}
+              totalBooks={state.books.length}
+              selectedLlmProvider={selectedLlmProvider}
+              llmSummary={llmSummary}
+              llmCloudflareUrl={llmCloudflareUrl}
+              llmBaseUrl={llmBaseUrl}
+              llmModel={llmModel}
+              llmApiKey={llmApiKey}
+              showLlmApiKey={showLlmApiKey}
+              llmCustomPromptHint={llmCustomPromptHint}
+              testingLlm={testingLlm}
+              llmReport={llmReport}
+              llmTone={llmTone}
+              copiedLlmScript={copiedLlmScript}
+              cloudflareWorkerScript={CLOUDFLARE_WORKER_SAMPLE_SCRIPT}
+              onSelectedLlmProviderChange={setSelectedLlmProvider}
+              onLlmCloudflareUrlChange={setLlmCloudflareUrl}
+              onLlmBaseUrlChange={setLlmBaseUrl}
+              onLlmModelChange={setLlmModel}
+              onLlmApiKeyChange={setLlmApiKey}
+              onToggleShowLlmApiKey={() => setShowLlmApiKey((prev) => !prev)}
+              onLlmCustomPromptHintChange={setLlmCustomPromptHint}
+              onSaveLlmSettings={(e) => {
+                void handleSaveLlmSettings(e);
+              }}
+              onTestLlm={() => {
+                void handleTestLlm();
+              }}
+              onCopyLlmScript={() => copyToClipboard(CLOUDFLARE_WORKER_SAMPLE_SCRIPT, 'llm')}
+              llmPromptsDraft={llmPromptsDraft}
+              onLlmPromptDraftChange={(promptId, val) => {
+                setLlmPromptsDraft((prev) => ({ ...prev, [promptId]: val }));
+              }}
+              onSaveLlmPrompts={() => {
+                void handleSaveLlmPrompts();
+              }}
+              onResetSingleLlmPrompt={(promptId) => {
+                void handleResetSingleLlmPrompt(promptId);
+              }}
+              autoLocalTagging={state.settings.autoLocalTagging !== false}
+              autoInferAgeRange={Boolean(state.settings.autoInferAgeRange)}
+              aiEnrichmentOptIn={Boolean(state.settings.aiEnrichmentOptIn)}
+              aiAdapterId={state.settings.aiAdapterId || 'local-rules'}
+              adapterDiagnostics={adapterDiagnostics}
+              selectedAdapter={selectedAdapter}
+              customEndpointUrl={customEndpointUrl}
+              customEndpointTimeout={Number(customEndpointTimeout)}
+              customEndpointError={customEndpointError}
+              lastAdapterTestReport={lastAdapterTestReport}
+              enrichingCatalog={enrichingCatalog}
+              testingAdapter={testingAdapter}
+              onToggleAutoLocalTagging={() => {
+                void handleToggleAutoLocalTagging();
+              }}
+              onToggleAutoInferAgeRange={() => {
+                void handleToggleAutoInferAgeRange();
+              }}
+              onToggleAiOptIn={() => {
+                void handleToggleAiOptIn();
+              }}
+              onSelectAiAdapter={(adapterId) => {
+                void handleSelectAiAdapter(adapterId);
+              }}
+              onCustomEndpointUrlChange={setCustomEndpointUrl}
+              onCustomEndpointTimeoutChange={setCustomEndpointTimeout}
+              onSaveCustomEndpoint={(e) => {
+                void handleSaveCustomEndpoint(e);
+              }}
+              onEnrichAllBooks={() => {
+                void handleEnrichAllBooks();
+              }}
+              onTestAiAdapter={() => {
+                void handleTestAiAdapter();
+              }}
+              onResetProviderDefaults={() => {
+                void handleResetProviderDefaults();
+              }}
+              discoverySettings={discoverySettings}
+              configurableHomeShelves={configurableHomeShelves}
+              clearingVectorCache={clearingVectorCache}
+              onUpdateDiscoverySettings={(patch) => {
+                void updateDiscoverySettings(patch);
+              }}
+              onToggleDiscoveryShelfPin={(shelfKey) => {
+                void toggleDiscoveryShelfPin(shelfKey);
+              }}
+              onToggleDiscoveryShelfDisabled={(shelfKey) => {
+                void toggleDiscoveryShelfDisabled(shelfKey);
+              }}
+              onClearVectorCache={() => {
+                void handleClearVectorCache();
+              }}
+            />
           );
 
         case 'offline-storage':
@@ -7087,8 +5561,10 @@ export const SettingsView: React.FC = () => {
           className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-clip overscroll-y-contain px-safe"
         >
           <div
-            key={`subview-${activeSection}`}
-            className="w-full space-y-5 text-left px-4 sm:px-6 lg:px-8 pt-[calc(max(0.75rem,env(safe-area-inset-top,0px))+3.5rem+1.375rem)] lg:pt-8 pb-[calc(3rem+env(safe-area-inset-bottom,0px))] lg:pb-12 animate-slide-in-right"
+            key={`subview-${activeSection}-${activeSubPage || 'hub'}`}
+            className={`w-full space-y-5 text-left px-4 sm:px-6 lg:px-8 pt-[calc(max(0.75rem,env(safe-area-inset-top,0px))+3.5rem+1.375rem)] lg:pt-8 pb-[calc(3rem+env(safe-area-inset-bottom,0px))] lg:pb-12 ${
+              navDirection === 'back' ? 'animate-slide-in-left' : 'animate-slide-in-right'
+            }`}
           >
             {renderSubViewBody()}
           </div>
@@ -7277,7 +5753,7 @@ export const SettingsView: React.FC = () => {
               icon="database"
               iconTone="indigo"
               title={t('settings.rowCatalogTitle')}
-              subtitle={t('settings.rowCatalogSubtitle')}
+              subtitle="Local search & sync · Online providers & bookstores"
               value={`${enabledProviderCount}/2`}
               onClick={() => openSection('catalog')}
             />
@@ -7286,7 +5762,7 @@ export const SettingsView: React.FC = () => {
               icon="sparkles"
               iconTone="teal"
               title={t('settings.rowAiTitle')}
-              subtitle="Prompts & Query Efficiency, Gemini Flash Free LLM"
+              subtitle="Local rules & discovery · Optional AI & prompts"
               value={llmSummary}
               onClick={() => openSection('ai')}
             />

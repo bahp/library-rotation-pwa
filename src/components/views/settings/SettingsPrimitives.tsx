@@ -23,6 +23,65 @@ export type SettingsSectionId =
   | 'feedback'
   | 'donate';
 
+export type CatalogSubPageId =
+  | 'search-data'
+  | 'library-sync'
+  | 'providers'
+  | 'google-api'
+  | 'bookstores';
+
+export type AiSubPageId =
+  | 'local-tagging'
+  | 'discovery'
+  | 'vectors'
+  | 'provider'
+  | 'enrichment'
+  | 'prompts';
+
+interface SettingsScopeLabelProps {
+  scope: 'local' | 'external' | 'hybrid';
+  note?: string;
+}
+
+const SCOPE_META: Record<
+  SettingsScopeLabelProps['scope'],
+  { icon: string; label: string; toneClass: string }
+> = {
+  local: {
+    icon: 'smartphone',
+    label: 'On this device · Works offline',
+    toneClass: 'text-primary',
+  },
+  external: {
+    icon: 'globe',
+    label: 'Online service · Requires internet',
+    toneClass: 'text-info',
+  },
+  hybrid: {
+    icon: 'rotations',
+    label: 'Hybrid · Online with offline fallback',
+    toneClass: 'text-ink-secondary',
+  },
+};
+
+export const SettingsScopeLabel: React.FC<SettingsScopeLabelProps> = ({ scope, note }) => {
+  const meta = SCOPE_META[scope];
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary">
+      <span className={`inline-flex items-center gap-1.5 font-medium ${meta.toneClass}`}>
+        <Icon name={meta.icon} className="w-3.5 h-3.5 shrink-0" />
+        <span>{meta.label}</span>
+      </span>
+      {note && (
+        <>
+          <span aria-hidden="true" className="text-ink-muted">·</span>
+          <span>{note}</span>
+        </>
+      )}
+    </div>
+  );
+};
+
 interface SettingsGroupProps {
   title: string;
   id?: string;

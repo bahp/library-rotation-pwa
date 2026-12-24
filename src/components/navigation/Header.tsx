@@ -17,7 +17,11 @@ import {
 } from '../../features/catalog/library-match.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import { useGoogleBooksConfigStatus } from '../../hooks/useGoogleBooksConfigStatus.js';
-import { AVATAR_TONES, resolveEffectiveThemeConfig } from '../../config/index.js';
+import {
+  AVATAR_TONES,
+  resolveEffectiveBookSearchLanguages,
+  resolveEffectiveThemeConfig,
+} from '../../config/index.js';
 import {
   formatBookAgeLabel,
   formatBookBinding,
@@ -329,6 +333,10 @@ export const Header: React.FC = () => {
           {
             retainRaw: state.settings?.retainRawProviderPayloads,
             enabledProviderIds: targetProviderIds,
+            preferredLanguages: resolveEffectiveBookSearchLanguages(
+              state.settings?.searchLanguages,
+              state.settings?.language
+            ),
             limit: 12,
           }
         );

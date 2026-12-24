@@ -6,6 +6,7 @@
  */
 
 import { computeIsbn10FromIsbn13, normalizeOpenLibraryWorkKey } from '../../../types/models.js';
+import { toOpenLibraryLanguageCode } from '../../../config/i18n.js';
 import {
   extractMetadataFromOpenLibraryPayload,
   mergeBookCandidates,
@@ -278,7 +279,10 @@ export function createOpenLibraryProvider(httpClient) {
         params.set('sort', options.sort.trim());
       }
       if (typeof options.language === 'string' && options.language.trim()) {
-        params.set('language', options.language.trim().toLowerCase());
+        const olLang = toOpenLibraryLanguageCode(options.language);
+        if (olLang) {
+          params.set('language', olLang);
+        }
       }
 
       const payload = await httpClient.getJson(

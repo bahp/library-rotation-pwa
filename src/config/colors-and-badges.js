@@ -40,6 +40,18 @@ export const AVATAR_TONE_BORDER_STYLES = Object.freeze({
 });
 
 /**
+ * Soft reader-tinted pill classes keyed by avatar tone (soft tinted background + matching border).
+ * @type {Record<string, string>}
+ */
+export const AVATAR_TONE_SOFT_STYLES = Object.freeze({
+  teal: 'lr-reader-soft-teal border-2 shadow-2xs',
+  amber: 'lr-reader-soft-amber border-2 shadow-2xs',
+  indigo: 'lr-reader-soft-indigo border-2 shadow-2xs',
+  rose: 'lr-reader-soft-rose border-2 shadow-2xs',
+  emerald: 'lr-reader-soft-emerald border-2 shadow-2xs',
+});
+
+/**
  * Icon/check text color classes keyed by reader avatar tone to pair with `AVATAR_TONE_BORDER_STYLES`.
  * @type {Record<string, string>}
  */

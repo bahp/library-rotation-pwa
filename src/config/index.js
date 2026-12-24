@@ -75,6 +75,7 @@ export {
   AVATAR_TONE_CLASSES,
   AVATAR_TONE_PILL_STYLES,
   AVATAR_TONE_BORDER_STYLES,
+  AVATAR_TONE_SOFT_STYLES,
   AVATAR_TONE_TEXT_STYLES,
   PROFILE_AVATAR_TONE_OPTIONS,
   BOOK_SPINE_PALETTES,
@@ -111,7 +112,13 @@ export { parseSimpleYaml } from './yaml-lite.js';
 
 export {
   SUPPORTED_LANGUAGES,
+  BOOK_SEARCH_LANGUAGE_OPTIONS,
   normalizeLanguage,
+  normalizeBookSearchLanguages,
+  getDefaultBookSearchLanguages,
+  resolveEffectiveBookSearchLanguages,
+  toOpenLibraryLanguageCode,
+  normalizeBookLanguageToIso2,
   detectDeviceLanguage,
   getLocaleDictionary,
   t,

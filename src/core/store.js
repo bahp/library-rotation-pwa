@@ -91,6 +91,8 @@ import { createTaggingService } from '../features/tagging/tagging-service.js';
 import { recomputeBookFromPayloads } from '../features/tagging/payload-retagger.js';
 import {
   createDefaultDiscoverySettings,
+  detectDeviceLanguage,
+  getDefaultBookSearchLanguages,
   normalizeBookCardShadow,
   normalizeCoverCorners,
   normalizeLanguage,
@@ -6175,10 +6177,13 @@ export function createAppStore(storage, deps = {}) {
       saveQaUserSnapshot(state);
     }
     const now = new Date().toISOString();
+    const deviceLang = detectDeviceLanguage();
     await commit({
       ...state,
       settings: {
         ...state.settings,
+        language: deviceLang,
+        searchLanguages: getDefaultBookSearchLanguages(deviceLang),
         onboarding: {
           status: 'in_progress',
           currentStep: 0,
@@ -6289,7 +6294,6 @@ export function createAppStore(storage, deps = {}) {
     }
     clearAuxiliaryLocalStorageKeys();
     const clean = createEmptyOnboardingState({
-      language: state.settings.language,
       theme: state.settings.theme,
       themePreset: state.settings.themePreset,
       devModeUnlocked: state.settings.devModeUnlocked,
@@ -6339,7 +6343,6 @@ export function createAppStore(storage, deps = {}) {
     catalogCacheRecords = [];
     emitCatalog();
     const clean = createEmptyOnboardingState({
-      language: state.settings.language,
       theme: state.settings.theme,
       themePreset: state.settings.themePreset,
       devModeUnlocked: state.settings.devModeUnlocked,

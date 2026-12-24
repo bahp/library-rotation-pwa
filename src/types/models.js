@@ -660,6 +660,8 @@ export function isBookReadInRotation(rotation, bookId) {
 /**
  * @typedef {Object} AppSettings
  * @property {'en' | 'es' | 'it'} [language] - Active interface language ('en' default, 'es' Español, 'it' Italiano)
+ * @property {string[]} [searchLanguages] - Preferred ISO 639-1 book-search languages for external catalog providers (defaults to device/app language + English)
+ * @property {string[]} [tasteCalibrationDefaultKeys] - Curated book IDs/ISBNs pinned as defaults for the onboarding Quick Book Taste check
  * @property {string} [householdName] - Optional parent or household display name
  * @property {string[]} [preferredBookTypes] - Selected book formats/types from onboarding
  * @property {OnboardingProgressState} [onboarding] - Guided first-time user onboarding progress

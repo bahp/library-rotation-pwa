@@ -47,6 +47,8 @@ import {
   normalizeDiscoverySettings,
   normalizeHomeActiveRotationStyle,
   normalizeHomeActiveRotationProgressStyle,
+  getDefaultBookSearchLanguages,
+  normalizeBookSearchLanguages,
   normalizeLanguage,
   normalizeLlmPrompts,
   normalizeMatchingWeights,
@@ -603,6 +605,16 @@ export function createSafeDefaultSettings(overrides = {}) {
 
     return {
       language: normalizeLanguage(overrides.language),
+      searchLanguages: normalizeBookSearchLanguages(overrides.searchLanguages),
+      tasteCalibrationDefaultKeys: Array.isArray(overrides.tasteCalibrationDefaultKeys)
+        ? Array.from(
+            new Set(
+              overrides.tasteCalibrationDefaultKeys
+                .map((v) => String(v || '').trim())
+                .filter(Boolean)
+            )
+          ).slice(0, 24)
+        : [],
       householdName: cleanHouseholdName,
       preferredBookTypes: Array.isArray(overrides.preferredBookTypes)
         ? Array.from(new Set(overrides.preferredBookTypes.map((v) => String(v).trim()).filter(Boolean)))
@@ -650,7 +662,7 @@ export function createSafeDefaultSettings(overrides = {}) {
           ? overrides.sidebarArtworkStyle
           : 'integrated',
       sidebarDividerStyle: normalizeSidebarDividerStyle(overrides.sidebarDividerStyle),
-      onboardingLandingMode: overrides.onboardingLandingMode === 'compact' ? 'compact' : 'slideshow',
+      onboardingLandingMode: overrides.onboardingLandingMode === 'slideshow' ? 'slideshow' : 'compact',
       nativeAppStyle: overrides.nativeAppStyle !== false,
       translucentTopBar:
         typeof overrides.translucentTopBar === 'boolean'
@@ -808,6 +820,11 @@ export function createEmptyOnboardingState(settingsOverrides = {}) {
     settings: createSafeDefaultSettings({
       ...settingsOverrides,
       language: initialLanguage,
+      searchLanguages:
+        Array.isArray(settingsOverrides.searchLanguages) &&
+        settingsOverrides.searchLanguages.length > 0
+          ? settingsOverrides.searchLanguages
+          : getDefaultBookSearchLanguages(initialLanguage),
       onboarding: {
         status: 'pending',
         currentStep: 0,

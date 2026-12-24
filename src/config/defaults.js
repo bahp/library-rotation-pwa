@@ -490,6 +490,8 @@ export function resolveBookCardDisplayConfig(settings, section) {
 export function createDefaultAppSettings() {
   return {
     language: 'en',
+    searchLanguages: [],
+    tasteCalibrationDefaultKeys: [],
     householdName: '',
     preferredBookTypes: [],
     onboarding: createDefaultOnboardingState({ status: 'completed', currentStep: 6 }),
@@ -522,7 +524,7 @@ export function createDefaultAppSettings() {
     sidebarArtworkId: 'books-reading-lamp',
     sidebarArtworkStyle: 'integrated',
     sidebarDividerStyle: 'laurel',
-    onboardingLandingMode: 'slideshow',
+    onboardingLandingMode: 'compact',
     nativeAppStyle: true,
     translucentTopBar: true,
     topNavStyle: 'minimal',

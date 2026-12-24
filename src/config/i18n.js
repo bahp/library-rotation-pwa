@@ -43,6 +43,131 @@ export function normalizeLanguage(raw) {
   return 'en';
 }
 
+/**
+ * Supported book-search/catalog languages across Google Books (`langRestrict`, ISO 639-1)
+ * and Open Library (`language`, ISO 639-2).
+ * @type {ReadonlyArray<{ code: string, olCode: string, label: string, nativeLabel: string, flag: string }>}
+ */
+export const BOOK_SEARCH_LANGUAGE_OPTIONS = Object.freeze([
+  { code: 'en', olCode: 'eng', label: 'English', nativeLabel: 'English', flag: '🇬🇧' },
+  { code: 'es', olCode: 'spa', label: 'Spanish', nativeLabel: 'Español', flag: '🇪🇸' },
+  { code: 'it', olCode: 'ita', label: 'Italian', nativeLabel: 'Italiano', flag: '🇮🇹' },
+  { code: 'fr', olCode: 'fre', label: 'French', nativeLabel: 'Français', flag: '🇫🇷' },
+  { code: 'de', olCode: 'ger', label: 'German', nativeLabel: 'Deutsch', flag: '🇩🇪' },
+  { code: 'pt', olCode: 'por', label: 'Portuguese', nativeLabel: 'Português', flag: '🇵🇹' },
+  { code: 'ca', olCode: 'cat', label: 'Catalan', nativeLabel: 'Català', flag: '🇪🇸' },
+  { code: 'ja', olCode: 'jpn', label: 'Japanese', nativeLabel: '日本語', flag: '🇯🇵' },
+  { code: 'zh', olCode: 'chi', label: 'Chinese', nativeLabel: '中文', flag: '🇨🇳' },
+  { code: 'nl', olCode: 'dut', label: 'Dutch', nativeLabel: 'Nederlands', flag: '🇳🇱' },
+]);
+
+const VALID_BOOK_SEARCH_CODES = new Set(BOOK_SEARCH_LANGUAGE_OPTIONS.map((opt) => opt.code));
+const BOOK_SEARCH_OL_CODE_MAP = Object.freeze(
+  Object.fromEntries(BOOK_SEARCH_LANGUAGE_OPTIONS.map((opt) => [opt.code, opt.olCode]))
+);
+/** @type {Readonly<Record<string, string>>} */
+const BOOK_SEARCH_ALIAS_TO_ISO2 = Object.freeze({
+  english: 'en',
+  eng: 'en',
+  spanish: 'es',
+  spa: 'es',
+  italian: 'it',
+  ita: 'it',
+  french: 'fr',
+  fre: 'fr',
+  fra: 'fr',
+  german: 'de',
+  ger: 'de',
+  deu: 'de',
+  portuguese: 'pt',
+  por: 'pt',
+  catalan: 'ca',
+  cat: 'ca',
+  japanese: 'ja',
+  jpn: 'ja',
+  chinese: 'zh',
+  chi: 'zh',
+  zho: 'zh',
+  dutch: 'nl',
+  dut: 'nl',
+  nld: 'nl',
+});
+
+/**
+ * Normalizes a list of book search language codes into unique valid ISO 639-1 2-letter codes.
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+export function normalizeBookSearchLanguages(raw) {
+  if (!Array.isArray(raw)) return [];
+  /** @type {string[]} */
+  const out = [];
+  for (const item of raw) {
+    const cleaned = String(item || '').trim().toLowerCase();
+    if (!cleaned) continue;
+    const mapped =
+      BOOK_SEARCH_ALIAS_TO_ISO2[cleaned] ||
+      (cleaned.length >= 2 ? cleaned.split(/[-_]/)[0].slice(0, 2) : '');
+    if (mapped && /^[a-z]{2}$/.test(mapped) && !out.includes(mapped)) {
+      if (VALID_BOOK_SEARCH_CODES.has(mapped) || /^[a-z]{2}$/.test(mapped)) {
+        out.push(mapped);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns default book search languages: the device/app language plus English (deduplicated).
+ * @param {unknown} [appLang]
+ * @param {{ languages?: readonly string[], language?: string, timeZone?: string }} [env]
+ * @returns {string[]}
+ */
+export function getDefaultBookSearchLanguages(appLang, env) {
+  const primary = appLang ? normalizeLanguage(appLang) : detectDeviceLanguage(env);
+  if (primary === 'en') return ['en'];
+  return [primary, 'en'];
+}
+
+/**
+ * Resolves effective book search languages from settings, falling back to device/app language + English.
+ * @param {unknown} configured
+ * @param {unknown} [appLang]
+ * @returns {string[]}
+ */
+export function resolveEffectiveBookSearchLanguages(configured, appLang) {
+  const normalized = normalizeBookSearchLanguages(configured);
+  if (normalized.length > 0) return normalized;
+  return getDefaultBookSearchLanguages(appLang);
+}
+
+/**
+ * Converts a 2-letter ISO 639-1 code to Open Library's ISO 639-2 code (e.g. `'es'` -> `'spa'`).
+ * @param {unknown} code
+ * @returns {string | undefined}
+ */
+export function toOpenLibraryLanguageCode(code) {
+  const cleaned = String(code || '').trim().toLowerCase();
+  if (!cleaned) return undefined;
+  const iso2 = BOOK_SEARCH_ALIAS_TO_ISO2[cleaned] || cleaned.split(/[-_]/)[0].slice(0, 2);
+  return BOOK_SEARCH_OL_CODE_MAP[iso2] || (cleaned.length === 3 ? cleaned : undefined);
+}
+
+/**
+ * Converts a book's raw `language` string (e.g. `'Spanish'`, `'spa'`, `'es-AR'`) to ISO 639-1.
+ * @param {unknown} raw
+ * @returns {string | undefined}
+ */
+export function normalizeBookLanguageToIso2(raw) {
+  const cleaned = String(raw || '').trim().toLowerCase();
+  if (!cleaned) return undefined;
+  if (BOOK_SEARCH_ALIAS_TO_ISO2[cleaned]) return BOOK_SEARCH_ALIAS_TO_ISO2[cleaned];
+  const primary = cleaned.split(/[-_/\s,]/)[0];
+  if (BOOK_SEARCH_ALIAS_TO_ISO2[primary]) return BOOK_SEARCH_ALIAS_TO_ISO2[primary];
+  if (/^[a-z]{2}$/.test(primary)) return primary;
+  return undefined;
+}
+
 const SPANISH_REGION_CODES = new Set([
   'ES', 'MX', 'AR', 'CO', 'CL', 'PE', 'VE', 'EC', 'GT', 'CU', 'DO',
   'HN', 'PY', 'SV', 'NI', 'CR', 'PA', 'UY', 'PR', 'BO', 'GQ',

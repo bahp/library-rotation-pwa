@@ -40,6 +40,7 @@ import {
   searchCatalogRecords,
 } from '../../features/catalog/catalog-loader.js';
 import { consumeSearchIconOrigin, peekSearchIconOrigin } from '../navigation/searchLaunchOrigin.js';
+import { resolveEffectiveBookSearchLanguages } from '../../config/index.js';
 import type { Book, ScanMode } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 
@@ -476,6 +477,10 @@ export const SearchModal: React.FC = () => {
           {
             retainRaw: state.settings?.retainRawProviderPayloads,
             enabledProviderIds: targetProviderIds,
+            preferredLanguages: resolveEffectiveBookSearchLanguages(
+              state.settings?.searchLanguages,
+              state.settings?.language
+            ),
             limit: 12,
           }
         );
