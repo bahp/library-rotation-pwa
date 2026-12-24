@@ -629,6 +629,14 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
+ * @typedef {'circle' | 'square' | '4:3' | '3:4' | '2:3'} HomeHubImageAspect
+ */
+
+/**
+ * @typedef {{ author: HomeHubImageAspect, illustrator: HomeHubImageAspect, character: HomeHubImageAspect, series: HomeHubImageAspect }} HomeHubImageAspectMap
+ */
+
+/**
  * @typedef {Object} DiscoverySettings
  * @property {number} candidatePoolSize - Candidate pool size to fetch per discovery run (20..150, default: 60)
  * @property {DiscoveryEmbeddingEngine} embeddingEngine - Embedding & semantic reranking engine
@@ -638,6 +646,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {number} [refreshIntervalHours] - Minimum hours between automatic Home discovery queries per profile (24 daily default, 12, 6, 0 always, -1 manual only)
  * @property {boolean} [filterHomeHubsByAge] - When true, filter Home character/author/illustrator/series hubs to those with >1 book fitting active reader target age
  * @property {HomeHubClickScope} [homeHubClickScope] - Whether clicking a Home hub opens all matching books or defaults to target age books
+ * @property {HomeHubImageAspectMap} [homeHubImageAspect] - Per-hub image shape/aspect ratio for Author, Illustrator, Character, and Series carousels
  * @property {string[]} pinnedShelfKeys - Home discovery shelf keys pinned near the top
  * @property {string[]} disabledShelfKeys - Home discovery shelf keys hidden by the user
  */

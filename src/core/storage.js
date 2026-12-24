@@ -171,9 +171,9 @@ export function normalizeOnboardingState(rawOnboarding) {
 
   const parsedStep = Number(raw.currentStep);
   const currentStep = Number.isFinite(parsedStep)
-    ? Math.max(0, Math.min(6, Math.trunc(parsedStep)))
+    ? Math.max(0, Math.min(7, Math.trunc(parsedStep)))
     : status === 'completed'
-      ? 6
+      ? 7
       : 0;
 
   const sanitizeStepList = (/** @type {unknown} */ input) =>
@@ -182,7 +182,7 @@ export function normalizeOnboardingState(rawOnboarding) {
           new Set(
             input
               .map((n) => Number(n))
-              .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+              .filter((n) => Number.isInteger(n) && n >= 0 && n <= 7)
           )
         )
       : [];

@@ -443,7 +443,6 @@ export const CatalogSettingsSection: React.FC<CatalogSettingsSectionProps> = ({
                         : 'bg-surface-subtle text-ink border-edge hover:border-primary/40'
                     }`}
                   >
-                    <span aria-hidden="true">{opt.flag}</span>
                     <span>{opt.nativeLabel}</span>
                     {selected && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
                   </button>

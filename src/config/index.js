@@ -4,7 +4,8 @@
  * QUICK CUSTOMIZATION DIRECTORY:
  * - `/src/config/defaults.js`          -> Default app settings & numeric bounds (no 15-book cap)
  * - `/src/config/themes.js`            -> Multi-theme presets (Classic Teal, Antique Paper, Midnight Library, Forest Library)
- * - `/src/config/onboarding-slides.js` -> Configurable onboarding intro slideshow highlights
+ * - `/src/config/onboarding-slides.js`   -> Configurable onboarding intro slideshow highlights
+ * - `/src/config/taste-check-defaults.js` -> Manual curated defaults for Quick Book Taste Check
  * - `/src/config/colors-and-badges.js` -> Spine palettes, avatar tones & 4-corner cover badge rules
  * - `/src/config/presets.js`           -> Built-in seasonal, milestone & thematic shelf presets
  * - `/src/config/play-apps.js`         -> Play Hub mini-app titles, icons & custom preview image URLs
@@ -69,6 +70,8 @@ export {
   ONBOARDING_LANDING_DEFAULT_MODE,
   ONBOARDING_INTRO_SLIDES,
 } from './onboarding-slides.js';
+
+export { DEFAULT_TASTE_CHECK_BOOKS } from './taste-check-defaults.js';
 
 export {
   AVATAR_TONES,

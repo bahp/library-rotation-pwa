@@ -3,7 +3,11 @@ import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
-import type { HomeEntityHubItem, HomeEntityHubKind } from '../../types/models.js';
+import type {
+  HomeEntityHubItem,
+  HomeEntityHubKind,
+  HomeHubImageAspect,
+} from '../../types/models.js';
 
 const INITIAL_ACCENT_STYLES: ReadonlyArray<string> = [
   'bg-primary/12 text-primary border-primary/20',
@@ -45,12 +49,87 @@ function formatHubKindSingular(kind: HomeEntityHubKind): string {
   }
 }
 
-function isCreatorCardKind(kind: HomeEntityHubKind): boolean {
-  return kind === 'author' || kind === 'illustrator';
+function getDefaultHubAspect(kind: HomeEntityHubKind): HomeHubImageAspect {
+  if (kind === 'illustrator') return '2:3';
+  if (kind === 'author') return '4:3';
+  return 'circle';
+}
+
+interface HubVisualClasses {
+  shape: string;
+  carouselItem: string;
+  carouselAvatar: string;
+  gridAvatar: string;
+  gridCols: string;
+  arrowTop: string;
+  dotOffset: string;
+  useContainFallback: boolean;
+}
+
+function getHubVisualClasses(aspect: HomeHubImageAspect): HubVisualClasses {
+  switch (aspect) {
+    case '2:3':
+      return {
+        shape: 'rounded-2xl',
+        carouselItem: 'w-[108px] sm:w-[122px] shrink-0',
+        carouselAvatar: 'w-[100px] aspect-[2/3] sm:w-[114px]',
+        gridAvatar: 'w-full aspect-[2/3]',
+        gridCols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4',
+        arrowTop: 'top-[84px]',
+        dotOffset: 'bottom-1.5 right-1.5',
+        useContainFallback: false,
+      };
+    case '3:4':
+      return {
+        shape: 'rounded-2xl',
+        carouselItem: 'w-[112px] sm:w-[126px] shrink-0',
+        carouselAvatar: 'w-[104px] aspect-[3/4] sm:w-[118px]',
+        gridAvatar: 'w-full aspect-[3/4]',
+        gridCols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4',
+        arrowTop: 'top-[78px]',
+        dotOffset: 'bottom-1.5 right-1.5',
+        useContainFallback: false,
+      };
+    case '4:3':
+      return {
+        shape: 'rounded-2xl',
+        carouselItem: 'w-[144px] sm:w-[160px] shrink-0',
+        carouselAvatar: 'w-[136px] aspect-[4/3] sm:w-[152px]',
+        gridAvatar: 'w-full aspect-[4/3]',
+        gridCols: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4',
+        arrowTop: 'top-[62px]',
+        dotOffset: 'bottom-1.5 right-1.5',
+        useContainFallback: true,
+      };
+    case 'square':
+      return {
+        shape: 'rounded-2xl',
+        carouselItem: 'w-[112px] sm:w-[124px] shrink-0',
+        carouselAvatar: 'w-[104px] aspect-square sm:w-[116px]',
+        gridAvatar: 'w-full aspect-square',
+        gridCols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4',
+        arrowTop: 'top-[62px]',
+        dotOffset: 'bottom-1.5 right-1.5',
+        useContainFallback: false,
+      };
+    case 'circle':
+    default:
+      return {
+        shape: 'rounded-full',
+        carouselItem: 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] shrink-0',
+        carouselAvatar: 'w-20 h-20 sm:w-24 sm:h-24',
+        gridAvatar: 'w-20 h-20 sm:w-24 sm:h-24',
+        gridCols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4',
+        arrowTop: 'top-[52px]',
+        dotOffset: 'bottom-1 right-1',
+        useContainFallback: false,
+      };
+  }
 }
 
 export interface EntityHubCircleAvatarProps {
   item: Pick<HomeEntityHubItem, 'name' | 'kind' | 'imageUrl' | 'fallbackCoverUrls'>;
+  aspectRatio?: HomeHubImageAspect;
   sizeClass?: string;
   className?: string;
   priority?: boolean;
@@ -58,22 +137,20 @@ export interface EntityHubCircleAvatarProps {
 }
 
 /**
- * Reusable circular avatar for Characters, Authors, Illustrators, and Series.
+ * Reusable avatar/card for Characters, Authors, Illustrators, and Series.
  * Gracefully cascades: explicit config `imageUrl` -> matching catalog book cover URLs -> styled monogram.
  */
 export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   item,
+  aspectRatio,
   sizeClass,
   className = '',
   priority = false,
   fetchPriority,
 }) => {
-  const isCreatorCard = isCreatorCardKind(item.kind);
-  const resolvedSizeClass =
-    sizeClass ||
-    (isCreatorCard
-      ? 'w-[136px] aspect-[4/3] sm:w-[152px]'
-      : 'w-20 h-20 sm:w-24 sm:h-24');
+  const effectiveAspect = aspectRatio || getDefaultHubAspect(item.kind);
+  const visual = getHubVisualClasses(effectiveAspect);
+  const resolvedSizeClass = sizeClass || visual.carouselAvatar;
 
   const candidateUrls = useMemo(() => {
     const raw = [item.imageUrl, ...(item.fallbackCoverUrls || [])];
@@ -98,15 +175,13 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   const activeUrl = attemptIdx < candidateUrls.length ? candidateUrls[attemptIdx] : null;
   const cleanPrimaryUrl = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
   const isFallbackCoverInCard =
-    isCreatorCard && Boolean(activeUrl) && activeUrl !== cleanPrimaryUrl;
+    visual.useContainFallback && Boolean(activeUrl) && activeUrl !== cleanPrimaryUrl;
   const toneClass = INITIAL_ACCENT_STYLES[resolveToneIndex(item.name)];
   const initials = computeEntityInitials(item.name);
 
   return (
     <span
-      className={`relative inline-flex items-center justify-center overflow-hidden shrink-0 border border-edge bg-surface-subtle ${
-        isCreatorCard ? 'rounded-2xl' : 'rounded-full'
-      } ${resolvedSizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center overflow-hidden shrink-0 border border-edge bg-surface-subtle ${visual.shape} ${resolvedSizeClass} ${className}`}
     >
       {activeUrl ? (
         <img
@@ -137,6 +212,7 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
 
 interface EntityHubItemCardProps {
   item: HomeEntityHubItem;
+  aspectRatio?: HomeHubImageAspect;
   filterByAge: boolean;
   onSelect: (item: HomeEntityHubItem) => void;
   variant?: 'carousel' | 'grid';
@@ -146,13 +222,15 @@ interface EntityHubItemCardProps {
 
 const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
   item,
+  aspectRatio,
   filterByAge,
   onSelect,
   variant = 'carousel',
   priority = false,
   fetchPriority,
 }) => {
-  const isCreatorCard = isCreatorCardKind(item.kind);
+  const effectiveAspect = aspectRatio || getDefaultHubAspect(item.kind);
+  const visual = getHubVisualClasses(effectiveAspect);
   const activeCount = filterByAge ? item.ageMatchedCount : item.totalCount;
   const countLabel =
     item.ownedCount > 0 && item.ownedCount < activeCount
@@ -166,23 +244,14 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
       onClick={() => onSelect(item)}
       aria-label={`${item.name} (${formatHubKindSingular(item.kind)}, ${countLabel})`}
       className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-2xl p-1 transition-colors hover:bg-surface-subtle/60 ${
-        variant === 'carousel'
-          ? isCreatorCard
-            ? 'w-[144px] sm:w-[160px] shrink-0'
-            : 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px] shrink-0'
-          : 'w-full'
+        variant === 'carousel' ? visual.carouselItem : 'w-full'
       }`}
     >
-      <div className={variant === 'grid' && isCreatorCard ? 'relative w-full' : 'relative'}>
+      <div className={variant === 'grid' && effectiveAspect !== 'circle' ? 'relative w-full' : 'relative'}>
         <EntityHubCircleAvatar
           item={item}
-          sizeClass={
-            isCreatorCard
-              ? variant === 'grid'
-                ? 'w-full aspect-[4/3]'
-                : 'w-[136px] aspect-[4/3] sm:w-[152px]'
-              : 'w-20 h-20 sm:w-24 sm:h-24'
-          }
+          aspectRatio={effectiveAspect}
+          sizeClass={variant === 'grid' ? visual.gridAvatar : visual.carouselAvatar}
           className="shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
           priority={priority}
           fetchPriority={fetchPriority}
@@ -191,9 +260,7 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
           <span
             aria-hidden="true"
             title={`${item.ownedCount} in your library`}
-            className={`absolute w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface ${
-              isCreatorCard ? 'bottom-1.5 right-1.5' : 'bottom-1 right-1'
-            }`}
+            className={`absolute w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface ${visual.dotOffset}`}
           />
         )}
       </div>
@@ -213,6 +280,7 @@ export interface EntityHubCarouselProps {
   title: string;
   subtitle?: string;
   items: HomeEntityHubItem[];
+  aspectRatio?: HomeHubImageAspect;
   filterByAge: boolean;
   maxInline?: number;
   initialScrollLeft?: number;
@@ -224,7 +292,7 @@ export interface EntityHubCarouselProps {
 }
 
 /**
- * Circular horizontal carousel for Home discovery hubs (Characters, Authors, Illustrators, Series).
+ * Horizontal discovery carousel for Characters, Authors, Illustrators, and Series.
  */
 export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   shelfKey,
@@ -232,6 +300,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   title,
   subtitle,
   items,
+  aspectRatio,
   filterByAge,
   maxInline = 12,
   initialScrollLeft = 0,
@@ -250,7 +319,8 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   });
   const { canScrollLeft, canScrollRight } = scrollBounds;
 
-  const isCreatorHub = isCreatorCardKind(hubKind);
+  const effectiveAspect = aspectRatio || getDefaultHubAspect(hubKind);
+  const visual = getHubVisualClasses(effectiveAspect);
   const inlineItems = items.slice(0, maxInline);
   const hasMore = items.length > maxInline;
 
@@ -357,9 +427,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
             type="button"
             onClick={() => scrollByStep(-1)}
             aria-label={`Scroll ${title} left`}
-            className={`hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute left-3 ${
-              isCreatorHub ? 'top-[62px]' : 'top-[52px]'
-            } -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer`}
+            className={`hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute left-3 ${visual.arrowTop} -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer`}
           >
             <Icon name="chevronLeft" className="w-4 h-4" />
           </button>
@@ -370,9 +438,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
             type="button"
             onClick={() => scrollByStep(1)}
             aria-label={`Scroll ${title} right`}
-            className={`hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute right-3 ${
-              isCreatorHub ? 'top-[62px]' : 'top-[52px]'
-            } -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer`}
+            className={`hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-surface/92 hover:bg-surface border border-edge text-ink shadow-lg backdrop-blur-md absolute right-3 ${visual.arrowTop} -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer`}
           >
             <Icon name="chevronRight" className="w-4 h-4" />
           </button>
@@ -389,6 +455,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
             <EntityHubCircleButton
               key={`${item.kind}-${item.id}`}
               item={item}
+              aspectRatio={effectiveAspect}
               filterByAge={filterByAge}
               onSelect={onSelectEntity}
               variant="carousel"
@@ -404,18 +471,10 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
               data-hub-kind={hubKind}
               onClick={() => onOpenDirectory(hubKind, title, items)}
               aria-label={`Explore all in ${title}`}
-              className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 shrink-0 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer ${
-                isCreatorHub
-                  ? 'w-[144px] sm:w-[160px]'
-                  : 'min-w-[96px] max-w-[104px] sm:min-w-[112px] sm:max-w-[120px]'
-              }`}
+              className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer ${visual.carouselItem}`}
             >
               <span
-                className={`${
-                  isCreatorHub
-                    ? 'w-[136px] aspect-[4/3] sm:w-[152px] rounded-2xl'
-                    : 'w-20 h-20 sm:w-24 sm:h-24 rounded-full'
-                } border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors`}
+                className={`${visual.carouselAvatar} ${visual.shape} border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors`}
               >
                 <Icon name="chevronRight" className="w-6 h-6" />
               </span>
@@ -433,6 +492,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
 export interface EntityHubDirectoryModalProps {
   isOpen: boolean;
   hubKind: HomeEntityHubKind | null;
+  aspectRatio?: HomeHubImageAspect;
   title: string;
   items: HomeEntityHubItem[];
   filterByAge: boolean;
@@ -447,6 +507,7 @@ export interface EntityHubDirectoryModalProps {
 export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = ({
   isOpen,
   hubKind,
+  aspectRatio,
   title,
   items,
   filterByAge,
@@ -565,28 +626,27 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
         </div>
 
         <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 sm:px-5 pt-2 pb-4 sm:pb-5">
-          {filtered.length > 0 ? (
-            <div
-              className={
-                hubKind && isCreatorCardKind(hubKind)
-                  ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4'
-                  : 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4'
-              }
-            >
-              {filtered.map((item) => (
-                <EntityHubCircleButton
-                  key={`${item.kind}-${item.id}`}
-                  item={item}
-                  filterByAge={filterByAge}
-                  onSelect={(selected) => {
-                    onClose();
-                    onSelectEntity(selected);
-                  }}
-                  variant="grid"
-                />
-              ))}
-            </div>
-          ) : (
+          {filtered.length > 0 ? (() => {
+            const modalAspect = aspectRatio || (hubKind ? getDefaultHubAspect(hubKind) : 'circle');
+            const modalVisual = getHubVisualClasses(modalAspect);
+            return (
+              <div className={`grid ${modalVisual.gridCols}`}>
+                {filtered.map((item) => (
+                  <EntityHubCircleButton
+                    key={`${item.kind}-${item.id}`}
+                    item={item}
+                    aspectRatio={modalAspect}
+                    filterByAge={filterByAge}
+                    onSelect={(selected) => {
+                      onClose();
+                      onSelectEntity(selected);
+                    }}
+                    variant="grid"
+                  />
+                ))}
+              </div>
+            );
+          })() : (
             <div className="py-10 text-center space-y-1.5">
               <p className="text-sm font-semibold text-ink">No matching entries</p>
               <p className="text-xs text-ink-secondary">

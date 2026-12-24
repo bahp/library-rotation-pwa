@@ -45,6 +45,10 @@ export interface DiscoverySettingsShape {
   autoSaveQueriedAsSuggestions: boolean;
   filterHomeHubsByAge?: boolean;
   homeHubClickScope?: 'all-books' | 'target-age-only';
+  homeHubImageAspect?: Record<
+    'author' | 'illustrator' | 'character' | 'series',
+    'circle' | 'square' | '4:3' | '3:4' | '2:3'
+  >;
   pinnedShelfKeys: string[];
   disabledShelfKeys: string[];
 }
@@ -695,6 +699,88 @@ export const AiSettingsSection: React.FC<AiSettingsSectionProps> = ({
                   Target age only
                 </button>
               </SlidingSegmented>
+            </div>
+
+            <div
+              data-setting="home-hub-image-aspect"
+              className="pt-3 border-t border-edge-subtle space-y-2.5"
+            >
+              <div>
+                <p className="text-xs font-semibold text-ink">Carousel image shape &amp; ratio</p>
+                <p className="text-[11px] text-ink-secondary mt-0.5">
+                  Customize how Author, Illustrator, Character, and Series cards display on Home and in directories.
+                </p>
+              </div>
+              <div className="divide-y divide-edge-subtle">
+                {(
+                  [
+                    { kind: 'author', label: 'Authors', fallback: '4:3' },
+                    { kind: 'illustrator', label: 'Illustrators', fallback: '2:3' },
+                    { kind: 'character', label: 'Characters', fallback: 'circle' },
+                    { kind: 'series', label: 'Series', fallback: 'circle' },
+                  ] as const
+                ).map(({ kind, label, fallback }) => {
+                  const currentMap = {
+                    author: discoverySettings.homeHubImageAspect?.author || '4:3',
+                    illustrator: discoverySettings.homeHubImageAspect?.illustrator || '2:3',
+                    character: discoverySettings.homeHubImageAspect?.character || 'circle',
+                    series: discoverySettings.homeHubImageAspect?.series || 'circle',
+                  } as const;
+                  const activeAspect = discoverySettings.homeHubImageAspect?.[kind] || fallback;
+                  const options = [
+                    { id: 'circle', label: 'Circle' },
+                    { id: 'square', label: '1:1' },
+                    { id: '4:3', label: '4:3' },
+                    { id: '3:4', label: '3:4' },
+                    { id: '2:3', label: '2:3' },
+                  ] as const;
+
+                  return (
+                    <div
+                      key={kind}
+                      data-hub-aspect-row={kind}
+                      className="py-2.5 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <span className="text-xs font-semibold text-ink shrink-0">{label}</span>
+                      <SlidingSegmented
+                        activeKey={activeAspect}
+                        thumbRadiusClass="rounded-md"
+                        thumbClassName="bg-primary shadow-2xs"
+                        role="group"
+                        aria-label={`${label} image shape`}
+                        className="grid grid-cols-5 sm:inline-flex rounded-lg border border-edge bg-surface-subtle p-0.5 shrink-0"
+                      >
+                        {options.map((opt) => {
+                          const isSelected = activeAspect === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-hub-aspect={`${kind}:${opt.id}`}
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                onUpdateDiscoverySettings({
+                                  homeHubImageAspect: {
+                                    ...currentMap,
+                                    [kind]: opt.id,
+                                  },
+                                });
+                              }}
+                              className={`relative z-10 min-h-[34px] px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                                isSelected
+                                  ? 'text-primary-fg'
+                                  : 'text-ink-secondary hover:text-ink'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </SlidingSegmented>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </section>
 

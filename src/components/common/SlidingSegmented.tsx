@@ -102,7 +102,7 @@ export const SlidingSegmented: React.FC<SlidingSegmentedProps> = ({
           data-sliding-thumb="true"
           className={`pointer-events-none absolute top-0 left-0 z-0 ${thumbRadiusClass} ${thumbClassName} ${
             animate
-              ? 'transition-[transform,width,height,background-color] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)]'
+              ? 'transition-[transform,width,height,background-color,border-color] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)]'
               : ''
           }`}
           style={{

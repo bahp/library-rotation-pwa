@@ -677,6 +677,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
 
   const filterHomeHubsByAge = Boolean(state.settings?.discoverySettings?.filterHomeHubsByAge);
   const homeHubClickScope = state.settings?.discoverySettings?.homeHubClickScope || 'all-books';
+  const homeHubImageAspect = state.settings?.discoverySettings?.homeHubImageAspect;
 
   const { poolEntries, hubs } = useMemo(() => {
     return buildCatalogEntityHubs({
@@ -2124,6 +2125,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
               title={shelf.title}
               subtitle={shelf.subtitle}
               items={shelf.items}
+              aspectRatio={homeHubImageAspect?.[shelf.hubKind]}
               filterByAge={filterHomeHubsByAge && Boolean(structuralHomeProfile)}
               initialScrollLeft={homeCarouselScrollRef.current[shelf.key] || 0}
               onScrollPositionChange={(left) => {
@@ -2727,6 +2729,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       <EntityHubDirectoryModal
         isOpen={directoryModal.isOpen}
         hubKind={directoryModal.hubKind}
+        aspectRatio={directoryModal.hubKind ? homeHubImageAspect?.[directoryModal.hubKind] : undefined}
         title={directoryModal.title}
         items={directoryModal.items}
         filterByAge={filterHomeHubsByAge && Boolean(activeProfile)}

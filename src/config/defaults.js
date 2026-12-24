@@ -919,6 +919,14 @@ export function normalizeTaggingRulesConfig(raw) {
   };
 }
 
+/** @type {Readonly<import('../types/models.js').HomeHubImageAspectMap>} */
+export const DEFAULT_HOME_HUB_IMAGE_ASPECT = Object.freeze({
+  author: '4:3',
+  illustrator: '2:3',
+  character: 'circle',
+  series: 'circle',
+});
+
 /** @type {import('../types/models.js').DiscoverySettings} */
 export const DEFAULT_DISCOVERY_SETTINGS = Object.freeze({
   candidatePoolSize: NUMERIC_BOUNDS.discoveryPoolSizeDefault,
@@ -929,6 +937,7 @@ export const DEFAULT_DISCOVERY_SETTINGS = Object.freeze({
   refreshIntervalHours: 24,
   filterHomeHubsByAge: false,
   homeHubClickScope: 'all-books',
+  homeHubImageAspect: DEFAULT_HOME_HUB_IMAGE_ASPECT,
   pinnedShelfKeys: /** @type {string[]} */ ([]),
   disabledShelfKeys: /** @type {string[]} */ ([]),
 });
@@ -940,6 +949,7 @@ export const DEFAULT_DISCOVERY_SETTINGS = Object.freeze({
 export function createDefaultDiscoverySettings() {
   return {
     ...DEFAULT_DISCOVERY_SETTINGS,
+    homeHubImageAspect: { ...DEFAULT_HOME_HUB_IMAGE_ASPECT },
     pinnedShelfKeys: [],
     disabledShelfKeys: [],
   };
@@ -1008,6 +1018,27 @@ export function normalizeDiscoverySettings(raw) {
         ).slice(0, 50)
       : [];
 
+  const validAspects = new Set(['circle', 'square', '4:3', '3:4', '2:3']);
+  const rawAspect =
+    src.homeHubImageAspect && typeof src.homeHubImageAspect === 'object'
+      ? /** @type {Record<string, unknown>} */ (src.homeHubImageAspect)
+      : {};
+  const pickAspect = (
+    /** @type {keyof import('../types/models.js').HomeHubImageAspectMap} */ key
+  ) => {
+    const val = String(rawAspect[key] || '').trim().toLowerCase();
+    return /** @type {import('../types/models.js').HomeHubImageAspect} */ (
+      validAspects.has(val) ? val : DEFAULT_HOME_HUB_IMAGE_ASPECT[key]
+    );
+  };
+  /** @type {import('../types/models.js').HomeHubImageAspectMap} */
+  const homeHubImageAspect = {
+    author: pickAspect('author'),
+    illustrator: pickAspect('illustrator'),
+    character: pickAspect('character'),
+    series: pickAspect('series'),
+  };
+
   return {
     candidatePoolSize,
     embeddingEngine,
@@ -1020,6 +1051,7 @@ export function normalizeDiscoverySettings(raw) {
         ? src.filterHomeHubsByAge
         : DEFAULT_DISCOVERY_SETTINGS.filterHomeHubsByAge,
     homeHubClickScope,
+    homeHubImageAspect,
     pinnedShelfKeys: sanitizeShelfKeys(src.pinnedShelfKeys),
     disabledShelfKeys: sanitizeShelfKeys(src.disabledShelfKeys),
   };

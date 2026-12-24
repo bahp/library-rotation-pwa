@@ -56,8 +56,6 @@ export const BOOK_SEARCH_LANGUAGE_OPTIONS = Object.freeze([
   { code: 'de', olCode: 'ger', label: 'German', nativeLabel: 'Deutsch', flag: '🇩🇪' },
   { code: 'pt', olCode: 'por', label: 'Portuguese', nativeLabel: 'Português', flag: '🇵🇹' },
   { code: 'ca', olCode: 'cat', label: 'Catalan', nativeLabel: 'Català', flag: '🇪🇸' },
-  { code: 'ja', olCode: 'jpn', label: 'Japanese', nativeLabel: '日本語', flag: '🇯🇵' },
-  { code: 'zh', olCode: 'chi', label: 'Chinese', nativeLabel: '中文', flag: '🇨🇳' },
   { code: 'nl', olCode: 'dut', label: 'Dutch', nativeLabel: 'Nederlands', flag: '🇳🇱' },
 ]);
 

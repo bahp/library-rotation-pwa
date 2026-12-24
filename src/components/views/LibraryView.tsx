@@ -2595,6 +2595,11 @@ export const LibraryView: React.FC = () => {
                   : []
         }
         filterByAge={Boolean(state.settings?.discoverySettings?.filterHomeHubsByAge && activeProfile)}
+        aspectRatio={
+          entityDirectoryKind
+            ? state.settings?.discoverySettings?.homeHubImageAspect?.[entityDirectoryKind]
+            : undefined
+        }
         onSelectEntity={(selected) => {
           setEntityDirectoryKind(null);
           handleSelectSiblingHub(selected);
