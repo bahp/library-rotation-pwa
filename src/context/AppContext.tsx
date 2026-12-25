@@ -884,8 +884,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider value={contextValue}>
       <CoverBadgeSettingsProvider
         badgeStyle={appState.settings?.coverBadgeStyle}
+        topScrim={appState.settings?.coverBadgeTopScrim}
         badgePlacement={appState.settings?.coverBadgePlacement}
+        showPill={appState.settings?.showCoverBadgePill !== false}
         showBorder={appState.settings?.showCoverBadgeBorder !== false}
+        keepIconColor={appState.settings?.coverBadgeKeepColor !== false}
         showOwners={Boolean(appState.settings?.showCoverOwners)}
         badgeConfig={appState.settings?.coverBadgeConfig}
       >

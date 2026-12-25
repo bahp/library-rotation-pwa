@@ -2804,14 +2804,14 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       tabIndex={showStickyTitle ? 0 : -1}
                       onClick={() => editorialScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
                       aria-label={`Scroll back to top of ${book.title}`}
-                      className={`h-11 min-w-0 max-w-[min(230px,100%)] pl-2 pr-3.5 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge shadow-float flex items-center gap-2 transition-all duration-200 active:scale-[1.06] cursor-pointer lg:hidden ${
+                      className={`h-11 min-w-0 max-w-[min(230px,100%)] pl-1.5 pr-3.5 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge shadow-float flex items-center gap-2 transition-all duration-200 active:scale-[1.06] cursor-pointer lg:hidden ${
                         showStickyTitle
                           ? 'pointer-events-auto opacity-100 translate-y-0 scale-100'
                           : 'pointer-events-none opacity-0 -translate-y-1 scale-95'
                       }`}
                     >
                       {book.coverUrl ? (
-                        <span className="w-7 h-7 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
+                        <span className="w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
                           <img
                             src={book.coverUrl}
                             alt=""
@@ -2820,7 +2820,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                           />
                         </span>
                       ) : (
-                        <span className="w-7 h-7 rounded-full bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
+                        <span className="w-8 h-8 rounded-full bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
                           <Icon name="bookOpen" className="w-3.5 h-3.5" />
                         </span>
                       )}

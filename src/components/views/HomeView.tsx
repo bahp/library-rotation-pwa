@@ -214,7 +214,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
   const homeBooks = stableHomeBooksRef.current;
   const homeRotations = stableHomeRotationsRef.current;
   const homeActiveProfile = stableHomeProfileRef.current;
-  const { badgePlacement, badgeStyle, showBorder } = useCoverBadgeSettings();
+  const { badgePlacement, badgeStyle, showPill, showBorder } = useCoverBadgeSettings();
 
   // Keep read-independent references (entity hubs, wishlist, taste count, external
   // discovery dedupe) completely unchanged when only `lastReadAt` / read lists flip.
@@ -1331,17 +1331,35 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         ? 'rounded-none rounded-br-lg'
         : 'rounded-none rounded-tr-lg'
       : 'rounded-full';
-    const unreadBorderClass = showBorder
-      ? isFlushBadge
-        ? isOverlay
-          ? 'border border-t-0 border-l-0 border-edge'
-          : 'border border-b-0 border-l-0 border-edge'
-        : 'border border-edge'
-      : 'border-0';
-    const unreadSurfaceClass =
-      badgeStyle === 'white'
+    const unreadBorderClass =
+      showPill && showBorder
+        ? isFlushBadge
+          ? isOverlay
+            ? 'border border-t-0 border-l-0 border-edge'
+            : 'border border-b-0 border-l-0 border-edge'
+          : 'border border-edge'
+        : 'border-0';
+    const unreadSurfaceClass = !showPill
+      ? badgeStyle === 'overlay'
+        ? 'bg-transparent drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] hover:brightness-110'
+        : 'bg-transparent text-ink-muted hover:text-ink drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]'
+      : badgeStyle === 'white'
         ? 'bg-white text-slate-600 hover:text-slate-900'
-        : 'bg-surface/95 text-ink-muted hover:text-ink';
+        : badgeStyle === 'overlay'
+          ? 'hover:brightness-110'
+          : 'bg-surface/95 text-ink-muted hover:text-ink';
+    const unreadSurfaceStyle: React.CSSProperties | undefined =
+      badgeStyle === 'overlay'
+        ? showPill
+          ? {
+              backgroundColor: 'color-mix(in srgb, var(--cover-overlay-fg) 18%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--cover-overlay-fg) 30%, transparent)',
+              color: 'var(--cover-overlay-fg)',
+            }
+          : {
+              color: 'var(--cover-overlay-fg)',
+            }
+        : undefined;
 
     const pickedButton = (
       <button
@@ -1373,9 +1391,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
           />
         ) : (
           <span
-            className={`w-5 h-5 ${unreadShapeClass} ${unreadBorderClass} ${unreadSurfaceClass} flex items-center justify-center shadow-xs transition-colors`}
+            style={unreadSurfaceStyle}
+            className={`w-5 h-5 ${unreadShapeClass} ${unreadBorderClass} ${unreadSurfaceClass} flex items-center justify-center ${
+              showPill ? 'shadow-xs' : 'shadow-none'
+            } transition-colors`}
           >
-            <Icon name="check" className="w-3 h-3" strokeWidth={2.25} />
+            <Icon name="check" className={showPill ? 'w-3 h-3' : 'w-3.5 h-3.5'} strokeWidth={2.25} />
           </span>
         )}
       </button>

@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { BookCover } from './BookCover.js';
-import { CoverBadgeChip, getCornerPositionClass } from './CoverBadgeChip.js';
+import { CoverBadgeChip, CoverTopScrim, getCornerPositionClass } from './CoverBadgeChip.js';
 import { HorizontalBookCarousel } from './HorizontalBookCarousel.js';
 import { Icon } from './Icon.js';
 import {
@@ -61,11 +61,12 @@ export function getBookCardWidthTokens(
 
   if (size === 'custom') {
     const px = normalizeBookCardCustomWidth(customWidth);
+    const mobilePx = Math.min(px, 152);
     const tightGap = isDense || isCoverOnly || px <= 120;
     return {
-      sm: px,
+      sm: mobilePx,
       lg: px,
-      gapSm: tightGap ? '0.5rem' : '0.75rem',
+      gapSm: tightGap ? '0.5rem' : '0.625rem',
       gapLg: tightGap ? '0.625rem' : '0.875rem',
       effectiveTier: (px < 130 ? 'compact' : px >= 200 ? 'large' : 'regular') as 'compact' | 'regular' | 'large',
     };
@@ -73,9 +74,9 @@ export function getBookCardWidthTokens(
 
   if (size === 'large') {
     return {
-      sm: 204,
+      sm: 146,
       lg: 222,
-      gapSm: isDense ? '0.75rem' : '0.875rem',
+      gapSm: isDense ? '0.5rem' : '0.625rem',
       gapLg: isDense ? '1rem' : '1.25rem',
       effectiveTier: 'large' as const,
     };
@@ -83,9 +84,9 @@ export function getBookCardWidthTokens(
 
   if (size === 'regular') {
     return {
-      sm: 150,
+      sm: 122,
       lg: 168,
-      gapSm: isDense || isCoverOnly ? '0.625rem' : '0.75rem',
+      gapSm: isDense || isCoverOnly ? '0.5rem' : '0.625rem',
       gapLg: isDense || isCoverOnly ? '0.75rem' : '1rem',
       effectiveTier: 'regular' as const,
     };
@@ -262,7 +263,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   fetchPriority,
   className = '',
 }) => {
-  const { badgeConfig, badgePlacement, showOwners } = useCoverBadgeSettings();
+  const { badgeConfig, badgePlacement, topScrim, showOwners } = useCoverBadgeSettings();
   const isRoundedCorners = cornerStyle === 'rounded';
   const coverCornerClass = isRoundedCorners ? 'rounded-lg' : 'rounded-none';
   const fullBleedCardCornerClass = isRoundedCorners ? 'rounded-[var(--radius-card)]' : 'rounded-none';
@@ -735,6 +736,26 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             </div>
           )}
         </button>
+
+        {/* Optional dark gradient scrim behind external top-corner badges or interactive actions */}
+        <CoverTopScrim
+          mode={topScrim}
+          hasTopLeft={
+            (showCoverOverlays &&
+              hideBookCoverInternalBadges &&
+              externalBadgesByCorner['top-left'].length > 0) ||
+            Boolean(topLeftCoverAction)
+          }
+          hasTopRight={
+            (showCoverOverlays &&
+              hideBookCoverInternalBadges &&
+              externalBadgesByCorner['top-right'].length > 0) ||
+            Boolean(topRightCoverAction)
+          }
+          roundedTopClass={isFullBleed || !isRoundedCorners ? 'rounded-t-none' : 'rounded-t-lg'}
+          roundedTopLeftClass={isFullBleed || !isRoundedCorners ? 'rounded-tl-none' : 'rounded-tl-lg'}
+          roundedTopRightClass={isFullBleed || !isRoundedCorners ? 'rounded-tr-none' : 'rounded-tr-lg'}
+        />
 
         {/* Custom corner overlays when caller disables internal BookCover badges (Library style) */}
         {showCoverOverlays &&

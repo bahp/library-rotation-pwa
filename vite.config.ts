@@ -199,6 +199,8 @@ export default defineConfig(() => {
                 sameOrigin &&
                 request.method === 'GET' &&
                 request.mode !== 'navigate' &&
+                request.destination !== 'image' &&
+                !url.pathname.includes('/assets/images/') &&
                 !url.pathname.includes('/api/') &&
                 !url.pathname.endsWith('/sw.js') &&
                 !url.pathname.endsWith('/dev-sw.js') &&

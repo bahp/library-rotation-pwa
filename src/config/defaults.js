@@ -510,8 +510,11 @@ export function createDefaultAppSettings() {
     bookCardFrame: 'borderless',
     showBookCoverOverlays: true,
     coverBadgeStyle: 'white',
+    coverBadgeTopScrim: 'none',
     coverBadgePlacement: 'inset',
+    showCoverBadgePill: true,
     showCoverBadgeBorder: true,
+    coverBadgeKeepColor: true,
     showCoverOwners: false,
     coverBadgeConfig: createDefaultCoverBadgeConfig(),
     coverBadgePaletteVersion: COVER_BADGE_PALETTE_VERSION,
@@ -922,7 +925,7 @@ export function normalizeTaggingRulesConfig(raw) {
 /** @type {Readonly<import('../types/models.js').HomeHubImageAspectMap>} */
 export const DEFAULT_HOME_HUB_IMAGE_ASPECT = Object.freeze({
   author: '4:3',
-  illustrator: '2:3',
+  illustrator: '4:3',
   character: 'circle',
   series: 'circle',
 });

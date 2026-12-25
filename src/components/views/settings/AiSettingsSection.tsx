@@ -715,14 +715,14 @@ export const AiSettingsSection: React.FC<AiSettingsSectionProps> = ({
                 {(
                   [
                     { kind: 'author', label: 'Authors', fallback: '4:3' },
-                    { kind: 'illustrator', label: 'Illustrators', fallback: '2:3' },
+                    { kind: 'illustrator', label: 'Illustrators', fallback: '4:3' },
                     { kind: 'character', label: 'Characters', fallback: 'circle' },
                     { kind: 'series', label: 'Series', fallback: 'circle' },
                   ] as const
                 ).map(({ kind, label, fallback }) => {
                   const currentMap = {
                     author: discoverySettings.homeHubImageAspect?.author || '4:3',
-                    illustrator: discoverySettings.homeHubImageAspect?.illustrator || '2:3',
+                    illustrator: discoverySettings.homeHubImageAspect?.illustrator || '4:3',
                     character: discoverySettings.homeHubImageAspect?.character || 'circle',
                     series: discoverySettings.homeHubImageAspect?.series || 'circle',
                   } as const;

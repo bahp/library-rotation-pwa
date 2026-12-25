@@ -64,7 +64,8 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
   aspectRatio,
   cornerStyle = 'sharp',
 }) => {
-  const { badgeStyle, badgePlacement, showBorder, badgeConfig } = useCoverBadgeSettings();
+  const { badgeStyle, topScrim, badgePlacement, showPill, showBorder, keepIconColor, badgeConfig } =
+    useCoverBadgeSettings();
   const galleryBadgeConfig = useMemo(() => {
     const next = {} as Record<CoverBadgeKey, CoverBadgeItemConfig>;
     for (const key of Object.keys(badgeConfig) as CoverBadgeKey[]) {
@@ -431,8 +432,11 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
 
       <CoverBadgeSettingsProvider
         badgeStyle={badgeStyle}
+        topScrim={topScrim}
         badgePlacement={badgePlacement}
+        showPill={showPill}
         showBorder={showBorder}
+        keepIconColor={keepIconColor}
         showOwners={true}
         badgeConfig={galleryBadgeConfig}
       >

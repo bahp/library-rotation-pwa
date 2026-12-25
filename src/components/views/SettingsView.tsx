@@ -2786,14 +2786,27 @@ export const SettingsView: React.FC = () => {
 
                   {/* Cover Badge Icons & Global Style Configurator */}
                   <CoverBadgeSettingsSection
+                    sampleBook={state.books[0] || null}
+                    profiles={state.profiles}
+                    aspectRatio={scopedConfig.aspectRatio}
+                    cornerStyle={scopedConfig.coverCorners}
                     onChangeStyle={(coverBadgeStyle) =>
                       store.updateSettings({ coverBadgeStyle })
+                    }
+                    onChangeTopScrim={(coverBadgeTopScrim) =>
+                      store.updateSettings({ coverBadgeTopScrim })
                     }
                     onChangePlacement={(coverBadgePlacement) =>
                       store.updateSettings({ coverBadgePlacement })
                     }
+                    onChangeShowPill={(showCoverBadgePill) =>
+                      store.updateSettings({ showCoverBadgePill })
+                    }
                     onChangeShowBorder={(showCoverBadgeBorder) =>
                       store.updateSettings({ showCoverBadgeBorder })
+                    }
+                    onChangeKeepIconColor={(coverBadgeKeepColor) =>
+                      store.updateSettings({ coverBadgeKeepColor })
                     }
                     onChangeShowOwners={(showCoverOwners) =>
                       store.updateSettings({ showCoverOwners })

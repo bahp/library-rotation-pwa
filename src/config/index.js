@@ -95,6 +95,7 @@ export {
   DEFAULT_COVER_BADGE_CONFIG,
   createDefaultCoverBadgeConfig,
   normalizeCoverBadgeStyle,
+  normalizeCoverBadgeTopScrim,
   normalizeCoverBadgePlacement,
   normalizeCoverBadgeConfig,
 } from './colors-and-badges.js';

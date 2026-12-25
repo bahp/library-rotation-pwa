@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useState } from 'react';
 import { BOOK_SPINE_PALETTES_BY_KEY, AVATAR_TONES } from '../../config/index.js';
-import { CoverBadgeChip, getCornerPositionClass } from './CoverBadgeChip.js';
+import { CoverBadgeChip, CoverTopScrim, getCornerPositionClass } from './CoverBadgeChip.js';
 import {
   useCoverBadgeSettings,
   type CoverBadgeKey,
@@ -57,7 +57,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   className = '',
   onClick,
 }) => {
-  const { badgeConfig, badgePlacement, showOwners } = useCoverBadgeSettings();
+  const { badgeConfig, badgePlacement, topScrim, showOwners } = useCoverBadgeSettings();
   const [imageError, setImageError] = useState(false);
 
   useEffect(() => {
@@ -214,6 +214,13 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
           onError={() => setImageError(true)}
         />
       )}
+
+      {/* Optional dark gradient scrim behind top-corner badges */}
+      <CoverTopScrim
+        mode={topScrim}
+        hasTopLeft={badgesByCorner['top-left'].length > 0}
+        hasTopRight={badgesByCorner['top-right'].length > 0}
+      />
 
       {/* Corner-grouped configurable cover badges */}
       {(['top-left', 'top-right', 'bottom-left'] as const).map((corner) =>

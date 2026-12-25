@@ -572,6 +572,7 @@ export const LibrarianView: React.FC = () => {
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
   const prevModeRef = useRef<'landing' | 'submenu' | 'chat'>(mode);
+  const skipNextModeAnimRef = useRef(false);
   const [modeAnimClass, setModeAnimClass] = useState<string>('');
   const prevPickerRef = useRef<'none' | 'seed-similar' | 'compare-two'>(pickerMode);
   const [pickerAnimClass, setPickerAnimClass] = useState<string>('');
@@ -579,12 +580,17 @@ export const LibrarianView: React.FC = () => {
   useEffect(() => {
     const prev = prevModeRef.current;
     if (prev !== mode) {
-      const rank: Record<'landing' | 'submenu' | 'chat', number> = {
-        landing: 0,
-        submenu: 1,
-        chat: 2,
-      };
-      setModeAnimClass(rank[mode] >= rank[prev] ? 'animate-slide-in-right' : 'animate-slide-in-left');
+      if (skipNextModeAnimRef.current) {
+        skipNextModeAnimRef.current = false;
+        setModeAnimClass('');
+      } else {
+        const rank: Record<'landing' | 'submenu' | 'chat', number> = {
+          landing: 0,
+          submenu: 1,
+          chat: 2,
+        };
+        setModeAnimClass(rank[mode] >= rank[prev] ? 'animate-slide-in-right' : 'animate-slide-in-left');
+      }
       prevModeRef.current = mode;
     }
   }, [mode]);
@@ -711,6 +717,7 @@ export const LibrarianView: React.FC = () => {
     setDraftMessages([]);
     setFocusedBook(null);
     setTypingMessageId(null);
+    skipNextModeAnimRef.current = true;
     setMode('landing');
     setPickerMode('none');
     setCompareSelection([]);
@@ -746,6 +753,7 @@ export const LibrarianView: React.FC = () => {
       setActiveConversationId(found.id);
       setDraftMessages(found.messages);
       setFocusedBook(found.focusedBook || null);
+      skipNextModeAnimRef.current = true;
       setMode('chat');
     }
   }, [
@@ -806,6 +814,7 @@ export const LibrarianView: React.FC = () => {
       setDraftMessages(existingConv.messages);
       setFocusedBook(existingConv.focusedBook || null);
       setTypingMessageId(null);
+      skipNextModeAnimRef.current = true;
       setMode('chat');
       setPickerMode('none');
       setIsAttachmentMenuOpen(false);
@@ -851,6 +860,7 @@ export const LibrarianView: React.FC = () => {
     setDraftMessages([]);
     setFocusedBook(focused);
     setTypingMessageId(null);
+    skipNextModeAnimRef.current = true;
     setMode('chat');
     setPickerMode('none');
     setIsAttachmentMenuOpen(false);
@@ -1704,23 +1714,32 @@ export const LibrarianView: React.FC = () => {
             <div className="row-start-2 col-start-2 min-w-0 flex items-center">
               <div
                 data-librarian-focused-book={focusedBook.title}
-                className="inline-flex items-center gap-1.5 max-w-full h-8 pl-1 pr-1.5 rounded-full bg-surface-subtle border border-edge text-xs font-medium text-ink-secondary"
+                className="inline-flex items-center gap-1 max-w-full h-8 pl-1 pr-1.5 rounded-full bg-surface-subtle border border-edge text-xs font-medium text-ink-secondary"
               >
-                {focusedBook.coverUrl ? (
-                  <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface">
-                    <img
-                      src={focusedBook.coverUrl}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </span>
-                ) : (
-                  <span className="w-6 h-6 rounded-full bg-surface ring-1 ring-hairline text-ink-muted flex items-center justify-center shrink-0">
-                    <Icon name="bookOpen" className="w-3 h-3" />
-                  </span>
-                )}
-                <span className="truncate min-w-0">{focusedBook.title}</span>
+                <button
+                  type="button"
+                  data-action="inspect-focused-book-pill"
+                  onClick={() => setInspectedBookId(focusedBook.bookId || focusedBook.key)}
+                  aria-label={`View details for ${focusedBook.title}`}
+                  title={`View ${focusedBook.title}`}
+                  className="inline-flex items-center gap-1.5 min-w-0 h-full pr-0.5 rounded-full hover:text-ink transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  {focusedBook.coverUrl ? (
+                    <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface">
+                      <img
+                        src={focusedBook.coverUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </span>
+                  ) : (
+                    <span className="w-6 h-6 rounded-full bg-surface ring-1 ring-hairline text-ink-muted flex items-center justify-center shrink-0">
+                      <Icon name="bookOpen" className="w-3 h-3" />
+                    </span>
+                  )}
+                  <span className="truncate min-w-0">{focusedBook.title}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2342,33 +2361,41 @@ export const LibrarianView: React.FC = () => {
                       messages.length === 0 ? 'py-6 sm:py-10' : 'pt-2 pb-4 border-b border-edge-subtle'
                     } flex flex-col items-center text-center gap-3.5`}
                   >
-                    <div className="w-20 sm:w-24 rounded-xl overflow-hidden shadow-cover ring-1 ring-hairline bg-surface-subtle">
-                      <BookCover
-                        book={{
-                          id: focusedBook.bookId || focusedBook.key,
-                          title: focusedBook.title,
-                          authors: focusedBook.authors,
-                          coverUrl: focusedBook.coverUrl,
-                          isbn13: focusedBook.isbn13,
-                        } as Book}
-                        size="grid"
-                        aspectRatio={coverAspectRatio}
-                        noShadow
-                      />
-                    </div>
-                    <div className="space-y-1 max-w-md">
-                      <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight">
-                        {focusedBook.title}
-                      </h2>
-                      {focusedBook.authors.length > 0 && (
-                        <p className="text-xs sm:text-sm text-ink-secondary italic font-serif-italic">
-                          by {focusedBook.authors.join(', ')}
-                        </p>
-                      )}
-                      <p className="text-xs text-ink-muted pt-0.5">
-                        Ask anything about this book, or pick a prompt to get started.
-                      </p>
-                    </div>
+                    <button
+                      type="button"
+                      data-action="inspect-focused-book-card"
+                      onClick={() => setInspectedBookId(focusedBook.bookId || focusedBook.key)}
+                      aria-label={`View details for ${focusedBook.title}`}
+                      className="group flex flex-col items-center text-center gap-3 cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-all active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <div className="w-20 sm:w-24 rounded-xl overflow-hidden shadow-cover ring-1 ring-hairline group-hover:ring-primary/50 bg-surface-subtle transition-all">
+                        <BookCover
+                          book={{
+                            id: focusedBook.bookId || focusedBook.key,
+                            title: focusedBook.title,
+                            authors: focusedBook.authors,
+                            coverUrl: focusedBook.coverUrl,
+                            isbn13: focusedBook.isbn13,
+                          } as Book}
+                          size="grid"
+                          aspectRatio={coverAspectRatio}
+                          noShadow
+                        />
+                      </div>
+                      <div className="space-y-1 max-w-md">
+                        <h2 className="font-display text-lg sm:text-xl font-semibold text-ink group-hover:text-primary transition-colors leading-tight">
+                          {focusedBook.title}
+                        </h2>
+                        {focusedBook.authors.length > 0 && (
+                          <p className="text-xs sm:text-sm text-ink-secondary italic font-serif-italic">
+                            by {focusedBook.authors.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                    <p className="text-xs text-ink-muted -mt-2 max-w-md">
+                      Ask anything about this book, or pick a prompt to get started.
+                    </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 max-w-lg pt-0.5">
                       {focusedBookStarterPrompts.map((prompt) => (
                         <button

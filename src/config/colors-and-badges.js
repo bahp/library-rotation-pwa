@@ -416,14 +416,26 @@ export function createDefaultCoverBadgeConfig() {
 }
 
 /**
- * Normalizes global cover badge surface style ('white' | 'tinted' | 'solid').
+ * Normalizes global cover badge surface style ('white' | 'tinted' | 'solid' | 'overlay').
  * @param {unknown} raw
- * @returns {'white' | 'tinted' | 'solid'}
+ * @returns {'white' | 'tinted' | 'solid' | 'overlay'}
  */
 export function normalizeCoverBadgeStyle(raw) {
   if (raw === 'tinted') return 'tinted';
   if (raw === 'solid') return 'solid';
+  if (raw === 'overlay') return 'overlay';
   return 'white';
+}
+
+/**
+ * Normalizes optional dark gradient scrim behind top cover badges ('none' | 'corners' | 'top').
+ * @param {unknown} raw
+ * @returns {'none' | 'corners' | 'top'}
+ */
+export function normalizeCoverBadgeTopScrim(raw) {
+  if (raw === 'corners') return 'corners';
+  if (raw === 'top') return 'top';
+  return 'none';
 }
 
 /**

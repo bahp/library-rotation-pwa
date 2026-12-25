@@ -27,7 +27,7 @@
       "name": "Judith Kerr",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "assets/images/creators/judith-kerr.jpeg",
+      "image_url": null,
       "note": "Timeless domestic humour and gentle storytelling",
       "tags": []
     },
@@ -63,7 +63,7 @@
       "name": "Quentin Blake",
       "aliases": [],
       "roles": ["illustrator"],
-      "image_url": "assets/images/creators/quentin-blake.jpeg",
+      "image_url": null,
       "note": "Expressive, energetic pen-and-ink illustrations",
       "tags": []
     },
@@ -72,7 +72,7 @@
       "name": "Raymond Briggs",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "assets/images/creators/raymond-briggs.jpeg",
+      "image_url": null,
       "note": "Distinctive visual storytelling, gentle humour and emotional warmth",
       "tags": ["tone:gentle"]
     },
@@ -81,7 +81,7 @@
       "name": "Shirley Hughes",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "assets/images/creators/shirley-hughes.jpeg",
+      "image_url": null,
       "note": "Warm everyday childhood experiences and detailed illustrations",
       "tags": ["theme:everyday-life", "tone:gentle"]
     },
@@ -108,7 +108,7 @@
       "name": "Oliver Jeffers",
       "aliases": [],
       "roles": ["author", "illustrator"],
-      "image_url": "assets/images/creators/oliver-jeffers.jpeg",
+      "image_url": null,
       "note": "Minimalist illustrations, imagination and emotionally engaging storytelling",
       "tags": ["theme:imagination"]
     },

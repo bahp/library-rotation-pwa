@@ -3,6 +3,7 @@ import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { resolvePublicAssetUrl } from '../../ui/preset-artwork.js';
 import type {
   HomeEntityHubItem,
   HomeEntityHubKind,
@@ -50,9 +51,36 @@ function formatHubKindSingular(kind: HomeEntityHubKind): string {
 }
 
 function getDefaultHubAspect(kind: HomeEntityHubKind): HomeHubImageAspect {
-  if (kind === 'illustrator') return '2:3';
-  if (kind === 'author') return '4:3';
+  if (kind === 'author' || kind === 'illustrator') return '4:3';
   return 'circle';
+}
+
+function getHubImageFolder(kind: HomeEntityHubKind): string {
+  switch (kind) {
+    case 'author':
+      return 'assets/images/authors';
+    case 'illustrator':
+      return 'assets/images/illustrators';
+    case 'series':
+      return 'assets/images/series';
+    case 'character':
+      return 'assets/images/characters';
+    default:
+      return 'assets/images/characters';
+  }
+}
+
+/**
+ * Normalizes an entity name into a lowercase, punctuation-free, hyphen-separated filename slug.
+ */
+function slugifyEntityImageName(name: string): string {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’‘"`.,!?:;()[\]{}]+/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 interface HubVisualClasses {
@@ -71,8 +99,8 @@ function getHubVisualClasses(aspect: HomeHubImageAspect): HubVisualClasses {
     case '2:3':
       return {
         shape: 'rounded-2xl',
-        carouselItem: 'w-[108px] sm:w-[122px] shrink-0',
-        carouselAvatar: 'w-[100px] aspect-[2/3] sm:w-[114px]',
+        carouselItem: 'w-[86px] sm:w-[122px] shrink-0',
+        carouselAvatar: 'w-[78px] aspect-[2/3] sm:w-[114px]',
         gridAvatar: 'w-full aspect-[2/3]',
         gridCols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4',
         arrowTop: 'top-[84px]',
@@ -82,8 +110,8 @@ function getHubVisualClasses(aspect: HomeHubImageAspect): HubVisualClasses {
     case '3:4':
       return {
         shape: 'rounded-2xl',
-        carouselItem: 'w-[112px] sm:w-[126px] shrink-0',
-        carouselAvatar: 'w-[104px] aspect-[3/4] sm:w-[118px]',
+        carouselItem: 'w-[92px] sm:w-[126px] shrink-0',
+        carouselAvatar: 'w-[84px] aspect-[3/4] sm:w-[118px]',
         gridAvatar: 'w-full aspect-[3/4]',
         gridCols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4',
         arrowTop: 'top-[78px]',
@@ -93,8 +121,8 @@ function getHubVisualClasses(aspect: HomeHubImageAspect): HubVisualClasses {
     case '4:3':
       return {
         shape: 'rounded-2xl',
-        carouselItem: 'w-[144px] sm:w-[160px] shrink-0',
-        carouselAvatar: 'w-[136px] aspect-[4/3] sm:w-[152px]',
+        carouselItem: 'w-[120px] sm:w-[160px] shrink-0',
+        carouselAvatar: 'w-[112px] aspect-[4/3] sm:w-[152px]',
         gridAvatar: 'w-full aspect-[4/3]',
         gridCols: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4',
         arrowTop: 'top-[62px]',
@@ -104,8 +132,8 @@ function getHubVisualClasses(aspect: HomeHubImageAspect): HubVisualClasses {
     case 'square':
       return {
         shape: 'rounded-2xl',
-        carouselItem: 'w-[112px] sm:w-[124px] shrink-0',
-        carouselAvatar: 'w-[104px] aspect-square sm:w-[116px]',
+        carouselItem: 'w-[92px] sm:w-[124px] shrink-0',
+        carouselAvatar: 'w-[84px] aspect-square sm:w-[116px]',
         gridAvatar: 'w-full aspect-square',
         gridCols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-4',
         arrowTop: 'top-[62px]',
@@ -138,7 +166,11 @@ export interface EntityHubCircleAvatarProps {
 
 /**
  * Reusable avatar/card for Characters, Authors, Illustrators, and Series.
- * Gracefully cascades: explicit config `imageUrl` -> matching catalog book cover URLs -> styled monogram.
+ * Gracefully cascades:
+ *   1. Explicit `imageUrl` (if passed)
+ *   2. Kind-specific local asset `public/assets/images/{authors|illustrators|series|characters}/{slug}.{webp|jpeg}`
+ *   3. Matching catalog book cover URLs (`fallbackCoverUrls`)
+ *   4. Styled monogram initials
  */
 export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   item,
@@ -152,18 +184,40 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   const visual = getHubVisualClasses(effectiveAspect);
   const resolvedSizeClass = sizeClass || visual.carouselAvatar;
 
-  const candidateUrls = useMemo(() => {
-    const raw = [item.imageUrl, ...(item.fallbackCoverUrls || [])];
+  const { candidateUrls, primaryUrls } = useMemo(() => {
+    const slug = slugifyEntityImageName(item.name);
+    const folder = getHubImageFolder(item.kind);
+    const localKindCandidates = slug
+      ? [
+          resolvePublicAssetUrl(`${folder}/${slug}.webp`),
+          resolvePublicAssetUrl(`${folder}/${slug}.jpeg`),
+        ]
+      : [];
+
+    const explicitAndLocal = [item.imageUrl, ...localKindCandidates];
+    const fallbacks = item.fallbackCoverUrls || [];
+
     const seen = new Set<string>();
     const valid: string[] = [];
-    for (const url of raw) {
+    const primary = new Set<string>();
+
+    for (const url of explicitAndLocal) {
+      const clean = typeof url === 'string' ? url.trim() : '';
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      valid.push(clean);
+      primary.add(clean);
+    }
+
+    for (const url of fallbacks) {
       const clean = typeof url === 'string' ? url.trim() : '';
       if (!clean || seen.has(clean)) continue;
       seen.add(clean);
       valid.push(clean);
     }
-    return valid;
-  }, [item.imageUrl, item.fallbackCoverUrls]);
+
+    return { candidateUrls: valid, primaryUrls: primary };
+  }, [item.imageUrl, item.name, item.kind, item.fallbackCoverUrls]);
 
   const candidateKey = candidateUrls.join('|');
   const [attemptIdx, setAttemptIdx] = useState(0);
@@ -173,9 +227,9 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   }, [candidateKey]);
 
   const activeUrl = attemptIdx < candidateUrls.length ? candidateUrls[attemptIdx] : null;
-  const cleanPrimaryUrl = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
   const isFallbackCoverInCard =
-    visual.useContainFallback && Boolean(activeUrl) && activeUrl !== cleanPrimaryUrl;
+    visual.useContainFallback && Boolean(activeUrl) && !primaryUrls.has(activeUrl!);
+  const isIllustratorArtwork = item.kind === 'illustrator' && !isFallbackCoverInCard;
   const toneClass = INITIAL_ACCENT_STYLES[resolveToneIndex(item.name)];
   const initials = computeEntityInitials(item.name);
 
@@ -195,7 +249,7 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
           className={
             isFallbackCoverInCard
               ? 'w-full h-full object-contain object-center p-1.5 drop-shadow-xs'
-              : 'w-full h-full object-cover object-center'
+              : `w-full h-full object-cover object-center${isIllustratorArtwork ? ' scale-[1.04]' : ''}`
           }
         />
       ) : (

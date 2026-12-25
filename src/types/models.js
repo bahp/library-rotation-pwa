@@ -688,9 +688,12 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {BookCardInfoPlacement} [bookCardInfoPlacement] - Where metadata sits on cover cards ('below' | 'overlay' | 'cover-only')
  * @property {BookCardFrame} [bookCardFrame] - Card outer frame style ('framed' with margin, 'full-bleed' edge-to-edge top cover, or 'borderless' with shadow on cover only)
  * @property {boolean} [showBookCoverOverlays] - Show corner badges, loved hearts, and owner monograms on covers (default: true)
- * @property {'white' | 'tinted' | 'solid'} [coverBadgeStyle] - Global cover badge backing style ('white' | 'tinted' | 'solid', default: 'white')
+ * @property {'white' | 'tinted' | 'solid' | 'overlay'} [coverBadgeStyle] - Global cover badge backing style ('white' | 'tinted' | 'solid' | 'overlay', default: 'white')
+ * @property {'none' | 'corners' | 'top'} [coverBadgeTopScrim] - Optional dark gradient scrim behind top cover badges ('none' | 'corners' | 'top', default: 'none')
  * @property {'inset' | 'flush'} [coverBadgePlacement] - Global cover badge edge spacing ('inset' with margin or 'flush' fixed to border, default: 'inset')
+ * @property {boolean} [showCoverBadgePill] - Show pill/tab backing behind cover badges (default: true)
  * @property {boolean} [showCoverBadgeBorder] - Show thin hairline border around cover badge pills/tabs (default: true)
+ * @property {boolean} [coverBadgeKeepColor] - Keep each badge's configured icon color when using the overlay pill style (default: true)
  * @property {boolean} [showCoverOwners] - Show child owner initial monograms at the bottom-right corner of covers (default: false)
  * @property {Record<string, { enabled: boolean, icon: string, color: string, label: string, position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right', display: 'icon' | 'text' | 'both' }>} [coverBadgeConfig] - Per-badge visual overrides for book covers
  * @property {number} [coverBadgePaletteVersion] - Schema version for built-in cover badge default colors

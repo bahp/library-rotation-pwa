@@ -4,9 +4,11 @@ import {
   normalizeCoverBadgeConfig,
   normalizeCoverBadgePlacement,
   normalizeCoverBadgeStyle,
+  normalizeCoverBadgeTopScrim,
 } from '../config/index.js';
 
-export type CoverBadgeStyle = 'white' | 'tinted' | 'solid';
+export type CoverBadgeStyle = 'white' | 'tinted' | 'solid' | 'overlay';
+export type CoverBadgeTopScrim = 'none' | 'corners' | 'top';
 export type CoverBadgePlacement = 'inset' | 'flush';
 export type CoverBadgePosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type CoverBadgeDisplayMode = 'icon' | 'text' | 'both';
@@ -37,16 +39,22 @@ export type CoverBadgeConfigMap = Record<CoverBadgeKey, CoverBadgeItemConfig>;
 
 export interface CoverBadgeSettingsValue {
   badgeStyle: CoverBadgeStyle;
+  topScrim: CoverBadgeTopScrim;
   badgePlacement: CoverBadgePlacement;
+  showPill: boolean;
   showBorder: boolean;
+  keepIconColor: boolean;
   showOwners: boolean;
   badgeConfig: CoverBadgeConfigMap;
 }
 
 const DEFAULT_VALUE: CoverBadgeSettingsValue = {
   badgeStyle: 'white',
+  topScrim: 'none',
   badgePlacement: 'inset',
+  showPill: true,
   showBorder: true,
+  keepIconColor: true,
   showOwners: false,
   badgeConfig: DEFAULT_COVER_BADGE_CONFIG as unknown as CoverBadgeConfigMap,
 };
@@ -55,8 +63,11 @@ const CoverBadgeSettingsContext = createContext<CoverBadgeSettingsValue>(DEFAULT
 
 interface CoverBadgeSettingsProviderProps {
   badgeStyle?: unknown;
+  topScrim?: unknown;
   badgePlacement?: unknown;
+  showPill?: boolean;
   showBorder?: boolean;
+  keepIconColor?: boolean;
   showOwners?: boolean;
   badgeConfig?: unknown;
   children: React.ReactNode;
@@ -64,8 +75,11 @@ interface CoverBadgeSettingsProviderProps {
 
 export const CoverBadgeSettingsProvider: React.FC<CoverBadgeSettingsProviderProps> = ({
   badgeStyle,
+  topScrim,
   badgePlacement,
+  showPill = true,
   showBorder = true,
+  keepIconColor = true,
   showOwners = false,
   badgeConfig,
   children,
@@ -73,12 +87,15 @@ export const CoverBadgeSettingsProvider: React.FC<CoverBadgeSettingsProviderProp
   const value = useMemo<CoverBadgeSettingsValue>(
     () => ({
       badgeStyle: normalizeCoverBadgeStyle(badgeStyle) as CoverBadgeStyle,
+      topScrim: normalizeCoverBadgeTopScrim(topScrim) as CoverBadgeTopScrim,
       badgePlacement: normalizeCoverBadgePlacement(badgePlacement) as CoverBadgePlacement,
+      showPill: showPill !== false,
       showBorder: showBorder !== false,
+      keepIconColor: keepIconColor !== false,
       showOwners: Boolean(showOwners),
       badgeConfig: normalizeCoverBadgeConfig(badgeConfig) as CoverBadgeConfigMap,
     }),
-    [badgeStyle, badgePlacement, showBorder, showOwners, badgeConfig]
+    [badgeStyle, topScrim, badgePlacement, showPill, showBorder, keepIconColor, showOwners, badgeConfig]
   );
 
   return (
