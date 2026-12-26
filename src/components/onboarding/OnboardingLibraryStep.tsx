@@ -8,11 +8,13 @@ import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { FoundBookSheet } from '../modals/FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
 import { SearchResultsSkeleton } from '../common/SkeletonLoaders.js';
+import { BookListItem } from '../common/BookListItem.js';
+import { buildCandidateMetaParts } from '../search/SearchResultsList.js';
+import { OwnerAvatar, resolveAvatarToneClass } from '../common/OwnerAvatar.js';
 import { parseUnifiedCatalogQuery } from '../../features/catalog/query-parser.js';
 import { catalogBookRecordToCandidate } from '../../features/catalog/catalog-loader.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import {
-  AVATAR_TONES,
   AVATAR_TONE_SOFT_STYLES,
   resolveEffectiveBookSearchLanguages,
 } from '../../config/index.js';
@@ -22,13 +24,10 @@ import type {
   BookFormat,
   ReadingStage,
 } from '../../types/models.js';
-import {
-  formatBookAgeLabel,
-  formatBookBinding,
-  formatBookLanguage,
-  getEffectiveProfileAge,
-} from '../../types/models.js';
+import { getEffectiveProfileAge } from '../../types/models.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 type ActiveSheet = 'none' | 'search' | 'manual';
 
@@ -657,7 +656,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
           null;
         const isMultiReader = state.profiles.length > 1;
         const targetToneKey = targetReader?.avatarTone || 'teal';
-        const activeReaderSolidTone = AVATAR_TONES[targetToneKey] || AVATAR_TONES.teal;
+        const activeReaderSolidTone = resolveAvatarToneClass(targetToneKey);
         const isBookLovedByTarget = (book: (typeof ownedBooks)[number]) => {
           if (!isMultiReader || !targetReader) return Boolean(book.loved);
           const ratings = book.userRatings;
@@ -703,8 +702,6 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                 >
                   {state.profiles.map((p) => {
                     const selected = (targetReader?.id || '') === p.id;
-                    const toneKey = p.avatarTone || 'teal';
-                    const tone = AVATAR_TONES[toneKey] || AVATAR_TONES.teal;
                     return (
                       <button
                         key={p.id}
@@ -717,11 +714,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                             : 'bg-surface border-edge text-ink hover:border-primary/50'
                         }`}
                       >
-                        <span
-                          className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${tone}`}
-                        >
-                          {p.name.slice(0, 1).toUpperCase()}
-                        </span>
+                        <OwnerAvatar profile={p} size="sm" singleInitial />
                         <span>{p.name}</span>
                       </button>
                     );
@@ -869,8 +862,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
 
       {/* Modal Sheet: Search Title / Author (Google Books + Open Library) */}
       {activeSheet === 'search' && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-40 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+        <ModalShell
           role="dialog"
           aria-modal="true"
           aria-label="Search book title or author"
@@ -886,14 +878,10 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
               <h2 className="font-display text-lg font-semibold text-ink">
                 Search Books
               </h2>
-              <button
-                type="button"
+              <ModalCloseButton
                 onClick={() => setActiveSheet('none')}
                 aria-label="Close search"
-                className="w-11 h-11 rounded-full lg:w-10 lg:h-10 lg:rounded-lg bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                <Icon name="close" className="w-5 h-5" />
-              </button>
+              />
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
@@ -969,97 +957,62 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
               {isSearching && <SearchResultsSkeleton rows={3} />}
 
               {!isSearching && searchCandidates.length > 0 && (
-                <div className="divide-y divide-edge-subtle">
+                <div className="divide-y divide-edge-subtle -mx-5">
                   {searchCandidates.map((cand, idx) => {
-                    const pseudo = { ...cand, id: `onb_cand_${idx}`, addedAt: '' };
                     const isOpening = openingCandidateKey === cand.candidateKey;
                     return (
-                      <button
+                      <BookListItem
                         key={`${cand.isbn13 || cand.title}-${idx}`}
-                        type="button"
+                        book={{
+                          id: `onb_cand_${idx}`,
+                          title: cand.title,
+                          authors: cand.authors,
+                          coverUrl: cand.coverUrl,
+                        }}
+                        coverSize="sm"
+                        aspectRatio="portrait"
+                        titleClassName="font-display font-semibold text-base text-ink leading-snug"
+                        titleClamp={1}
+                        alignTop
                         disabled={isOpening}
+                        metaParts={buildCandidateMetaParts(cand)}
                         onClick={() => {
                           setOpeningCandidateKey(cand.candidateKey);
                           setFoundCandidate(cand);
                           window.setTimeout(() => setOpeningCandidateKey(''), 180);
                         }}
-                        className="group w-full py-3 px-2 -mx-2 rounded-xl hover:bg-surface-subtle active:bg-surface-elevated active:scale-[0.99] flex items-center justify-between gap-3 text-left touch-manipulation transition-all cursor-pointer disabled:opacity-70"
-                      >
-                        <div className="flex items-start gap-3 min-w-0 flex-1">
-                          <BookCover
-                            book={pseudo as any}
-                            size="sm"
-                            aspectRatio="portrait"
-                            showBadges={false}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="font-display font-semibold text-base text-ink line-clamp-1">
-                              {cand.title}
-                            </p>
-                            <p className="text-xs text-ink-secondary truncate">
-                              {cand.authors.join(', ')}
-                            </p>
-                            {(() => {
-                              const languageLabel = formatBookLanguage(cand.language);
-                              const metaParts = [
-                                { text: formatBookAgeLabel(cand.ageMin, cand.ageMax), kind: 'plain' },
-                                { text: formatBookBinding(cand.format), kind: 'plain' },
-                                { text: cand.publishedYear ? String(cand.publishedYear) : '', kind: 'year' },
-                                { text: languageLabel, kind: 'lang' },
-                              ].filter((item) => Boolean(item.text));
-                              if (metaParts.length === 0) return null;
-                              return (
-                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted mt-0.5">
-                                  {metaParts.map((part, pIdx) => (
-                                    <React.Fragment key={`${part.kind}-${part.text}-${pIdx}`}>
-                                      {pIdx > 0 && <span aria-hidden="true">·</span>}
-                                      <span
-                                        className={
-                                          part.kind === 'year'
-                                            ? 'font-mono-tabular'
-                                            : part.kind === 'lang'
-                                              ? 'font-medium text-ink-secondary'
-                                              : undefined
-                                        }
-                                      >
-                                        {part.text}
-                                      </span>
-                                    </React.Fragment>
-                                  ))}
-                                </div>
-                              );
-                            })()}
-                            {cand.sources && cand.sources.length > 0 && (
-                              <div className="mt-1">
-                                <ProviderAttribution sources={cand.sources} />
-                              </div>
+                        trailing={
+                          <span
+                            aria-hidden="true"
+                            className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 transition-all"
+                          >
+                            {isOpening ? (
+                              <span className="w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                            ) : (
+                              <Icon name="chevronRight" className="w-5 h-5" />
                             )}
+                          </span>
+                        }
+                        className="group py-3 px-5 hover:bg-surface-subtle/60 active:bg-surface-elevated touch-manipulation transition-colors"
+                      >
+                        {cand.sources && cand.sources.length > 0 && (
+                          <div className="mt-1">
+                            <ProviderAttribution sources={cand.sources} />
                           </div>
-                        </div>
-                        <span
-                          aria-hidden="true"
-                          className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 transition-all"
-                        >
-                          {isOpening ? (
-                            <span className="w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-                          ) : (
-                            <Icon name="chevronRight" className="w-5 h-5" />
-                          )}
-                        </span>
-                      </button>
+                        )}
+                      </BookListItem>
                     );
                   })}
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Modal Sheet: Manual Book Entry */}
       {activeSheet === 'manual' && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-40 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+        <ModalShell
           role="dialog"
           aria-modal="true"
           aria-label="Add book manually"
@@ -1075,14 +1028,10 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
               <h2 className="font-display text-lg font-semibold text-ink">
                 Add Book Manually
               </h2>
-              <button
-                type="button"
+              <ModalCloseButton
                 onClick={() => setActiveSheet('none')}
                 aria-label="Close manual entry"
-                className="w-11 h-11 rounded-full lg:w-10 lg:h-10 lg:rounded-lg bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                <Icon name="close" className="w-5 h-5" />
-              </button>
+              />
             </div>
 
             <form onSubmit={handleManualSubmit} className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
@@ -1237,7 +1186,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Full-Screen Camera ISBN / Barcode Scanner Overlay */}

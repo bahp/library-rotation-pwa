@@ -12,6 +12,7 @@ import { pickStorytimeBooks, createBookHuntChallenge } from '../../features/play
 import { ReadingPassportStudio } from '../play/ReadingPassportStudio.js';
 import type { Book } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const PlayView: React.FC = () => {
   const { state, activeProfile, activeRotation, setInspectedBookId } = useApp();
@@ -215,14 +216,11 @@ export const PlayView: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
+              <ModalCloseButton
+                iconClassName="w-5 h-5 sm:w-4 sm:h-4"
                 onClick={() => setActiveAppId(null)}
                 aria-label="Close activity sheet"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary flex items-center justify-center transition-all active:scale-95 cursor-pointer"
-              >
-                <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
+              />
             </div>
 
             {/* Scrollable Sheet Content */}

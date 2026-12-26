@@ -4,6 +4,8 @@ import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import type { AppNotification } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const NotificationCenterModal: React.FC = () => {
   const {
@@ -190,14 +192,13 @@ export const NotificationCenterModal: React.FC = () => {
   };
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="notification-center-title"
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={closeModal}
     >
       <div
@@ -232,14 +233,10 @@ export const NotificationCenterModal: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={closeModal}
             aria-label="Close notifications"
-            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         {/* Bulk Utility Actions */}
@@ -322,6 +319,6 @@ export const NotificationCenterModal: React.FC = () => {
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

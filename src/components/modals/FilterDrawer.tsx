@@ -1,7 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import {
@@ -13,6 +13,8 @@ import {
   RATING_SOURCE_OPTIONS,
 } from '../../features/catalog/library-filters.js';
 import type { HomeEntityHubKind } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export type DescriptionFilterMode = 'all' | 'has-description' | 'missing-description';
 export type RatingSourceFilterMode = 'any' | 'yours' | 'google-books' | 'open-library';
@@ -805,13 +807,12 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
                     : 'bg-surface border border-edge text-ink hover:bg-surface-subtle'
                 }`}
               >
-                <span
-                  className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center shrink-0 ${
-                    AVATAR_TONES[chip.tone] || AVATAR_TONES.teal
-                  }`}
-                >
-                  {chip.initial}
-                </span>
+                <OwnerAvatar
+                  label={chip.label}
+                  initial={chip.initial}
+                  tone={chip.tone}
+                  size="xs"
+                />
                 <span>{chip.label}</span>
               </button>
             );
@@ -1184,13 +1185,13 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
   if (!shouldRender) return null;
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
+      className="lg:hidden"
       ref={backdropRef}
       data-library-filter-drawer="true"
       data-backdrop-action="close-library-filters"
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden lg:hidden${
-        isClosing ? ' is-closing' : ''
-      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="library-filter-drawer-title"
@@ -1226,15 +1227,11 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             data-action="close-library-filters"
             onClick={onClose}
             aria-label="Close filters sheet"
-            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         {/* Scrollable Filter Controls */}
@@ -1265,6 +1262,6 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

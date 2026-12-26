@@ -67,6 +67,8 @@ import type {
   RotationShelf,
 } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface ShelfBookCardItemProps {
   book: Book;
@@ -2783,13 +2785,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
             : 'bg-success ring-[3px] ring-success/20';
 
         return (
-          <div
+          <ModalShell
             role="dialog"
             aria-modal="true"
             aria-labelledby="home-rotation-sheet-title"
             data-rotation-sheet="true"
             onClick={() => setSheetRotationId(null)}
-            className="sheet-backdrop fixed inset-0 z-[45] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -2838,14 +2839,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                   </p>
                 </div>
 
-                <button
-                  type="button"
+                <ModalCloseButton
                   onClick={() => setSheetRotationId(null)}
                   aria-label="Close rotation details"
-                  className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-                >
-                  <Icon name="close" className="w-5 h-5" />
-                </button>
+                />
               </div>
 
               <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 sm:py-4">
@@ -2889,7 +2886,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                 />
               </div>
             </div>
-          </div>
+          </ModalShell>
         );
       })()}
 

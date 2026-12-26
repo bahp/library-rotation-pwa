@@ -1,12 +1,11 @@
 import React, { memo, useMemo } from 'react';
 import { BookCover } from './BookCover.js';
-import { CoverBadgeChip, CoverTopScrim, getCornerPositionClass } from './CoverBadgeChip.js';
 import { HorizontalBookCarousel } from './HorizontalBookCarousel.js';
 import { Icon } from './Icon.js';
+import { OwnerAvatarStack } from './OwnerAvatar.js';
 import {
   useCoverBadgeSettings,
   type CoverBadgeKey,
-  type CoverBadgePosition,
 } from '../../context/CoverBadgeContext.js';
 import {
   formatBookAgeLabel,
@@ -16,8 +15,6 @@ import {
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import {
-  AVATAR_TONES,
-  COVER_BADGE_SLOTS,
   normalizeBookCardCustomWidth,
 } from '../../config/index.js';
 import type {
@@ -147,7 +144,7 @@ export const BookCoverList: React.FC<BookCoverListProps> = ({
   className = '',
   children,
 }) => {
-  return <div className={`space-y-2 ${className}`}>{children}</div>;
+  return <div className={`divide-y divide-edge-subtle ${className}`}>{children}</div>;
 };
 
 export interface BookCoverSlideProps {
@@ -202,7 +199,6 @@ export interface BookCoverCardProps {
   isRead?: boolean;
   isPicked?: boolean;
   highlightState?: 'none' | 'picked' | 'read' | 'selected';
-  hideBookCoverInternalBadges?: boolean;
   rankNumber?: number;
   dataBookCard?: string;
   onInspect: (book: Book) => void;
@@ -224,6 +220,193 @@ const DEFAULT_BOOK_CARD_FIELDS: readonly BookCardMetaField[] = [
   'format',
   'usage',
 ];
+
+interface BookMetadataBlockProps {
+  variant: 'list' | 'overlay' | 'below';
+  agePillLabel: string | null;
+  inlineSpecs: string[];
+  resolvedUsageText: string | null;
+  customMetaLine: string | null;
+  usage: BookCardUsageMeta | null;
+  isRead?: boolean;
+  isPicked?: boolean;
+  isCentered?: boolean;
+  isBorderless?: boolean;
+}
+
+const BookMetadataBlock: React.FC<BookMetadataBlockProps> = ({
+  variant,
+  agePillLabel,
+  inlineSpecs,
+  resolvedUsageText,
+  customMetaLine,
+  usage,
+  isRead = false,
+  isPicked = false,
+  isCentered = false,
+  isBorderless = false,
+}) => {
+  if (!agePillLabel && inlineSpecs.length === 0 && !resolvedUsageText && !customMetaLine) {
+    return null;
+  }
+
+  const alignClass = isCentered ? 'justify-center' : 'justify-start';
+  const usageToneClass = usage?.inCooldown
+    ? 'text-accent font-medium'
+    : usage?.isCurrentlyOnActiveShelf || isRead || isPicked
+      ? 'text-primary font-semibold'
+      : variant === 'below'
+        ? 'text-ink-muted'
+        : '';
+
+  if (variant === 'overlay') {
+    const inlineItems = [...inlineSpecs, resolvedUsageText].filter(Boolean) as string[];
+    return (
+      <>
+        {(agePillLabel || inlineItems.length > 0) && (
+          <div
+            className={`w-full flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 min-w-0 ${alignClass}`}
+          >
+            {agePillLabel && (
+              <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9px] font-semibold leading-tight font-mono-tabular border lr-cover-overlay-pill shrink-0">
+                {agePillLabel}
+              </span>
+            )}
+            {inlineItems.length > 0 && (
+              <p
+                className={`text-[9.5px] lr-cover-overlay-muted leading-tight font-mono-tabular min-w-0 max-w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 ${alignClass}`}
+              >
+                {inlineItems.map((item, idx) => (
+                  <React.Fragment key={`${item}-${idx}`}>
+                    {idx > 0 && (
+                      <span aria-hidden="true" className="opacity-65">
+                        ·
+                      </span>
+                    )}
+                    <span className="whitespace-nowrap">{item}</span>
+                  </React.Fragment>
+                ))}
+              </p>
+            )}
+          </div>
+        )}
+        {customMetaLine && (
+          <p
+            className={`w-full text-[9.5px] font-semibold lr-cover-overlay-muted truncate leading-tight mt-0.5 ${
+              isCentered ? 'text-center' : 'text-left'
+            }`}
+          >
+            {customMetaLine}
+          </p>
+        )}
+      </>
+    );
+  }
+
+  if (variant === 'list') {
+    return (
+      <div className="space-y-0.5 text-[11px] text-ink-muted leading-tight mt-0.5 font-mono-tabular min-w-0">
+        {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText) && (
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+            {agePillLabel && (
+              <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
+                {agePillLabel}
+              </span>
+            )}
+            {(inlineSpecs.length > 0 || resolvedUsageText) && (
+              <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
+                {inlineSpecs.map((spec, idx) => (
+                  <React.Fragment key={`${spec}-${idx}`}>
+                    {idx > 0 && (
+                      <span aria-hidden="true" className="opacity-60">
+                        ·
+                      </span>
+                    )}
+                    <span className="font-sans whitespace-nowrap">{spec}</span>
+                  </React.Fragment>
+                ))}
+                {resolvedUsageText && (
+                  <>
+                    {inlineSpecs.length > 0 && (
+                      <span aria-hidden="true" className="opacity-60">
+                        ·
+                      </span>
+                    )}
+                    <span
+                      data-library-usage-line="true"
+                      className={`font-sans whitespace-nowrap ${usageToneClass}`}
+                    >
+                      {resolvedUsageText}
+                    </span>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        )}
+        {customMetaLine && (
+          <p className="font-sans text-[10.5px] text-primary font-semibold truncate">
+            {customMetaLine}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`mt-1 pt-1 border-t ${
+        isBorderless ? 'border-edge-subtle/60' : 'border-edge-subtle'
+      } space-y-0.5 w-full min-w-0`}
+    >
+      {(agePillLabel || inlineSpecs.length > 0) && (
+        <div className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 ${alignClass}`}>
+          {agePillLabel && (
+            <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold font-mono-tabular leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
+              {agePillLabel}
+            </span>
+          )}
+          {inlineSpecs.length > 0 && (
+            <p
+              className={`text-[10px] text-ink-secondary leading-tight font-mono-tabular max-w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 ${alignClass}`}
+            >
+              {inlineSpecs.map((spec, idx) => (
+                <React.Fragment key={`${spec}-${idx}`}>
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="opacity-60">
+                      ·
+                    </span>
+                  )}
+                  <span className="font-sans whitespace-nowrap">{spec}</span>
+                </React.Fragment>
+              ))}
+            </p>
+          )}
+        </div>
+      )}
+      {customMetaLine && (
+        <p className="text-[10px] font-semibold text-primary truncate leading-tight">
+          {customMetaLine}
+        </p>
+      )}
+      {!customMetaLine && resolvedUsageText && (
+        <p
+          data-library-usage-line="true"
+          title={usage?.shortRecencyLabel}
+          className={`text-[10px] truncate leading-tight ${
+            usage?.inCooldown
+              ? 'text-accent font-medium'
+              : usage?.isCurrentlyOnActiveShelf
+                ? 'text-primary font-semibold'
+                : 'text-ink-muted'
+          }`}
+        >
+          {resolvedUsageText}
+        </p>
+      )}
+    </div>
+  );
+};
 
 const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   book,
@@ -250,7 +433,6 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   isRead = false,
   isPicked = false,
   highlightState = 'none',
-  hideBookCoverInternalBadges = false,
   rankNumber,
   dataBookCard,
   onInspect,
@@ -263,7 +445,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   fetchPriority,
   className = '',
 }) => {
-  const { badgeConfig, badgePlacement, topScrim, showOwners } = useCoverBadgeSettings();
+  const { badgeConfig, showOwners } = useCoverBadgeSettings();
   const isRoundedCorners = cornerStyle === 'rounded';
   const coverCornerClass = isRoundedCorners ? 'rounded-lg' : 'rounded-none';
   const fullBleedCardCornerClass = isRoundedCorners ? 'rounded-[var(--radius-card)]' : 'rounded-none';
@@ -313,13 +495,6 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
     () => (showOwners ? (book.owners || []).filter((o) => o && o !== 'shared') : []),
     [showOwners, book.owners]
   );
-
-  const profileById = useMemo(() => {
-    if (nonSharedOwners.length === 0 || profiles.length === 0) return null;
-    const map = new Map<string, ChildProfile>();
-    for (const p of profiles) map.set(p.id, p);
-    return map;
-  }, [nonSharedOwners.length, profiles]);
 
   // ---------------------------------------------------------------------------
   // LIST ROW MODE
@@ -375,11 +550,11 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         data-card-frame={cardFrame}
         className={
           isListBorderless
-            ? `group isolate min-w-0 rounded-none bg-transparent border-0 border-b ${
+            ? `group isolate min-w-0 rounded-none border-0 px-1 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
                 highlightState === 'read' || highlightState === 'picked'
-                  ? 'border-primary/45'
-                  : 'border-edge-subtle hover:border-primary/45'
-              } px-0.5 py-2 flex items-center justify-between gap-2.5 transition-colors ${className}`
+                  ? 'bg-primary/6 hover:bg-primary/9'
+                  : 'bg-transparent hover:bg-surface-subtle/50'
+              } ${className}`
             : isListFullBleed
               ? `group isolate min-w-0 ${fullBleedCardCornerClass} overflow-hidden bg-surface border ${
                   highlightState === 'read' || highlightState === 'picked'
@@ -462,79 +637,27 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               </p>
             )}
 
-            {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
-              <div className="space-y-0.5 text-[11px] text-ink-muted leading-tight mt-0.5 font-mono-tabular min-w-0">
-                {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText) && (
-                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
-                    {agePillLabel && (
-                      <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
-                        {agePillLabel}
-                      </span>
-                    )}
-                    {(inlineSpecs.length > 0 || resolvedUsageText) && (
-                      <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
-                        {inlineSpecs.map((spec, idx) => (
-                          <React.Fragment key={`${spec}-${idx}`}>
-                            {idx > 0 && (
-                              <span aria-hidden="true" className="opacity-60">
-                                ·
-                              </span>
-                            )}
-                            <span className="font-sans whitespace-nowrap">{spec}</span>
-                          </React.Fragment>
-                        ))}
-                        {resolvedUsageText && (
-                          <>
-                            {inlineSpecs.length > 0 && (
-                              <span aria-hidden="true" className="opacity-60">
-                                ·
-                              </span>
-                            )}
-                            <span
-                              data-library-usage-line="true"
-                              className={`font-sans whitespace-nowrap ${
-                                usage?.inCooldown
-                                  ? 'text-accent font-medium'
-                                  : usage?.isCurrentlyOnActiveShelf || isRead || isPicked
-                                    ? 'text-primary font-semibold'
-                                    : ''
-                              }`}
-                            >
-                              {resolvedUsageText}
-                            </span>
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {customMetaLine && (
-                  <p className="font-sans text-[10.5px] text-primary font-semibold truncate">
-                    {customMetaLine}
-                  </p>
-                )}
-              </div>
-            )}
+            <BookMetadataBlock
+              variant="list"
+              agePillLabel={agePillLabel}
+              inlineSpecs={inlineSpecs}
+              resolvedUsageText={resolvedUsageText}
+              customMetaLine={customMetaLine}
+              usage={usage}
+              isRead={isRead}
+              isPicked={isPicked}
+            />
           </div>
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
           {showCoverOverlays && nonSharedOwners.length > 0 && (
-            <div className="hidden sm:flex -space-x-1">
-              {nonSharedOwners.slice(0, 2).map((ownerId) => {
-                const prof = profileById?.get(ownerId);
-                const tone = AVATAR_TONES[prof?.avatarTone || 'teal'] || AVATAR_TONES.teal;
-                return (
-                  <span
-                    key={ownerId}
-                    title={prof?.name || ownerId}
-                    className={`w-5 h-5 rounded-full text-[10px] font-bold inline-flex items-center justify-center ring-1 ring-surface ${tone}`}
-                  >
-                    {(prof?.name || ownerId).charAt(0).toUpperCase()}
-                  </span>
-                );
-              })}
-            </div>
+            <OwnerAvatarStack
+              owners={nonSharedOwners}
+              profiles={profiles}
+              size="sm"
+              className="hidden sm:flex"
+            />
           )}
           {listTrailingAction || (
             <button
@@ -607,45 +730,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         ? 'ring-[1.5px] ring-primary/70 ring-offset-2 ring-offset-canvas'
         : '');
 
-  const externalBadgesByCorner: Record<
-    CoverBadgePosition,
-    Array<{ key: CoverBadgeKey; textOverride?: string }>
-  > = {
-    'top-left': [],
-    'top-right': [],
-    'bottom-left': [],
-    'bottom-right': [],
-  };
   const hasRankCorner = typeof rankNumber === 'number' && rankNumber > 0;
-  if (showCoverOverlays && hideBookCoverInternalBadges) {
-    const pushBadge = (key: CoverBadgeKey, textOverride?: string) => {
-      const cfg = badgeConfig[key];
-      if (!cfg || !cfg.enabled) return;
-      if (hasRankCorner && cfg.position === 'top-left') return;
-      externalBadgesByCorner[cfg.position].push({ key, textOverride });
-    };
-
-    if (status === 'wishlist') pushBadge('wishlist');
-    else if (status === 'library') pushBadge('loan');
-    else if (status === 'interested') {
-      // interested books intentionally omit top-left catalog badge
-    } else if (condition !== 'good') {
-      pushBadge(condition === 'torn' ? 'torn' : 'broken');
-    } else if (!hideOwnedBadge && status === 'owned') {
-      pushBadge('owned');
-    }
-
-    if (book.loved) pushBadge('loved');
-
-    if (showUsageAdorno && isBookRotatable(book)) {
-      if (isRead) pushBadge('read');
-      else if (isPicked) pushBadge('picked');
-      else if (usage?.inCooldown) pushBadge('cooldown', usage.compactRecencyLabel);
-      else if (usage?.isCurrentlyOnActiveShelf) pushBadge('on-shelf');
-      else if (!book.rotationCount || book.rotationCount === 0) pushBadge('never-rotated');
-      else if (usage?.compactRecencyLabel) pushBadge('read', usage.compactRecencyLabel);
-    }
-  }
 
   const hasOverlayText =
     isOverlay &&
@@ -695,7 +780,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             size="grid"
             aspectRatio={aspectRatio}
             cornerStyle={cornerStyle}
-            showBadges={showCoverOverlays && !hideBookCoverInternalBadges}
+            showBadges={showCoverOverlays}
             hideRotationAdorno={!showCoverOverlays || !showUsageAdorno || isOverlay}
             hideOwnedBadge={hideOwnedBadge}
             activeProfile={activeProfile}
@@ -703,6 +788,13 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
             isOnActiveShelf={isOnShelf}
             isReadOnActiveShelf={isRead}
             isPickedInRotation={isPicked}
+            usageRecencyLabel={usage?.compactRecencyLabel}
+            usageInCooldown={usage?.inCooldown}
+            usageIsOnShelf={usage?.isCurrentlyOnActiveShelf}
+            suppressTopLeftBadges={hasRankCorner}
+            suppressBottomBadges={isOverlay}
+            hasTopLeftAction={Boolean(topLeftCoverAction)}
+            hasTopRightAction={Boolean(topRightCoverAction)}
             noShadow={isBorderless || isFullBleed}
             flush={isFullBleed}
             priority={priority}
@@ -745,101 +837,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
           )}
         </button>
 
-        {/* Optional dark gradient scrim behind external top-corner badges or interactive actions */}
-        <CoverTopScrim
-          mode={topScrim}
-          hasTopLeft={
-            (showCoverOverlays &&
-              hideBookCoverInternalBadges &&
-              externalBadgesByCorner['top-left'].length > 0) ||
-            Boolean(topLeftCoverAction)
-          }
-          hasTopRight={
-            (showCoverOverlays &&
-              hideBookCoverInternalBadges &&
-              externalBadgesByCorner['top-right'].length > 0) ||
-            Boolean(topRightCoverAction)
-          }
-          roundedTopClass={isFullBleed || !isRoundedCorners ? 'rounded-t-none' : 'rounded-t-lg'}
-          roundedTopLeftClass={isFullBleed || !isRoundedCorners ? 'rounded-tl-none' : 'rounded-tl-lg'}
-          roundedTopRightClass={isFullBleed || !isRoundedCorners ? 'rounded-tr-none' : 'rounded-tr-lg'}
-        />
 
-        {/* Custom corner overlays when caller disables internal BookCover badges (Library style) */}
-        {showCoverOverlays &&
-          hideBookCoverInternalBadges &&
-          (['top-left', 'top-right'] as const).map((corner) =>
-            externalBadgesByCorner[corner].length > 0 ? (
-              <div
-                key={corner}
-                className={`${getCornerPositionClass(corner, badgePlacement)} flex-wrap`}
-              >
-                {externalBadgesByCorner[corner].map((item) => (
-                  <CoverBadgeChip
-                    key={item.key}
-                    badgeKey={item.key}
-                    corner={corner}
-                    textOverride={item.textOverride}
-                    size="sm"
-                  />
-                ))}
-              </div>
-            ) : null
-          )}
-
-        {showCoverOverlays &&
-          hideBookCoverInternalBadges &&
-          !isOverlay &&
-          externalBadgesByCorner['bottom-left'].length > 0 && (
-            <div className={`${getCornerPositionClass('bottom-left', badgePlacement)} flex-wrap`}>
-              {externalBadgesByCorner['bottom-left'].map((item) => (
-                <CoverBadgeChip
-                  key={item.key}
-                  badgeKey={item.key}
-                  corner="bottom-left"
-                  textOverride={item.textOverride}
-                  size="sm"
-                />
-              ))}
-            </div>
-          )}
-
-        {showCoverOverlays &&
-          hideBookCoverInternalBadges &&
-          !isOverlay &&
-          (externalBadgesByCorner['bottom-right'].length > 0 || nonSharedOwners.length > 0) && (
-            <div
-              data-cover-slot={COVER_BADGE_SLOTS.owners.slot}
-              className={`${getCornerPositionClass('bottom-right', badgePlacement)} justify-end`}
-            >
-              {externalBadgesByCorner['bottom-right'].map((item) => (
-                <CoverBadgeChip
-                  key={item.key}
-                  badgeKey={item.key}
-                  corner="bottom-right"
-                  textOverride={item.textOverride}
-                  size="sm"
-                />
-              ))}
-              {nonSharedOwners.length > 0 && (
-                <div className={`flex -space-x-1 shrink-0 ${badgePlacement === 'flush' ? 'm-1' : ''}`}>
-                  {nonSharedOwners.slice(0, 2).map((ownerId) => {
-                    const prof = profileById?.get(ownerId);
-                    const tone = AVATAR_TONES[prof?.avatarTone || 'teal'] || AVATAR_TONES.teal;
-                    return (
-                      <span
-                        key={ownerId}
-                        title={prof?.name || ownerId}
-                        className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center ring-1 ring-surface shadow-2xs ${tone}`}
-                      >
-                        {(prof?.name || ownerId).charAt(0).toUpperCase()}
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
 
         {/* Bottom Overlay Scrim Info Mode */}
         {isOverlay && (hasOverlayText || bottomLeftCoverAction || bottomRightCoverAction) && (
@@ -882,48 +880,15 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                     {primaryAuthor}
                   </p>
                 )}
-                {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText) && (
-                  <div
-                    className={`w-full flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 min-w-0 ${
-                      isCentered ? 'justify-center' : 'justify-start'
-                    }`}
-                  >
-                    {agePillLabel && (
-                      <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9px] font-semibold leading-tight font-mono-tabular border lr-cover-overlay-pill shrink-0">
-                        {agePillLabel}
-                      </span>
-                    )}
-                    {(inlineSpecs.length > 0 || resolvedUsageText) && (
-                      <p
-                        className={`text-[9.5px] lr-cover-overlay-muted leading-tight font-mono-tabular min-w-0 max-w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 ${
-                          isCentered ? 'justify-center' : 'justify-start'
-                        }`}
-                      >
-                        {[...inlineSpecs, resolvedUsageText]
-                          .filter(Boolean)
-                          .map((item, idx) => (
-                            <React.Fragment key={`${item}-${idx}`}>
-                              {idx > 0 && (
-                                <span aria-hidden="true" className="opacity-65">
-                                  ·
-                                </span>
-                              )}
-                              <span className="whitespace-nowrap">{item}</span>
-                            </React.Fragment>
-                          ))}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {customMetaLine && (
-                  <p
-                    className={`w-full text-[9.5px] font-semibold lr-cover-overlay-muted truncate leading-tight mt-0.5 ${
-                      isCentered ? 'text-center' : 'text-left'
-                    }`}
-                  >
-                    {customMetaLine}
-                  </p>
-                )}
+                <BookMetadataBlock
+                  variant="overlay"
+                  agePillLabel={agePillLabel}
+                  inlineSpecs={inlineSpecs}
+                  resolvedUsageText={resolvedUsageText}
+                  customMetaLine={customMetaLine}
+                  usage={usage}
+                  isCentered={isCentered}
+                />
               </button>
             )}
 
@@ -994,65 +959,16 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               )}
             </div>
 
-            {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText || customMetaLine) && (
-              <div
-                className={`mt-1 pt-1 border-t ${
-                  isBorderless ? 'border-edge-subtle/60' : 'border-edge-subtle'
-                } space-y-0.5 w-full min-w-0`}
-              >
-                {(agePillLabel || inlineSpecs.length > 0) && (
-                  <div
-                    className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 ${
-                      isCentered ? 'justify-center' : 'justify-start'
-                    }`}
-                  >
-                    {agePillLabel && (
-                      <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold font-mono-tabular leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
-                        {agePillLabel}
-                      </span>
-                    )}
-                    {inlineSpecs.length > 0 && (
-                      <p
-                        className={`text-[10px] text-ink-secondary leading-tight font-mono-tabular max-w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 ${
-                          isCentered ? 'justify-center' : 'justify-start'
-                        }`}
-                      >
-                        {inlineSpecs.map((spec, idx) => (
-                          <React.Fragment key={`${spec}-${idx}`}>
-                            {idx > 0 && (
-                              <span aria-hidden="true" className="opacity-60">
-                                ·
-                              </span>
-                            )}
-                            <span className="font-sans whitespace-nowrap">{spec}</span>
-                          </React.Fragment>
-                        ))}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {customMetaLine && (
-                  <p className="text-[10px] font-semibold text-primary truncate leading-tight">
-                    {customMetaLine}
-                  </p>
-                )}
-                {!customMetaLine && resolvedUsageText && (
-                  <p
-                    data-library-usage-line="true"
-                    title={usage?.shortRecencyLabel}
-                    className={`text-[10px] truncate leading-tight ${
-                      usage?.inCooldown
-                        ? 'text-accent font-medium'
-                        : usage?.isCurrentlyOnActiveShelf
-                          ? 'text-primary font-semibold'
-                          : 'text-ink-muted'
-                    }`}
-                  >
-                    {resolvedUsageText}
-                  </p>
-                )}
-              </div>
-            )}
+            <BookMetadataBlock
+              variant="below"
+              agePillLabel={agePillLabel}
+              inlineSpecs={inlineSpecs}
+              resolvedUsageText={resolvedUsageText}
+              customMetaLine={customMetaLine}
+              usage={usage}
+              isCentered={isCentered}
+              isBorderless={isBorderless}
+            />
           </button>
         )}
     </article>

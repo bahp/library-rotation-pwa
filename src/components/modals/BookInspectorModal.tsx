@@ -71,7 +71,8 @@ import {
   normalizeTagSlugValue,
   resolveBookTagSource,
 } from '../../types/models.js';
-import { AVATAR_TONES, DARK_THEME_PRESET_IDS } from '../../config/index.js';
+import { DARK_THEME_PRESET_IDS } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { resolveCanonicalBookKey } from '../../core/db/schema.js';
 import type {
   Book,
@@ -85,6 +86,8 @@ import type {
   BookTagSource,
   CollectionStatus,
 } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 const TAG_SOURCE_META: Record<
   BookTagSource,
@@ -2151,8 +2154,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             const authorProf = state.profiles.find((p) => p.id === entry.authorProfileId);
             const forProf = state.profiles.find((p) => p.id === entry.forProfileId);
             const authorName = authorProf?.name || 'Household';
-            const authorTone = AVATAR_TONES[authorProf?.avatarTone || 'teal'] || AVATAR_TONES.teal;
-            const authorInitial = authorProf ? computeOwnerInitials(authorProf.name) : 'H';
             const formattedDate = entry.createdAt ? formatShortShelfDate(entry.createdAt) : '';
             const isLastEntry =
               recordingsList.length === 0 && idx === displayedNotes.length - 1;
@@ -2171,15 +2172,14 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     : 'w-full -mx-2 px-2 py-3 rounded-lg flex items-center gap-3 text-left hover:bg-surface-subtle/60 transition-colors cursor-pointer'
                 }
               >
-                <span
-                  className={`w-8 h-8 rounded-full text-[11px] font-bold inline-flex items-center justify-center shrink-0 ${
-                    authorProf
-                      ? authorTone
-                      : 'bg-surface border border-edge text-ink-secondary'
-                  }`}
-                >
-                  {authorInitial}
-                </span>
+                <OwnerAvatar
+                  profile={authorProf}
+                  label={authorName}
+                  initial={authorProf ? undefined : 'H'}
+                  neutral={!authorProf}
+                  size="xl"
+                  className="text-[11px]"
+                />
                 <span className="flex-1 min-w-0">
                   <span className="block font-serif-italic italic text-sm text-ink leading-snug break-words">
                     {entry.text ? `“${entry.text}”` : 'Photo memory'}
@@ -2739,12 +2739,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     const readingStatus: BookReadingStatus = optimisticReadingStatus ?? computedReadingStatus;
 
     return (
-      <div
+      <ModalShell
+        layer="nested"
+        scrim="dense"
+        align="sheet-fullscreen"
+        isClosing={isClosing}
         ref={backdropRef}
         data-backdrop-action="close-inspect-book"
-        className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim-dense flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-          isClosing ? ' is-closing' : ''
-        }`}
         onClick={requestClose}
       >
         <div
@@ -2828,16 +2829,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </div>
 
                   <div className={rightSlotClass}>
-                    <button
-                      type="button"
+                    <ModalCloseButton
+                      variant="floating"
                       data-action="close-all-inspect-book"
                       onClick={requestClose}
                       aria-label="Close book details"
                       title="Close book details (Esc)"
-                      className="pointer-events-auto w-11 h-11 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated border border-edge shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-                    >
-                      <Icon name="close" className="w-5 h-5" />
-                    </button>
+                    />
                   </div>
                 </div>
               );
@@ -2959,13 +2957,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   >
                     {effectiveReader && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                        <span
-                          className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center shrink-0 ${
-                            AVATAR_TONES[effectiveReader.avatarTone || 'teal'] || AVATAR_TONES.teal
-                          }`}
-                        >
-                          {computeOwnerInitials(effectiveReader.name)}
-                        </span>
+                        <OwnerAvatar profile={effectiveReader} size="xs" />
                         <span>{effectiveReader.name}</span>
                       </span>
                     )}
@@ -3746,18 +3738,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         <div className="divide-y divide-edge-subtle/70">
                           {otherProfiles.map((prof) => {
                             const profRating = getBookUserRating(book, prof.id);
-                            const tone = AVATAR_TONES[prof.avatarTone || 'teal'] || AVATAR_TONES.teal;
                             return (
                               <div
                                 key={prof.id}
                                 className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
                               >
                                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                                  <span
-                                    className={`w-6 h-6 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${tone}`}
-                                  >
-                                    {computeOwnerInitials(prof.name)}
-                                  </span>
+                                  <OwnerAvatar profile={prof} size="md" />
                                   <span className="font-medium text-ink truncate text-xs sm:text-[13px]">
                                     {prof.name}
                                   </span>
@@ -3794,22 +3781,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       </span>
                       <span className="inline-flex items-center justify-end gap-2 min-w-0">
                         <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-ink">
-                          {displayedOwnerChips.map((chip) => {
-                            const tone = AVATAR_TONES[chip.tone] || AVATAR_TONES.teal;
-                            return (
-                              <span
-                                key={chip.key}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
-                              >
-                                <span
-                                  className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${tone}`}
-                                >
-                                  {chip.initial}
-                                </span>
-                                <span>{chip.label}</span>
-                              </span>
-                            );
-                          })}
+                          {displayedOwnerChips.map((chip) => (
+                            <span
+                              key={chip.key}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
+                            >
+                              <OwnerAvatar
+                                label={chip.label}
+                                initial={chip.initial}
+                                tone={chip.tone}
+                                size="xs"
+                              />
+                              <span>{chip.label}</span>
+                            </span>
+                          ))}
                         </span>
                         <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
                       </span>
@@ -3929,7 +3914,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         >
           {sharedOverlaySheets}
         </div>
-      </div>
+      </ModalShell>
     );
   }
 
@@ -3937,12 +3922,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   // COMPACT BOOK DETAIL VIEW (Option A — Preserved Information-Dense View)
   // =========================================================================
   return (
-    <div
+    <ModalShell
+      layer="nested"
+      align="sheet-fullscreen"
+      isClosing={isClosing}
       ref={backdropRef}
       data-backdrop-action="close-inspect-book"
-      className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={requestClose}
     >
       <div
@@ -4042,15 +4027,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               <span>{book.loved ? 'Loved' : 'Love'}</span>
             </button>
 
-            <button
-              type="button"
+            <ModalCloseButton
               data-action="close-inspect-book"
               onClick={requestClose}
               aria-label="Close book details"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
         </div>
 
@@ -4567,22 +4548,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     </span>
                     <span className="inline-flex items-center justify-end gap-1.5 min-w-0">
                       <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-ink">
-                        {displayedOwnerChips.map((chip) => {
-                          const tone = AVATAR_TONES[chip.tone] || AVATAR_TONES.teal;
-                          return (
-                            <span
-                              key={chip.key}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
-                            >
-                              <span
-                                className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${tone}`}
-                              >
-                                {chip.initial}
-                              </span>
-                              <span>{chip.label}</span>
-                            </span>
-                          );
-                        })}
+                        {displayedOwnerChips.map((chip) => (
+                          <span
+                            key={chip.key}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
+                          >
+                            <OwnerAvatar
+                              label={chip.label}
+                              initial={chip.initial}
+                              tone={chip.tone}
+                              size="xs"
+                            />
+                            <span>{chip.label}</span>
+                          </span>
+                        ))}
                       </span>
                       <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
                     </span>
@@ -4816,6 +4795,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       >
         {sharedOverlaySheets}
       </div>
-    </div>
+    </ModalShell>
   );
 };

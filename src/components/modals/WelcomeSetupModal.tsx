@@ -4,6 +4,8 @@ import { Icon } from '../common/Icon.js';
 import { setWelcomeBooksModalDismissed } from '../../config/help-copy.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface WelcomeSetupModalProps {
   isOpen: boolean;
@@ -29,14 +31,13 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({ isOpen, on
   };
 
   return (
-    <div
+    <ModalShell
+      scroll="auto"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-setup-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -54,14 +55,11 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({ isOpen, on
             </h2>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
+            iconClassName="w-5 h-5 sm:w-4 sm:h-4"
             onClick={onClose}
             aria-label="Close welcome modal"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-subtle transition-all active:scale-95 flex items-center justify-center cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-          </button>
+          />
         </div>
 
         <div className="py-4 space-y-3 text-xs sm:text-sm text-ink-secondary leading-relaxed">
@@ -102,6 +100,6 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({ isOpen, on
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

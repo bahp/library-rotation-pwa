@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem, type BookListItemMetaPart } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
+import { OwnerAvatarStack } from '../common/OwnerAvatar.js';
 import { computeBookUsageSummary } from '../../features/rotations/usage-insights.js';
 import { findMatchingNewBooksForRotation } from '../../features/rotations/rotation-engine.js';
-import { AVATAR_TONES } from '../../config/index.js';
 import {
-  computeOwnerInitials,
   formatBookAgeLabel,
   formatBookBinding,
   formatReadingStage,
@@ -17,6 +16,8 @@ import type { RotationShelf, Book, BookFormat } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { RefreshRotationFromLibraryModal } from './RefreshRotationFromLibraryModal.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface RotationShelfEditorModalProps {
   rotation: RotationShelf | null;
@@ -196,14 +197,13 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
   };
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-rotation-sheet-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={(e) => {
         e.stopPropagation();
         handleSaveAndClose();
@@ -242,14 +242,10 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
               <Icon name="check" className="w-4 h-4" />
               <span>Done</span>
             </button>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close edit shelf form"
-              className="min-h-[48px] min-w-[48px] sm:min-h-[40px] sm:min-w-[40px] p-2 rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-all active:scale-95 flex items-center justify-center"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
         </div>
 
@@ -518,114 +514,69 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                   staleBookDays,
                 });
 
+                const ageText = formatBookAgeLabel(book.ageMin, book.ageMax);
+                const specParts: BookListItemMetaPart[] = [
+                  ...(ageText ? [{ text: ageText, className: 'font-mono-tabular' }] : []),
+                  ...(formatBookBinding(book.format) ? [{ text: formatBookBinding(book.format) }] : []),
+                  ...(formatReadingStage(book.readingStage)
+                    ? [{ text: formatReadingStage(book.readingStage) }]
+                    : []),
+                  ...(book.pageCount ? [{ text: `${book.pageCount} pp` }] : []),
+                ];
+
                 return (
                   <article
                     key={book.id}
                     data-book-card={`${rotation.id}-${book.id}`}
                     className="rounded-xl bg-surface-subtle border border-edge-subtle p-3 flex flex-col justify-between gap-2.5 min-w-0"
                   >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="relative shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setInspectedBookId(book.id)}
-                          aria-label={`Inspect ${book.title}`}
-                          className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-transform active:scale-95"
+                    <BookListItem
+                      book={book}
+                      coverSize="sm"
+                      aspectRatio={coverAspect}
+                      coverOverlay={
+                        owners.length > 0 ? (
+                          <OwnerAvatarStack
+                            owners={owners}
+                            profiles={state.profiles}
+                            size="xs"
+                            fallbackTone="indigo"
+                            className="pointer-events-none absolute -bottom-1 -right-1 z-20"
+                          />
+                        ) : undefined
+                      }
+                      alignTop
+                      titleClamp={2}
+                      strikeThrough={isBookRead}
+                      metaParts={specParts}
+                      onClick={() => setInspectedBookId(book.id)}
+                      onCoverClick={() => setInspectedBookId(book.id)}
+                      coverAriaLabel={`Inspect ${book.title}`}
+                      className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <p className="text-[11px] text-accent truncate mt-0.5">
+                        Topics: {topicsLabel}
+                      </p>
+
+                      {isActive && usage.isStaleUnreadOnShelf && showStaleSpotlight ? (
+                        <p
+                          data-rotation-slot-usage="true"
+                          className="text-[11px] font-medium text-accent truncate mt-0.5"
                         >
-                          <BookCover book={book} size="sm" aspectRatio={coverAspect} />
-                        </button>
-
-                        {owners.length > 0 && (
-                          <div className="pointer-events-none absolute -bottom-1 -right-1 z-20 flex -space-x-1">
-                            {owners.slice(0, 2).map((ownerKey) => {
-                              const prof = state.profiles.find(
-                                (p) => p.id.toLowerCase() === ownerKey.toLowerCase()
-                              );
-                              const label = prof ? prof.name : ownerKey;
-                              const initial = computeOwnerInitials(label);
-                              const tone = prof
-                                ? AVATAR_TONES[prof.avatarTone || 'teal'] || AVATAR_TONES.teal
-                                : AVATAR_TONES.indigo;
-                              return (
-                                <span
-                                  key={ownerKey}
-                                  className={`w-4 h-4 rounded-full text-[8px] font-bold inline-flex items-center justify-center ring-1 ring-surface ${tone}`}
-                                >
-                                  {initial}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <button
-                          type="button"
-                          onClick={() => setInspectedBookId(book.id)}
-                          className="text-left block w-full focus-visible:outline-2 focus-visible:outline-primary rounded"
-                        >
-                          <h4
-                            className={`font-display text-sm font-semibold text-ink leading-snug line-clamp-2 ${
-                              isBookRead ? 'line-through opacity-70' : ''
-                            }`}
-                          >
-                            {book.title}
-                          </h4>
-                          <p className="text-xs text-ink-secondary truncate mt-0.5">
-                            {book.authors.join(', ')}
-                          </p>
-                        </button>
-
-                        {(() => {
-                          const ageText = formatBookAgeLabel(book.ageMin, book.ageMax);
-                          const specParts = [
-                            ageText,
-                            formatBookBinding(book.format),
-                            formatReadingStage(book.readingStage),
-                            book.pageCount ? `${book.pageCount} pp` : '',
-                          ].filter(Boolean);
-                          if (specParts.length === 0) return null;
-                          return (
-                            <p className="text-[11px] text-ink-secondary mt-1">
-                              {specParts.map((part, idx) => (
-                                <React.Fragment key={`${part}-${idx}`}>
-                                  {idx > 0 && ' · '}
-                                  <span
-                                    className={part === ageText ? 'font-mono-tabular' : undefined}
-                                  >
-                                    {part}
-                                  </span>
-                                </React.Fragment>
-                              ))}
-                            </p>
-                          );
-                        })()}
-
-                        <p className="text-[11px] text-accent truncate mt-0.5">
-                          Topics: {topicsLabel}
+                          Sitting unread {usage.daysOnActiveShelf}d on shelf · Ready to read or swap
                         </p>
-
-                        {isActive && usage.isStaleUnreadOnShelf && showStaleSpotlight ? (
+                      ) : (
+                        showRotationHistory && (
                           <p
                             data-rotation-slot-usage="true"
-                            className="text-[11px] font-medium text-accent truncate mt-0.5"
+                            className="text-[11px] text-ink-muted truncate mt-0.5"
                           >
-                            Sitting unread {usage.daysOnActiveShelf}d on shelf · Ready to read or swap
+                            {usage.shortRecencyLabel}
+                            {usage.rotationCount > 0 ? ` · Rotated ${usage.rotationCount}×` : ''}
                           </p>
-                        ) : (
-                          showRotationHistory && (
-                            <p
-                              data-rotation-slot-usage="true"
-                              className="text-[11px] text-ink-muted truncate mt-0.5"
-                            >
-                              {usage.shortRecencyLabel}
-                              {usage.rotationCount > 0 ? ` · Rotated ${usage.rotationCount}×` : ''}
-                            </p>
-                          )
-                        )}
-                      </div>
-                    </div>
+                        )
+                      )}
+                    </BookListItem>
 
                     {/* 5-Icon Slot Control Strip spanning the full card width */}
                     <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-edge-subtle">
@@ -796,6 +747,6 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
           />,
           document.body
         )}
-    </div>
+    </ModalShell>
   );
 };

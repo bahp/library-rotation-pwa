@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { AiListSkeleton } from '../common/SkeletonLoaders.js';
 import {
@@ -13,6 +13,8 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { getBookTagSlugs, isBookRotatable } from '../../types/models.js';
 import type { BookFormat, RotationPreset } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export type QuickRuleId =
   | 'random-unread'
@@ -678,15 +680,14 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   const bookMap = new Map(state.books.map((b) => [b.id, b]));
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-rotation-wizard-title"
       onClick={onClose}
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -708,14 +709,11 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
             <p className="text-xs text-ink-secondary truncate mt-0.5">{stepMeta.subtitle}</p>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
+            iconClassName="w-5 h-5 sm:w-4 sm:h-4"
             onClick={onClose}
             aria-label="Close wizard"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-          </button>
+          />
         </div>
 
         {/* Fixed-Height Scrollable Body */}
@@ -1514,55 +1512,37 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     </div>
                   )}
 
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <p className="font-semibold text-ink">
                       Selected Books ({selectedAiBookIds.size}) · Tap to include or remove
                     </p>
-                    {curatorPlan.selectedBooks?.map((slot) => {
-                      const book = bookMap.get(slot.bookId);
-                      if (!book) return null;
-                      const isChecked = selectedAiBookIds.has(book.id);
+                    <div className="divide-y divide-edge-subtle -mx-4 sm:-mx-5">
+                      {curatorPlan.selectedBooks?.map((slot) => {
+                        const book = bookMap.get(slot.bookId);
+                        if (!book) return null;
+                        const isChecked = selectedAiBookIds.has(book.id);
 
-                      return (
-                        <button
-                          key={book.id}
-                          type="button"
-                          onClick={() => toggleAiBook(book.id)}
-                          aria-pressed={isChecked}
-                          className={`w-full text-left p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                            isChecked
-                              ? 'border-primary bg-surface-elevated/60'
-                              : 'border-edge opacity-60'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <BookCover book={book} size="sm" aspectRatio="portrait" />
-                            <div className="min-w-0">
-                              <h4 className="font-display text-sm font-semibold text-ink truncate">
-                                {book.title}
-                              </h4>
-                              <p className="text-[11px] text-ink-secondary truncate">
-                                {book.authors[0] || 'Unknown Author'}
-                              </p>
-                              <p className="text-[10px] text-primary mt-0.5 line-clamp-1">
-                                {slot.reason}
-                              </p>
-                            </div>
-                          </div>
-
-                          <span
-                            aria-hidden="true"
-                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                        return (
+                          <BookListItem
+                            key={book.id}
+                            book={book}
+                            coverSize="sm"
+                            aspectRatio="portrait"
+                            subtitle={book.authors[0] || 'Unknown Author'}
+                            metaLine={slot.reason}
+                            metaLineClassName="text-[10px] text-primary mt-0.5 line-clamp-1"
+                            ariaPressed={isChecked}
+                            onClick={() => toggleAiBook(book.id)}
+                            trailing={<ListSelectionTick selected={isChecked} />}
+                            className={`group px-4 sm:px-5 py-2.5 ${
                               isChecked
-                                ? 'bg-primary border-primary text-primary-fg'
-                                : 'bg-surface border-edge'
+                                ? 'bg-primary/8 hover:bg-primary/10'
+                                : 'hover:bg-surface-subtle/60 opacity-75'
                             }`}
-                          >
-                            {isChecked && <Icon name="check" className="w-3.5 h-3.5" />}
-                          </span>
-                        </button>
-                      );
-                    })}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -1602,6 +1582,6 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

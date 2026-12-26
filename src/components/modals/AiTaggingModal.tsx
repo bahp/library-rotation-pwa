@@ -15,6 +15,8 @@ import {
   resolveBookCardTintHex,
 } from '../../features/catalog/cover-color-extractor.js';
 import { DARK_THEME_PRESET_IDS } from '../../config/index.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface AiTaggingModalProps {
   bookId: string | null;
@@ -147,14 +149,13 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-tag-modal-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -180,14 +181,11 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
+            iconClassName="w-5 h-5 sm:w-4 sm:h-4"
             onClick={onClose}
             aria-label="Close"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-          </button>
+          />
         </div>
 
         {/* Body */}
@@ -370,6 +368,6 @@ export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, 
           </div>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -8,6 +8,8 @@ import type {
   LibrarianConversation,
   LibrarianProfileMemory,
 } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface HistoryDrawerProps {
   isOpen: boolean;
@@ -39,11 +41,9 @@ export const LibrarianHistoryDrawer: React.FC<HistoryDrawerProps> = ({
   if (!shouldRender) return null;
 
   return (
-    <div
+    <ModalShell
+      isClosing={isClosing}
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Bunko conversation history"
@@ -64,14 +64,10 @@ export const LibrarianHistoryDrawer: React.FC<HistoryDrawerProps> = ({
               {profile ? `Saved threads for ${profile.name}` : 'Saved family threads'}
             </p>
           </div>
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close history"
-            className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
@@ -175,7 +171,7 @@ export const LibrarianHistoryDrawer: React.FC<HistoryDrawerProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 };
 
@@ -215,11 +211,9 @@ export const LibrarianMemorySheet: React.FC<MemorySheetProps> = ({
   const isEnabled = memory.memoryEnabled !== false;
 
   return (
-    <div
+    <ModalShell
+      isClosing={isClosing}
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Bunko memory and preferences"
@@ -241,14 +235,10 @@ export const LibrarianMemorySheet: React.FC<MemorySheetProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close memory preferences"
-            className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
@@ -425,7 +415,7 @@ export const LibrarianMemorySheet: React.FC<MemorySheetProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 
@@ -440,11 +430,10 @@ export const MeetBunkoModal: React.FC<MeetBunkoModalProps> = ({ isOpen, onClose 
   if (!shouldRender) return null;
 
   return (
-    <div
+    <ModalShell
+      align="center"
+      isClosing={isClosing}
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-center justify-center p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Meet Bunko"
@@ -457,14 +446,10 @@ export const MeetBunkoModal: React.FC<MeetBunkoModalProps> = ({ isOpen, onClose 
         className="animate-sheet-up w-full max-w-md bg-surface border border-edge rounded-3xl shadow-2xl overflow-hidden text-center p-6 sm:p-8 space-y-5"
       >
         <div className="flex justify-end -mt-2 -mr-2">
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close"
-            className="min-h-[44px] min-w-[44px] rounded-full text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         <BunkoIllustration variant="curious-butterfly" className="w-48 h-auto mx-auto -mt-4" />
@@ -493,6 +478,6 @@ export const MeetBunkoModal: React.FC<MeetBunkoModalProps> = ({ isOpen, onClose 
           Back to library desk
         </button>
       </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -1,11 +1,13 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext.js';
-import { BookListItem } from '../common/BookListItem.js';
+import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import type { Book } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface RotationEditorModalProps {
   modalMode: 'replace' | 'add' | null;
@@ -74,15 +76,15 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      scroll="auto"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="rotation-picker-modal-title"
       data-backdrop-action="close-rotation-modal"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -106,14 +108,10 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close modal"
-            className="min-h-[48px] min-w-[48px] sm:min-h-0 sm:min-w-0 p-2 sm:p-1.5 rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-all active:scale-95 flex items-center justify-center"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         {/* Search Input */}
@@ -128,9 +126,9 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
         </div>
 
         {/* Off-shelf Books List */}
-        <div className="overflow-y-auto flex-1 divide-y divide-edge-subtle space-y-1">
+        <div className="overflow-y-auto flex-1 divide-y divide-edge-subtle -mx-5 px-0 sm:-mx-6">
           {offShelfBooks.length === 0 ? (
-            <div className="py-8 text-center">
+            <div className="py-8 text-center px-5">
               <p className="text-sm font-medium text-ink-secondary">
                 No eligible off-shelf books found.
               </p>
@@ -146,7 +144,8 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                 <BookListItem
                   key={book.id}
                   book={book}
-                  as="div"
+                  as="button"
+                  ariaPressed={isReplace ? undefined : isSelected}
                   coverSize="sm"
                   aspectRatio="portrait"
                   onClick={() => {
@@ -158,25 +157,17 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                   }}
                   trailing={
                     isReplace ? (
-                      <button
-                        type="button"
-                        className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold shrink-0"
-                      >
+                      <span className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold shrink-0">
                         Select
-                      </button>
+                      </span>
                     ) : (
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => handleToggleAddCandidate(book.id)}
-                        className="w-5 h-5 rounded accent-primary shrink-0"
-                      />
+                      <ListSelectionTick selected={isSelected} />
                     )
                   }
-                  className={`min-h-[60px] p-2.5 rounded-lg active:scale-[0.99] transition-all ${
+                  className={`group min-h-[60px] px-5 sm:px-6 py-2.5 ${
                     isSelected
-                      ? 'bg-primary/10 border border-primary/30'
-                      : 'hover:bg-surface-subtle'
+                      ? 'bg-primary/8 hover:bg-primary/10'
+                      : 'hover:bg-surface-subtle/60'
                   }`}
                 >
                   {book.tags.length > 0 && (
@@ -224,6 +215,6 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 };

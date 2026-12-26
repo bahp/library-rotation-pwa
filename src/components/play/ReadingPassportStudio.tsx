@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
+import { ListSelectionTick } from '../common/BookListItem.js';
 import { BookCover } from '../common/BookCover.js';
 import type { Book } from '../../types/models.js';
 import {
@@ -21,6 +22,8 @@ import {
   sharePassportDocument,
 } from '../../features/play/passport-service.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface ReadingPassportStudioProps {
   onClose: () => void;
@@ -496,14 +499,11 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
               <Icon name="share" className="w-4 h-4" />
               <span>Share</span>
             </button>
-            <button
-              type="button"
+            <ModalCloseButton
+              iconClassName="w-4 h-4"
               onClick={onClose}
               aria-label="Close Studio"
-              className="w-9 h-9 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Icon name="close" className="w-4 h-4" />
-            </button>
+            />
           </div>
         </div>
 
@@ -1263,8 +1263,7 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
       {/* MODAL: SERIES PRESETS & SETS BROWSER                                */}
       {/* ==================================================================== */}
       {showPresetBrowser && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-scrim backdrop-blur-sm"
+        <ModalShell
           onClick={() => setShowPresetBrowser(false)}
         >
           <div
@@ -1281,14 +1280,11 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
                   Select a pre-configured book collection or your own custom template.
                 </p>
               </div>
-              <button
-                type="button"
+              <ModalCloseButton
+                iconClassName="w-5 h-5 sm:w-4 sm:h-4"
                 onClick={() => setShowPresetBrowser(false)}
                 aria-label="Close preset browser"
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:w-8 sm:h-8 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge flex items-center justify-center text-ink-secondary active:scale-95 transition-transform cursor-pointer"
-              >
-                <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
+              />
             </div>
 
             <div className="p-5 overflow-y-auto space-y-3 flex-1">
@@ -1343,15 +1339,14 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
               ))}
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* ==================================================================== */}
       {/* MODAL: CHOOSE & REORDER BOOKS                                       */}
       {/* ==================================================================== */}
       {showBookPicker && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-scrim backdrop-blur-sm"
+        <ModalShell
           onClick={() => setShowBookPicker(false)}
         >
           <div
@@ -1368,14 +1363,11 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
                   Select which books appear and arrange their order on the printable sheets.
                 </p>
               </div>
-              <button
-                type="button"
+              <ModalCloseButton
+                iconClassName="w-5 h-5 sm:w-4 sm:h-4"
                 onClick={() => setShowBookPicker(false)}
                 aria-label="Close book picker"
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:w-8 sm:h-8 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge flex items-center justify-center text-ink-secondary active:scale-95 transition-transform cursor-pointer"
-              >
-                <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
+              />
             </div>
 
             {/* Quick Filter & Add Manual Book */}
@@ -1415,7 +1407,7 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
             </div>
 
             {/* Books List with check and reorder */}
-            <div className="p-4 overflow-y-auto space-y-2 flex-1">
+            <div className="overflow-y-auto divide-y divide-edge-subtle flex-1">
               {allAvailableBooks
                 .filter((b) =>
                   bookSearchQuery
@@ -1429,23 +1421,19 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
                   return (
                     <div
                       key={book.id}
-                      className={`p-3 rounded-lg border flex items-center justify-between gap-3 transition-colors ${
+                      className={`group px-4 py-2.5 flex items-center justify-between gap-3 transition-colors ${
                         isSelected
-                          ? 'border-primary bg-surface-elevated'
-                          : 'border-edge bg-surface'
+                          ? 'bg-primary/8 hover:bg-primary/10'
+                          : 'hover:bg-surface-subtle/60'
                       }`}
                     >
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
                         onClick={() => handleToggleBookSelected(book.id)}
-                        className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer select-none"
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer select-none"
                       >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => {}}
-                          className="w-4 h-4 rounded accent-[var(--primary)]"
-                        />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <h4 className="text-xs font-semibold text-ink truncate">
                             {book.title}
                           </h4>
@@ -1453,29 +1441,38 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
                             {book.author}
                           </p>
                         </div>
-                      </div>
+                      </button>
 
-                      {/* Reorder Buttons (only for selected) */}
-                      {isSelected && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleMoveBook(selectedBookIds.indexOf(book.id), 'up')}
-                            className="p-1.5 rounded bg-surface-subtle hover:bg-surface border border-edge text-ink text-xs cursor-pointer"
-                            title="Move Up"
-                          >
-                            ▲
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoveBook(selectedBookIds.indexOf(book.id), 'down')}
-                            className="p-1.5 rounded bg-surface-subtle hover:bg-surface border border-edge text-ink text-xs cursor-pointer"
-                            title="Move Down"
-                          >
-                            ▼
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isSelected && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveBook(selectedBookIds.indexOf(book.id), 'up')}
+                              className="p-1.5 rounded bg-surface hover:bg-surface-elevated border border-edge text-ink text-xs cursor-pointer"
+                              title="Move Up"
+                            >
+                              ▲
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveBook(selectedBookIds.indexOf(book.id), 'down')}
+                              className="p-1.5 rounded bg-surface hover:bg-surface-elevated border border-edge text-ink text-xs cursor-pointer"
+                              title="Move Down"
+                            >
+                              ▼
+                            </button>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={isSelected ? `Deselect ${book.title}` : `Select ${book.title}`}
+                          onClick={() => handleToggleBookSelected(book.id)}
+                          className="cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        >
+                          <ListSelectionTick selected={isSelected} />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1494,15 +1491,14 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* ==================================================================== */}
       {/* MODAL: CERTIFICATE CUSTOM STYLING & BACKGROUND                      */}
       {/* ==================================================================== */}
       {showCertStylingModal && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-scrim backdrop-blur-sm"
+        <ModalShell
           onClick={() => setShowCertStylingModal(false)}
         >
           <div
@@ -1514,14 +1510,11 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
               <h3 className="font-display text-xl font-semibold text-ink">
                 Certificate Background &amp; Embellishment
               </h3>
-              <button
-                type="button"
+              <ModalCloseButton
+                iconClassName="w-5 h-5 sm:w-4 sm:h-4"
                 onClick={() => setShowCertStylingModal(false)}
                 aria-label="Close certificate styling"
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:w-8 sm:h-8 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge flex items-center justify-center text-ink-secondary active:scale-95 transition-transform cursor-pointer"
-              >
-                <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
+              />
             </div>
 
             <div className="space-y-3 text-xs">
@@ -1646,15 +1639,14 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* ==================================================================== */}
       {/* MODAL: SAVE CURRENT SETUP AS PRESET                                 */}
       {/* ==================================================================== */}
       {showSavePresetModal && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-scrim backdrop-blur-sm"
+        <ModalShell
           onClick={() => setShowSavePresetModal(false)}
         >
           <div
@@ -1720,7 +1712,7 @@ export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ on
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

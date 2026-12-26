@@ -3,12 +3,11 @@ import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
 import { ProviderAttribution } from '../common/ProviderAttribution.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { extractCoverPaletteFromUrl } from '../../features/catalog/cover-color-extractor.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
 import { findMatchingLibraryBook } from '../../features/catalog/library-match.js';
 import {
-  computeOwnerInitials,
   formatBookAgeLabel,
   formatBookBinding,
   formatBookCondition,
@@ -21,6 +20,8 @@ import type { BookCandidate } from '../../features/catalog/normalizer.js';
 import type { BookCondition, CollectionStatus, DynamicCoverTintMode } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export interface FoundBookIntakeOptions {
   condition?: BookCondition;
@@ -214,13 +215,11 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
   ].filter((item) => Boolean(item.text));
 
   return (
-    <div
+    <ModalShell
+      isClosing={isClosing}
       data-found-book-sheet="true"
       data-backdrop-action="close-found-book-sheet"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="found-book-sheet-title"
@@ -251,15 +250,12 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                 <span>Re-scan</span>
               </button>
             )}
-            <button
-              type="button"
+            <ModalCloseButton
+              iconClassName="w-5 h-5 sm:w-4 sm:h-4"
               data-action="close-found-book-sheet"
               onClick={onClose}
               aria-label="Close book details"
-              className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center transition-all active:scale-95 cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-            </button>
+            />
           </div>
         </div>
 
@@ -547,7 +543,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     <div className="flex flex-wrap gap-1.5">
                       {state.profiles.map((p) => {
                         const active = intakeOwners.includes(p.id);
-                        const tone = AVATAR_TONES[p.avatarTone || 'teal'] || AVATAR_TONES.teal;
                         return (
                           <button
                             key={p.id}
@@ -559,11 +554,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                                 : 'bg-surface hover:bg-surface-elevated border border-edge text-ink-secondary'
                             }`}
                           >
-                            <span
-                              className={`w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shrink-0 ${tone}`}
-                            >
-                              {computeOwnerInitials(p.name)}
-                            </span>
+                            <OwnerAvatar profile={p} size="xs" />
                             <span>{p.name}</span>
                           </button>
                         );
@@ -631,6 +622,6 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

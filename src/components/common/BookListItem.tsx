@@ -17,9 +17,12 @@ export interface BookListItemProps {
   coverWrapperClassName?: string;
   coverFlush?: boolean;
   coverNoShadow?: boolean;
+  coverOverlay?: React.ReactNode;
   aspectRatio?: CoverAspectRatio;
   cornerStyle?: CoverCornerStyle;
   priority?: boolean;
+  eyebrow?: string | null;
+  eyebrowClassName?: string;
   titleClassName?: string;
   titleClamp?: 1 | 2;
   strikeThrough?: boolean;
@@ -35,6 +38,7 @@ export interface BookListItemProps {
   trailing?: React.ReactNode;
   showChevron?: boolean;
   as?: 'button' | 'div';
+  disabled?: boolean;
   ariaPressed?: boolean;
   ariaLabel?: string;
   dataAttrs?: Record<string, string | undefined>;
@@ -51,9 +55,12 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
   coverWrapperClassName,
   coverFlush = false,
   coverNoShadow = false,
+  coverOverlay,
   aspectRatio = 'portrait',
   cornerStyle,
   priority = false,
+  eyebrow,
+  eyebrowClassName = 'text-[10px] font-semibold uppercase tracking-[0.12em] text-primary mb-0.5',
   titleClassName = 'font-display text-sm font-semibold text-ink leading-snug',
   titleClamp = 1,
   strikeThrough = false,
@@ -69,6 +76,7 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
   trailing,
   showChevron = false,
   as,
+  disabled = false,
   ariaPressed,
   ariaLabel,
   dataAttrs,
@@ -119,6 +127,15 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
     wrappedCover
   );
 
+  const coverWithOverlay = coverOverlay ? (
+    <div className="relative shrink-0">
+      {renderedCover}
+      {coverOverlay}
+    </div>
+  ) : (
+    renderedCover
+  );
+
   const clampClass = titleClamp === 2 ? 'line-clamp-2' : 'truncate';
   const filteredMetaParts = metaParts?.filter((p) => Boolean(p.text)) || [];
 
@@ -126,8 +143,9 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
     <>
       {leading}
       <div className={`flex ${alignTop ? 'items-start' : 'items-center'} gap-3 min-w-0 flex-1`}>
-        {renderedCover}
+        {coverWithOverlay}
         <div className="min-w-0 flex-1">
+          {eyebrow && <p className={eyebrowClassName}>{eyebrow}</p>}
           <div className={`flex ${alignTop ? 'items-start' : 'items-center'} gap-1.5 min-w-0`}>
             <h3
               className={`${titleClassName} ${clampClass} min-w-0 ${
@@ -175,9 +193,10 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
       <button
         type="button"
         onClick={onClick}
+        disabled={disabled}
         aria-pressed={ariaPressed}
         aria-label={ariaLabel}
-        className={`${baseClass} cursor-pointer`}
+        className={`${baseClass} cursor-pointer disabled:opacity-70`}
         {...dataAttrs}
       >
         {innerContent}
@@ -198,3 +217,35 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
 };
 
 export const BookListItem = memo(BookListItemBase);
+
+export interface ListSelectionTickProps {
+  selected: boolean;
+  className?: string;
+}
+
+/**
+ * Clean right-side selection indicator for integrated lists:
+ * calm hollow circle when unselected (avoids looking disabled),
+ * soft tinted circle with a crisp tick when selected.
+ */
+export const ListSelectionTick: React.FC<ListSelectionTickProps> = ({
+  selected,
+  className = '',
+}) => (
+  <span
+    aria-hidden="true"
+    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border transition-all duration-150 ${
+      selected
+        ? 'bg-primary/14 border-primary/35 text-primary scale-100'
+        : 'bg-transparent border-edge group-hover:border-primary/50 text-transparent scale-95'
+    } ${className}`}
+  >
+    <Icon
+      name="check"
+      className={`w-3.5 h-3.5 transition-opacity duration-150 ${
+        selected ? 'opacity-100' : 'opacity-0'
+      }`}
+      strokeWidth={2.5}
+    />
+  </span>
+);

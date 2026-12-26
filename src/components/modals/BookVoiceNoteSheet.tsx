@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { formatShortShelfDate } from '../../features/rotations/usage-insights.js';
 import {
-  computeOwnerInitials,
   type BookAudioRecording,
   type ChildProfile,
 } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 function formatAudioTime(seconds: number): string {
   const safe = Math.max(0, Math.round(Number(seconds) || 0));
@@ -216,11 +217,6 @@ export const VoiceWaveformPlayer: React.FC<VoiceWaveformPlayerProps> = ({
   const progress = Math.max(0, Math.min(1, currentTime / Math.max(0.1, effectiveDuration)));
 
   const authorName = authorProfile?.name || 'Household';
-  const authorTone =
-    AVATAR_TONES[authorProfile?.avatarTone || 'teal'] || AVATAR_TONES.teal;
-  const authorInitial = authorProfile
-    ? computeOwnerInitials(authorProfile.name)
-    : 'H';
   const titleLabel =
     recording.title ||
     (authorProfile ? `Voice note by ${authorProfile.name}` : 'Voice recording');
@@ -332,16 +328,14 @@ export const VoiceWaveformPlayer: React.FC<VoiceWaveformPlayerProps> = ({
 
       {/* Right Cluster: Avatar + Compact Waveform + Duration */}
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-        <span
-          className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${
-            authorProfile
-              ? authorTone
-              : 'bg-surface border border-edge text-ink-secondary'
-          }`}
-          title={`Recorded by ${authorName}`}
-        >
-          {authorInitial}
-        </span>
+        <OwnerAvatar
+          profile={authorProfile}
+          label={`Recorded by ${authorName}`}
+          initial={authorProfile ? undefined : 'H'}
+          neutral={!authorProfile}
+          size="md"
+          className="sm:w-7 sm:h-7"
+        />
 
         <div
           role="slider"
@@ -661,12 +655,11 @@ export const BookVoiceNoteSheet: React.FC<BookVoiceNoteSheetProps> = ({
   const selectedAuthor = profiles.find((p) => p.id === authorId);
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-backdrop-action="close-voice-sheet"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={() => {
         if (phase === 'recording') handleCancelRecording();
         onClose();
@@ -691,17 +684,13 @@ export const BookVoiceNoteSheet: React.FC<BookVoiceNoteSheetProps> = ({
               <Icon name="mic" className="w-3.5 h-3.5" />
               <span>Voice Notes &amp; Read-Alouds</span>
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={() => {
-                if (phase === 'recording') handleCancelRecording();
-                onClose();
+              if (phase === 'recording') handleCancelRecording();
+              onClose();
               }}
               aria-label="Close voice recorder"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <h3 className="font-display text-2xl font-semibold text-ink mt-1 leading-tight">
             {phase === 'recording'
@@ -750,17 +739,9 @@ export const BookVoiceNoteSheet: React.FC<BookVoiceNoteSheetProps> = ({
                   </label>
                   <div className="flex items-center gap-2">
                     {selectedAuthor ? (
-                      <span
-                        className={`w-8 h-8 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${
-                          AVATAR_TONES[selectedAuthor.avatarTone || 'teal'] || AVATAR_TONES.teal
-                        }`}
-                      >
-                        {computeOwnerInitials(selectedAuthor.name)}
-                      </span>
+                      <OwnerAvatar profile={selectedAuthor} size="xl" />
                     ) : (
-                      <span className="w-8 h-8 rounded-full bg-surface-subtle border border-edge text-ink-muted text-xs font-bold inline-flex items-center justify-center shrink-0">
-                        H
-                      </span>
+                      <OwnerAvatar label="Household" initial="H" size="xl" neutral />
                     )}
                     <select
                       id="voice-sheet-author"
@@ -923,7 +904,7 @@ export const BookVoiceNoteSheet: React.FC<BookVoiceNoteSheetProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 
@@ -1005,12 +986,11 @@ export const BookVoiceRecordingEditSheet: React.FC<BookVoiceRecordingEditSheetPr
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-backdrop-action="close-voice-edit-sheet"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -1031,14 +1011,10 @@ export const BookVoiceRecordingEditSheet: React.FC<BookVoiceRecordingEditSheetPr
               <Icon name="mic" className="w-3.5 h-3.5" />
               <span>Voice Note</span>
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close voice note editor"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <h3 className="font-display text-2xl font-semibold text-ink mt-1 leading-tight">
             Edit voice recording
@@ -1089,17 +1065,9 @@ export const BookVoiceRecordingEditSheet: React.FC<BookVoiceRecordingEditSheetPr
                 </label>
                 <div className="flex items-center gap-2">
                   {selectedAuthor ? (
-                    <span
-                      className={`w-8 h-8 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${
-                        AVATAR_TONES[selectedAuthor.avatarTone || 'teal'] || AVATAR_TONES.teal
-                      }`}
-                    >
-                      {computeOwnerInitials(selectedAuthor.name)}
-                    </span>
+                    <OwnerAvatar profile={selectedAuthor} size="xl" />
                   ) : (
-                    <span className="w-8 h-8 rounded-full bg-surface-subtle border border-edge text-ink-muted text-xs font-bold inline-flex items-center justify-center shrink-0">
-                      H
-                    </span>
+                    <OwnerAvatar label="Household" initial="H" size="xl" neutral />
                   )}
                   <select
                     id="voice-edit-author"
@@ -1195,6 +1163,6 @@ export const BookVoiceRecordingEditSheet: React.FC<BookVoiceRecordingEditSheetPr
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

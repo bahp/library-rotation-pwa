@@ -37,6 +37,7 @@ import { consumeSearchIconOrigin, peekSearchIconOrigin } from '../navigation/sea
 import { resolveEffectiveBookSearchLanguages } from '../../config/index.js';
 import type { Book, ScanMode } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 const RECENT_SEARCHES_KEY = 'bunko_recent_searches_v1';
 const MAX_RECENT_SEARCHES = 6;
@@ -910,15 +911,11 @@ export const SearchModal: React.FC = () => {
               </h1>
 
               <div className="flex items-center justify-end">
-                <button
-                  type="button"
+                <ModalCloseButton
                   data-search-close="true"
                   onClick={closeSearch}
                   aria-label="Close search"
-                  className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
-                >
-                  <Icon name="close" className="w-5 h-5" />
-                </button>
+                />
               </div>
             </div>
 

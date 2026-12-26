@@ -1,12 +1,24 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
-import { BOOK_SPINE_PALETTES_BY_KEY, AVATAR_TONES } from '../../config/index.js';
+import {
+  BOOK_SPINE_PALETTES_BY_KEY,
+  COVER_BADGE_SLOTS,
+} from '../../config/index.js';
 import { CoverBadgeChip, CoverTopScrim, getCornerPositionClass } from './CoverBadgeChip.js';
 import { Icon } from './Icon.js';
+import { OwnerAvatarStack } from './OwnerAvatar.js';
 import {
   useCoverBadgeSettings,
+  type CoverBadgeConfigMap,
   type CoverBadgeKey,
+  type CoverBadgePlacement,
   type CoverBadgePosition,
+  type CoverBadgeTopScrim,
 } from '../../context/CoverBadgeContext.js';
+import {
+  isBookRotatable,
+  normalizeBookCondition,
+  normalizeCollectionStatus,
+} from '../../types/models.js';
 import type { Book, ChildProfile, CoverAspectRatio, CoverCornerStyle } from '../../types/models.js';
 
 const EMPTY_PROFILES: ChildProfile[] = [];
@@ -15,9 +27,249 @@ export type BookCoverData = Pick<Book, 'title'> &
   Partial<
     Pick<
       Book,
-      'id' | 'authors' | 'coverUrl' | 'spineColor' | 'collectionStatus' | 'condition' | 'loved' | 'owners' | 'rotationCount'
+      | 'id'
+      | 'authors'
+      | 'coverUrl'
+      | 'spineColor'
+      | 'collectionStatus'
+      | 'condition'
+      | 'excludeFromRotations'
+      | 'loved'
+      | 'owners'
+      | 'rotationCount'
     >
   >;
+
+export interface ResolvedCoverBadge {
+  key: CoverBadgeKey;
+  suffix?: string;
+  textOverride?: string;
+}
+
+export type CoverBadgesByCorner = Record<CoverBadgePosition, ResolvedCoverBadge[]>;
+
+export interface ResolveCoverBadgesInput {
+  book: BookCoverData;
+  badgeConfig: CoverBadgeConfigMap;
+  activeProfile?: ChildProfile | null;
+  showUsageAdorno?: boolean;
+  hideOwnedBadge?: boolean;
+  showOwners?: boolean;
+  isReadOnActiveShelf?: boolean;
+  isPickedInRotation?: boolean;
+  isOnActiveShelf?: boolean;
+  cooldownDaysRemaining?: number;
+  isStaleUnread?: boolean;
+  staleShelfDays?: number;
+  usageRecencyLabel?: string;
+  usageInCooldown?: boolean;
+  usageIsOnShelf?: boolean;
+  suppressTopLeftBadges?: boolean;
+  suppressBottomBadges?: boolean;
+}
+
+export interface ResolvedCoverOverlays {
+  badgesByCorner: CoverBadgesByCorner;
+  nonSharedOwners: string[];
+}
+
+/**
+ * Single source of truth for resolving corner cover badges and owner monograms.
+ * Used by BookCover (and therefore BookCoverCard, previews, and standalone covers).
+ */
+export function resolveCoverBadges({
+  book,
+  badgeConfig,
+  activeProfile = null,
+  showUsageAdorno = true,
+  hideOwnedBadge = false,
+  showOwners = false,
+  isReadOnActiveShelf = false,
+  isPickedInRotation = false,
+  isOnActiveShelf = false,
+  cooldownDaysRemaining = 0,
+  isStaleUnread = false,
+  staleShelfDays = 0,
+  usageRecencyLabel,
+  usageInCooldown = false,
+  usageIsOnShelf = false,
+  suppressTopLeftBadges = false,
+  suppressBottomBadges = false,
+}: ResolveCoverBadgesInput): ResolvedCoverOverlays {
+  const status = normalizeCollectionStatus(book.collectionStatus);
+  const condition = normalizeBookCondition(book.condition);
+
+  const badgesByCorner: CoverBadgesByCorner = {
+    'top-left': [],
+    'top-right': [],
+    'bottom-left': [],
+    'bottom-right': [],
+  };
+
+  const pushBadge = (
+    key: CoverBadgeKey,
+    extra?: { suffix?: string; textOverride?: string }
+  ) => {
+    const cfg = badgeConfig[key];
+    if (!cfg || !cfg.enabled) return;
+    if (suppressTopLeftBadges && cfg.position === 'top-left') return;
+    if (
+      suppressBottomBadges &&
+      (cfg.position === 'bottom-left' || cfg.position === 'bottom-right')
+    ) {
+      return;
+    }
+    badgesByCorner[cfg.position].push({ key, ...extra });
+  };
+
+  // Primary catalog/condition badge
+  if (status === 'wishlist') {
+    pushBadge('wishlist');
+  } else if (status === 'library') {
+    pushBadge('loan');
+  } else if (status === 'interested') {
+    // interested books intentionally omit the top-left catalog badge
+  } else if (condition === 'torn') {
+    pushBadge('torn');
+  } else if (condition === 'broken') {
+    pushBadge('broken');
+  } else if (!hideOwnedBadge && status === 'owned') {
+    pushBadge('owned');
+  }
+
+  // Favorite heart
+  if (book.loved) {
+    pushBadge('loved');
+  }
+
+  // Rotation / reading usage badge
+  if (showUsageAdorno && isBookRotatable(book)) {
+    if (isReadOnActiveShelf) {
+      pushBadge('read');
+    } else if (isPickedInRotation) {
+      pushBadge('picked');
+    } else if (isStaleUnread) {
+      pushBadge('stale-unread', {
+        suffix: staleShelfDays > 0 ? `${staleShelfDays}d` : undefined,
+      });
+    } else if (usageInCooldown) {
+      pushBadge('cooldown', { textOverride: usageRecencyLabel });
+    } else if (isOnActiveShelf || usageIsOnShelf) {
+      pushBadge('on-shelf');
+    } else if (cooldownDaysRemaining > 0) {
+      pushBadge('cooldown', { suffix: `${cooldownDaysRemaining}d` });
+    } else if (
+      book.id &&
+      activeProfile &&
+      Array.isArray(activeProfile.readHistoryBookIds) &&
+      activeProfile.readHistoryBookIds.includes(book.id)
+    ) {
+      pushBadge('read');
+    } else if (!book.rotationCount || book.rotationCount === 0) {
+      pushBadge('never-rotated');
+    } else if (usageRecencyLabel) {
+      pushBadge('read', { textOverride: usageRecencyLabel });
+    }
+  }
+
+  const nonSharedOwners =
+    showOwners && !suppressBottomBadges && Array.isArray(book.owners)
+      ? book.owners.filter((o) => Boolean(o) && o !== 'shared')
+      : [];
+
+  return { badgesByCorner, nonSharedOwners };
+}
+
+export interface CoverOverlaysProps {
+  badgesByCorner: CoverBadgesByCorner;
+  nonSharedOwners: string[];
+  profiles: ChildProfile[];
+  badgePlacement: CoverBadgePlacement;
+  topScrim: CoverBadgeTopScrim;
+  badgeSize?: 'cover' | 'sm';
+  hasTopLeftAction?: boolean;
+  hasTopRightAction?: boolean;
+  roundedTopClass?: string;
+  roundedTopLeftClass?: string;
+  roundedTopRightClass?: string;
+}
+
+/**
+ * Shared cover overlay layer rendering the top contrast scrim, corner badges,
+ * and non-shared child owner monograms.
+ */
+export const CoverOverlays: React.FC<CoverOverlaysProps> = ({
+  badgesByCorner,
+  nonSharedOwners,
+  profiles,
+  badgePlacement,
+  topScrim,
+  badgeSize = 'cover',
+  hasTopLeftAction = false,
+  hasTopRightAction = false,
+  roundedTopClass = '',
+  roundedTopLeftClass = '',
+  roundedTopRightClass = '',
+}) => {
+  return (
+    <>
+      {/* Optional dark gradient scrim behind top-corner badges or interactive actions */}
+      <CoverTopScrim
+        mode={topScrim}
+        hasTopLeft={badgesByCorner['top-left'].length > 0 || hasTopLeftAction}
+        hasTopRight={badgesByCorner['top-right'].length > 0 || hasTopRightAction}
+        roundedTopClass={roundedTopClass}
+        roundedTopLeftClass={roundedTopLeftClass}
+        roundedTopRightClass={roundedTopRightClass}
+      />
+
+      {/* Corner-grouped configurable cover badges */}
+      {(['top-left', 'top-right', 'bottom-left'] as const).map((corner) =>
+        badgesByCorner[corner].length > 0 ? (
+          <div key={corner} className={`${getCornerPositionClass(corner, badgePlacement)} flex-wrap`}>
+            {badgesByCorner[corner].map((item) => (
+              <CoverBadgeChip
+                key={item.key}
+                badgeKey={item.key}
+                corner={corner}
+                suffix={item.suffix}
+                textOverride={item.textOverride}
+                size={badgeSize}
+              />
+            ))}
+          </div>
+        ) : null
+      )}
+
+      {/* Bottom-Right: any badge assigned here + child owner monograms */}
+      {(badgesByCorner['bottom-right'].length > 0 || nonSharedOwners.length > 0) && (
+        <div
+          data-cover-slot={COVER_BADGE_SLOTS.owners.slot}
+          className={`${getCornerPositionClass('bottom-right', badgePlacement)} justify-end`}
+        >
+          {badgesByCorner['bottom-right'].map((item) => (
+            <CoverBadgeChip
+              key={item.key}
+              badgeKey={item.key}
+              corner="bottom-right"
+              suffix={item.suffix}
+              textOverride={item.textOverride}
+              size={badgeSize}
+            />
+          ))}
+          {nonSharedOwners.length > 0 && (
+            <OwnerAvatarStack
+              owners={nonSharedOwners}
+              profiles={profiles}
+              size="xs"
+              className={badgePlacement === 'flush' ? 'm-1' : ''}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+};
 
 interface BookCoverProps {
   book: BookCoverData;
@@ -25,6 +277,7 @@ interface BookCoverProps {
   aspectRatio?: CoverAspectRatio;
   cornerStyle?: CoverCornerStyle;
   showBadges?: boolean;
+  badgeSize?: 'cover' | 'sm';
   activeProfile?: ChildProfile | null;
   profiles?: ChildProfile[];
   isReadOnActiveShelf?: boolean;
@@ -39,6 +292,13 @@ interface BookCoverProps {
   cooldownDaysRemaining?: number;
   isStaleUnread?: boolean;
   staleShelfDays?: number;
+  usageRecencyLabel?: string;
+  usageInCooldown?: boolean;
+  usageIsOnShelf?: boolean;
+  suppressTopLeftBadges?: boolean;
+  suppressBottomBadges?: boolean;
+  hasTopLeftAction?: boolean;
+  hasTopRightAction?: boolean;
   noShadow?: boolean;
   flush?: boolean;
   priority?: boolean;
@@ -53,6 +313,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   aspectRatio = 'portrait',
   cornerStyle,
   showBadges = false,
+  badgeSize = 'cover',
   activeProfile = null,
   profiles = EMPTY_PROFILES,
   isReadOnActiveShelf = false,
@@ -67,6 +328,13 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   cooldownDaysRemaining = 0,
   isStaleUnread = false,
   staleShelfDays = 0,
+  usageRecencyLabel,
+  usageInCooldown = false,
+  usageIsOnShelf = false,
+  suppressTopLeftBadges = false,
+  suppressBottomBadges = false,
+  hasTopLeftAction = false,
+  hasTopRightAction = false,
   noShadow = false,
   flush = false,
   priority = false,
@@ -89,6 +357,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   const isGrid = size === 'grid';
   const isSquare = aspectRatio !== 'portrait';
   const gridShadow = noShadow || flush ? '' : ' shadow-xs';
+  const isRoundedCorners = !flush && cornerStyle === 'rounded';
   const radiusClass = flush
     ? 'rounded-none'
     : cornerStyle === 'sharp'
@@ -131,77 +400,65 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   const authorLast = (book.authors?.[0] || '').split(' ').pop() || '';
 
   const isSmallCover = size === 'xs' || size === 'sm' || isFill;
+  const shouldRenderOverlays = showBadges && !isSmallCover;
+  const shouldRenderScrimOnly = !shouldRenderOverlays && (hasTopLeftAction || hasTopRightAction) && !isSmallCover;
 
-  // Configurable cover badges grouped by corner position (hidden on small covers)
-  const activeBadges: Array<{ key: CoverBadgeKey; suffix?: string }> = [];
-  if (showBadges && !isSmallCover) {
-    if (book.collectionStatus === 'wishlist') {
-      activeBadges.push({ key: 'wishlist' });
-    } else if (book.collectionStatus === 'library') {
-      activeBadges.push({ key: 'loan' });
-    } else if (book.condition === 'torn') {
-      activeBadges.push({ key: 'torn' });
-    } else if (book.condition === 'broken') {
-      activeBadges.push({ key: 'broken' });
-    } else if (!hideOwnedBadge && (!book.collectionStatus || book.collectionStatus === 'owned')) {
-      activeBadges.push({ key: 'owned' });
-    }
+  const { badgesByCorner, nonSharedOwners } = useMemo(
+    () =>
+      shouldRenderOverlays
+        ? resolveCoverBadges({
+            book,
+            badgeConfig,
+            activeProfile,
+            showUsageAdorno: !hideRotationAdorno,
+            hideOwnedBadge,
+            showOwners,
+            isReadOnActiveShelf,
+            isPickedInRotation,
+            isOnActiveShelf,
+            cooldownDaysRemaining,
+            isStaleUnread,
+            staleShelfDays,
+            usageRecencyLabel,
+            usageInCooldown,
+            usageIsOnShelf,
+            suppressTopLeftBadges,
+            suppressBottomBadges,
+          })
+        : {
+            badgesByCorner: {
+              'top-left': [],
+              'top-right': [],
+              'bottom-left': [],
+              'bottom-right': [],
+            } as CoverBadgesByCorner,
+            nonSharedOwners: [],
+          },
+    [
+      shouldRenderOverlays,
+      book,
+      badgeConfig,
+      activeProfile,
+      hideRotationAdorno,
+      hideOwnedBadge,
+      showOwners,
+      isReadOnActiveShelf,
+      isPickedInRotation,
+      isOnActiveShelf,
+      cooldownDaysRemaining,
+      isStaleUnread,
+      staleShelfDays,
+      usageRecencyLabel,
+      usageInCooldown,
+      usageIsOnShelf,
+      suppressTopLeftBadges,
+      suppressBottomBadges,
+    ]
+  );
 
-    if (book.loved) {
-      activeBadges.push({ key: 'loved' });
-    }
-
-    if (!hideRotationAdorno && (!book.collectionStatus || book.collectionStatus === 'owned')) {
-      if (isReadOnActiveShelf) {
-        activeBadges.push({ key: 'read' });
-      } else if (isPickedInRotation) {
-        activeBadges.push({ key: 'picked' });
-      } else if (isStaleUnread) {
-        activeBadges.push({
-          key: 'stale-unread',
-          suffix: staleShelfDays > 0 ? `${staleShelfDays}d` : undefined,
-        });
-      } else if (isOnActiveShelf) {
-        activeBadges.push({ key: 'on-shelf' });
-      } else if (cooldownDaysRemaining > 0) {
-        activeBadges.push({ key: 'cooldown', suffix: `${cooldownDaysRemaining}d` });
-      } else if (
-        book.id &&
-        activeProfile &&
-        Array.isArray(activeProfile.readHistoryBookIds) &&
-        activeProfile.readHistoryBookIds.includes(book.id)
-      ) {
-        activeBadges.push({ key: 'read' });
-      } else if (!book.rotationCount || book.rotationCount === 0) {
-        activeBadges.push({ key: 'never-rotated' });
-      }
-    }
-  }
-
-  const badgesByCorner: Record<CoverBadgePosition, Array<{ key: CoverBadgeKey; suffix?: string }>> = {
-    'top-left': [],
-    'top-right': [],
-    'bottom-left': [],
-    'bottom-right': [],
-  };
-  for (const item of activeBadges) {
-    const cfg = badgeConfig[item.key];
-    if (!cfg || !cfg.enabled) continue;
-    badgesByCorner[cfg.position].push(item);
-  }
-
-  // Non-shared child owners (opt-in via Settings → Appearance → Book Cards; hidden on small covers)
-  const nonSharedOwners =
-    showBadges && !isSmallCover && showOwners && Array.isArray(book.owners)
-      ? book.owners.filter((o) => o !== 'shared')
-      : [];
-
-  const profileById = useMemo(() => {
-    if (nonSharedOwners.length === 0 || profiles.length === 0) return null;
-    const map = new Map<string, ChildProfile>();
-    for (const p of profiles) map.set(p.id, p);
-    return map;
-  }, [nonSharedOwners.length, profiles]);
+  const roundedTopClass = isRoundedCorners ? 'rounded-t-lg' : 'rounded-t-none';
+  const roundedTopLeftClass = isRoundedCorners ? 'rounded-tl-lg' : 'rounded-tl-none';
+  const roundedTopRightClass = isRoundedCorners ? 'rounded-tr-lg' : 'rounded-tr-none';
 
   return (
     <div
@@ -253,53 +510,23 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
         />
       )}
 
-      {/* Optional dark gradient scrim behind top-corner badges */}
-      <CoverTopScrim
-        mode={topScrim}
-        hasTopLeft={badgesByCorner['top-left'].length > 0}
-        hasTopRight={badgesByCorner['top-right'].length > 0}
-      />
-
-      {/* Corner-grouped configurable cover badges */}
-      {(['top-left', 'top-right', 'bottom-left'] as const).map((corner) =>
-        badgesByCorner[corner].length > 0 ? (
-          <div key={corner} className={`${getCornerPositionClass(corner, badgePlacement)} flex-wrap`}>
-            {badgesByCorner[corner].map((item) => (
-              <CoverBadgeChip key={item.key} badgeKey={item.key} corner={corner} suffix={item.suffix} />
-            ))}
-          </div>
-        ) : null
-      )}
-
-      {/* Bottom-Right: any badge assigned here + child owner monograms */}
-      {(badgesByCorner['bottom-right'].length > 0 || nonSharedOwners.length > 0) && (
-        <div className={`${getCornerPositionClass('bottom-right', badgePlacement)} justify-end`}>
-          {badgesByCorner['bottom-right'].map((item) => (
-            <CoverBadgeChip key={item.key} badgeKey={item.key} corner="bottom-right" suffix={item.suffix} />
-          ))}
-          {nonSharedOwners.length > 0 && (
-            <div className={`flex -space-x-1 shrink-0 ${badgePlacement === 'flush' ? 'm-1' : ''}`}>
-              {nonSharedOwners.slice(0, 2).map((ownerId) => {
-                const profile = profileById?.get(ownerId);
-                const initial = profile?.name ? profile.name.charAt(0).toUpperCase() : ownerId.charAt(0).toUpperCase();
-                const toneClass = AVATAR_TONES[profile?.avatarTone || 'teal'] || AVATAR_TONES.teal;
-                return (
-                  <span
-                    key={ownerId}
-                    title={profile?.name || ownerId}
-                    className={`w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shadow-xs border border-surface ${toneClass}`}
-                  >
-                    {initial}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-        </div>
+      {(shouldRenderOverlays || shouldRenderScrimOnly) && (
+        <CoverOverlays
+          badgesByCorner={badgesByCorner}
+          nonSharedOwners={nonSharedOwners}
+          profiles={profiles}
+          badgePlacement={badgePlacement}
+          topScrim={topScrim}
+          badgeSize={badgeSize}
+          hasTopLeftAction={hasTopLeftAction}
+          hasTopRightAction={hasTopRightAction}
+          roundedTopClass={roundedTopClass}
+          roundedTopLeftClass={roundedTopLeftClass}
+          roundedTopRightClass={roundedTopRightClass}
+        />
       )}
     </div>
   );
 };
 
 export const BookCover = memo(BookCoverBase);
-

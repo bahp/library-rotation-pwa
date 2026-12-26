@@ -3,7 +3,8 @@ import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
-import { AVATAR_TONES, resolveEffectiveThemeConfig } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
+import { resolveEffectiveThemeConfig } from '../../config/index.js';
 import { SIDEBAR_ILLUSTRATIONS } from '../../config/illustrations.js';
 import { formatProfileAgeLabel, normalizeCollectionStatus } from '../../types/models.js';
 import type {
@@ -126,9 +127,6 @@ export const Sidebar: React.FC = () => {
     { id: 'settings', label: t('nav.settings'), icon: 'settings' },
   ];
 
-  const avatarTone = activeProfile?.avatarTone || 'teal';
-  const toneClass = AVATAR_TONES[avatarTone] || AVATAR_TONES.teal;
-  const initial = activeProfile?.name ? activeProfile.name.charAt(0).toUpperCase() : 'R';
   const ageLabel = activeProfile ? formatProfileAgeLabel(activeProfile) : '';
   const householdName = state.settings?.householdName?.trim();
 
@@ -542,11 +540,13 @@ export const Sidebar: React.FC = () => {
             } rounded-lg bg-sidebar-surface/75 hover:bg-sidebar-surface active:scale-[0.99] border border-sidebar-border flex items-center transition-all cursor-pointer`}
           >
             <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'gap-2.5 min-w-0'}`}>
-              <span
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ring-1 ring-sidebar-accent/40 ${toneClass}`}
-              >
-                {initial}
-              </span>
+              <OwnerAvatar
+                profile={activeProfile}
+                fallbackInitial="R"
+                size="xl"
+                singleInitial
+                className="ring-1 ring-sidebar-accent/40"
+              />
               {!sidebarCollapsed && (
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-sidebar-text truncate leading-tight">

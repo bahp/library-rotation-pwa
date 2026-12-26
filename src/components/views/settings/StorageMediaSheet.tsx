@@ -4,6 +4,8 @@ import { useBodyScrollLock } from '../../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../../hooks/useSheetExit.js';
 import { formatStorageBytes, getBookAudioBlob } from '../../../core/storage.js';
 import type { Book, ChildProfile } from '../../../types/models.js';
+import { ModalShell } from '../../common/ModalShell';
+import { ModalCloseButton } from '../../common/ModalCloseButton';
 
 export type StorageMediaMode = 'photos' | 'audio' | null;
 
@@ -290,15 +292,13 @@ export const StorageMediaSheet: React.FC<StorageMediaSheetProps> = ({
   const itemCount = mode === 'photos' ? photoItems.length : audioItems.length;
 
   return (
-    <div
+    <ModalShell
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="storage-media-sheet-title"
       data-storage-media-sheet={mode}
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -329,14 +329,11 @@ export const StorageMediaSheet: React.FC<StorageMediaSheetProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
+            iconClassName="w-5 h-5 sm:w-4 sm:h-4"
             onClick={onClose}
             aria-label="Close media storage manager"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg text-ink-muted hover:text-ink hover:bg-surface-elevated transition-all active:scale-95 flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-          </button>
+          />
         </div>
 
         {/* Lightbox / Expanded Photo Preview */}
@@ -545,6 +542,6 @@ export const StorageMediaSheet: React.FC<StorageMediaSheetProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

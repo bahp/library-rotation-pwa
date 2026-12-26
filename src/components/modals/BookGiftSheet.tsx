@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export interface GiftStoreOption {
   id: string;
@@ -62,12 +64,11 @@ export const BookGiftSheet: React.FC<BookGiftSheetProps> = ({
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-backdrop-action="close-gift-sheet"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -89,14 +90,10 @@ export const BookGiftSheet: React.FC<BookGiftSheetProps> = ({
               <Icon name="gift" className="w-3.5 h-3.5" />
               <span>Gift or Buy Copy</span>
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close bookstores sheet"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <h3 className="font-display text-xl font-semibold text-ink mt-1 leading-tight line-clamp-2">
             {bookTitle}
@@ -196,6 +193,6 @@ export const BookGiftSheet: React.FC<BookGiftSheetProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -8,12 +8,12 @@ import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { ToggleSwitch } from '../common/ToggleSwitch.js';
 import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { OnboardingLibraryStep } from './OnboardingLibraryStep.js';
+import { OwnerAvatar, resolveAvatarToneClass } from '../common/OwnerAvatar.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { resolvePublicAssetUrl } from '../../ui/preset-artwork.js';
 import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
 import {
-  AVATAR_TONES,
   AVATAR_TONE_SOFT_STYLES,
   AVATAR_TONE_TEXT_STYLES,
   BOOK_SEARCH_LANGUAGE_OPTIONS,
@@ -45,6 +45,8 @@ import {
   type ReadingStage,
   type ThemePresetId,
 } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 const READER_TOPIC_OPTIONS: Array<{
   id: string;
@@ -1789,7 +1791,6 @@ export const OnboardingWizard: React.FC = () => {
                       {state.profiles.length > 0 ? (
                         <div className="space-y-2.5">
                           {state.profiles.map((p) => {
-                            const tone = AVATAR_TONES[p.avatarTone || 'teal'] || AVATAR_TONES.teal;
                             const age = getEffectiveProfileAge(p);
                             return (
                               <div
@@ -1801,11 +1802,7 @@ export const OnboardingWizard: React.FC = () => {
                                   onClick={() => openEditReaderSheet(p.id)}
                                   className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                                 >
-                                  <span
-                                    className={`w-10 h-10 rounded-full text-sm font-bold flex items-center justify-center shrink-0 ${tone}`}
-                                  >
-                                    {p.name.slice(0, 1).toUpperCase()}
-                                  </span>
+                                  <OwnerAvatar profile={p} size="2xl" singleInitial />
                                   <div className="min-w-0">
                                     <p className="font-display text-base font-semibold text-ink truncate">
                                       {p.name}
@@ -1975,8 +1972,6 @@ export const OnboardingWizard: React.FC = () => {
                             >
                               {state.profiles.map((p) => {
                                 const isCurrent = topicsTargetProfile?.id === p.id;
-                                const toneKey = p.avatarTone || 'teal';
-                                const tone = AVATAR_TONES[toneKey] || AVATAR_TONES.teal;
                                 const count = (p.favoriteTopics || []).length;
                                 return (
                                   <button
@@ -1998,11 +1993,12 @@ export const OnboardingWizard: React.FC = () => {
                                         : 'bg-surface border-edge text-ink hover:border-primary/50'
                                     }`}
                                   >
-                                    <span
-                                      className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${tone}`}
-                                    >
-                                      {p.name.slice(0, 1).toUpperCase()}
-                                    </span>
+                                    <OwnerAvatar
+                                      profile={p}
+                                      size="md"
+                                      singleInitial
+                                      className="text-[11px]"
+                                    />
                                     <span>{p.name}</span>
                                     <span
                                       className={`font-mono-tabular text-[11px] ${
@@ -2209,7 +2205,7 @@ export const OnboardingWizard: React.FC = () => {
                 {/* ---------------------------------------------------------- */}
                 {currentStep === 6 && (() => {
                   const activeToneKey = activeCalibrationReader?.avatarTone || 'teal';
-                  const activeReaderSolidClass = AVATAR_TONES[activeToneKey] || AVATAR_TONES.teal;
+                  const activeReaderSolidClass = resolveAvatarToneClass(activeToneKey);
                   return (
                   <div className="flex-1 min-h-0 flex flex-col justify-between lg:block lg:space-y-5">
                     <div
@@ -2241,8 +2237,6 @@ export const OnboardingWizard: React.FC = () => {
                             >
                               {state.profiles.map((p) => {
                                 const isCurrent = activeCalibrationReader.id === p.id;
-                                const toneKey = p.avatarTone || 'teal';
-                                const tone = AVATAR_TONES[toneKey] || AVATAR_TONES.teal;
                                 return (
                                   <button
                                     key={p.id}
@@ -2261,11 +2255,12 @@ export const OnboardingWizard: React.FC = () => {
                                         : 'bg-surface border-edge text-ink hover:border-primary/50'
                                     }`}
                                   >
-                                    <span
-                                      className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${tone}`}
-                                    >
-                                      {p.name.slice(0, 1).toUpperCase()}
-                                    </span>
+                                    <OwnerAvatar
+                                      profile={p}
+                                      size="md"
+                                      singleInitial
+                                      className="text-[11px]"
+                                    />
                                     <span>{p.name}</span>
                                   </button>
                                 );
@@ -2672,8 +2667,7 @@ export const OnboardingWizard: React.FC = () => {
       {/* STEP 2 BOTTOM SHEET: ADD OR EDIT READER (NAME, DOB, STAGE, COLOR)  */}
       {/* ================================================================== */}
       {wizard.isReaderSheetOpen && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+        <ModalShell
           role="dialog"
           aria-modal="true"
           aria-label={
@@ -2698,14 +2692,10 @@ export const OnboardingWizard: React.FC = () => {
                   ? t('onboarding.editReaderModalTitle')
                   : t('onboarding.addReaderModalTitle')}
               </h2>
-              <button
-                type="button"
+              <ModalCloseButton
                 onClick={closeReaderSheet}
                 aria-label={t('common.close')}
-                className="w-11 h-11 rounded-full lg:w-10 lg:h-10 lg:rounded-lg bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                <Icon name="close" className="w-5 h-5" />
-              </button>
+              />
             </div>
 
             <form
@@ -2812,7 +2802,7 @@ export const OnboardingWizard: React.FC = () => {
                 <div className="flex items-center gap-2.5 flex-wrap">
                   {PROFILE_AVATAR_TONE_OPTIONS.map((opt) => {
                     const isSelected = wizard.readerTone === opt.id;
-                    const toneStyle = AVATAR_TONES[opt.id] || AVATAR_TONES.teal;
+                    const toneStyle = resolveAvatarToneClass(opt.id);
                     return (
                       <button
                         key={opt.id}
@@ -2880,15 +2870,14 @@ export const OnboardingWizard: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* ================================================================== */}
       {/* EXIT PREVIEW CONFIRMATION MODAL                                    */}
       {/* ================================================================== */}
       {wizard.confirmExitPreviewOpen && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+        <ModalShell
           role="dialog"
           aria-modal="true"
           aria-label={t('onboarding.exitPreviewTitle')}
@@ -2940,15 +2929,14 @@ export const OnboardingWizard: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* ================================================================== */}
       {/* SKIP SETUP CONFIRMATION MODAL                                      */}
       {/* ================================================================== */}
       {wizard.confirmSkipOpen && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+        <ModalShell
           role="dialog"
           aria-modal="true"
           aria-label={t('onboarding.skipSetupTitle')}
@@ -2999,15 +2987,14 @@ export const OnboardingWizard: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* ================================================================== */}
       {/* APP LANGUAGE PICKER SHEET                                          */}
       {/* ================================================================== */}
       {wizard.isLanguageSheetOpen && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+        <ModalShell
           role="dialog"
           aria-modal="true"
           aria-label={t('onboarding.appLanguageTitle')}
@@ -3033,17 +3020,13 @@ export const OnboardingWizard: React.FC = () => {
                   {t('onboarding.appLanguageDesc')}
                 </p>
               </div>
-              <button
-                type="button"
+              <ModalCloseButton
                 disabled={Boolean(wizard.changingLanguage)}
                 onClick={() =>
-                  dispatch({ type: 'SET_FIELD', field: 'isLanguageSheetOpen', value: false })
+                dispatch({ type: 'SET_FIELD', field: 'isLanguageSheetOpen', value: false })
                 }
                 aria-label={t('common.close')}
-                className="w-11 h-11 rounded-full lg:w-10 lg:h-10 lg:rounded-lg bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
-              >
-                <Icon name="close" className="w-5 h-5" />
-              </button>
+              />
             </div>
             <div className="p-4 space-y-2">
               {SUPPORTED_LANGUAGES.map((lang) => {
@@ -3079,7 +3062,7 @@ export const OnboardingWizard: React.FC = () => {
               })}
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* ================================================================== */}
@@ -3116,8 +3099,7 @@ export const OnboardingWizard: React.FC = () => {
         ];
 
         return (
-          <div
-            className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 text-left"
+          <ModalShell
             role="dialog"
             aria-modal="true"
             aria-label={t('onboarding.topicsSheetTitle', { name: topicsTargetProfile.name })}
@@ -3144,16 +3126,12 @@ export const OnboardingWizard: React.FC = () => {
                     {selectedTopics.length} selected
                   </p>
                 </div>
-                <button
-                  type="button"
+                <ModalCloseButton
                   onClick={() =>
-                    dispatch({ type: 'SET_FIELD', field: 'isTopicsSheetOpen', value: false })
+                  dispatch({ type: 'SET_FIELD', field: 'isTopicsSheetOpen', value: false })
                   }
                   aria-label={t('common.close')}
-                  className="w-11 h-11 rounded-full lg:w-10 lg:h-10 lg:rounded-lg bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                >
-                  <Icon name="close" className="w-5 h-5" />
-                </button>
+                />
               </div>
 
               {/* Always-Visible Selected Topics at Top */}
@@ -3268,7 +3246,7 @@ export const OnboardingWizard: React.FC = () => {
                 </button>
               </div>
             </div>
-          </div>
+          </ModalShell>
         );
       })()}
 

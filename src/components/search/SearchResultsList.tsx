@@ -57,7 +57,7 @@ const MODAL_GLASS_STYLE: React.CSSProperties = {
   borderColor: 'var(--search-glass-border)',
 };
 
-function buildCandidateMetaParts(cand: BookCandidate): BookListItemMetaPart[] {
+export function buildCandidateMetaParts(cand: BookCandidate): BookListItemMetaPart[] {
   const parts: BookListItemMetaPart[] = [];
   const age = formatBookAgeLabel(cand.ageMin, cand.ageMax);
   if (age) parts.push({ text: age });

@@ -2,6 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMe
 import { useApp, useGlobalSearch } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { captureSearchIconOrigin } from './searchLaunchOrigin.js';
 import { SearchResultsList } from '../search/SearchResultsList.js';
 import { FoundBookSheet } from '../modals/FoundBookSheet.js';
@@ -16,7 +17,6 @@ import {
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import { useGoogleBooksConfigStatus } from '../../hooks/useGoogleBooksConfigStatus.js';
 import {
-  AVATAR_TONES,
   resolveEffectiveBookSearchLanguages,
   resolveEffectiveThemeConfig,
 } from '../../config/index.js';
@@ -586,9 +586,6 @@ export const Header: React.FC = () => {
     }
   };
 
-  const avatarTone = activeProfile?.avatarTone || 'teal';
-  const toneClass = AVATAR_TONES[avatarTone] || AVATAR_TONES.teal;
-  const initial = activeProfile?.name ? activeProfile.name.charAt(0).toUpperCase() : 'R';
   const ageLabel = activeProfile ? formatProfileAgeLabel(activeProfile) : '';
 
   const navItems = [
@@ -1054,13 +1051,15 @@ export const Header: React.FC = () => {
                     : 'lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-transform cursor-pointer shrink-0'
                 }
               >
-                <span
+                <OwnerAvatar
+                  profile={activeProfile}
+                  fallbackInitial="R"
+                  size={isMinimalTopBar ? 'lg' : 'md'}
+                  singleInitial
                   className={`${
-                    isMinimalTopBar ? 'w-7 h-7' : 'w-[26px] h-[26px]'
-                  } rounded-full flex items-center justify-center text-[11px] font-semibold ring-1 ring-inset ring-ink/10 ${toneClass}`}
-                >
-                  {initial}
-                </span>
+                    isMinimalTopBar ? '' : 'w-[26px] h-[26px]'
+                  } text-[11px] font-semibold ring-1 ring-inset ring-ink/10`}
+                />
               </button>
             ) : (
               <button
@@ -1088,11 +1087,13 @@ export const Header: React.FC = () => {
                 aria-label={`Switch reader profile, current reader is ${activeProfile.name}`}
                 className="hidden lg:flex min-h-[38px] max-w-[230px] items-center gap-2 pl-1.5 pr-2.5 rounded-lg bg-surface-subtle hover:bg-surface-elevated active:scale-[0.98] border border-edge transition-all cursor-pointer shrink-0 overflow-hidden"
               >
-                <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${toneClass}`}
-                >
-                  {initial}
-                </span>
+                <OwnerAvatar
+                  profile={activeProfile}
+                  fallbackInitial="R"
+                  size="md"
+                  singleInitial
+                  className="text-xs"
+                />
                 <span className="flex items-baseline gap-1 min-w-0 text-left">
                   <span className="text-xs font-semibold text-ink leading-tight truncate max-w-[100px]">
                     {activeProfile.name}

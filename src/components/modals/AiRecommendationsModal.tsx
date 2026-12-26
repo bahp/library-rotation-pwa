@@ -4,6 +4,8 @@ import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { AiListSkeleton } from '../common/SkeletonLoaders.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface AiRecommendationsModalProps {
   isOpen: boolean;
@@ -57,14 +59,13 @@ export const AiRecommendationsModal: React.FC<AiRecommendationsModalProps> = ({
   const existingTitles = new Set(state.books.map((b) => b.title.trim().toLowerCase()));
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-recs-modal-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -88,14 +89,11 @@ export const AiRecommendationsModal: React.FC<AiRecommendationsModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
+            iconClassName="w-5 h-5 sm:w-4 sm:h-4"
             onClick={onClose}
             aria-label="Close"
-            className="min-h-[48px] min-w-[48px] sm:min-h-0 sm:min-w-0 p-2 sm:p-1.5 rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center active:scale-95 transition-all"
-          >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-          </button>
+          />
         </div>
 
         {/* Body */}
@@ -239,6 +237,6 @@ export const AiRecommendationsModal: React.FC<AiRecommendationsModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

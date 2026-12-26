@@ -59,9 +59,9 @@ import {
   normalizeOwnersList,
 } from '../../types/models.js';
 import {
-  AVATAR_TONES,
   resolveBookCardDisplayConfig,
 } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { computeBookUsageSummary } from '../../features/rotations/usage-insights.js';
 import { isBookDiscardedForProfile } from '../../features/tagging/discovery-engine.js';
 import {
@@ -317,7 +317,7 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
       aspectRatio={cardConfig.aspectRatio}
       cornerStyle={cardConfig.coverCorners}
       infoPlacement={cardConfig.infoPlacement}
-      cardFrame={cardConfig.cardFrame}
+      cardFrame={layout === 'list' ? 'borderless' : cardConfig.cardFrame}
       showCoverOverlays={cardConfig.showCoverOverlays}
       showUsageAdorno={showCoverUsageAdornos}
       showRotationHistory={showRotationHistory}
@@ -325,7 +325,6 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
       ageFormat={cardConfig.ageFormat}
       textAlign={cardConfig.textAlign}
       usage={usage}
-      hideBookCoverInternalBadges
       priority={priority}
       fetchPriority={fetchPriority}
       onInspect={onInspect}
@@ -1279,9 +1278,6 @@ export const LibraryView: React.FC = () => {
     ownerFilter === 'active-reader' && selectedOwners.length === 0;
   const isAllBooksScope = effectiveOwners.length === 0;
   const isCustomOwnerScope = !isForActiveReader && !isAllBooksScope;
-  const activeToneClass = activeProfile
-    ? AVATAR_TONES[activeProfile.avatarTone || 'teal'] || AVATAR_TONES.teal
-    : AVATAR_TONES.teal;
 
   const activeFilterCount =
     (activeHubFilter ? 1 : 0) +
@@ -1749,14 +1745,12 @@ export const LibraryView: React.FC = () => {
                   const matchedChoice = ownerChoices.find(
                     (c) => c.key.toLowerCase() === effectiveOwners[0].toLowerCase()
                   );
-                  const pillTone =
-                    AVATAR_TONES[matchedChoice?.tone || 'teal'] || AVATAR_TONES.teal;
                   return (
-                    <span
-                      className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center shrink-0 ${pillTone}`}
-                    >
-                      {readersPillLabel.charAt(0).toUpperCase()}
-                    </span>
+                    <OwnerAvatar
+                      label={readersPillLabel}
+                      tone={matchedChoice?.tone}
+                      size="xs"
+                    />
                   );
                 })()}
                 <span>{readersPillLabel}</span>

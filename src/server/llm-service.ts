@@ -129,8 +129,9 @@ async function executeGeminiSdkQuery(
   }
 
   const isTest = payload.task === 'test';
+  const isRotationCurator = payload.task === 'rotation-curator';
   // Minimum allowed deadline by Gemini API is 10 seconds.
-  const modelTimeoutMs = isTest ? 12000 : 25000;
+  const modelTimeoutMs = isTest ? 12000 : isRotationCurator ? 15000 : 25000;
 
   const ai = new GoogleGenAI({
     apiKey,
@@ -183,10 +184,17 @@ async function executeGeminiSdkQuery(
       };
     } catch (err: unknown) {
       lastError = err;
-      const errorObj = err as { status?: number; code?: string | number; message?: string };
+      const errorObj = err as {
+        name?: string;
+        status?: number;
+        code?: string | number;
+        message?: string;
+      };
       const errMsg = String(errorObj?.message || err);
+      const errMsgLower = errMsg.toLowerCase();
 
       const isTemporaryCapacityOrMissingModel =
+        errorObj?.name === 'AbortError' ||
         errorObj?.status === 404 ||
         errorObj?.status === 503 ||
         errorObj?.status === 504 ||
@@ -198,8 +206,9 @@ async function executeGeminiSdkQuery(
         errMsg.includes('DEADLINE_EXCEEDED') ||
         errMsg.includes('Deadline expired') ||
         errMsg.includes('high demand') ||
-        errMsg.includes('timeout') ||
-        errMsg.includes('timed out') ||
+        errMsgLower.includes('aborted') ||
+        errMsgLower.includes('timeout') ||
+        errMsgLower.includes('timed out') ||
         errMsg.includes('ETIMEDOUT');
 
       // If temporary capacity spike, timeout, or retired model 404 and another candidate exists, try next model

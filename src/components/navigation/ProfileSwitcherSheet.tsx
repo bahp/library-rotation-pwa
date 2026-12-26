@@ -1,10 +1,12 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { formatProfileAgeLabel, formatReadingStage } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const ProfileSwitcherSheet: React.FC = () => {
   const {
@@ -44,14 +46,13 @@ export const ProfileSwitcherSheet: React.FC = () => {
   };
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-switcher-title"
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={() => setIsProfileSwitcherOpen(false)}
     >
       <div
@@ -82,14 +83,10 @@ export const ProfileSwitcherSheet: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={() => setIsProfileSwitcherOpen(false)}
             aria-label="Close reader switcher"
-            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         {/* Scrollable Profiles List */}
@@ -97,8 +94,6 @@ export const ProfileSwitcherSheet: React.FC = () => {
           {state.profiles.length > 0 ? (
             state.profiles.map((profile) => {
               const isActive = profile.id === state.activeProfileId;
-              const toneClass = AVATAR_TONES[profile.avatarTone || 'teal'] || AVATAR_TONES.teal;
-              const initial = profile.name.charAt(0).toUpperCase();
               const ageLabel = formatProfileAgeLabel(profile);
 
               return (
@@ -113,11 +108,12 @@ export const ProfileSwitcherSheet: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm shadow-xs shrink-0 ${toneClass}`}
-                    >
-                      {initial}
-                    </span>
+                    <OwnerAvatar
+                      profile={profile}
+                      size="2xl"
+                      singleInitial
+                      className="shadow-xs"
+                    />
                     <div className="min-w-0">
                       <h3 className="font-display font-semibold text-base text-ink leading-snug truncate">
                         {profile.name}
@@ -192,6 +188,6 @@ export const ProfileSwitcherSheet: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

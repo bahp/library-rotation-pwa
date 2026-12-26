@@ -28,6 +28,8 @@ import {
 import { DEFAULT_PRESET_ILLUSTRATION_PROMPT } from '../../config/defaults.js';
 import type { BookFormat, PresetCategory, RotationPreset } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -621,11 +623,11 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
 
       {/* Custom / Built-in Override Preset Sheet */}
       {isFormOpen && (
-        <div
+        <ModalShell
+          scroll="hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="preset-form-sheet-title"
-          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left"
           onClick={() => setIsFormOpen(false)}
         >
           <div
@@ -648,14 +650,10 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
                   Save reusable rules, active reminder status, corner art, and seasonal schedule.
                 </p>
               </div>
-              <button
-                type="button"
+              <ModalCloseButton
                 onClick={() => setIsFormOpen(false)}
                 aria-label="Close preset form"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-lg text-ink-secondary hover:bg-surface-elevated flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-              >
-                <Icon name="close" className="w-5 h-5" />
-              </button>
+              />
             </div>
 
             <form
@@ -1122,7 +1120,7 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
               </div>
             </form>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Visual Collection Artwork Browser Modal */}

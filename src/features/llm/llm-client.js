@@ -593,7 +593,7 @@ export async function querySmartRotationPlan(params) {
 
   const candidatesPool = formatCompactCandidateBooks(
     sortedCandidates,
-    45,
+    30,
     readBookIds,
     activeBookIds
   );

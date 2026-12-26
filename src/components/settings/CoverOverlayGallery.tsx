@@ -3,6 +3,7 @@ import { BookCover } from '../common/BookCover.js';
 import { BookCoverCard } from '../common/BookCoverCard.js';
 import { CoverBadgeChip, getCornerPositionClass } from '../common/CoverBadgeChip.js';
 import { Icon } from '../common/Icon.js';
+import { OwnerAvatarStack } from '../common/OwnerAvatar.js';
 import {
   CoverBadgeSettingsProvider,
   useCoverBadgeSettings,
@@ -400,18 +401,12 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
             </div>
           }
           bottomRightCoverAction={
-            <span className={`pointer-events-none absolute ${isFlush ? 'bottom-1 right-1' : 'bottom-1.5 right-1.5'} z-20 flex -space-x-1`}>
-              {[primaryOwner, demoProfiles[1].id].map((ownerId, idx) => (
-                <span
-                  key={ownerId}
-                  className={`w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shadow-xs border border-surface ${
-                    idx === 0 ? 'bg-reader-teal text-reader-teal-fg' : 'bg-reader-amber text-reader-amber-fg'
-                  }`}
-                >
-                  {demoProfiles[idx].name.charAt(0).toUpperCase()}
-                </span>
-              ))}
-            </span>
+            <OwnerAvatarStack
+              owners={[primaryOwner, demoProfiles[1].id]}
+              profiles={demoProfiles}
+              size="xs"
+              className={`pointer-events-none absolute ${isFlush ? 'bottom-1 right-1' : 'bottom-1.5 right-1.5'} z-20`}
+            />
           }
         />
       ),

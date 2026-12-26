@@ -369,7 +369,7 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
                   aspectRatio={rotCardConfig.aspectRatio}
                   cornerStyle={rotCardConfig.coverCorners}
                   infoPlacement={rotCardConfig.infoPlacement}
-                  cardFrame={rotCardConfig.cardFrame}
+                  cardFrame="borderless"
                   showCoverOverlays={rotCardConfig.showCoverOverlays}
                   showUsageAdorno={false}
                   hideOwnedBadge={rotation.status === 'active'}

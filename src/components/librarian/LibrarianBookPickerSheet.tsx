@@ -3,6 +3,8 @@ import { Icon } from '../common/Icon.js';
 import { BookListItem } from '../common/BookListItem.js';
 import { BunkoIllustration } from './BunkoIllustration.js';
 import type { Book, CoverAspectRatio } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 const INITIAL_LIMIT = 12;
 const PAGE_STEP = 20;
@@ -79,10 +81,11 @@ export const LibrarianBookPickerSheet: React.FC<LibrarianBookPickerSheetProps> =
   if (!isOpen) return null;
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      scrim="dense"
       data-backdrop-action="close-librarian-book-picker"
       onClick={onClose}
-      className="sheet-backdrop fixed inset-0 z-[70] bg-scrim-dense flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         role="dialog"
@@ -111,14 +114,11 @@ export const LibrarianBookPickerSheet: React.FC<LibrarianBookPickerSheetProps> =
                 </p>
               </div>
             </div>
-            <button
-              type="button"
+            <ModalCloseButton
+              iconClassName="w-4 h-4"
               onClick={onClose}
               aria-label="Close book picker"
-              className="w-9 h-9 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <Icon name="close" className="w-4 h-4" />
-            </button>
+            />
           </div>
 
           <div className="px-4 sm:px-5 py-3 border-b border-edge-subtle">
@@ -212,6 +212,6 @@ export const LibrarianBookPickerSheet: React.FC<LibrarianBookPickerSheetProps> =
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

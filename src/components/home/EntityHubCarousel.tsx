@@ -9,6 +9,8 @@ import type {
   HomeEntityHubKind,
   HomeHubImageAspect,
 } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 const INITIAL_ACCENT_STYLES: ReadonlyArray<string> = [
   'bg-primary/12 text-primary border-primary/20',
@@ -607,16 +609,14 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
   if (!shouldRender) return null;
 
   return (
-    <div
+    <ModalShell
+      isClosing={isClosing}
       ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="entity-directory-title"
       data-entity-directory-modal="true"
       onClick={onClose}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -640,14 +640,10 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
               {filterByAge ? ' in target age' : ''}
             </p>
           </div>
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close directory"
-            className="w-11 h-11 rounded-full bg-surface border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center lr-top-circle-btn cursor-pointer shrink-0"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         <div className="px-4 sm:px-5 pt-1 pb-3 flex flex-nowrap items-center gap-2 shrink-0">
@@ -712,6 +708,6 @@ export const EntityHubDirectoryModal: React.FC<EntityHubDirectoryModalProps> = (
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

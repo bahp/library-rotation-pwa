@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { SlidingSegmented } from '../common/SlidingSegmented.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { formatProfileAgeLabel, formatReadingStage } from '../../types/models.js';
 
 export const PROFILES_VIEW_MODE_STORAGE_KEY = 'lr_profiles_view_mode';
@@ -312,8 +312,6 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
           {state.profiles.map((profile) => {
             const isActive = profile.id === state.activeProfileId;
             const isConfirmingDelete = confirmDeleteProfileId === profile.id;
-            const toneClass = AVATAR_TONES[profile.avatarTone || 'teal'] || AVATAR_TONES.teal;
-            const initial = (profile.name || '?').slice(0, 1).toUpperCase();
             const ageLabel = formatProfileAgeLabel(profile);
 
             return (
@@ -328,12 +326,13 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
-                      <span
-                        className={`inline-flex items-center justify-center font-display font-semibold shrink-0 select-none w-12 h-12 rounded-xl text-xl shadow-xs ${toneClass}`}
-                        aria-hidden="true"
-                      >
-                        {initial}
-                      </span>
+                      <OwnerAvatar
+                        profile={profile}
+                        size="3xl"
+                        singleInitial
+                        ariaHidden
+                        className="shadow-xs"
+                      />
 
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -472,18 +471,17 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
               const isActive = profile.id === state.activeProfileId;
               const isConfirmingDelete = confirmDeleteProfileId === profile.id;
               const ageLabel = formatProfileAgeLabel(profile);
-              const toneClass = AVATAR_TONES[profile.avatarTone] || AVATAR_TONES.teal;
-              const initial = (profile.name || '?').slice(0, 1).toUpperCase();
 
               return (
                 <div key={profile.id} className="py-3 first:pt-1 last:pb-1 space-y-2">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`inline-flex items-center justify-center font-display font-bold shrink-0 select-none w-10 h-10 rounded-full text-sm ${toneClass}`}
-                      >
-                        {initial}
-                      </span>
+                      <OwnerAvatar
+                        profile={profile}
+                        size="2xl"
+                        singleInitial
+                        className="font-display"
+                      />
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-ink truncate">
                           {profile.name}

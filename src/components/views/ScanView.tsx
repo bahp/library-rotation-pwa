@@ -3,7 +3,8 @@ import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { ProviderAttribution } from '../common/ProviderAttribution.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem } from '../common/BookListItem.js';
+import { buildCandidateMetaParts } from '../search/SearchResultsList.js';
 import { FoundBookSheet } from '../modals/FoundBookSheet.js';
 import { NativeBarcodeScannerModal } from '../scan/NativeBarcodeScannerModal.js';
 import { SearchResultsSkeleton } from '../common/SkeletonLoaders.js';
@@ -22,8 +23,6 @@ import type {
   ScanMode,
 } from '../../types/models.js';
 import {
-  formatBookAgeLabel,
-  formatBookBinding,
   formatBookLanguage,
   formatCollectionStatus,
   normalizeBookLanguage,
@@ -32,6 +31,64 @@ import {
 } from '../../types/models.js';
 import { LANGUAGE_SUGGESTIONS } from '../modals/EditorialFieldSheet.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
+import type { CoverAspectRatio } from '../../types/models.js';
+
+interface LocalIsbnMatchCardProps {
+  book: Book;
+  pendingIsbn: string;
+  aspectRatio: CoverAspectRatio;
+  variant?: 'subtle' | 'card';
+  onOpenLibrary: (bookId: string) => void;
+  onQueryOnlineAnyway: (isbn: string) => void;
+}
+
+const LocalIsbnMatchCard: React.FC<LocalIsbnMatchCardProps> = ({
+  book,
+  pendingIsbn,
+  aspectRatio,
+  variant = 'subtle',
+  onOpenLibrary,
+  onQueryOnlineAnyway,
+}) => (
+  <div
+    data-local-isbn-match={book.id}
+    className={`rounded-xl border border-primary/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 ${
+      variant === 'card' ? 'bg-surface shadow-2xs' : 'bg-surface-subtle'
+    }`}
+  >
+    <BookListItem
+      book={book}
+      coverSize="sm"
+      aspectRatio={aspectRatio}
+      alignTop
+      eyebrow={`Already in your library · ${formatCollectionStatus(book.collectionStatus)}`}
+      titleClassName="font-display text-base font-semibold text-ink leading-snug"
+      metaLine={pendingIsbn ? `Matched ISBN ${pendingIsbn} directly from local catalog` : null}
+      metaLineClassName="text-[11px] text-ink-muted font-mono-tabular mt-0.5"
+      className="flex-1 min-w-0"
+    />
+    <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <button
+        type="button"
+        data-action="open-existing-library-book"
+        onClick={() => onOpenLibrary(book.id)}
+        className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold whitespace-nowrap cursor-pointer"
+      >
+        Open in Library
+      </button>
+      <button
+        type="button"
+        data-action="search-online-anyway"
+        onClick={() => onQueryOnlineAnyway(pendingIsbn || book.isbn13 || book.isbn10 || '')}
+        className={`min-h-[40px] px-3 py-1.5 rounded-lg border border-edge text-xs font-semibold text-ink whitespace-nowrap cursor-pointer hover:bg-surface-elevated ${
+          variant === 'card' ? 'bg-surface-subtle' : 'bg-surface'
+        }`}
+      >
+        Query Online Anyway
+      </button>
+    </div>
+  </div>
+);
 
 const SCAN_MODES: Record<
   ScanMode,
@@ -847,57 +904,14 @@ export const ScanView: React.FC = () => {
               </div>
 
               {!isSearching && localExistingBook && (
-                <div
-                  data-local-isbn-match={localExistingBook.id}
-                  className="rounded-xl bg-surface-subtle border border-primary/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <BookCover
-                      book={localExistingBook}
-                      size="sm"
-                      aspectRatio={state.settings?.coverAspectRatio || 'square'}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-primary">
-                        Already in your library · {formatCollectionStatus(localExistingBook.collectionStatus)}
-                      </p>
-                      <h3 className="font-display text-base font-semibold text-ink leading-snug mt-0.5 truncate">
-                        {localExistingBook.title}
-                      </h3>
-                      <p className="text-xs text-ink-secondary truncate">
-                        {localExistingBook.authors.join(', ')}
-                      </p>
-                      {pendingIsbn && (
-                        <p className="text-[11px] text-ink-muted font-mono-tabular mt-0.5">
-                          Matched ISBN {pendingIsbn} directly from local catalog
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      data-action="open-existing-library-book"
-                      onClick={() => setInspectedBookId(localExistingBook.id)}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold whitespace-nowrap cursor-pointer"
-                    >
-                      Open in Library
-                    </button>
-                    <button
-                      type="button"
-                      data-action="search-online-anyway"
-                      onClick={() =>
-                        executeIsbnLookup(
-                          pendingIsbn || localExistingBook.isbn13 || localExistingBook.isbn10 || '',
-                          { skipLocalCheck: true }
-                        )
-                      }
-                      className="min-h-[40px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink whitespace-nowrap cursor-pointer"
-                    >
-                      Query Online Anyway
-                    </button>
-                  </div>
-                </div>
+                <LocalIsbnMatchCard
+                  book={localExistingBook}
+                  pendingIsbn={pendingIsbn}
+                  aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                  variant="subtle"
+                  onOpenLibrary={setInspectedBookId}
+                  onQueryOnlineAnyway={(isbn) => executeIsbnLookup(isbn, { skipLocalCheck: true })}
+                />
               )}
 
               {!isSearching && notFoundIsbn && (
@@ -1043,57 +1057,14 @@ export const ScanView: React.FC = () => {
               </form>
 
               {!isSearching && localExistingBook && (
-                <div
-                  data-local-isbn-match={localExistingBook.id}
-                  className="rounded-xl bg-surface border border-primary/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-2xs"
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <BookCover
-                      book={localExistingBook}
-                      size="sm"
-                      aspectRatio={state.settings?.coverAspectRatio || 'square'}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-primary">
-                        Already in your library · {formatCollectionStatus(localExistingBook.collectionStatus)}
-                      </p>
-                      <h3 className="font-display text-base font-semibold text-ink leading-snug mt-0.5 truncate">
-                        {localExistingBook.title}
-                      </h3>
-                      <p className="text-xs text-ink-secondary truncate">
-                        {localExistingBook.authors.join(', ')}
-                      </p>
-                      {pendingIsbn && (
-                        <p className="text-[11px] text-ink-muted font-mono-tabular mt-0.5">
-                          Matched ISBN {pendingIsbn} directly from local catalog
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      data-action="open-existing-library-book"
-                      onClick={() => setInspectedBookId(localExistingBook.id)}
-                      className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold whitespace-nowrap cursor-pointer"
-                    >
-                      Open in Library
-                    </button>
-                    <button
-                      type="button"
-                      data-action="search-online-anyway"
-                      onClick={() =>
-                        executeIsbnLookup(
-                          pendingIsbn || localExistingBook.isbn13 || localExistingBook.isbn10 || '',
-                          { skipLocalCheck: true }
-                        )
-                      }
-                      className="min-h-[40px] px-3 py-1.5 rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink whitespace-nowrap cursor-pointer"
-                    >
-                      Query Online Anyway
-                    </button>
-                  </div>
-                </div>
+                <LocalIsbnMatchCard
+                  book={localExistingBook}
+                  pendingIsbn={pendingIsbn}
+                  aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                  variant="card"
+                  onOpenLibrary={setInspectedBookId}
+                  onQueryOnlineAnyway={(isbn) => executeIsbnLookup(isbn, { skipLocalCheck: true })}
+                />
               )}
 
               {searchError && (
@@ -1425,78 +1396,40 @@ export const ScanView: React.FC = () => {
                   )}
 
                   <div className="divide-y divide-edge-subtle max-h-[60vh] overflow-y-auto pr-1">
-                    {searchCandidates.map((cand, i) => {
-                      const pseudoBook = {
-                        ...cand,
-                        id: `cand_${i}`,
-                        addedAt: '',
-                      };
-                      return (
-                        <article
-                          key={`${cand.isbn13 || cand.title}-${i}`}
-                          className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+                    {searchCandidates.map((cand, i) => (
+                      <article key={`${cand.isbn13 || cand.title}-${i}`}>
+                        <BookListItem
+                          book={{
+                            id: `cand_${i}`,
+                            title: cand.title,
+                            authors: cand.authors,
+                            coverUrl: cand.coverUrl,
+                          }}
+                          coverSize="sm"
+                          aspectRatio={state.settings?.coverAspectRatio || 'square'}
+                          titleClassName="font-display font-semibold text-base text-ink leading-snug"
+                          titleClamp={2}
+                          alignTop
+                          metaParts={buildCandidateMetaParts(cand)}
+                          trailing={
+                            <button
+                              type="button"
+                              onClick={() => setFoundCandidate(cand)}
+                              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shrink-0 transition-colors cursor-pointer"
+                            >
+                              Add Book
+                            </button>
+                          }
+                          className="py-3 first:pt-1 last:pb-1"
                         >
-                          <div className="flex items-start gap-3 min-w-0">
-                            <BookCover
-                              book={pseudoBook as any}
-                              size="sm"
-                              aspectRatio={state.settings?.coverAspectRatio || 'square'}
-                            />
-                            <div className="min-w-0">
-                              <h3 className="font-display font-semibold text-base text-ink leading-snug">
-                                {cand.title}
-                              </h3>
-                              <p className="text-xs text-ink-secondary truncate mt-0.5">
-                                {cand.authors.join(', ')}
-                              </p>
-                              {(() => {
-                                const languageLabel = formatBookLanguage(cand.language);
-                                const metaParts = [
-                                  { text: formatBookAgeLabel(cand.ageMin, cand.ageMax), kind: 'plain' },
-                                  { text: formatBookBinding(cand.format), kind: 'plain' },
-                                  { text: cand.publishedYear ? String(cand.publishedYear) : '', kind: 'year' },
-                                  { text: languageLabel, kind: 'lang' },
-                                ].filter((item) => Boolean(item.text));
-                                if (metaParts.length === 0) return null;
-                                return (
-                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-secondary mt-1">
-                                    {metaParts.map((part, idx) => (
-                                      <React.Fragment key={`${part.kind}-${part.text}-${idx}`}>
-                                        {idx > 0 && <span aria-hidden="true">·</span>}
-                                        <span
-                                          className={
-                                            part.kind === 'year'
-                                              ? 'font-mono-tabular'
-                                              : part.kind === 'lang'
-                                                ? 'font-medium text-ink'
-                                                : undefined
-                                          }
-                                        >
-                                          {part.text}
-                                        </span>
-                                      </React.Fragment>
-                                    ))}
-                                  </div>
-                                );
-                              })()}
-                              {cand.sources && cand.sources.length > 0 && (
-                                <div className="mt-1">
-                                  <ProviderAttribution sources={cand.sources} />
-                                </div>
-                              )}
+                          {cand.sources && cand.sources.length > 0 && (
+                            <div className="mt-1">
+                              <ProviderAttribution sources={cand.sources} />
                             </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setFoundCandidate(cand)}
-                            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg font-semibold text-xs shrink-0 transition-colors cursor-pointer"
-                          >
-                            Add Book
-                          </button>
-                        </article>
-                      );
-                    })}
+                          )}
+                        </BookListItem>
+                      </article>
+                    ))}
                   </div>
                 </div>
               ) : (
