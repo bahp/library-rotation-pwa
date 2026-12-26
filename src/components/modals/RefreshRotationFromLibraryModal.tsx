@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { findMatchingNewBooksForRotation } from '../../features/rotations/rotation-engine.js';
 import { formatBookBinding } from '../../types/models.js';
@@ -254,53 +254,41 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
                       : formatBookBinding(book.format) || 'In library';
 
                 return (
-                  <div
+                  <BookListItem
                     key={book.id}
-                    className={`rounded-xl border p-2.5 flex items-center gap-3 transition-colors ${
+                    book={book}
+                    as="div"
+                    coverSize="xs"
+                    aspectRatio={coverAspect}
+                    onCoverClick={() => setInspectedBookId(book.id)}
+                    onClick={() => toggleBook(book.id)}
+                    titleBadge={
+                      isStrictMatch ? (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/12 text-primary shrink-0">
+                          Match
+                        </span>
+                      ) : undefined
+                    }
+                    subtitle={[book.authors.join(', '), formatBookBinding(book.format)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    metaLine={reasonLine}
+                    leading={
+                      <input
+                        type="checkbox"
+                        id={`refresh-pick-${book.id}`}
+                        checked={checked}
+                        onChange={() => toggleBook(book.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-4 w-4 rounded accent-primary shrink-0 cursor-pointer"
+                      />
+                    }
+                    className={`rounded-xl border p-2.5 ${
                       checked
                         ? 'bg-primary/6 border-primary/55'
                         : 'bg-surface-subtle border-edge-subtle hover:border-edge'
                     }`}
-                  >
-                    <input
-                      type="checkbox"
-                      id={`refresh-pick-${book.id}`}
-                      checked={checked}
-                      onChange={() => toggleBook(book.id)}
-                      className="h-4 w-4 rounded accent-primary shrink-0 cursor-pointer"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => setInspectedBookId(book.id)}
-                      aria-label={`Inspect ${book.title}`}
-                      className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
-                    >
-                      <BookCover book={book} size="xs" aspectRatio={coverAspect} />
-                    </button>
-
-                    <label
-                      htmlFor={`refresh-pick-${book.id}`}
-                      className="min-w-0 flex-1 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="font-display text-sm font-semibold text-ink truncate">
-                          {book.title}
-                        </p>
-                        {isStrictMatch && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/12 text-primary shrink-0">
-                            Match
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-ink-secondary truncate">
-                        {[book.authors.join(', '), formatBookBinding(book.format)]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                      <p className="text-[11px] text-ink-muted truncate mt-0.5">{reasonLine}</p>
-                    </label>
-                  </div>
+                  />
                 );
               })}
             </div>

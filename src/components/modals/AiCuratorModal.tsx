@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem } from '../common/BookListItem.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
@@ -207,37 +207,30 @@ export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose 
                   const isChecked = selectedBookIds.has(book.id);
 
                   return (
-                    <div
+                    <BookListItem
                       key={book.id}
+                      book={book}
+                      as="div"
+                      coverSize="sm"
+                      aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
+                      metaLine={slot.reason}
+                      metaLineClassName="text-[10px] text-primary mt-0.5 line-clamp-1"
                       onClick={() => handleToggleBook(book.id)}
-                      className={`p-2.5 rounded-lg border flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                      trailing={
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => handleToggleBook(book.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-4 h-4 rounded accent-primary shrink-0"
+                        />
+                      }
+                      className={`p-2.5 rounded-lg border ${
                         isChecked
                           ? 'border-primary bg-surface-elevated/60'
                           : 'border-edge opacity-60'
                       }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <BookCover book={book} size="sm" aspectRatio="portrait" />
-                        <div className="min-w-0">
-                          <h4 className="font-display text-sm font-semibold text-ink truncate">
-                            {book.title}
-                          </h4>
-                          <p className="text-[11px] text-ink-secondary truncate">
-                            {book.authors[0]}
-                          </p>
-                          <p className="text-[10px] text-primary mt-0.5 line-clamp-1">
-                            {slot.reason}
-                          </p>
-                        </div>
-                      </div>
-
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => handleToggleBook(book.id)}
-                        className="w-4 h-4 rounded accent-primary shrink-0"
-                      />
-                    </div>
+                    />
                   );
                 })}
               </div>

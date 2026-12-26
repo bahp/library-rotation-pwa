@@ -250,7 +250,6 @@ interface BookInspectorModalProps {
   bookId: string | null;
   onClose: () => void;
   onBack?: () => void;
-  onOpenCoverStudio?: () => void;
 }
 
 export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
@@ -377,16 +376,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         title={entry.title || 'Previous book'}
         className={`${iconSizeClass} rounded-full overflow-hidden shrink-0 ring-1 ring-hairline hover:ring-2 hover:ring-primary bg-surface flex items-center justify-center transition-transform duration-150 active:scale-110 cursor-pointer`}
       >
-        {entry.coverUrl ? (
-          <img
-            src={entry.coverUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <Icon name="bookOpen" className="w-3.5 h-3.5 text-ink-muted" />
-        )}
+        <BookCover
+          book={{ title: entry.title || 'Previous book', coverUrl: entry.coverUrl }}
+          alt=""
+          size="fill"
+          flush
+          noShadow
+          hideFallbackText
+          fallbackIcon="bookOpen"
+          fallbackIconClassName="w-3.5 h-3.5 text-ink-muted"
+        />
       </button>
     );
 
@@ -2810,20 +2809,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                           : 'pointer-events-none opacity-0 -translate-y-1 scale-95'
                       }`}
                     >
-                      {book.coverUrl ? (
-                        <span className="w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
-                          <img
-                            src={book.coverUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        </span>
-                      ) : (
-                        <span className="w-8 h-8 rounded-full bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
-                          <Icon name="bookOpen" className="w-3.5 h-3.5" />
-                        </span>
-                      )}
+                      <span className="w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
+                        <BookCover
+                          book={book}
+                          alt=""
+                          size="fill"
+                          flush
+                          noShadow
+                          hideFallbackText
+                          fallbackIcon="bookOpen"
+                          fallbackIconClassName="w-3.5 h-3.5 text-ink-muted"
+                        />
+                      </span>
                       <span className="font-display text-xs font-semibold text-ink truncate">
                         {book.title}
                       </span>

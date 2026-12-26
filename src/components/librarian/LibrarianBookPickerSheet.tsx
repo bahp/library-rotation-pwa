@@ -1,6 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../common/Icon.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem } from '../common/BookListItem.js';
 import { BunkoIllustration } from './BunkoIllustration.js';
 import type { Book, CoverAspectRatio } from '../../types/models.js';
 
@@ -165,36 +165,29 @@ export const LibrarianBookPickerSheet: React.FC<LibrarianBookPickerSheetProps> =
               </div>
 
               <div className="divide-y divide-edge-subtle/70">
-                {visibleBooks.map((book) => (
-                  <button
-                    key={book.id}
-                    type="button"
-                    onClick={() => onSelectBook(book)}
-                    className="w-full min-h-[62px] px-2 py-2.5 flex items-center gap-3 text-left rounded-xl hover:bg-surface-subtle/70 transition-colors cursor-pointer"
-                  >
-                    <div className="w-10 shrink-0 rounded-md overflow-hidden ring-1 ring-hairline bg-surface-subtle">
-                      <BookCover
-                        book={book}
-                        size="grid"
-                        flush
-                        aspectRatio={coverAspectRatio}
-                        noShadow
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-display text-sm font-semibold text-ink truncate">
-                        {book.title}
-                      </p>
-                      <p className="text-xs text-ink-secondary truncate">
-                        {Array.isArray(book.authors) && book.authors.length > 0
-                          ? book.authors.join(', ')
-                          : 'Unknown Author'}
-                        {book.series?.name ? ` · ${book.series.name}` : ''}
-                      </p>
-                    </div>
-                    <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                  </button>
-                ))}
+                {visibleBooks.map((book) => {
+                  const authorsText =
+                    Array.isArray(book.authors) && book.authors.length > 0
+                      ? book.authors.join(', ')
+                      : 'Unknown Author';
+                  return (
+                    <BookListItem
+                      key={book.id}
+                      book={book}
+                      coverSize="grid"
+                      coverWrapperClassName="w-10 rounded-md ring-1 ring-hairline"
+                      coverFlush
+                      coverNoShadow
+                      aspectRatio={coverAspectRatio}
+                      subtitle={
+                        book.series?.name ? `${authorsText} · ${book.series.name}` : authorsText
+                      }
+                      showChevron
+                      onClick={() => onSelectBook(book)}
+                      className="min-h-[62px] px-2 py-2.5 rounded-xl hover:bg-surface-subtle/70"
+                    />
+                  );
+                })}
               </div>
 
               {remainingCount > 0 && (

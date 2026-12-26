@@ -41,7 +41,7 @@ interface BookCoverStudioSheetProps {
 export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
   isOpen,
   book,
-  coverAspectRatio = 'square',
+  coverAspectRatio = 'portrait',
   enabledMetadataProviders,
   catalogService,
   onSelectCover,
@@ -279,11 +279,12 @@ export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
                     className="group flex flex-col items-center text-left rounded-xl p-1.5 bg-surface-subtle hover:bg-surface-elevated border border-edge transition-transform active:scale-95 cursor-pointer"
                   >
                     <div className="w-full aspect-[3/4] rounded-lg overflow-hidden bg-surface-elevated shadow-sm">
-                      <img
-                        src={res.coverUrl}
+                      <BookCover
+                        book={{ title: res.title, authors: res.author ? [res.author] : [], coverUrl: res.coverUrl }}
                         alt={res.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        size="fill"
+                        flush
+                        noShadow
                       />
                     </div>
                     <span className="mt-1.5 text-[10px] font-medium text-ink-secondary truncate w-full text-center">

@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { PlayAppCard } from '../cards/PlayAppCard.js';
-import { BookCard } from '../cards/BookCard.js';
+import { BookCoverCard } from '../common/BookCoverCard.js';
 import { BookCover } from '../common/BookCover.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
+import { resolveBookCardDisplayConfig } from '../../config/index.js';
 import { PLAY_APPS_CONFIG } from '../../config/play-apps.js';
 import { pickStorytimeBooks, createBookHuntChallenge } from '../../features/play/play-activities.js';
 import { ReadingPassportStudio } from '../play/ReadingPassportStudio.js';
@@ -42,6 +43,17 @@ export const PlayView: React.FC = () => {
 
   const activeApp = PLAY_APPS_CONFIG.find((a) => a.id === activeAppId) || null;
   useBodyScrollLock(Boolean(activeAppId && activeApp));
+
+  const cardConfig = useMemo(
+    () => resolveBookCardDisplayConfig(state.settings),
+    [state.settings]
+  );
+  const handleInspectBook = useCallback(
+    (book: Book) => {
+      setInspectedBookId(book.id);
+    },
+    [setInspectedBookId]
+  );
 
   const activeShelfBookCount = activeRotation?.bookIds?.length || 0;
   const ownedBookCount = state.books.filter((b) => b.collectionStatus !== 'wishlist').length;
@@ -349,10 +361,24 @@ export const PlayView: React.FC = () => {
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
                           {pickedBooks.map((book) => (
                             <div key={book.id} className="space-y-1">
-                              <BookCard
+                              <BookCoverCard
                                 book={book}
-                                variant="grid"
-                                onInspect={() => setInspectedBookId(book.id)}
+                                activeProfile={activeProfile}
+                                profiles={state.profiles}
+                                layout="grid"
+                                size={cardConfig.size}
+                                customWidth={cardConfig.customWidth}
+                                aspectRatio={cardConfig.aspectRatio}
+                                cornerStyle={cardConfig.coverCorners}
+                                infoPlacement={cardConfig.infoPlacement}
+                                cardFrame={cardConfig.cardFrame}
+                                showCoverOverlays={cardConfig.showCoverOverlays}
+                                showUsageAdorno={state.settings?.showCoverUsageAdornos !== false}
+                                showRotationHistory={state.settings?.enableRotationHistoryInsights !== false}
+                                fields={cardConfig.fields}
+                                ageFormat={cardConfig.ageFormat}
+                                textAlign={cardConfig.textAlign}
+                                onInspect={handleInspectBook}
                               />
                               {pickedReasons[book.id] && (
                                 <p className="text-[10px] text-primary font-medium leading-tight">
@@ -439,7 +465,7 @@ export const PlayView: React.FC = () => {
                       <div className="pt-2 flex flex-col items-center gap-3">
                         {huntPeekRevealed ? (
                           <div className="w-32 aspect-[3/4] rounded-lg overflow-hidden shadow-lg animate-sheet-up">
-                            <BookCover book={huntBook} size="md" aspectRatio="portrait" />
+                            <BookCover book={huntBook} size="grid" aspectRatio="portrait" />
                           </div>
                         ) : (
                           <button

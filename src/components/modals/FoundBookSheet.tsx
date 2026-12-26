@@ -53,7 +53,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
   onRescan,
   onClose,
 }) => {
-  const { state, store, activeProfile, setInspectedBookId } = useApp();
+  const { state, store, activeProfile, openBookCandidate } = useApp();
 
   const [intakeLoved, setIntakeLoved] = useState(false);
   const [intakeAlreadyRead, setIntakeAlreadyRead] = useState(false);
@@ -182,34 +182,15 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
 
   const handleOpenBookDetails = async () => {
     if (isOpeningDetails) return;
-    if (existingBook) {
-      onClose();
-      setInspectedBookId(existingBook.id);
-      return;
-    }
-    const catalogSource = candidate.sources?.find(
-      (s) => s?.provider === 'canonical-catalog'
-    );
-    const catalogKey = catalogSource?.externalId || candidate.book_key;
-    if (catalogKey) {
-      const cleanKey = String(catalogKey).replace(/^cat_/, '');
-      onClose();
-      setInspectedBookId(`cat_${cleanKey}`);
-      return;
-    }
     setIsOpeningDetails(true);
     try {
-      const saved = await store.addBookFromCandidate(candidate, {
-        collectionStatus: 'interested',
+      await openBookCandidate(candidate, {
         condition: intakeCondition,
         owners: intakeOwners,
         loved: intakeLoved,
         ...precomputedTint,
+        onBeforeOpen: onClose,
       });
-      onClose();
-      if (saved?.id) {
-        setInspectedBookId(saved.id);
-      }
     } catch (err) {
       store.notify(err instanceof Error ? err.message : String(err), 'error');
     } finally {

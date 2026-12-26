@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem } from '../common/BookListItem.js';
 import { PROFILE_AVATAR_TONE_OPTIONS, AVATAR_TONES } from '../../config/index.js';
 import {
   computeAgeFromBirthDate,
@@ -425,9 +425,17 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
             {calibrationBooks.map((book) => {
               const vote = tasteVotes[book.id];
               return (
-                <div
+                <BookListItem
                   key={book.id}
-                  className={`rounded-lg border p-2 flex items-center gap-2 transition-colors ${
+                  book={book}
+                  as="div"
+                  coverSize="grid"
+                  coverWrapperClassName="w-10 aspect-[3/4] rounded border border-edge-subtle"
+                  coverNoShadow
+                  aspectRatio="portrait"
+                  titleClassName="text-xs font-semibold text-ink leading-tight"
+                  authorFallback="Classic"
+                  className={`rounded-lg border p-2 ${
                     vote === 'like'
                       ? 'bg-primary/8 border-primary/50'
                       : vote === 'dislike'
@@ -435,49 +443,38 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
                         : 'bg-surface-subtle/40 border-edge'
                   }`}
                 >
-                  <div className="w-10 aspect-[3/4] rounded overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
-                    <BookCover book={book} size="grid" aspectRatio="portrait" noShadow className="w-full h-full" />
+                  <div className="mt-1 flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-pressed={vote === 'like'}
+                      onClick={() => handleToggleTasteVote(book.id, 'like')}
+                      className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        vote === 'like'
+                          ? 'bg-primary text-primary-fg'
+                          : 'bg-surface border border-edge text-ink hover:bg-surface-elevated'
+                      }`}
+                    >
+                      <Icon
+                        name={vote === 'like' ? 'heartFilled' : 'heart'}
+                        className="w-3 h-3"
+                      />
+                      <span>Love</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={vote === 'dislike'}
+                      onClick={() => handleToggleTasteVote(book.id, 'dislike')}
+                      className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        vote === 'dislike'
+                          ? 'bg-danger-solid text-danger-solid-fg'
+                          : 'bg-surface border border-edge text-ink-secondary hover:bg-surface-elevated'
+                      }`}
+                    >
+                      <Icon name="eyeOff" className="w-3 h-3" />
+                      <span>Skip</span>
+                    </button>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-ink leading-tight line-clamp-1">
-                      {book.title}
-                    </p>
-                    <p className="text-[10px] text-ink-secondary truncate">
-                      {book.authors?.[0] || 'Classic'}
-                    </p>
-                    <div className="mt-1 flex items-center gap-1">
-                      <button
-                        type="button"
-                        aria-pressed={vote === 'like'}
-                        onClick={() => handleToggleTasteVote(book.id, 'like')}
-                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                          vote === 'like'
-                            ? 'bg-primary text-primary-fg'
-                            : 'bg-surface border border-edge text-ink hover:bg-surface-elevated'
-                        }`}
-                      >
-                        <Icon
-                          name={vote === 'like' ? 'heartFilled' : 'heart'}
-                          className="w-3 h-3"
-                        />
-                        <span>Love</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={vote === 'dislike'}
-                        onClick={() => handleToggleTasteVote(book.id, 'dislike')}
-                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                          vote === 'dislike'
-                            ? 'bg-danger-solid text-danger-solid-fg'
-                            : 'bg-surface border border-edge text-ink-secondary hover:bg-surface-elevated'
-                        }`}
-                      >
-                        <Icon name="eyeOff" className="w-3 h-3" />
-                        <span>Skip</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                </BookListItem>
               );
             })}
           </div>

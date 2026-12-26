@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useMemo } from 'react';
 import { BookCover } from './BookCover.js';
 import { CoverBadgeChip, CoverTopScrim, getCornerPositionClass } from './CoverBadgeChip.js';
 import { HorizontalBookCarousel } from './HorizontalBookCarousel.js';
@@ -272,7 +272,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   const widthTokens = getBookCardWidthTokens(size, customWidth, infoPlacement);
   const sizeTier = widthTokens.effectiveTier;
   const primaryAuthor = (book.authors && book.authors[0]) || 'Unknown Author';
-  const fieldSet = new Set<BookCardMetaField>(fields);
+  const fieldSet = useMemo(() => new Set<BookCardMetaField>(fields), [fields]);
   const yearLabel = extractBookPublicationYear(book);
   const pagesLabel =
     typeof book.pageCount === 'number' && book.pageCount > 0 ? `${book.pageCount}p` : null;
@@ -309,9 +309,17 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
       ? usage.compactRecencyLabel
       : null);
 
-  const nonSharedOwners = showOwners
-    ? (book.owners || []).filter((o) => o && o !== 'shared')
-    : [];
+  const nonSharedOwners = useMemo(
+    () => (showOwners ? (book.owners || []).filter((o) => o && o !== 'shared') : []),
+    [showOwners, book.owners]
+  );
+
+  const profileById = useMemo(() => {
+    if (nonSharedOwners.length === 0 || profiles.length === 0) return null;
+    const map = new Map<string, ChildProfile>();
+    for (const p of profiles) map.set(p.id, p);
+    return map;
+  }, [nonSharedOwners.length, profiles]);
 
   // ---------------------------------------------------------------------------
   // LIST ROW MODE
@@ -514,7 +522,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
           {showCoverOverlays && nonSharedOwners.length > 0 && (
             <div className="hidden sm:flex -space-x-1">
               {nonSharedOwners.slice(0, 2).map((ownerId) => {
-                const prof = profiles.find((p) => p.id === ownerId);
+                const prof = profileById?.get(ownerId);
                 const tone = AVATAR_TONES[prof?.avatarTone || 'teal'] || AVATAR_TONES.teal;
                 return (
                   <span
@@ -816,7 +824,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               {nonSharedOwners.length > 0 && (
                 <div className={`flex -space-x-1 shrink-0 ${badgePlacement === 'flush' ? 'm-1' : ''}`}>
                   {nonSharedOwners.slice(0, 2).map((ownerId) => {
-                    const prof = profiles.find((p) => p.id === ownerId);
+                    const prof = profileById?.get(ownerId);
                     const tone = AVATAR_TONES[prof?.avatarTone || 'teal'] || AVATAR_TONES.teal;
                     return (
                       <span

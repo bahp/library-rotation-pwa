@@ -5,6 +5,7 @@ import {
   resolveAccessibleAccentTokens,
 } from '../../features/catalog/cover-color-extractor.js';
 import { Icon } from '../common/Icon.js';
+import { BookCover } from '../common/BookCover.js';
 
 const SAMPLE_COVER_DATA_URL =
   'data:image/svg+xml;utf8,' +
@@ -254,11 +255,13 @@ export const CoverTintModePreview: React.FC<CoverTintModePreviewProps> = ({
 
               <div className="relative z-10 flex items-start gap-2.5">
                 <div className="w-10 h-14 rounded-md overflow-hidden shrink-0 shadow-sm ring-1 ring-hairline bg-surface">
-                  <img
-                    src={previewCoverUrl}
+                  <BookCover
+                    book={{ title: previewTitle, coverUrl: previewCoverUrl }}
                     alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    size="fill"
+                    flush
+                    noShadow
+                    hideFallbackText
                   />
                 </div>
 

@@ -6,16 +6,30 @@ import { createPwaManager } from '../features/pwa/pwa-manager.js';
 import { createCatalogService } from '../features/catalog/catalog-service.js';
 import { createScannerController } from '../features/scan/scanner-controller.js';
 import { CoverBadgeSettingsProvider } from './CoverBadgeContext.js';
+import { findMatchingLibraryBook } from '../features/catalog/library-match.js';
 import { t } from '../config/i18n.js';
+import type { BookCandidate } from '../features/catalog/normalizer.js';
 import type {
   AppState,
   Book,
+  BookCondition,
   CatalogBookRecord,
   ChildProfile,
   ClientConfig,
+  DynamicCoverTintMode,
   RotationShelf,
   RouteId,
 } from '../types/models.js';
+
+export interface OpenBookCandidateOptions {
+  condition?: BookCondition;
+  owners?: string[];
+  loved?: boolean;
+  dominantColor?: string;
+  dominantColorSwatches?: string[];
+  dominantColorMode?: DynamicCoverTintMode;
+  onBeforeOpen?: () => void;
+}
 
 /**
  * Returns true when two book arrays differ only in `lastReadAt` timestamps
@@ -167,6 +181,10 @@ export interface AppContextType {
   inspectedBookId: string | null;
   previousInspectedBookId: string | null;
   setInspectedBookId: (id: string | null) => void;
+  openBookCandidate: (
+    candidate: BookCandidate,
+    options?: OpenBookCandidateOptions
+  ) => Promise<void>;
   replaceInspectedBookId: (id: string) => void;
   popInspectedBook: () => void;
   popInspectedBookTo: (targetIndex: number) => void;
@@ -579,6 +597,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [closeInspectedBook]
   );
 
+  const openBookCandidate = useCallback(
+    async (candidate: BookCandidate, options?: OpenBookCandidateOptions) => {
+      const currentState = store.getState();
+      const existingBook = findMatchingLibraryBook(candidate, currentState.books);
+      if (existingBook) {
+        options?.onBeforeOpen?.();
+        setInspectedBookId(existingBook.id);
+        return;
+      }
+
+      const catalogSource = candidate.sources?.find(
+        (s) => s?.provider === 'canonical-catalog'
+      );
+      const rawKey = catalogSource?.externalId || candidate.book_key;
+      if (rawKey) {
+        const cleanKey = String(rawKey).replace(/^cat_/, '');
+        const matchedCatalog = catalogBooks.find(
+          (r) =>
+            r.id === rawKey ||
+            r.id === cleanKey ||
+            r.book_key === rawKey ||
+            r.book_key === cleanKey ||
+            r.canonical_id === rawKey ||
+            r.canonical_id === cleanKey
+        );
+        if (matchedCatalog) {
+          options?.onBeforeOpen?.();
+          setInspectedBookId(
+            matchedCatalog.id.startsWith('cat_') ? matchedCatalog.id : `cat_${matchedCatalog.id}`
+          );
+          return;
+        }
+      }
+
+      const profileId = currentState.activeProfileId;
+      const saved = await store.addBookFromCandidate(candidate, {
+        collectionStatus: 'interested',
+        condition: options?.condition || 'good',
+        owners: options?.owners || (profileId ? [profileId, 'shared'] : ['shared']),
+        loved: options?.loved || false,
+        dominantColor: options?.dominantColor,
+        dominantColorSwatches: options?.dominantColorSwatches,
+        dominantColorMode: options?.dominantColorMode,
+      });
+      options?.onBeforeOpen?.();
+      if (saved?.id) {
+        setInspectedBookId(saved.id);
+      }
+    },
+    [catalogBooks, setInspectedBookId]
+  );
+
   const replaceInspectedBookId = useCallback((id: string) => {
     if (!id) return;
     const prev = inspectedBookStackRef.current;
@@ -781,6 +851,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       inspectedBookId,
       previousInspectedBookId,
       setInspectedBookId,
+      openBookCandidate,
       replaceInspectedBookId,
       popInspectedBook,
       popInspectedBookTo,
@@ -845,6 +916,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       inspectedBookId,
       previousInspectedBookId,
       setInspectedBookId,
+      openBookCandidate,
       replaceInspectedBookId,
       popInspectedBook,
       popInspectedBookTo,

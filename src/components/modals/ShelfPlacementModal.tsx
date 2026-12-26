@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { formatBookBinding } from '../../types/models.js';
 import type { Book, RotationShelf } from '../../types/models.js';
@@ -198,56 +198,49 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
                       : null;
 
               return (
-                <button
+                <BookListItem
                   key={book.id}
-                  type="button"
-                  data-placement-book-id={book.id}
-                  aria-pressed={isPlaced}
+                  book={book}
+                  as="button"
+                  ariaPressed={isPlaced}
+                  dataAttrs={{ 'data-placement-book-id': book.id }}
+                  coverSize="xs"
+                  aspectRatio={coverAspect}
+                  titleClassName="font-sans text-xs sm:text-sm font-semibold text-ink leading-snug"
+                  strikeThrough={isPlaced}
+                  subtitle={[primaryAuthor, formatBookBinding(book.format)].filter(Boolean).join(' · ')}
                   onClick={() => handleTogglePlaced(book.id)}
-                  className={`w-full min-h-[58px] px-3 py-2 rounded-xl border flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                  leading={
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                        isPlaced
+                          ? 'bg-primary text-primary-fg'
+                          : 'border-2 border-edge bg-canvas'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {isPlaced && <Icon name="check" className="w-3.5 h-3.5" />}
+                    </span>
+                  }
+                  trailing={
+                    statusTag ? (
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap ${
+                          isPlaced
+                            ? 'bg-surface-elevated text-ink-muted border-edge-subtle'
+                            : 'bg-primary/10 text-primary border-primary/30'
+                        }`}
+                      >
+                        {statusTag}
+                      </span>
+                    ) : null
+                  }
+                  className={`min-h-[58px] px-3 py-2 rounded-xl border ${
                     isPlaced
                       ? 'bg-surface-subtle border-edge-subtle'
                       : 'bg-surface hover:bg-surface-subtle border-edge'
                   }`}
-                >
-                  <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                      isPlaced
-                        ? 'bg-primary text-primary-fg'
-                        : 'border-2 border-edge bg-canvas'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {isPlaced && <Icon name="check" className="w-3.5 h-3.5" />}
-                  </span>
-
-                  <BookCover book={book} size="xs" aspectRatio={coverAspect} />
-
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={`font-sans text-xs sm:text-sm font-semibold text-ink leading-snug truncate ${
-                        isPlaced ? 'line-through opacity-60' : ''
-                      }`}
-                    >
-                      {book.title}
-                    </p>
-                    <p className="text-[11px] text-ink-secondary truncate mt-0.5">
-                      {[primaryAuthor, formatBookBinding(book.format)].filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
-
-                  {statusTag && (
-                    <span
-                      className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap ${
-                        isPlaced
-                          ? 'bg-surface-elevated text-ink-muted border-edge-subtle'
-                          : 'bg-primary/10 text-primary border-primary/30'
-                      }`}
-                    >
-                      {statusTag}
-                    </span>
-                  )}
-                </button>
+                />
               );
             })
           ) : (

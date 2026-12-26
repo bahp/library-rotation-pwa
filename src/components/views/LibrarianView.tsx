@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
-import { FoundBookSheet } from '../modals/FoundBookSheet.js';
-import type { FoundBookIntakeOptions } from '../modals/FoundBookSheet.js';
 import { BunkoIllustration } from '../librarian/BunkoIllustration.js';
 import {
   LibrarianMessageCard,
@@ -483,7 +481,7 @@ export const LibrarianView: React.FC = () => {
     navigate,
     goBackOrNavigate,
     setInspectedBookId,
-    openManualAddModal,
+    openBookCandidate,
   } = useApp();
 
   const profileId = activeProfile?.id || state.activeProfileId || 'default';
@@ -633,7 +631,6 @@ export const LibrarianView: React.FC = () => {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isMemoryOpen, setIsMemoryOpen] = useState(false);
   const [isMeetBunkoOpen, setIsMeetBunkoOpen] = useState(false);
-  const [inspectedPickCandidate, setInspectedPickCandidate] = useState<BookCandidate | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
   const threadScrollRef = useRef<HTMLDivElement>(null);
@@ -1377,38 +1374,6 @@ export const LibrarianView: React.FC = () => {
     }
   };
 
-  const handleAddCandidateFromSheet = async (
-    cand: BookCandidate,
-    status: 'owned' | 'wishlist' | 'interested',
-    opts?: FoundBookIntakeOptions
-  ) => {
-    try {
-      const saved = await store.addBookFromCandidate(cand, {
-        collectionStatus: status,
-        condition: opts?.condition || 'good',
-        owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
-        loved: opts?.loved || false,
-        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
-        readByProfileId: activeProfile?.id,
-        dominantColor: opts?.dominantColor,
-        dominantColorSwatches: opts?.dominantColorSwatches,
-        dominantColorMode: opts?.dominantColorMode,
-      });
-      setInspectedPickCandidate(null);
-      if (saved?.id) {
-        await store.recordLibrarianFeedback(profileId, {
-          bookId: saved.id,
-          vote: status === 'interested' ? 'like' : 'accept',
-          authors: cand.authors,
-          tags: getBookTagSlugs(cand),
-        });
-      }
-      store.notify(`Added "${cand.title}" to your library.`, 'success');
-    } catch (err) {
-      store.notify(err instanceof Error ? err.message : String(err), 'error');
-    }
-  };
-
   const handleStartNewChat = () => {
     appliedRouteBookIdRef.current = '';
     setActiveConversationId(null);
@@ -1724,20 +1689,18 @@ export const LibrarianView: React.FC = () => {
                   title={`View ${focusedBook.title}`}
                   className="inline-flex items-center gap-1.5 min-w-0 h-full pr-0.5 rounded-full hover:text-ink transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                 >
-                  {focusedBook.coverUrl ? (
-                    <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface">
-                      <img
-                        src={focusedBook.coverUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </span>
-                  ) : (
-                    <span className="w-6 h-6 rounded-full bg-surface ring-1 ring-hairline text-ink-muted flex items-center justify-center shrink-0">
-                      <Icon name="bookOpen" className="w-3 h-3" />
-                    </span>
-                  )}
+                  <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface">
+                    <BookCover
+                      book={{ title: focusedBook.title, coverUrl: focusedBook.coverUrl }}
+                      alt=""
+                      size="fill"
+                      flush
+                      noShadow
+                      hideFallbackText
+                      fallbackIcon="bookOpen"
+                      fallbackIconClassName="w-3 h-3 text-ink-muted"
+                    />
+                  </span>
                   <span className="truncate min-w-0">{focusedBook.title}</span>
                 </button>
                 <button
@@ -2424,9 +2387,11 @@ export const LibrarianView: React.FC = () => {
                       setTypingMessageId((prev) => (prev === doneId ? null : prev));
                     }}
                     onInspectBook={(bookId) => setInspectedBookId(bookId)}
-                    onInspectCandidate={(pick) =>
-                      setInspectedPickCandidate(pickToCandidate(pick))
-                    }
+                    onInspectCandidate={(pick) => {
+                      void openBookCandidate(pickToCandidate(pick)).catch((err) => {
+                        store.notify(err instanceof Error ? err.message : String(err), 'error');
+                      });
+                    }}
                     onAddExternalToWishlist={(pick) => void handleAddExternalToWishlist(pick)}
                     onFeedback={(pick, vote, messageId) =>
                       void handlePickFeedback(pick, vote, messageId)
@@ -2728,25 +2693,6 @@ export const LibrarianView: React.FC = () => {
         coverAspectRatio={coverAspectRatio}
         onSelectBook={handleAttachLibraryBook}
         onClose={() => setIsBookPickerOpen(false)}
-      />
-
-      <FoundBookSheet
-        candidate={inspectedPickCandidate}
-        isOpen={Boolean(inspectedPickCandidate)}
-        onAddOwned={(cand, opts) => void handleAddCandidateFromSheet(cand, 'owned', opts)}
-        onAddWishlist={(cand, opts) => void handleAddCandidateFromSheet(cand, 'wishlist', opts)}
-        onAddInterested={(cand, opts) =>
-          void handleAddCandidateFromSheet(cand, 'interested', opts)
-        }
-        onEditManual={(cand) => {
-          setInspectedPickCandidate(null);
-          openManualAddModal({
-            title: cand.title,
-            authors: cand.authors.join(', '),
-            isbn: cand.isbn13 || cand.isbn10 || '',
-          });
-        }}
-        onClose={() => setInspectedPickCandidate(null)}
       />
     </div>
   );

@@ -1,6 +1,7 @@
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { BOOK_SPINE_PALETTES_BY_KEY, AVATAR_TONES } from '../../config/index.js';
 import { CoverBadgeChip, CoverTopScrim, getCornerPositionClass } from './CoverBadgeChip.js';
+import { Icon } from './Icon.js';
 import {
   useCoverBadgeSettings,
   type CoverBadgeKey,
@@ -10,9 +11,17 @@ import type { Book, ChildProfile, CoverAspectRatio, CoverCornerStyle } from '../
 
 const EMPTY_PROFILES: ChildProfile[] = [];
 
+export type BookCoverData = Pick<Book, 'title'> &
+  Partial<
+    Pick<
+      Book,
+      'id' | 'authors' | 'coverUrl' | 'spineColor' | 'collectionStatus' | 'condition' | 'loved' | 'owners' | 'rotationCount'
+    >
+  >;
+
 interface BookCoverProps {
-  book: Book;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'grid';
+  book: BookCoverData;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'grid' | 'fill';
   aspectRatio?: CoverAspectRatio;
   cornerStyle?: CoverCornerStyle;
   showBadges?: boolean;
@@ -23,6 +32,10 @@ interface BookCoverProps {
   isOnActiveShelf?: boolean;
   hideRotationAdorno?: boolean;
   hideOwnedBadge?: boolean;
+  hideFallbackText?: boolean;
+  fallbackIcon?: string;
+  fallbackIconClassName?: string;
+  alt?: string;
   cooldownDaysRemaining?: number;
   isStaleUnread?: boolean;
   staleShelfDays?: number;
@@ -47,6 +60,10 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   isOnActiveShelf = false,
   hideRotationAdorno = false,
   hideOwnedBadge = false,
+  hideFallbackText = false,
+  fallbackIcon,
+  fallbackIconClassName = 'w-3.5 h-3.5 text-ink-muted',
+  alt,
   cooldownDaysRemaining = 0,
   isStaleUnread = false,
   staleShelfDays = 0,
@@ -68,6 +85,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
   const palette =
     BOOK_SPINE_PALETTES_BY_KEY[spineKey] || BOOK_SPINE_PALETTES_BY_KEY.teal;
 
+  const isFill = size === 'fill';
   const isGrid = size === 'grid';
   const isSquare = aspectRatio !== 'portrait';
   const gridShadow = noShadow || flush ? '' : ' shadow-xs';
@@ -83,7 +101,9 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
             : 'rounded-md'
         : 'rounded-[var(--radius-cover)]';
 
-  const dims = isSquare
+  const dims = isFill
+    ? `w-full h-full ${radiusClass}${gridShadow}`
+    : isSquare
     ? isGrid
       ? `w-full aspect-square ${radiusClass}${gridShadow}`
       : size === 'xs'
@@ -108,9 +128,9 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
               : `w-20 h-[106px] ${radiusClass}`;
   const titleSnippet =
     book.title.length > 34 ? `${book.title.slice(0, 32).trim()}…` : book.title;
-  const authorLast = (book.authors[0] || '').split(' ').pop() || '';
+  const authorLast = (book.authors?.[0] || '').split(' ').pop() || '';
 
-  const isSmallCover = size === 'xs' || size === 'sm';
+  const isSmallCover = size === 'xs' || size === 'sm' || isFill;
 
   // Configurable cover badges grouped by corner position (hidden on small covers)
   const activeBadges: Array<{ key: CoverBadgeKey; suffix?: string }> = [];
@@ -146,6 +166,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
       } else if (cooldownDaysRemaining > 0) {
         activeBadges.push({ key: 'cooldown', suffix: `${cooldownDaysRemaining}d` });
       } else if (
+        book.id &&
         activeProfile &&
         Array.isArray(activeProfile.readHistoryBookIds) &&
         activeProfile.readHistoryBookIds.includes(book.id)
@@ -175,35 +196,52 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
       ? book.owners.filter((o) => o !== 'shared')
       : [];
 
+  const profileById = useMemo(() => {
+    if (nonSharedOwners.length === 0 || profiles.length === 0) return null;
+    const map = new Map<string, ChildProfile>();
+    for (const p of profiles) map.set(p.id, p);
+    return map;
+  }, [nonSharedOwners.length, profiles]);
+
   return (
     <div
       onClick={onClick}
-      className={`relative ${isGrid ? '' : 'shrink-0'} ${dims} overflow-hidden bg-surface-subtle select-none ${className}`}
+      className={`relative ${isGrid || isFill ? '' : 'shrink-0'} ${dims} overflow-hidden bg-surface-subtle select-none ${className}`}
     >
       {/* Cloth-bound Fallback always underneath */}
-      <div
-        className={`lr-cover-fallback absolute inset-0 flex overflow-hidden ${radiusClass} ${palette.bg} ${palette.text} border border-hairline`}
-      >
-        <div className={`${isGrid || size === 'xl' ? 'w-3' : 'w-2'} h-full shrink-0 ${palette.spine}`} />
-        <div className={`flex-1 ${isGrid || size === 'xl' ? 'p-2.5 sm:p-3' : 'p-2'} flex flex-col justify-between min-w-0 text-left`}>
-          <span
-            className={`font-display ${
-              isGrid || size === 'xl' ? 'text-[13px] sm:text-sm' : 'text-[11px]'
-            } leading-snug font-semibold line-clamp-3 break-words`}
-          >
-            {titleSnippet}
-          </span>
-          <span className={`${isGrid || size === 'xl' ? 'text-[10px]' : 'text-[9px]'} opacity-85 truncate`}>
-            {authorLast}
-          </span>
+      {hideFallbackText ? (
+        <div
+          className={`lr-cover-fallback absolute inset-0 flex items-center justify-center overflow-hidden ${radiusClass} ${
+            fallbackIcon ? 'bg-surface-subtle text-ink-muted' : `${palette.bg} ${palette.text} border border-hairline`
+          }`}
+        >
+          {fallbackIcon && <Icon name={fallbackIcon} className={fallbackIconClassName} />}
         </div>
-      </div>
+      ) : (
+        <div
+          className={`lr-cover-fallback absolute inset-0 flex overflow-hidden ${radiusClass} ${palette.bg} ${palette.text} border border-hairline`}
+        >
+          <div className={`${isGrid || size === 'xl' ? 'w-3' : 'w-2'} h-full shrink-0 ${palette.spine}`} />
+          <div className={`flex-1 ${isGrid || size === 'xl' ? 'p-2.5 sm:p-3' : 'p-2'} flex flex-col justify-between min-w-0 text-left`}>
+            <span
+              className={`font-display ${
+                isGrid || size === 'xl' ? 'text-[13px] sm:text-sm' : 'text-[11px]'
+              } leading-snug font-semibold line-clamp-3 break-words`}
+            >
+              {titleSnippet}
+            </span>
+            <span className={`${isGrid || size === 'xl' ? 'text-[10px]' : 'text-[9px]'} opacity-85 truncate`}>
+              {authorLast}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Real Cover Image */}
       {book.coverUrl && !imageError && (
         <img
           src={book.coverUrl}
-          alt={`Cover of ${book.title}`}
+          alt={alt ?? `Cover of ${book.title}`}
           width={180}
           height={isSquare ? 180 : 240}
           referrerPolicy="no-referrer"
@@ -242,7 +280,7 @@ const BookCoverBase: React.FC<BookCoverProps> = ({
           {nonSharedOwners.length > 0 && (
             <div className={`flex -space-x-1 shrink-0 ${badgePlacement === 'flush' ? 'm-1' : ''}`}>
               {nonSharedOwners.slice(0, 2).map((ownerId) => {
-                const profile = profiles.find((p) => p.id === ownerId);
+                const profile = profileById?.get(ownerId);
                 const initial = profile?.name ? profile.name.charAt(0).toUpperCase() : ownerId.charAt(0).toUpperCase();
                 const toneClass = AVATAR_TONES[profile?.avatarTone || 'teal'] || AVATAR_TONES.teal;
                 return (

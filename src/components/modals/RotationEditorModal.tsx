@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import type { Book } from '../../types/models.js';
@@ -143,8 +143,12 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
               const isSelected = selectedAddIds.includes(book.id);
 
               return (
-                <div
+                <BookListItem
                   key={book.id}
+                  book={book}
+                  as="div"
+                  coverSize="sm"
+                  aspectRatio="portrait"
                   onClick={() => {
                     if (isReplace) {
                       handleSelectReplaceCandidate(book);
@@ -152,52 +156,42 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                       handleToggleAddCandidate(book.id);
                     }
                   }}
-                  className={`min-h-[60px] p-2.5 rounded-lg flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-[0.99] ${
+                  trailing={
+                    isReplace ? (
+                      <button
+                        type="button"
+                        className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold shrink-0"
+                      >
+                        Select
+                      </button>
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => handleToggleAddCandidate(book.id)}
+                        className="w-5 h-5 rounded accent-primary shrink-0"
+                      />
+                    )
+                  }
+                  className={`min-h-[60px] p-2.5 rounded-lg active:scale-[0.99] transition-all ${
                     isSelected
                       ? 'bg-primary/10 border border-primary/30'
                       : 'hover:bg-surface-subtle'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <BookCover book={book} size="sm" aspectRatio="portrait" />
-                    <div className="min-w-0">
-                      <h4 className="font-display text-sm font-semibold text-ink truncate">
-                        {book.title}
-                      </h4>
-                      <p className="text-xs text-ink-secondary truncate">
-                        {book.authors.join(', ')}
-                      </p>
-                      {book.tags.length > 0 && (
-                        <div className="flex gap-1 mt-1 truncate">
-                          {book.tags.slice(0, 3).map((t) => (
-                            <span
-                              key={t.slug}
-                              className="text-[10px] px-1.5 py-0.5 rounded-md bg-surface-elevated border border-edge-subtle text-ink-secondary"
-                            >
-                              #{t.slug}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                  {book.tags.length > 0 && (
+                    <div className="flex gap-1 mt-1 truncate">
+                      {book.tags.slice(0, 3).map((t) => (
+                        <span
+                          key={t.slug}
+                          className="text-[10px] px-1.5 py-0.5 rounded-md bg-surface-elevated border border-edge-subtle text-ink-secondary"
+                        >
+                          #{t.slug}
+                        </span>
+                      ))}
                     </div>
-                  </div>
-
-                  {isReplace ? (
-                    <button
-                      type="button"
-                      className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold shrink-0"
-                    >
-                      Select
-                    </button>
-                  ) : (
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => handleToggleAddCandidate(book.id)}
-                      className="w-5 h-5 rounded accent-primary shrink-0"
-                    />
                   )}
-                </div>
+                </BookListItem>
               );
             })
           )}

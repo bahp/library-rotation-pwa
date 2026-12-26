@@ -80,6 +80,263 @@ import {
   resolveSortableBookRating,
 } from '../../features/catalog/library-filters.js';
 
+interface LibraryBookCardItemProps {
+  book: Book;
+  activeProfile: ReturnType<typeof useApp>['activeProfile'];
+  profiles: ReturnType<typeof useApp>['state']['profiles'];
+  layout: 'list' | 'grid';
+  cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
+  showCoverUsageAdornos: boolean;
+  showRotationHistory: boolean;
+  usage: ReturnType<typeof computeBookUsageSummary> | undefined;
+  isDiscarded: boolean;
+  isQuickMarkMode: boolean;
+  priority: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
+  onInspect: (book: Book) => void;
+  onRestoreDiscarded: (bookId: string) => void;
+  onQuickMarkRead: (bookId: string, nextStatus: 'read' | 'to-read') => void;
+  onQuickMarkWishlist: (book: Book) => void;
+  onQuickMarkLoved: (bookId: string) => void;
+}
+
+const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
+  book,
+  activeProfile,
+  profiles,
+  layout,
+  cardConfig,
+  showCoverUsageAdornos,
+  showRotationHistory,
+  usage,
+  isDiscarded,
+  isQuickMarkMode,
+  priority,
+  fetchPriority,
+  onInspect,
+  onRestoreDiscarded,
+  onQuickMarkRead,
+  onQuickMarkWishlist,
+  onQuickMarkLoved,
+}) => {
+  const isReadByActive = Boolean(usage?.isReadByActiveProfile);
+  const isWishlisted = normalizeCollectionStatus(book.collectionStatus) === 'wishlist';
+
+  const handleRestore = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onRestoreDiscarded(book.id);
+    },
+    [book.id, onRestoreDiscarded]
+  );
+
+  const handleRead = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onQuickMarkRead(book.id, isReadByActive ? 'to-read' : 'read');
+    },
+    [book.id, isReadByActive, onQuickMarkRead]
+  );
+
+  const handleWishlist = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onQuickMarkWishlist(book);
+    },
+    [book, onQuickMarkWishlist]
+  );
+
+  const handleLoved = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onQuickMarkLoved(book.id);
+    },
+    [book.id, onQuickMarkLoved]
+  );
+
+  const listTrailingAction = useMemo(() => {
+    if (layout !== 'list') return undefined;
+    if (isDiscarded) {
+      return (
+        <button
+          type="button"
+          onClick={handleRestore}
+          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-primary hover:text-primary-fg border border-edge text-xs font-semibold transition-colors cursor-pointer"
+        >
+          Restore
+        </button>
+      );
+    }
+    if (!isQuickMarkMode) return undefined;
+    return (
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          data-action="quick-mark-read"
+          aria-pressed={isReadByActive ? 'true' : 'false'}
+          aria-label={isReadByActive ? `Unmark ${book.title} as read` : `Mark ${book.title} as read`}
+          onClick={handleRead}
+          className={`min-h-[36px] min-w-[36px] px-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+            isReadByActive
+              ? 'bg-success/15 border-success/35 text-success'
+              : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary'
+          }`}
+        >
+          <Icon name={isReadByActive ? 'checkCircle' : 'check'} className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          data-action="quick-mark-wishlist"
+          aria-pressed={isWishlisted ? 'true' : 'false'}
+          aria-label={isWishlisted ? `Remove ${book.title} from wishlist` : `Add ${book.title} to wishlist`}
+          title={isWishlisted ? 'On Wishlist' : 'Add to Wishlist'}
+          onClick={handleWishlist}
+          className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+            isWishlisted
+              ? 'bg-accent border-accent text-accent-fg shadow-2xs'
+              : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary hover:text-accent'
+          }`}
+        >
+          <Icon name={isWishlisted ? 'bookmarkFilled' : 'bookmark'} className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          data-action="quick-mark-loved"
+          aria-pressed={book.loved ? 'true' : 'false'}
+          aria-label={book.loved ? `Remove ${book.title} from favorites` : `Mark ${book.title} as favorite`}
+          onClick={handleLoved}
+          className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+            book.loved
+              ? 'bg-loved border-loved text-loved-fg shadow-2xs'
+              : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
+          }`}
+        >
+          <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  }, [layout, isDiscarded, isQuickMarkMode, isReadByActive, isWishlisted, book.title, book.loved, handleRestore, handleRead, handleWishlist, handleLoved]);
+
+  const topLeftCoverAction = useMemo(() => {
+    if (layout !== 'grid' || !isQuickMarkMode || isDiscarded) return undefined;
+    return (
+      <button
+        type="button"
+        data-action="quick-mark-wishlist"
+        aria-pressed={isWishlisted ? 'true' : 'false'}
+        aria-label={isWishlisted ? `Remove ${book.title} from wishlist` : `Add ${book.title} to wishlist`}
+        title={isWishlisted ? 'On Wishlist' : 'Add to Wishlist'}
+        onClick={handleWishlist}
+        className="absolute top-0.5 left-0.5 z-30 min-h-[38px] min-w-[38px] flex items-start justify-start p-1.5 cursor-pointer"
+      >
+        <span
+          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+            isWishlisted
+              ? 'bg-accent border-accent text-accent-fg'
+              : 'bg-surface/95 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-accent'
+          }`}
+        >
+          <Icon name={isWishlisted ? 'bookmarkFilled' : 'bookmark'} className="w-3.5 h-3.5" />
+        </span>
+      </button>
+    );
+  }, [layout, isQuickMarkMode, isDiscarded, isWishlisted, book.title, handleWishlist]);
+
+  const topRightCoverAction = useMemo(() => {
+    if (layout !== 'grid') return undefined;
+    if (isDiscarded) {
+      return (
+        <button
+          type="button"
+          onClick={handleRestore}
+          aria-label={`Restore ${book.title} to Discovery`}
+          title="Restore to Discovery"
+          className="absolute top-1.5 right-1.5 z-30 min-h-[28px] px-2 py-0.5 rounded-md bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-[10px] font-semibold text-ink shadow-xs transition-colors cursor-pointer"
+        >
+          Restore
+        </button>
+      );
+    }
+    if (!isQuickMarkMode) return undefined;
+    return (
+      <button
+        type="button"
+        data-action="quick-mark-loved"
+        aria-pressed={book.loved ? 'true' : 'false'}
+        aria-label={book.loved ? `Remove ${book.title} from favorites` : `Mark ${book.title} as favorite`}
+        title={book.loved ? 'Favorite' : 'Mark as favorite'}
+        onClick={handleLoved}
+        className="absolute top-0.5 right-0.5 z-30 min-h-[38px] min-w-[38px] flex items-start justify-end p-1.5 cursor-pointer"
+      >
+        <span
+          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+            book.loved
+              ? 'bg-loved border-loved text-loved-fg'
+              : 'bg-surface/95 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
+          }`}
+        >
+          <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+        </span>
+      </button>
+    );
+  }, [layout, isDiscarded, isQuickMarkMode, book.title, book.loved, handleRestore, handleLoved]);
+
+  const bottomRightCoverAction = useMemo(() => {
+    if (layout !== 'grid' || !isQuickMarkMode || isDiscarded) return undefined;
+    return (
+      <button
+        type="button"
+        data-action="quick-mark-read"
+        aria-pressed={isReadByActive ? 'true' : 'false'}
+        aria-label={isReadByActive ? `Unmark ${book.title} as read` : `Mark ${book.title} as read`}
+        title={isReadByActive ? 'Already Read' : 'Mark as Read'}
+        onClick={handleRead}
+        className="absolute -bottom-1 -right-1 z-30 min-h-[40px] min-w-[40px] flex items-end justify-end p-2 cursor-pointer"
+      >
+        <span
+          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+            isReadByActive
+              ? 'bg-success text-primary-fg border-success'
+              : 'bg-surface/95 hover:bg-primary hover:text-primary-fg border-edge text-ink-secondary'
+          }`}
+        >
+          <Icon name={isReadByActive ? 'checkCircle' : 'check'} className="w-3.5 h-3.5" />
+        </span>
+      </button>
+    );
+  }, [layout, isQuickMarkMode, isDiscarded, isReadByActive, book.title, handleRead]);
+
+  return (
+    <BookCoverCard
+      book={book}
+      activeProfile={activeProfile}
+      profiles={profiles}
+      layout={layout}
+      size={cardConfig.size}
+      customWidth={cardConfig.customWidth}
+      aspectRatio={cardConfig.aspectRatio}
+      cornerStyle={cardConfig.coverCorners}
+      infoPlacement={cardConfig.infoPlacement}
+      cardFrame={cardConfig.cardFrame}
+      showCoverOverlays={cardConfig.showCoverOverlays}
+      showUsageAdorno={showCoverUsageAdornos}
+      showRotationHistory={showRotationHistory}
+      fields={cardConfig.fields}
+      ageFormat={cardConfig.ageFormat}
+      textAlign={cardConfig.textAlign}
+      usage={usage}
+      hideBookCoverInternalBadges
+      priority={priority}
+      fetchPriority={fetchPriority}
+      onInspect={onInspect}
+      listTrailingAction={listTrailingAction}
+      topLeftCoverAction={topLeftCoverAction}
+      topRightCoverAction={topRightCoverAction}
+      bottomRightCoverAction={bottomRightCoverAction}
+    />
+  );
+});
+
 export const LibraryView: React.FC = () => {
   const {
     state,
@@ -202,7 +459,31 @@ export const LibraryView: React.FC = () => {
     [setInspectedBookId]
   );
 
-  const libraryCardConfig = resolveBookCardDisplayConfig(state.settings, 'library');
+  const handleRestoreDiscarded = useCallback(
+    (bookId: string) => {
+      void store.restoreDiscardedBook(bookId, activeProfile?.id);
+    },
+    [store, activeProfile?.id]
+  );
+
+  const handleQuickMarkRead = useCallback(
+    (bookId: string, nextStatus: 'read' | 'to-read') => {
+      void store.setProfileBookReadingStatus(activeProfile?.id, bookId, nextStatus);
+    },
+    [store, activeProfile?.id]
+  );
+
+  const handleQuickMarkLoved = useCallback(
+    (bookId: string) => {
+      void store.toggleBookLoved(bookId);
+    },
+    [store]
+  );
+
+  const libraryCardConfig = useMemo(
+    () => resolveBookCardDisplayConfig(state.settings, 'library'),
+    [state.settings]
+  );
   const viewMode = state.settings?.bookViewMode || 'grid';
   const showRotationHistory = state.settings?.enableRotationHistoryInsights !== false;
   const showCoverUsageAdornos = state.settings?.showCoverUsageAdornos !== false;
@@ -2125,135 +2406,28 @@ export const LibraryView: React.FC = () => {
               <>
               {viewMode === 'list' ? (
                 <BookCoverList className="relative z-0">
-                  {displayedBooks.map((book, idx) => {
-                    const isDiscarded = isBookDiscardedForProfile(book, libActiveProfile?.id);
-                    const bookUsage = usageByBookId.get(book.id);
-                    const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
-                    return (
-                      <BookCoverCard
-                        key={book.id}
-                        book={book}
-                        activeProfile={libActiveProfile}
-                        profiles={libProfiles}
-                        layout="list"
-                        size={libraryCardConfig.size}
-                        customWidth={libraryCardConfig.customWidth}
-                        aspectRatio={libraryCardConfig.aspectRatio}
-                        cornerStyle={libraryCardConfig.coverCorners}
-                        infoPlacement={libraryCardConfig.infoPlacement}
-                        cardFrame={libraryCardConfig.cardFrame}
-                        showCoverOverlays={libraryCardConfig.showCoverOverlays}
-                        showUsageAdorno={showCoverUsageAdornos}
-                        showRotationHistory={showRotationHistory}
-                        fields={libraryCardConfig.fields}
-                        ageFormat={libraryCardConfig.ageFormat}
-                        textAlign={libraryCardConfig.textAlign}
-                        usage={bookUsage}
-                        hideBookCoverInternalBadges
-                        priority={idx < 18}
-                        fetchPriority={idx < 8 ? 'high' : undefined}
-                        onInspect={handleInspectBook}
-                        listTrailingAction={
-                          isDiscarded ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void store.restoreDiscardedBook(book.id, activeProfile?.id);
-                              }}
-                              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-primary hover:text-primary-fg border border-edge text-xs font-semibold transition-colors cursor-pointer"
-                            >
-                              Restore
-                            </button>
-                          ) : isQuickMarkMode ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                data-action="quick-mark-read"
-                                aria-pressed={isReadByActive ? 'true' : 'false'}
-                                aria-label={
-                                  isReadByActive
-                                    ? `Unmark ${book.title} as read`
-                                    : `Mark ${book.title} as read`
-                                }
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void store.setProfileBookReadingStatus(
-                                    activeProfile?.id,
-                                    book.id,
-                                    isReadByActive ? 'to-read' : 'read'
-                                  );
-                                }}
-                                className={`min-h-[36px] min-w-[36px] px-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                                  isReadByActive
-                                    ? 'bg-success/15 border-success/35 text-success'
-                                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary'
-                                }`}
-                              >
-                                <Icon
-                                  name={isReadByActive ? 'checkCircle' : 'check'}
-                                  className="w-3.5 h-3.5"
-                                />
-                              </button>
-                              <button
-                                type="button"
-                                data-action="quick-mark-wishlist"
-                                aria-pressed={normalizeCollectionStatus(book.collectionStatus) === 'wishlist' ? 'true' : 'false'}
-                                aria-label={
-                                  normalizeCollectionStatus(book.collectionStatus) === 'wishlist'
-                                    ? `Remove ${book.title} from wishlist`
-                                    : `Add ${book.title} to wishlist`
-                                }
-                                title={
-                                  normalizeCollectionStatus(book.collectionStatus) === 'wishlist'
-                                    ? 'On Wishlist'
-                                    : 'Add to Wishlist'
-                                }
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleQuickMarkWishlist(book);
-                                }}
-                                className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
-                                  normalizeCollectionStatus(book.collectionStatus) === 'wishlist'
-                                    ? 'bg-accent border-accent text-accent-fg shadow-2xs'
-                                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary hover:text-accent'
-                                }`}
-                              >
-                                <Icon
-                                  name={normalizeCollectionStatus(book.collectionStatus) === 'wishlist' ? 'bookmarkFilled' : 'bookmark'}
-                                  className="w-3.5 h-3.5"
-                                />
-                              </button>
-                              <button
-                                type="button"
-                                data-action="quick-mark-loved"
-                                aria-pressed={book.loved ? 'true' : 'false'}
-                                aria-label={
-                                  book.loved
-                                    ? `Remove ${book.title} from favorites`
-                                    : `Mark ${book.title} as favorite`
-                                }
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void store.toggleBookLoved(book.id);
-                                }}
-                                className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
-                                  book.loved
-                                    ? 'bg-loved border-loved text-loved-fg shadow-2xs'
-                                    : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
-                                }`}
-                              >
-                                <Icon
-                                  name={book.loved ? 'heartFilled' : 'heart'}
-                                  className="w-3.5 h-3.5"
-                                />
-                              </button>
-                            </div>
-                          ) : undefined
-                        }
-                      />
-                    );
-                  })}
+                  {displayedBooks.map((book, idx) => (
+                    <LibraryBookCardItem
+                      key={book.id}
+                      book={book}
+                      activeProfile={libActiveProfile}
+                      profiles={libProfiles}
+                      layout="list"
+                      cardConfig={libraryCardConfig}
+                      showCoverUsageAdornos={showCoverUsageAdornos}
+                      showRotationHistory={showRotationHistory}
+                      usage={usageByBookId.get(book.id)}
+                      isDiscarded={isBookDiscardedForProfile(book, libActiveProfile?.id)}
+                      isQuickMarkMode={isQuickMarkMode}
+                      priority={idx < 18}
+                      fetchPriority={idx < 8 ? 'high' : undefined}
+                      onInspect={handleInspectBook}
+                      onRestoreDiscarded={handleRestoreDiscarded}
+                      onQuickMarkRead={handleQuickMarkRead}
+                      onQuickMarkWishlist={handleQuickMarkWishlist}
+                      onQuickMarkLoved={handleQuickMarkLoved}
+                    />
+                  ))}
                 </BookCoverList>
               ) : (
                 <BookCoverGrid
@@ -2262,154 +2436,28 @@ export const LibraryView: React.FC = () => {
                   infoPlacement={libraryCardConfig.infoPlacement}
                   className="relative z-0"
                 >
-                  {displayedBooks.map((book, idx) => {
-                    const isDiscarded = isBookDiscardedForProfile(book, activeProfile?.id);
-                    const bookUsage = usageByBookId.get(book.id);
-                    const isReadByActive = Boolean(bookUsage?.isReadByActiveProfile);
-
-                    const isWishlisted = normalizeCollectionStatus(book.collectionStatus) === 'wishlist';
-
-                    const topLeftAction = isQuickMarkMode && !isDiscarded ? (
-                      <button
-                        type="button"
-                        data-action="quick-mark-wishlist"
-                        aria-pressed={isWishlisted ? 'true' : 'false'}
-                        aria-label={
-                          isWishlisted
-                            ? `Remove ${book.title} from wishlist`
-                            : `Add ${book.title} to wishlist`
-                        }
-                        title={isWishlisted ? 'On Wishlist' : 'Add to Wishlist'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleQuickMarkWishlist(book);
-                        }}
-                        className="absolute top-0.5 left-0.5 z-30 min-h-[38px] min-w-[38px] flex items-start justify-start p-1.5 cursor-pointer"
-                      >
-                        <span
-                          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
-                            isWishlisted
-                              ? 'bg-accent border-accent text-accent-fg'
-                              : 'bg-surface/95 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-accent'
-                          }`}
-                        >
-                          <Icon
-                            name={isWishlisted ? 'bookmarkFilled' : 'bookmark'}
-                            className="w-3.5 h-3.5"
-                          />
-                        </span>
-                      </button>
-                    ) : undefined;
-
-                    const topRightAction = isDiscarded ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void store.restoreDiscardedBook(book.id, activeProfile?.id);
-                        }}
-                        aria-label={`Restore ${book.title} to Discovery`}
-                        title="Restore to Discovery"
-                        className="absolute top-1.5 right-1.5 z-30 min-h-[28px] px-2 py-0.5 rounded-md bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-[10px] font-semibold text-ink shadow-xs transition-colors cursor-pointer"
-                      >
-                        Restore
-                      </button>
-                    ) : isQuickMarkMode ? (
-                      <button
-                        type="button"
-                        data-action="quick-mark-loved"
-                        aria-pressed={book.loved ? 'true' : 'false'}
-                        aria-label={
-                          book.loved
-                            ? `Remove ${book.title} from favorites`
-                            : `Mark ${book.title} as favorite`
-                        }
-                        title={book.loved ? 'Favorite' : 'Mark as favorite'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void store.toggleBookLoved(book.id);
-                        }}
-                        className="absolute top-0.5 right-0.5 z-30 min-h-[38px] min-w-[38px] flex items-start justify-end p-1.5 cursor-pointer"
-                      >
-                        <span
-                          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
-                            book.loved
-                              ? 'bg-loved border-loved text-loved-fg'
-                              : 'bg-surface/95 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
-                          }`}
-                        >
-                          <Icon
-                            name={book.loved ? 'heartFilled' : 'heart'}
-                            className="w-3.5 h-3.5"
-                          />
-                        </span>
-                      </button>
-                    ) : undefined;
-                    const bottomRightAction = isQuickMarkMode && !isDiscarded ? (
-                        <button
-                          type="button"
-                          data-action="quick-mark-read"
-                          aria-pressed={isReadByActive ? 'true' : 'false'}
-                          aria-label={
-                            isReadByActive
-                              ? `Unmark ${book.title} as read`
-                              : `Mark ${book.title} as read`
-                          }
-                          title={isReadByActive ? 'Already Read' : 'Mark as Read'}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void store.setProfileBookReadingStatus(
-                              activeProfile?.id,
-                              book.id,
-                              isReadByActive ? 'to-read' : 'read'
-                            );
-                          }}
-                          className="absolute -bottom-1 -right-1 z-30 min-h-[40px] min-w-[40px] flex items-end justify-end p-2 cursor-pointer"
-                        >
-                          <span
-                            className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
-                              isReadByActive
-                                ? 'bg-success text-primary-fg border-success'
-                                : 'bg-surface/95 hover:bg-primary hover:text-primary-fg border-edge text-ink-secondary'
-                            }`}
-                          >
-                            <Icon
-                              name={isReadByActive ? 'checkCircle' : 'check'}
-                              className="w-3.5 h-3.5"
-                            />
-                          </span>
-                        </button>
-                      ) : undefined;
-                    return (
-                      <BookCoverCard
-                        key={book.id}
-                        book={book}
-                        activeProfile={libActiveProfile}
-                        profiles={libProfiles}
-                        layout="grid"
-                        size={libraryCardConfig.size}
-                        customWidth={libraryCardConfig.customWidth}
-                        aspectRatio={libraryCardConfig.aspectRatio}
-                        cornerStyle={libraryCardConfig.coverCorners}
-                        infoPlacement={libraryCardConfig.infoPlacement}
-                        cardFrame={libraryCardConfig.cardFrame}
-                        showCoverOverlays={libraryCardConfig.showCoverOverlays}
-                        showUsageAdorno={showCoverUsageAdornos}
-                        showRotationHistory={showRotationHistory}
-                        fields={libraryCardConfig.fields}
-                        ageFormat={libraryCardConfig.ageFormat}
-                        textAlign={libraryCardConfig.textAlign}
-                        usage={bookUsage}
-                        hideBookCoverInternalBadges
-                        priority={idx < 18}
-                        fetchPriority={idx < 8 ? 'high' : undefined}
-                        onInspect={handleInspectBook}
-                        topLeftCoverAction={topLeftAction}
-                        topRightCoverAction={topRightAction}
-                        bottomRightCoverAction={bottomRightAction}
-                      />
-                    );
-                  })}
+                  {displayedBooks.map((book, idx) => (
+                    <LibraryBookCardItem
+                      key={book.id}
+                      book={book}
+                      activeProfile={libActiveProfile}
+                      profiles={libProfiles}
+                      layout="grid"
+                      cardConfig={libraryCardConfig}
+                      showCoverUsageAdornos={showCoverUsageAdornos}
+                      showRotationHistory={showRotationHistory}
+                      usage={usageByBookId.get(book.id)}
+                      isDiscarded={isBookDiscardedForProfile(book, activeProfile?.id)}
+                      isQuickMarkMode={isQuickMarkMode}
+                      priority={idx < 18}
+                      fetchPriority={idx < 8 ? 'high' : undefined}
+                      onInspect={handleInspectBook}
+                      onRestoreDiscarded={handleRestoreDiscarded}
+                      onQuickMarkRead={handleQuickMarkRead}
+                      onQuickMarkWishlist={handleQuickMarkWishlist}
+                      onQuickMarkLoved={handleQuickMarkLoved}
+                    />
+                  ))}
                 </BookCoverGrid>
               )}
               {filteredBooks.length > displayedBooks.length && (
