@@ -7266,13 +7266,16 @@ export function createAppStore(storage, deps = {}) {
         catalogCacheRecords = nextList;
         emitCatalog();
       }
-      notify(`Saved catalog edit for "${nextRecord.title}".`, 'success');
-      void syncService.enqueueBookOverrides(diffs).catch((err) => {
+      try {
+        await syncService.enqueueBookOverrides(diffs);
+      } catch (err) {
         console.warn('Failed to persist catalog override:', err);
         catalogCacheRecords = prevCache;
         emitCatalog();
         notify('Could not save catalog edit. Changes were reverted.', 'error');
-      });
+        return /** @type {import('../types/models.js').CatalogBookRecord} */ (baseRecord);
+      }
+      notify(`Saved catalog edit for "${nextRecord.title}".`, 'success');
     }
     return /** @type {import('../types/models.js').CatalogBookRecord} */ (nextRecord);
   }
