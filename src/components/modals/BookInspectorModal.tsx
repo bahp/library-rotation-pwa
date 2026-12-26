@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useCatalogData,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { StarRating } from '../common/StarRating.js';
 import { Icon } from '../common/Icon.js';
@@ -64,6 +70,7 @@ import {
   getBookTagSlugs,
   getBookUserRating,
   humanizeTagSlug,
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeBookCondition,
   normalizeCollectionStatus,
@@ -142,6 +149,7 @@ interface RelatedShelfItem {
   book: Book;
   titleText: string;
   subtitleText: string;
+  isNotInterested?: boolean;
 }
 
 interface RelatedBooksShelfProps {
@@ -202,29 +210,50 @@ const RelatedBooksShelf: React.FC<RelatedBooksShelfProps> = ({
           useCards ? '' : bleedClass
         } flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 lg:mx-0 lg:px-0 lg:scroll-pl-0 lg:grid lg:grid-cols-3 xl:grid-cols-4 lg:gap-4 lg:overflow-visible`}
       >
-        {items.map((entry) => (
-          <button
-            key={entry.key}
-            type="button"
-            onClick={() => onSelectBook(entry.book.id)}
-            className="group w-[112px] sm:w-[120px] lg:w-full shrink-0 snap-start flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-lg"
-          >
-            <div className="w-full rounded-lg shadow-cover ring-1 ring-hairline overflow-hidden transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-[0.98]">
-              <BookCover
-                book={entry.book}
-                size="grid"
-                aspectRatio={aspectRatio}
-                noShadow
-              />
-            </div>
-            <p className="mt-2 text-xs font-semibold text-ink leading-snug line-clamp-2">
-              {entry.titleText}
-            </p>
-            <p className="mt-0.5 text-[11px] text-ink-muted truncate">
-              {entry.subtitleText}
-            </p>
-          </button>
-        ))}
+        {items.map((entry) => {
+          const dimmed = Boolean(entry.isNotInterested);
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              onClick={() => onSelectBook(entry.book.id)}
+              className="group w-[112px] sm:w-[120px] lg:w-full shrink-0 snap-start flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-lg"
+            >
+              <div
+                className={`relative w-full rounded-lg shadow-cover ring-1 ring-hairline overflow-hidden transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-[0.98] ${
+                  dimmed ? 'grayscale opacity-65' : ''
+                }`}
+              >
+                <BookCover
+                  book={entry.book}
+                  size="grid"
+                  aspectRatio={aspectRatio}
+                  noShadow
+                />
+                {dimmed && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-surface/40 flex items-end justify-center p-1.5"
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-surface/90 border border-edge text-[9.5px] font-semibold tracking-tight text-ink-secondary leading-none">
+                      Not interested
+                    </span>
+                  </div>
+                )}
+              </div>
+              <p
+                className={`mt-2 text-xs font-semibold leading-snug line-clamp-2 ${
+                  dimmed ? 'text-ink-muted' : 'text-ink'
+                }`}
+              >
+                {entry.titleText}
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-muted truncate">
+                {entry.subtitleText}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
       {dotCount > 1 && (
@@ -260,22 +289,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   onClose,
   onBack,
 }) => {
+  const { state, store, catalogService, activeProfile } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
+  const { navigate } = useNavigation();
+  const { inspectedBookStack, previousInspectedBookId } = useUIModals();
   const {
-    state,
-    catalogBooks,
-    store,
-    catalogService,
-    activeProfile,
     setAiTagModal,
-    inspectedBookStack,
-    previousInspectedBookId,
     setInspectedBookId,
     replaceInspectedBookId,
     popInspectedBook,
     popInspectedBookTo,
     setIsSearchOpen,
-    navigate,
-  } = useApp();
+  } = useUIActions();
 
   const isNestedBook = inspectedBookStack.length > 1;
   const prevBookNavRef = useRef<{ id: string | null; stackLen: number }>({
@@ -547,6 +572,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     useState<BookReadingStatus | null>(null);
   const [optimisticLoved, setOptimisticLoved] = useState<{
     bookId: string;
+    profileId: string;
     value: boolean;
   } | null>(null);
   const statusDispatchTimerRef = useRef<number | null>(null);
@@ -558,6 +584,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const lovedDispatchTimerRef = useRef<number | null>(null);
   const pendingLovedRef = useRef<{
     bookId: string;
+    profileId: string;
     value: boolean;
   } | null>(null);
 
@@ -580,7 +607,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     const pending = pendingLovedRef.current;
     if (!pending) return;
     pendingLovedRef.current = null;
-    void store.toggleBookLoved(pending.bookId, pending.value);
+    void store.toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined);
   }, [store]);
 
   const requestClose = useCallback(() => {
@@ -1175,9 +1202,15 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     }
   }, [computedReadingStatus, book?.id, effectiveReader?.id, flushPendingReadingStatus]);
 
+  const activeLoveProfileId = effectiveReader?.id || activeProfile?.id || '';
+  const isLovedInStore = book ? isBookLovedForProfile(book, activeLoveProfileId) : false;
+
   useEffect(() => {
     const pending = pendingLovedRef.current;
-    if (pending && (!book || pending.bookId !== book.id)) {
+    if (
+      pending &&
+      (!book || pending.bookId !== book.id || pending.profileId !== activeLoveProfileId)
+    ) {
       flushPendingLoved();
       setOptimisticLoved(null);
       return;
@@ -1185,21 +1218,25 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     if (!pending) {
       setOptimisticLoved((prev) => {
         if (!prev) return null;
-        if (!book || prev.bookId !== book.id) return null;
-        if (Boolean(book.loved) === prev.value) return null;
+        if (!book || prev.bookId !== book.id || prev.profileId !== activeLoveProfileId) {
+          return null;
+        }
+        if (isLovedInStore === prev.value) return null;
         return prev;
       });
     }
-  }, [book?.id, book?.loved, flushPendingLoved]);
+  }, [book?.id, isLovedInStore, activeLoveProfileId, flushPendingLoved]);
 
   useBodyScrollLock(Boolean(book));
 
   if (!book || !usageSummary) return null;
 
   const isLovedDisplay =
-    optimisticLoved && optimisticLoved.bookId === book.id
+    optimisticLoved &&
+    optimisticLoved.bookId === book.id &&
+    optimisticLoved.profileId === activeLoveProfileId
       ? optimisticLoved.value
-      : Boolean(book.loved);
+      : isLovedInStore;
 
   const handleRatingChange = async (rating: number, targetProfileId?: string) => {
     await store.setUserRating(book.id, rating, targetProfileId || effectiveReader?.id);
@@ -1207,7 +1244,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
   const handleToggleLoved = async () => {
     const nextLoved = !isLovedDisplay;
-    setOptimisticLoved({ bookId: book.id, value: nextLoved });
+    const targetLoveProfileId = activeLoveProfileId;
+    setOptimisticLoved({ bookId: book.id, profileId: targetLoveProfileId, value: nextLoved });
     if (isCatalogPreview && matchedCatalogRecord) {
       try {
         const candidate = catalogBookRecordToCandidate(matchedCatalogRecord);
@@ -1225,7 +1263,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       }
       return;
     }
-    pendingLovedRef.current = { bookId: book.id, value: nextLoved };
+    pendingLovedRef.current = {
+      bookId: book.id,
+      profileId: targetLoveProfileId,
+      value: nextLoved,
+    };
     if (lovedDispatchTimerRef.current !== null) {
       window.clearTimeout(lovedDispatchTimerRef.current);
     }
@@ -1234,10 +1276,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       const pending = pendingLovedRef.current;
       if (!pending) return;
       pendingLovedRef.current = null;
-      void store.toggleBookLoved(pending.bookId, pending.value).catch((err) => {
-        setOptimisticLoved(null);
-        store.notify(err instanceof Error ? err.message : String(err), 'error');
-      });
+      void store
+        .toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined)
+        .catch((err) => {
+          setOptimisticLoved(null);
+          store.notify(err instanceof Error ? err.message : String(err), 'error');
+        });
     }, 180);
   };
 
@@ -2620,6 +2664,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 book: sibling,
                 titleText: `${sibling.series?.number != null ? `#${sibling.series.number} · ` : ''}${sibling.title}`,
                 subtitleText: sibling.authors.join(', '),
+                isNotInterested: isBookDiscardedForProfile(sibling, discardProfileId),
               }))}
               bleedClass={bleedClass}
               useCards={false}
@@ -2651,6 +2696,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 book: item.book,
                 titleText: item.book.title,
                 subtitleText: item.matchReasons[0] || item.book.authors[0] || 'Related book',
+                isNotInterested: isBookDiscardedForProfile(item.book, discardProfileId),
               }))}
               bleedClass={bleedClass}
               useCards={false}

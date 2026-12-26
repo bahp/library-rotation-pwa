@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useApp } from '../../context/AppContext.js';
+import { useCatalogData, useLibraryData, useNavigation } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
 import { BookCover } from '../common/BookCover.js';
@@ -36,6 +36,7 @@ import {
   formatReadingStage,
   getEffectiveProfileAge,
   inferReadingStageFromAge,
+  isBookLovedForProfile,
   type Book,
   type BookCardSize,
   type BookDetailStyle,
@@ -137,7 +138,7 @@ function inferTopicsFromLibraryBooks(
     const owners = Array.isArray(book.owners) ? book.owners : [];
     const belongsToReader =
       owners.length === 0 || owners.includes('shared') || owners.includes(readerId);
-    const isLoved = Boolean(book.loved);
+    const isLoved = isBookLovedForProfile(book, readerId);
     const isReadByReader = readSet.has(book.id);
     const highRating = (book.userRatings?.[readerId] ?? 0) >= 4;
     if (!belongsToReader && !isLoved && !isReadByReader && !highRating) continue;
@@ -228,15 +229,9 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
 }
 
 export const OnboardingWizard: React.FC = () => {
-  const {
-    state,
-    catalogBooks,
-    store,
-    activeProfile,
-    isOnboardingPreview,
-    navigate,
-    t,
-  } = useApp();
+  const { state, store, activeProfile, isOnboardingPreview, t } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
+  const { navigate } = useNavigation();
 
   const currentStep = Math.max(
     0,
@@ -689,7 +684,7 @@ export const OnboardingWizard: React.FC = () => {
     const readerId = activeCalibrationReader?.id || '';
     for (const b of state.books) {
       const highRating = readerId ? (b.userRatings?.[readerId] ?? 0) >= 4 : false;
-      if (b.loved || highRating) {
+      if (isBookLovedForProfile(b, readerId) || highRating) {
         ids.add(b.id);
         keys.add(getCanonicalBookKey(b));
       }

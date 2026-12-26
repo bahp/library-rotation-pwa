@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useUIActions } from '../../context/AppContext.js';
 import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { findMatchingNewBooksForRotation } from '../../features/rotations/rotation-engine.js';
@@ -23,7 +23,8 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
   rulesOverride,
   onClose,
 }) => {
-  const { state, store, activeProfile, setInspectedBookId } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
+  const { setInspectedBookId } = useUIActions();
   const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(new Set());
   const [showOtherEligible, setShowOtherEligible] = useState(false);
   const [isApplying, setIsApplying] = useState(false);

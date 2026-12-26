@@ -9,6 +9,7 @@ import {
   getBookSynopsis,
   getBookTagSlugs,
   getBookUserRating,
+  isBookLovedForProfile,
 } from '../../types/models.js';
 import { embedTextsWithLlm } from '../llm/llm-client.js';
 
@@ -749,11 +750,14 @@ export function computeTasteProfileVectors({ books, profile = null, vectorsByBoo
     const key = resolveVectorEntityKey(book);
     const vec = vectorsByBookKey.get(key);
     const rating = getBookUserRating(book, profileId);
+    const cleanProfileId = typeof profileId === 'string' ? profileId.trim() : '';
     const isDiscarded =
-      Boolean(book.discardedAt) ||
-      (profileId &&
-        Array.isArray(book.discardedByProfileIds) &&
-        book.discardedByProfileIds.includes(profileId));
+      Array.isArray(book.discardedByProfileIds) && book.discardedByProfileIds.length > 0
+        ? cleanProfileId
+          ? book.discardedByProfileIds.includes(cleanProfileId)
+          : true
+        : Boolean(book.discardedAt);
+    const isLoved = isBookLovedForProfile(book, cleanProfileId);
 
     if (isDiscarded || (rating > 0 && rating <= 2)) {
       const negWeight = isDiscarded ? 1.5 : 1.0;
@@ -777,10 +781,10 @@ export function computeTasteProfileVectors({ books, profile = null, vectorsByBoo
 
     // Only build positive taste centroid from household-owned / wishlist / rated books (never uncurated suggestions)
     const status = String(book.collectionStatus || 'owned');
-    if (status === 'interested' && !book.loved && rating < 4) continue;
+    if (status === 'interested' && !isLoved && rating < 4) continue;
 
     let posWeight = 0;
-    if (book.loved) posWeight += 3.0;
+    if (isLoved) posWeight += 3.0;
     if (rating >= 4) posWeight += rating === 5 ? 3.0 : 2.0;
     if (readSet.has(book.id)) posWeight += 1.4;
     if (status === 'owned' || status === 'library') posWeight += 0.6;
@@ -791,7 +795,7 @@ export function computeTasteProfileVectors({ books, profile = null, vectorsByBoo
       if (vec && vec.length > 0) {
         positiveSamples.push({ vec, weight: posWeight });
       }
-      if (book.loved || rating >= 4) {
+      if (isLoved || rating >= 4) {
         for (const a of book.authors || []) {
           const cleanA = String(a || '').trim().toLowerCase();
           if (cleanA && cleanA !== 'unknown author') likedAuthors.add(cleanA);

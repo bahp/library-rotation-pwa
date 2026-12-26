@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { ClearableInput } from '../common/ClearableInput.js';
@@ -11,7 +11,7 @@ import {
 } from '../../features/rotations/rotation-presets.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
-import { getBookTagSlugs, isBookRotatable } from '../../types/models.js';
+import { getBookTagSlugs, isBookLovedForProfile, isBookRotatable } from '../../types/models.js';
 import type { BookFormat, RotationPreset } from '../../types/models.js';
 import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
@@ -107,7 +107,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   initialQuickRule = null,
   initialPresetId = null,
 }) => {
-  const { state, store, activeProfile } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
   useBodyScrollLock(isOpen);
   const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
 
@@ -533,9 +533,13 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
           });
         } else if (quickRuleId === 'reader-favorites') {
           const lovedPool = shuffle(
-            rotatable.filter((b) => b.loved === true && !activeBookIdSet.has(b.id))
+            rotatable.filter(
+              (b) => isBookLovedForProfile(b, activeProfile.id) && !activeBookIdSet.has(b.id)
+            )
           );
-          const anyLoved = shuffle(rotatable.filter((b) => b.loved === true));
+          const anyLoved = shuffle(
+            rotatable.filter((b) => isBookLovedForProfile(b, activeProfile.id))
+          );
           const topicMatch = shuffle(
             rotatable.filter((b) =>
               getBookTagSlugs(b).some((slug) => favoriteTagSet.has(slug))

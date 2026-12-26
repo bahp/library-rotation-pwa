@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
@@ -16,7 +16,7 @@ export const AiRecommendationsModal: React.FC<AiRecommendationsModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { state, store, activeProfile } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
 
   const [activeGoal, setActiveGoal] = useState<'gaps' | 'similar-favorites' | 'next-stage' | 'custom'>('gaps');
   const [customPrompt, setCustomPrompt] = useState('');

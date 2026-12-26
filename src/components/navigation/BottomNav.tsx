@@ -1,11 +1,12 @@
 import React from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useNavigation } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 
 import type { RouteId } from '../../types/models.js';
 
 export const BottomNav: React.FC = () => {
-  const { state, currentRoute, navigate, t } = useApp();
+  const { state, t } = useLibraryData();
+  const { currentRoute, navigate } = useNavigation();
   const translucentBottomBar =
     state.settings?.translucentBottomBar ?? (state.settings?.nativeAppStyle !== false);
   const bottomNavStyle = state.settings?.bottomNavStyle === 'full' ? 'full' : 'floating';

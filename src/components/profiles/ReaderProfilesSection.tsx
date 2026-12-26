@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useNavigation, useUIActions } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { OwnerAvatar } from '../common/OwnerAvatar.js';
@@ -117,15 +117,9 @@ export const ReaderProfilesSection: React.FC<ReaderProfilesSectionProps> = ({
   onViewModeChange,
   hideViewToggle = false,
 }) => {
-  const {
-    state,
-    store,
-    setIsProfileFormOpen,
-    setEditingProfileId,
-    openTasteCalibration,
-    navigate,
-    t,
-  } = useApp();
+  const { state, store, t } = useLibraryData();
+  const { navigate } = useNavigation();
+  const { setIsProfileFormOpen, setEditingProfileId, openTasteCalibration } = useUIActions();
 
   const [householdDraft, setHouseholdDraft] = useState(state.settings.householdName || '');
   const [isEditingHousehold, setIsEditingHousehold] = useState(false);

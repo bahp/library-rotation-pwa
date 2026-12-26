@@ -15,6 +15,7 @@ import {
   type CoverBadgeTopScrim,
 } from '../../context/CoverBadgeContext.js';
 import {
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeBookCondition,
   normalizeCollectionStatus,
@@ -35,6 +36,7 @@ export type BookCoverData = Pick<Book, 'title'> &
       | 'condition'
       | 'excludeFromRotations'
       | 'loved'
+      | 'lovedByProfileIds'
       | 'owners'
       | 'rotationCount'
     >
@@ -137,8 +139,8 @@ export function resolveCoverBadges({
     pushBadge('owned');
   }
 
-  // Favorite heart
-  if (book.loved) {
+  // Favorite heart (per active reader profile)
+  if (isBookLovedForProfile(book, activeProfile?.id)) {
     pushBadge('loved');
   }
 

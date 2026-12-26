@@ -9,7 +9,7 @@ import {
   SYNC_META_RECORD_KEY,
   normalizeCatalogBookRecord,
   normalizeOverrideRecord,
-  openDatabase,
+  withDatabase,
 } from './schema.js';
 
 const LS_PREFIX = 'bunko_db_v4_';
@@ -17,60 +17,14 @@ const LS_PREFIX = 'bunko_db_v4_';
 /** @type {Map<string, Map<string, any>>} */
 const sharedMemoryStores = new Map();
 
-/** @type {Promise<IDBDatabase> | null} */
-let cachedDbPromise = null;
-
 /**
- * Returns a shared cached IndexedDB handle, clearing the cache on version change, close, or error.
- * @returns {Promise<IDBDatabase>}
- */
-function getCachedRepositoryDb() {
-  if (!cachedDbPromise) {
-    cachedDbPromise = openDatabase()
-      .then((db) => {
-        if (db) {
-          db.onversionchange = () => {
-            try {
-              db.close();
-            } catch (_) {}
-            cachedDbPromise = null;
-          };
-          db.onclose = () => {
-            cachedDbPromise = null;
-          };
-        }
-        return db;
-      })
-      .catch((err) => {
-        cachedDbPromise = null;
-        throw err;
-      });
-  }
-  return cachedDbPromise;
-}
-
-/**
- * Runs a callback with the cached DB handle, retrying once if the connection was invalidated.
+ * Runs a callback with the shared cached DB handle from schema.js.
  * @template R
  * @param {(db: IDBDatabase) => Promise<R>} fn
  * @returns {Promise<R>}
  */
-async function withRepositoryDb(fn) {
-  let db = await getCachedRepositoryDb();
-  try {
-    return await fn(db);
-  } catch (err) {
-    const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
-    if (name === 'InvalidStateError' || name === 'UnknownError' || name === 'TransactionInactiveError') {
-      cachedDbPromise = null;
-      try {
-        db.close();
-      } catch (_) {}
-      db = await getCachedRepositoryDb();
-      return await fn(db);
-    }
-    throw err;
-  }
+function withRepositoryDb(fn) {
+  return withDatabase(fn);
 }
 
 /**
@@ -144,7 +98,7 @@ export function normalizeUserEventRecord(raw) {
  */
 export function normalizeSyncQueueItem(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const validStatuses = new Set(['pending', 'pushing', 'failed', 'synced']);
+  const validStatuses = new Set(['pending', 'failed']);
   const status = validStatuses.has(String(src.status))
     ? /** @type {import('../../types/models.js').SyncQueueStatus} */ (String(src.status))
     : 'pending';
@@ -420,6 +374,48 @@ function createStoreDriver(opts) {
     return memMap.size;
   }
 
+  /**
+   * Returns up to `limit` records via cursor without loading the entire store into memory.
+   * @param {number} [limit]
+   * @returns {Promise<T[]>}
+   */
+  async function sample(limit = 50) {
+    const cap = Math.max(0, Math.trunc(limit));
+    if (cap === 0) return [];
+    if (!forceMemory) {
+      try {
+        return await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              /** @type {T[]} */
+              const rows = [];
+              const tx = db.transaction(storeName, 'readonly');
+              const req = tx.objectStore(storeName).openCursor();
+              req.onsuccess = () => {
+                const cursor = req.result;
+                if (!cursor || rows.length >= cap) {
+                  resolve(rows);
+                  return;
+                }
+                rows.push(cursor.value);
+                cursor.continue();
+              };
+              req.onerror = () => reject(req.error);
+            })
+        );
+      } catch (_) {
+        hydrateFromLocalStorage();
+      }
+    }
+    /** @type {T[]} */
+    const out = [];
+    for (const value of memMap.values()) {
+      out.push(value);
+      if (out.length >= cap) break;
+    }
+    return out;
+  }
+
   return {
     get,
     getAll,
@@ -428,11 +424,12 @@ function createStoreDriver(opts) {
     remove,
     clear,
     count,
+    sample,
   };
 }
 
 /**
- * Instantiates isolated or shared repositories for the v4 structured database tables.
+ * Instantiates isolated or shared repositories for the v5 structured database tables.
  * @param {{ forceMemory?: boolean }} [options]
  */
 export function createDatabaseRepositories(options = {}) {
@@ -494,6 +491,23 @@ export function createDatabaseRepositories(options = {}) {
     async getById(id) {
       const target = String(id || '').trim();
       if (!target) return null;
+      if (!forceMemory) {
+        try {
+          const hit = await withRepositoryDb(
+            (db) =>
+              new Promise((resolve, reject) => {
+                const tx = db.transaction(defaultSource === 'canonical_catalog' ? DB_STORES.CATALOG_BOOKS : DB_STORES.STAGED_BOOKS, 'readonly');
+                const store = tx.objectStore(defaultSource === 'canonical_catalog' ? DB_STORES.CATALOG_BOOKS : DB_STORES.STAGED_BOOKS);
+                const req = store.index('by_id').get(target);
+                req.onsuccess = () => resolve(req.result || null);
+                req.onerror = () => reject(req.error);
+              })
+          );
+          if (hit) return hit;
+        } catch (_) {
+          // Fall back to full scan below
+        }
+      }
       const all = await driver.getAll();
       return all.find((item) => item.id === target || item.canonical_id === target) || null;
     },
@@ -505,6 +519,24 @@ export function createDatabaseRepositories(options = {}) {
       if (!clean) return null;
       const direct = await driver.get(clean);
       if (direct) return direct;
+      if (!forceMemory) {
+        try {
+          const hit = await withRepositoryDb(
+            (db) =>
+              new Promise((resolve, reject) => {
+                const targetStore = defaultSource === 'canonical_catalog' ? DB_STORES.CATALOG_BOOKS : DB_STORES.STAGED_BOOKS;
+                const tx = db.transaction(targetStore, 'readonly');
+                const req = tx.objectStore(targetStore).index('by_isbn13').get(clean);
+                req.onsuccess = () => resolve(req.result || null);
+                req.onerror = () => reject(req.error);
+              })
+          );
+          if (hit) return hit;
+          return null;
+        } catch (_) {
+          // Fall back to full scan below
+        }
+      }
       const all = await driver.getAll();
       return all.find((item) => item.isbn_13 === clean) || null;
     },
@@ -577,6 +609,42 @@ export function createDatabaseRepositories(options = {}) {
     clear: () => overridesDriver.clear(),
   };
 
+  const MAX_EVENTS_ROWS = 5000;
+  const EVENT_PRUNE_INTERVAL = 50;
+  let appendsSincePruneCheck = 0;
+
+  async function pruneEventsIfNeeded() {
+    const total = await eventsDriver.count();
+    if (total <= MAX_EVENTS_ROWS) return;
+    const all = await eventsDriver.getAll();
+    if (all.length <= MAX_EVENTS_ROWS) return;
+    all.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    const excessIds = all.slice(0, all.length - MAX_EVENTS_ROWS).map((e) => e.id).filter(Boolean);
+    if (excessIds.length === 0) return;
+    const memMap = getSharedMemoryMap(DB_STORES.EVENTS);
+    for (const id of excessIds) {
+      memMap.delete(String(id));
+    }
+    if (!forceMemory) {
+      try {
+        await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(DB_STORES.EVENTS, 'readwrite');
+              const store = tx.objectStore(DB_STORES.EVENTS);
+              for (const id of excessIds) {
+                store.delete(id);
+              }
+              tx.oncomplete = () => resolve(undefined);
+              tx.onerror = () => reject(tx.error);
+            })
+        );
+      } catch (_) {
+        // Fallback already updated memory map
+      }
+    }
+  }
+
   const events = {
     /**
      * Appends an immutable event to the `events` log (auto-prunes oldest beyond 5,000 rows to bound client storage).
@@ -585,6 +653,11 @@ export function createDatabaseRepositories(options = {}) {
     async append(rawEvent) {
       const record = normalizeUserEventRecord(rawEvent);
       await eventsDriver.put(record);
+      appendsSincePruneCheck += 1;
+      if (appendsSincePruneCheck >= EVENT_PRUNE_INTERVAL) {
+        appendsSincePruneCheck = 0;
+        void pruneEventsIfNeeded();
+      }
       return record;
     },
     /**
@@ -639,7 +712,6 @@ export function createDatabaseRepositories(options = {}) {
       const all = await syncQueueDriver.getAll();
       return all
         .filter((item) => {
-          if (item.status === 'synced') return false;
           if (item.next_retry_at) {
             const retryMs = Date.parse(item.next_retry_at);
             if (Number.isFinite(retryMs) && retryMs > nowMs) {
@@ -652,14 +724,73 @@ export function createDatabaseRepositories(options = {}) {
     },
     listAll: () => syncQueueDriver.getAll(),
     /**
-     * Removes successfully pushed entries from the active outbox.
+     * Removes successfully pushed entries from the active outbox in a single write transaction.
+     * @param {string[]} ids
+     */
+    async markCompletedBatch(ids) {
+      if (!Array.isArray(ids) || ids.length === 0) return;
+      const cleanIds = Array.from(new Set(ids.map((id) => String(id || '').trim()).filter(Boolean)));
+      if (cleanIds.length === 0) return;
+      const memMap = getSharedMemoryMap(DB_STORES.SYNC_QUEUE);
+      for (const id of cleanIds) {
+        memMap.delete(id);
+      }
+      if (!forceMemory) {
+        try {
+          await withRepositoryDb(
+            (db) =>
+              new Promise((resolve, reject) => {
+                const tx = db.transaction(DB_STORES.SYNC_QUEUE, 'readwrite');
+                const store = tx.objectStore(DB_STORES.SYNC_QUEUE);
+                for (const id of cleanIds) {
+                  store.delete(id);
+                }
+                tx.oncomplete = () => resolve(undefined);
+                tx.onerror = () => reject(tx.error);
+              })
+          );
+          return;
+        } catch (_) {
+          // Fall back to per-item removal below
+        }
+      }
+      for (const id of cleanIds) {
+        await syncQueueDriver.remove(id);
+      }
+    },
+    /**
      * @param {string[]} ids
      */
     async markCompleted(ids) {
-      if (!Array.isArray(ids) || ids.length === 0) return;
-      for (const id of ids) {
-        await syncQueueDriver.remove(id);
+      return this.markCompletedBatch(ids);
+    },
+    /**
+     * Records failed push attempts in a single write transaction and schedules exponential backoff.
+     * @param {Array<{ id: string, errorMsg: string, nextRetryAt?: string }>} entries
+     */
+    async markFailedBatch(entries) {
+      if (!Array.isArray(entries) || entries.length === 0) return [];
+      const all = await syncQueueDriver.getAll();
+      const byId = new Map(all.map((item) => [item.id, item]));
+      const updated = [];
+      for (const entry of entries) {
+        const existing = byId.get(entry.id);
+        if (!existing) continue;
+        const attempts = (existing.attempts || 0) + 1;
+        const backoffMs = Math.min(60 * 60 * 1000, Math.pow(2, Math.min(attempts, 6)) * 15000);
+        const retryIso = entry.nextRetryAt || new Date(Date.now() + backoffMs).toISOString();
+        updated.push({
+          ...existing,
+          status: /** @type {const} */ ('failed'),
+          attempts,
+          last_error: String(entry.errorMsg || 'Push failed').slice(0, 300),
+          next_retry_at: retryIso,
+        });
       }
+      if (updated.length > 0) {
+        await syncQueueDriver.putMany(updated);
+      }
+      return updated;
     },
     /**
      * Records a failed push attempt and schedules exponential backoff without dropping the item.
@@ -668,18 +799,8 @@ export function createDatabaseRepositories(options = {}) {
      * @param {string} [nextRetryAt]
      */
     async markFailed(id, errorMsg, nextRetryAt) {
-      const existing = await syncQueueDriver.get(id);
-      if (!existing) return null;
-      const attempts = (existing.attempts || 0) + 1;
-      const backoffMs = Math.min(60 * 60 * 1000, Math.pow(2, Math.min(attempts, 6)) * 15000);
-      const retryIso = nextRetryAt || new Date(Date.now() + backoffMs).toISOString();
-      return syncQueueDriver.put({
-        ...existing,
-        status: 'failed',
-        attempts,
-        last_error: String(errorMsg || 'Push failed').slice(0, 300),
-        next_retry_at: retryIso,
-      });
+      const updated = await this.markFailedBatch([{ id, errorMsg, nextRetryAt }]);
+      return updated[0] || null;
     },
     remove: (/** @type {string} */ id) => syncQueueDriver.remove(id),
     count: () => syncQueueDriver.count(),
@@ -729,21 +850,41 @@ export function createDatabaseRepositories(options = {}) {
   };
 
   /**
-   * Computes counts & byte estimates across all v5 structured repositories.
+   * Computes counts & sampled byte estimates across all v5 structured repositories.
    */
   async function getStats() {
-    const [catalogRows, stagedRows, overrideCount, eventCount, queueCount] = await Promise.all([
-      catalogDriver.getAll(),
-      stagedBooksDriver.getAll(),
+    const SAMPLE_LIMIT = 50;
+    const [
+      catalogCount,
+      catalogSample,
+      stagedCount,
+      stagedSample,
+      overrideCount,
+      eventCount,
+      queueCount,
+    ] = await Promise.all([
+      catalogDriver.count(),
+      catalogDriver.sample(SAMPLE_LIMIT),
+      stagedBooksDriver.count(),
+      stagedBooksDriver.sample(SAMPLE_LIMIT),
       overridesDriver.count(),
       eventsDriver.count(),
       syncQueueDriver.count(),
     ]);
+    /**
+     * @param {number} total
+     * @param {any[]} rows
+     */
+    const estimateTotalBytes = (total, rows) => {
+      if (total <= 0 || rows.length === 0) return 0;
+      const sampleBytes = estimateUtf8Bytes(rows);
+      return total <= rows.length ? sampleBytes : Math.round((sampleBytes / rows.length) * total);
+    };
     return {
-      catalogBooksCount: catalogRows.length,
-      catalogBooksBytes: catalogRows.length === 0 ? 0 : estimateUtf8Bytes(catalogRows),
-      stagedBooksCount: stagedRows.length,
-      stagedBooksBytes: stagedRows.length === 0 ? 0 : estimateUtf8Bytes(stagedRows),
+      catalogBooksCount: catalogCount,
+      catalogBooksBytes: estimateTotalBytes(catalogCount, catalogSample),
+      stagedBooksCount: stagedCount,
+      stagedBooksBytes: estimateTotalBytes(stagedCount, stagedSample),
       overridesCount: overrideCount,
       eventsCount: eventCount,
       syncQueueCount: queueCount,

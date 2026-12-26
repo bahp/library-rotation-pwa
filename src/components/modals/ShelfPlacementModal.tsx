@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { formatBookBinding } from '../../types/models.js';
@@ -22,7 +22,7 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { state, store } = useApp();
+  const { state, store } = useLibraryData();
   const [filter, setFilter] = useState<PlacementFilter>('all');
 
   const coverAspect = state.settings?.coverAspectRatio || 'square';

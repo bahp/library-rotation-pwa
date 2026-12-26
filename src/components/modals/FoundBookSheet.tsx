@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useUIActions } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
 import { ProviderAttribution } from '../common/ProviderAttribution.js';
@@ -14,6 +14,7 @@ import {
   formatBookLanguage,
   formatCollectionStatus,
   getBookSummaryPitch,
+  isBookLovedForProfile,
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
@@ -54,7 +55,8 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
   onRescan,
   onClose,
 }) => {
-  const { state, store, activeProfile, openBookCandidate } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
+  const { openBookCandidate } = useUIActions();
 
   const [intakeLoved, setIntakeLoved] = useState(false);
   const [intakeAlreadyRead, setIntakeAlreadyRead] = useState(false);
@@ -361,6 +363,7 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     Array.isArray(activeProfile.readHistoryBookIds) &&
                     activeProfile.readHistoryBookIds.includes(existingBook.id)
                 );
+                const isLovedByActive = isBookLovedForProfile(existingBook, activeProfile?.id);
                 return (
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -386,15 +389,17 @@ export const FoundBookSheet: React.FC<FoundBookSheetProps> = ({
                     <button
                       type="button"
                       data-action="toggle-existing-loved"
-                      aria-pressed={existingBook.loved ? 'true' : 'false'}
-                      onClick={() => void store.toggleBookLoved(existingBook.id)}
+                      aria-pressed={isLovedByActive ? 'true' : 'false'}
+                      onClick={() =>
+                        void store.toggleBookLoved(existingBook.id, undefined, activeProfile?.id)
+                      }
                       className={`min-h-[42px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                        existingBook.loved
+                        isLovedByActive
                           ? 'bg-loved text-loved-fg border-loved shadow-xs'
                           : 'bg-surface hover:bg-surface-elevated border-edge text-ink'
                       }`}
                     >
-                      <Icon name={existingBook.loved ? 'heartFilled' : 'heart'} className="w-4 h-4 shrink-0" />
+                      <Icon name={isLovedByActive ? 'heartFilled' : 'heart'} className="w-4 h-4 shrink-0" />
                       <span>Favorite</span>
                     </button>
                   </div>

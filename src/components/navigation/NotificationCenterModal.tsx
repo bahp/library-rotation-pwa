@@ -1,5 +1,10 @@
 import React from 'react';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
@@ -8,14 +13,10 @@ import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const NotificationCenterModal: React.FC = () => {
-  const {
-    state,
-    store,
-    navigate,
-    isNotificationCenterOpen,
-    setIsNotificationCenterOpen,
-    openTasteCalibration,
-  } = useApp();
+  const { state, store } = useLibraryData();
+  const { navigate } = useNavigation();
+  const { isNotificationCenterOpen } = useUIModals();
+  const { setIsNotificationCenterOpen, openTasteCalibration } = useUIActions();
 
   useBodyScrollLock(isNotificationCenterOpen);
   const { shouldRender, isClosing, backdropRef } = useSheetExit(isNotificationCenterOpen);

@@ -10,6 +10,7 @@ import {
 import {
   formatBookAgeLabel,
   formatBookBinding,
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeBookCondition,
   normalizeCollectionStatus,
@@ -534,7 +535,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         label: 'Owned · At home',
       });
     }
-    if (showCoverOverlays && book.loved && badgeConfig.loved?.enabled !== false) {
+    if (showCoverOverlays && isBookLovedForProfile(book, activeProfile?.id) && badgeConfig.loved?.enabled !== false) {
       const cfg = badgeConfig.loved;
       listStatusIcons.push({
         key: 'loved',

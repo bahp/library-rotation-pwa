@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useNavigation, useUIActions } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { ProviderAttribution } from '../common/ProviderAttribution.js';
@@ -118,16 +118,9 @@ const SCAN_MODES: Record<
 };
 
 export const ScanView: React.FC = () => {
-  const {
-    state,
-    store,
-    catalogService,
-    pwaStatus,
-    scanner,
-    activeProfile,
-    routeParams,
-    setInspectedBookId,
-  } = useApp();
+  const { state, store, catalogService, pwaStatus, scanner, activeProfile } = useLibraryData();
+  const { routeParams } = useNavigation();
+  const { setInspectedBookId } = useUIActions();
 
   const isOffline = !pwaStatus.isOnline;
 

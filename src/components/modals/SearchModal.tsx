@@ -1,5 +1,12 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useApp, useGlobalSearch } from '../../context/AppContext.js';
+import {
+  useCatalogData,
+  useGlobalSearch,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { SearchResultsList } from '../search/SearchResultsList.js';
@@ -92,21 +99,11 @@ function bookToCandidatePreview(book: Book): BookCandidate {
 }
 
 export const SearchModal: React.FC = () => {
-  const {
-    state,
-    store,
-    catalogBooks,
-    catalogService,
-    pwaStatus,
-    activeProfile,
-    isSearchOpen,
-    setIsSearchOpen,
-    inspectedBookId,
-    setInspectedBookId,
-    openManualAddModal,
-    navigate,
-    navigateWithReturn,
-  } = useApp();
+  const { state, store, catalogService, pwaStatus, activeProfile } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
+  const { navigate, navigateWithReturn } = useNavigation();
+  const { isSearchOpen, inspectedBookId } = useUIModals();
+  const { setIsSearchOpen, setInspectedBookId, openManualAddModal } = useUIActions();
   const { submitGlobalSearch } = useGlobalSearch();
 
   const isOffline = !pwaStatus.isOnline;

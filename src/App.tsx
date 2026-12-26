@@ -1,5 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { AppProvider, useApp } from './context/AppContext.js';
+import {
+  AppProvider,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from './context/AppContext.js';
 import { AppShell } from './components/navigation/AppShell.js';
 import { HomeView } from './components/views/HomeView.js';
 import { LibraryView } from './components/views/LibraryView.js';
@@ -24,28 +30,29 @@ import { useGlobalSheetSwipeDismiss } from './hooks/useGlobalSheetSwipeDismiss.j
 const AppContent: React.FC = () => {
   useGlobalSheetSwipeDismiss();
 
+  const { needsOnboarding } = useLibraryData();
+  const { currentRoute, routeNavigationType } = useNavigation();
   const {
-    currentRoute,
-    routeNavigationType,
-    needsOnboarding,
     inspectedBookId,
-    popInspectedBook,
-    closeInspectedBook,
     isProfileFormOpen,
-    setIsProfileFormOpen,
     editingProfileId,
     isWelcomeModalOpen,
-    setIsWelcomeModalOpen,
     aiTagModal,
-    setAiTagModal,
     aiCuratorModal,
-    setAiCuratorModal,
     aiRecsModal,
-    setAiRecsModal,
     isTasteCalibrationOpen,
-    setIsTasteCalibrationOpen,
     tasteCalibrationProfileId,
-  } = useApp();
+  } = useUIModals();
+  const {
+    popInspectedBook,
+    closeInspectedBook,
+    setIsProfileFormOpen,
+    setIsWelcomeModalOpen,
+    setAiTagModal,
+    setAiCuratorModal,
+    setAiRecsModal,
+    setIsTasteCalibrationOpen,
+  } = useUIActions();
 
   const prevRouteRef = useRef<typeof currentRoute | null>(null);
   const animParityRef = useRef<0 | 1>(0);

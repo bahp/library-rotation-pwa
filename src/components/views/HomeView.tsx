@@ -4,7 +4,11 @@ import {
   didOnlyProfileReadListsChange,
   didOnlyReadMetadataChange,
   didOnlyRotationReadStateChange,
-  useApp,
+  useCatalogData,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
 } from '../../context/AppContext.js';
 import { useCoverBadgeSettings } from '../../context/CoverBadgeContext.js';
 import { BookCover } from '../common/BookCover.js';
@@ -57,6 +61,7 @@ import {
   formatCollectionStatus,
   getBookSeriesName,
   getBookTagSlugs,
+  isBookLovedForProfile,
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import type {
@@ -73,8 +78,8 @@ import { ModalCloseButton } from '../common/ModalCloseButton';
 interface ShelfBookCardItemProps {
   book: Book;
   rotationId: string;
-  activeProfile: ReturnType<typeof useApp>['activeProfile'];
-  profiles: ReturnType<typeof useApp>['state']['profiles'];
+  activeProfile: ReturnType<typeof useLibraryData>['activeProfile'];
+  profiles: ReturnType<typeof useLibraryData>['state']['profiles'];
   isCarouselItem: boolean;
   cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
   isRead: boolean;
@@ -231,8 +236,8 @@ const ShelfBookCardItem = React.memo<ShelfBookCardItemProps>(({
 interface RecBookCardItemProps {
   book: Book;
   dataBookCard: string;
-  activeProfile: ReturnType<typeof useApp>['activeProfile'];
-  profiles: ReturnType<typeof useApp>['state']['profiles'];
+  activeProfile: ReturnType<typeof useLibraryData>['activeProfile'];
+  profiles: ReturnType<typeof useLibraryData>['state']['profiles'];
   cardSize: BookCardSize;
   cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
   targetRotation: RotationShelf | null;
@@ -322,8 +327,8 @@ interface ExternalDiscoveryCardItemProps {
   savedBook: Book | null;
   matchedStatus: string | null;
   keyPrefix: string;
-  activeProfile: ReturnType<typeof useApp>['activeProfile'];
-  profiles: ReturnType<typeof useApp>['state']['profiles'];
+  activeProfile: ReturnType<typeof useLibraryData>['activeProfile'];
+  profiles: ReturnType<typeof useLibraryData>['state']['profiles'];
   cardSize: BookCardSize;
   cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
   rankNumber?: number;
@@ -505,29 +510,24 @@ interface HomeViewProps {
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
+  const { state, store, catalogService, activeProfile, activeRotation, t } = useLibraryData();
+  const { catalogBooks, clientConfig } = useCatalogData();
   const {
-    state,
-    store,
-    catalogBooks,
-    clientConfig,
-    catalogService,
-    activeProfile,
-    activeRotation,
-    rotationEditor,
-    setRotationEditor,
     navigate,
     getSavedRouteScroll,
     homeVisibleShelfCountRef,
     homeCarouselScrollRef,
     homeScrollAnchorRef,
-    inspectedBookId,
+  } = useNavigation();
+  const {
+    setRotationEditor,
     setInspectedBookId,
     openBookCandidate,
     setAiRecsModal,
     setIsSearchOpen,
     openTasteCalibration,
-    t,
-  } = useApp();
+  } = useUIActions();
+  const { rotationEditor, inspectedBookId } = useUIModals();
 
   // Keep expensive Home discovery shelves frozen while BookInspectorModal covers Home or
   // while Home is kept mounted offscreen during navigation to another route.
@@ -1517,7 +1517,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         b.owners.includes(pid) ||
         b.owners.includes('shared');
       const hasRating = Boolean(b.userRatings && typeof b.userRatings[pid] === 'number');
-      const isLoved = Boolean(b.loved && isOwnerOrShared);
+      const isLoved = isBookLovedForProfile(b, pid);
       const isWishlist =
         normalizeCollectionStatus(b.collectionStatus) === 'wishlist' && isOwnerOrShared;
       const isDisliked =
@@ -1589,35 +1589,54 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
 
   const [optimisticBottomBarLoved, setOptimisticBottomBarLoved] = useState<{
     bookId: string;
+    profileId: string;
     value: boolean;
   } | null>(null);
   const bottomBarLovedTimerRef = useRef<number | null>(null);
-  const pendingBottomBarLovedRef = useRef<{ bookId: string; value: boolean } | null>(null);
+  const pendingBottomBarLovedRef = useRef<{
+    bookId: string;
+    profileId: string;
+    value: boolean;
+  } | null>(null);
+  const activeProfileIdForLove = activeProfile?.id || '';
+  const isBottomBarLovedActual = isBookLovedForProfile(bottomBarBook, activeProfileIdForLove);
   const isBottomBarLovedDisplay =
-    bottomBarBook && optimisticBottomBarLoved && optimisticBottomBarLoved.bookId === bottomBarBook.id
+    bottomBarBook &&
+    optimisticBottomBarLoved &&
+    optimisticBottomBarLoved.bookId === bottomBarBook.id &&
+    optimisticBottomBarLoved.profileId === activeProfileIdForLove
       ? optimisticBottomBarLoved.value
-      : Boolean(bottomBarBook?.loved);
+      : isBottomBarLovedActual;
 
   useEffect(() => {
     const pending = pendingBottomBarLovedRef.current;
-    if (pending && (!bottomBarBook || pending.bookId !== bottomBarBook.id)) {
+    if (
+      pending &&
+      (!bottomBarBook ||
+        pending.bookId !== bottomBarBook.id ||
+        pending.profileId !== activeProfileIdForLove)
+    ) {
       if (bottomBarLovedTimerRef.current !== null) {
         window.clearTimeout(bottomBarLovedTimerRef.current);
         bottomBarLovedTimerRef.current = null;
       }
       pendingBottomBarLovedRef.current = null;
-      void store.toggleBookLoved(pending.bookId, pending.value);
+      void store.toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined);
       setOptimisticBottomBarLoved(null);
       return;
     }
     if (!pending) {
       setOptimisticBottomBarLoved((prev) =>
-        prev && (!bottomBarBook || prev.bookId !== bottomBarBook.id || prev.value === Boolean(bottomBarBook.loved))
+        prev &&
+        (!bottomBarBook ||
+          prev.bookId !== bottomBarBook.id ||
+          prev.profileId !== activeProfileIdForLove ||
+          prev.value === isBottomBarLovedActual)
           ? null
           : prev
       );
     }
-  }, [bottomBarBook?.id, bottomBarBook?.loved, store]);
+  }, [bottomBarBook?.id, isBottomBarLovedActual, activeProfileIdForLove, store]);
 
   useEffect(() => {
     return () => {
@@ -1628,7 +1647,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       const pending = pendingBottomBarLovedRef.current;
       if (pending) {
         pendingBottomBarLovedRef.current = null;
-        void store.toggleBookLoved(pending.bookId, pending.value);
+        void store.toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined);
       }
     };
   }, [store]);
@@ -1637,8 +1656,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     e.stopPropagation();
     if (!bottomBarBook) return;
     const nextLoved = !isBottomBarLovedDisplay;
-    setOptimisticBottomBarLoved({ bookId: bottomBarBook.id, value: nextLoved });
-    pendingBottomBarLovedRef.current = { bookId: bottomBarBook.id, value: nextLoved };
+    setOptimisticBottomBarLoved({
+      bookId: bottomBarBook.id,
+      profileId: activeProfileIdForLove,
+      value: nextLoved,
+    });
+    pendingBottomBarLovedRef.current = {
+      bookId: bottomBarBook.id,
+      profileId: activeProfileIdForLove,
+      value: nextLoved,
+    };
     if (bottomBarLovedTimerRef.current !== null) {
       window.clearTimeout(bottomBarLovedTimerRef.current);
     }
@@ -1647,10 +1674,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       const pending = pendingBottomBarLovedRef.current;
       if (!pending) return;
       pendingBottomBarLovedRef.current = null;
-      void store.toggleBookLoved(pending.bookId, pending.value).catch((err) => {
-        setOptimisticBottomBarLoved(null);
-        store.notify(err instanceof Error ? err.message : String(err), 'error');
-      });
+      void store
+        .toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined)
+        .catch((err) => {
+          setOptimisticBottomBarLoved(null);
+          store.notify(err instanceof Error ? err.message : String(err), 'error');
+        });
     }, 180);
   };
 

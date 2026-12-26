@@ -1,6 +1,13 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { FloatingActionPortal } from '../navigation/AppShell.js';
-import { useApp, useGlobalSearch } from '../../context/AppContext.js';
+import {
+  useCatalogData,
+  useGlobalSearch,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { Icon } from '../common/Icon.js';
 import { SlidingSegmented } from '../common/SlidingSegmented.js';
@@ -52,6 +59,7 @@ import {
   getBookSubjects,
   getBookTagSlugs,
   getBookUserRating,
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeBookCondition,
   normalizeBookLanguageList,
@@ -82,8 +90,8 @@ import {
 
 interface LibraryBookCardItemProps {
   book: Book;
-  activeProfile: ReturnType<typeof useApp>['activeProfile'];
-  profiles: ReturnType<typeof useApp>['state']['profiles'];
+  activeProfile: ReturnType<typeof useLibraryData>['activeProfile'];
+  profiles: ReturnType<typeof useLibraryData>['state']['profiles'];
   layout: 'list' | 'grid';
   cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
   showCoverUsageAdornos: boolean;
@@ -127,10 +135,12 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
   } | null>(null);
   const lovedTimerRef = useRef<number | null>(null);
   const pendingLovedRef = useRef<{ bookId: string; value: boolean } | null>(null);
+  const activeLoveProfileId = activeProfile?.id || '';
+  const isLovedActual = isBookLovedForProfile(book, activeLoveProfileId);
   const isLovedDisplay =
     optimisticLoved && optimisticLoved.bookId === book.id
       ? optimisticLoved.value
-      : Boolean(book.loved);
+      : isLovedActual;
 
   useEffect(() => {
     const pending = pendingLovedRef.current;
@@ -146,10 +156,10 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
     }
     if (!pending) {
       setOptimisticLoved((prev) =>
-        prev && (prev.bookId !== book.id || prev.value === Boolean(book.loved)) ? null : prev
+        prev && (prev.bookId !== book.id || prev.value === isLovedActual) ? null : prev
       );
     }
-  }, [book.id, book.loved, onQuickMarkLoved]);
+  }, [book.id, isLovedActual, onQuickMarkLoved]);
 
   useEffect(() => {
     return () => {
@@ -392,21 +402,11 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
 });
 
 export const LibraryView: React.FC = () => {
-  const {
-    state,
-    catalogBooks,
-    clientConfig,
-    store,
-    catalogService,
-    pwaStatus,
-    activeProfile,
-    routeParams,
-    inspectedBookId,
-    setInspectedBookId,
-    setIsSearchOpen,
-    openManualAddModal,
-    navigate,
-  } = useApp();
+  const { state, store, catalogService, pwaStatus, activeProfile } = useLibraryData();
+  const { catalogBooks, clientConfig } = useCatalogData();
+  const { routeParams, navigate } = useNavigation();
+  const { setInspectedBookId, setIsSearchOpen, openManualAddModal } = useUIActions();
+  const { inspectedBookId } = useUIModals();
   const { globalSearchQuery, setGlobalSearchQuery } = useGlobalSearch();
 
   const [searchQuery, setSearchQuery] = useState(
@@ -532,9 +532,9 @@ export const LibraryView: React.FC = () => {
 
   const handleQuickMarkLoved = useCallback(
     (bookId: string, nextLoved?: boolean) => {
-      void store.toggleBookLoved(bookId, nextLoved);
+      void store.toggleBookLoved(bookId, nextLoved, activeProfile?.id);
     },
-    [store]
+    [store, activeProfile?.id]
   );
 
   const libraryCardConfig = useMemo(
@@ -885,8 +885,8 @@ export const LibraryView: React.FC = () => {
   );
 
   const lovedCount = useMemo(
-    () => libBooks.filter((b) => Boolean(b.loved)).length,
-    [libBooks]
+    () => libBooks.filter((b) => isBookLovedForProfile(b, libActiveProfile?.id)).length,
+    [libBooks, libActiveProfile?.id]
   );
 
   useEffect(() => {
@@ -1026,7 +1026,7 @@ export const LibraryView: React.FC = () => {
           if (status !== 'interested') return false;
           if (!showDiscardedSuggestions && isDiscarded) return false;
         } else if (catalogFilter === 'loved') {
-          if (!book.loved || isDiscarded) return false;
+          if (!isBookLovedForProfile(book, libActiveProfile?.id) || isDiscarded) return false;
         } else {
           if (hubScope === 'library' && status === 'interested') return false;
           if (hubScope === 'discovery' && status !== 'interested') return false;
@@ -1048,7 +1048,7 @@ export const LibraryView: React.FC = () => {
             if (!showDiscardedSuggestions && isDiscarded) return false;
             break;
           case 'loved':
-            if (!book.loved || isDiscarded) return false;
+            if (!isBookLovedForProfile(book, libActiveProfile?.id) || isDiscarded) return false;
             break;
           case 'hardcover':
           case 'board-book':

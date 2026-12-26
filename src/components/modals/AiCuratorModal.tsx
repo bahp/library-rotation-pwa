@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { ClearableInput } from '../common/ClearableInput.js';
@@ -15,7 +15,7 @@ interface AiCuratorModalProps {
 }
 
 export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose }) => {
-  const { state, store, activeProfile } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
 
   const [objective, setObjective] = useState('Bedtime routines, lullabies & calming stories');
   const [bookCount, setBookCount] = useState(5);

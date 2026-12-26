@@ -54,6 +54,7 @@ function buildDemoBook(base: Book | null, overrides: Partial<Book> & { id: strin
     collectionStatus: overrides.collectionStatus ?? 'owned',
     condition: overrides.condition ?? 'good',
     loved: overrides.loved ?? false,
+    lovedByProfileIds: overrides.loved ? ['preview'] : [],
     owners: overrides.owners ?? ['shared'],
     rotationCount: overrides.rotationCount ?? 2,
   };

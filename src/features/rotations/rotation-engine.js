@@ -10,7 +10,7 @@
  *   3) `applyBookAdditions`: Append one or multiple manual/random books cleanly
  */
 
-import { getBookTagSlugs, isBookRotatable } from '../../types/models.js';
+import { getBookTagSlugs, isBookLovedForProfile, isBookRotatable } from '../../types/models.js';
 import { normalizeMatchingWeights } from '../../config/defaults.js';
 import {
   countRotationsSinceLastSeen,
@@ -333,7 +333,7 @@ export function scoreEligibleBooks({
     }
 
     // Gentle favorite bonus when explicitly marked Loved
-    if (book.loved === true) {
+    if (isBookLovedForProfile(book, profile?.id)) {
       score += w.lovedBonus;
       reasons.push('Loved favorite');
     }

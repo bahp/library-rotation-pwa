@@ -23,6 +23,7 @@ import {
   getBookSubjects,
   getBookSynopsis,
   getBookTagSlugs,
+  isBookLovedForProfile,
   getBookUserRating,
   normalizeBookLanguageList,
   normalizeBookTags,
@@ -44,8 +45,9 @@ const NON_CHILDREN_NOISE_REGEX =
  */
 export function isBookDiscardedForProfile(book, profileId) {
   if (!book) return false;
-  if (Array.isArray(book.discardedByProfileIds) && profileId) {
-    if (book.discardedByProfileIds.includes(profileId)) return true;
+  const cleanProfileId = typeof profileId === 'string' ? profileId.trim() : '';
+  if (Array.isArray(book.discardedByProfileIds) && book.discardedByProfileIds.length > 0) {
+    return cleanProfileId ? book.discardedByProfileIds.includes(cleanProfileId) : true;
   }
   return Boolean(book.discardedAt);
 }
@@ -261,7 +263,7 @@ export async function expandDiscoveryQueries({
   }
 
   const lovedTitles = (books || [])
-    .filter((b) => b.loved && !isBookDiscardedForProfile(b, profile?.id))
+    .filter((b) => isBookLovedForProfile(b, profile?.id) && !isBookDiscardedForProfile(b, profile?.id))
     .slice(0, 6)
     .map((b) => b.title);
 
@@ -594,7 +596,7 @@ export async function rerankDiscoveryCandidates({
   // 1. Ensure vectors for library books (loved + read + wishlist + discarded) using the configured engine
   const libraryContextBooks = (existingBooks || []).filter((b) => {
     const st = normalizeCollectionStatus(b.collectionStatus);
-    return st !== 'interested' || Boolean(b.discardedAt) || Boolean(b.loved) || (getBookUserRating(b, profile?.id) ?? 0) >= 4;
+    return st !== 'interested' || Boolean(b.discardedAt) || isBookLovedForProfile(b, profile?.id) || (getBookUserRating(b, profile?.id) ?? 0) >= 4;
   });
 
   const { vectorsByBookKey, engineUsed: libEngineUsed } = await ensureBookVectors({
@@ -622,7 +624,7 @@ export async function rerankDiscoveryCandidates({
     if (isBookDiscardedForProfile(b, profile?.id)) continue;
     const st = normalizeCollectionStatus(b.collectionStatus);
     const rating = getBookUserRating(b, profile?.id) ?? 0;
-    if (b.loved || rating >= 4 || st === 'wishlist') {
+    if (isBookLovedForProfile(b, profile?.id) || rating >= 4 || st === 'wishlist') {
       const sName = String(getBookSeriesName(b) || extractSeriesNameFromTitle(b.title) || '').trim().toLowerCase();
       if (sName) likedSeries.add(sName);
       for (const a of b.authors || []) {
@@ -1078,7 +1080,7 @@ export function rankCatalogRecordsForShelf({
       for (const t of getBookTagSlugs(b)) {
         if (t) dislikedTags.add(t);
       }
-    } else if (b.loved || (getBookUserRating(b, profile?.id) ?? 0) >= 4) {
+    } else if (isBookLovedForProfile(b, profile?.id) || (getBookUserRating(b, profile?.id) ?? 0) >= 4) {
       for (const a of b.authors || []) {
         const cleanA = String(a || '').trim().toLowerCase();
         if (cleanA && cleanA !== 'unknown author') lovedAuthors.add(cleanA);
@@ -1333,7 +1335,7 @@ function savedBookToCandidate(book) {
     tags: normalizeBookTags(book.tags),
     collectionStatus: 'interested',
     condition: book.condition || 'good',
-    loved: Boolean(book.loved),
+    loved: isBookLovedForProfile(book, undefined),
     owners: book.owners || ['shared'],
     ...(book.coverUrl ? { coverUrl: book.coverUrl } : {}),
     ...(synopsis ? { synopsis } : {}),
@@ -1385,7 +1387,7 @@ export function rankStoredSuggestionsForShelf({
 }) {
   const nonSuggestionBooks = (books || []).filter((b) => {
     const st = normalizeCollectionStatus(b.collectionStatus);
-    return st !== 'interested' || Boolean(b.discardedAt) || Boolean(b.loved);
+    return st !== 'interested' || Boolean(b.discardedAt) || isBookLovedForProfile(b, profile?.id);
   });
   const ownedOrWishlistBooks = (books || []).filter((b) => {
     const st = normalizeCollectionStatus(b.collectionStatus);

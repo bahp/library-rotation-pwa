@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useCatalogData,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+} from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
 import { BookListItem } from '../common/BookListItem.js';
@@ -32,6 +37,7 @@ import {
   getBookSynopsis,
   getBookTagSlugs,
   getEffectiveProfileAge,
+  isBookLovedForProfile,
   normalizeBookTags,
   normalizeCollectionStatus,
 } from '../../types/models.js';
@@ -471,19 +477,10 @@ const LANDING_ACTION_CARDS: Array<{
 ];
 
 export const LibrarianView: React.FC = () => {
-  const {
-    state,
-    store,
-    activeProfile,
-    catalogBooks,
-    catalogService,
-    pwaStatus,
-    routeParams,
-    navigate,
-    goBackOrNavigate,
-    setInspectedBookId,
-    openBookCandidate,
-  } = useApp();
+  const { state, store, activeProfile, catalogService, pwaStatus } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
+  const { routeParams, navigate, goBackOrNavigate } = useNavigation();
+  const { setInspectedBookId, openBookCandidate } = useUIActions();
 
   const profileId = activeProfile?.id || state.activeProfileId || 'default';
   const coverAspectRatio = state.settings?.coverAspectRatio || 'square';
@@ -989,10 +986,11 @@ export const LibrarianView: React.FC = () => {
   );
 
   const favoriteOrOwnedForPicker = useMemo(() => {
-    const favs = ownedBooks.filter((b) => b.loved);
-    const rest = ownedBooks.filter((b) => !b.loved);
+    const pid = activeProfile?.id;
+    const favs = ownedBooks.filter((b) => isBookLovedForProfile(b, pid));
+    const rest = ownedBooks.filter((b) => !isBookLovedForProfile(b, pid));
     return [...favs, ...rest].slice(0, 10);
-  }, [ownedBooks]);
+  }, [ownedBooks, activeProfile?.id]);
 
   // Contextual follow-up suggestion chips above bottom composer
   const focusedBookStarterPrompts = useMemo(() => {

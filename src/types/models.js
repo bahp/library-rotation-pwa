@@ -298,7 +298,8 @@
  * @property {BookTag[]} tags - Structured topic/theme tags with provenance & confidence
  * @property {CollectionStatus} [collectionStatus] - Acquisition/shelf status ('owned' default, 'wishlist', 'interested', 'library')
  * @property {BookCondition} [condition] - Physical book condition ('good' default, 'torn', 'broken', 'retired')
- * @property {boolean} [loved] - Whether this book is marked as a family/child favorite
+ * @property {boolean} [loved] - Legacy global favorite flag (superseded by lovedByProfileIds)
+ * @property {string[]} [lovedByProfileIds] - Profile IDs that marked this book as loved
  * @property {string[]} [owners] - Assigned owners (ChildProfile IDs, 'shared', or custom labels)
  * @property {string} [coverUrl] - Optional verified cover image URL or data URL
  * @property {string} [summaryPitch] - Short 1-sentence editorial pitch shown to readers
@@ -764,6 +765,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {TaggingRulesConfig} [taggingRules] - Customizable local rule-tagging overrides, extra keywords, and custom rules
  * @property {DiscoverySettings} [discoverySettings] - External discovery pool, embedding engine, recency, and shelf curation preferences
  * @property {string} [syncEndpointUrl] - Configurable HTTPS/localhost target endpoint URL for pushing books, overrides, and events
+ * @property {string} [syncAuthToken] - Optional Bearer token sent to the configured sync endpoint (redacted from QA snapshots)
  * @property {boolean} [syncAutoPush] - Debounced push-on-change for explicit book additions, overrides, and interactions (default: true)
  * @property {boolean} [sync24hCatchUp] - Automatic bulk push when 24h has elapsed since last push (default: true)
  */
@@ -1024,7 +1026,7 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
- * @typedef {'heart' | 'wishlist' | 'rating' | 'book_open' | 'audio_save' | 'book_added' | 'reading_status' | 'note_added' | 'override_submitted'} UserEventType
+ * @typedef {'heart' | 'wishlist' | 'rating' | 'book_open' | 'audio_save' | 'book_added' | 'reading_status' | 'note_added' | 'override_submitted' | 'discard' | 'restore'} UserEventType
  */
 
 /**
@@ -1054,7 +1056,7 @@ export function isBookReadInRotation(rotation, bookId) {
  */
 
 /**
- * @typedef {'pending' | 'pushing' | 'failed' | 'synced'} SyncQueueStatus
+ * @typedef {'pending' | 'failed'} SyncQueueStatus
  */
 
 /**
@@ -1844,6 +1846,42 @@ export function getBookUserRating(book, profileId) {
     return val >= 1 && val <= 5 ? val : 0;
   }
   return 0;
+}
+
+/**
+ * Normalizes a list of profile IDs that loved a book (trimmed, deduplicated).
+ *
+ * @param {string[] | null | undefined} list
+ * @returns {string[]}
+ */
+export function normalizeLovedByProfileIds(list) {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const id = String(item || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Returns whether a book is marked as loved for the given reader profile.
+ * If no profileId is provided, returns true when any profile has loved it.
+ *
+ * @param {Pick<Book, 'lovedByProfileIds'> | null | undefined} book
+ * @param {string | null | undefined} [profileId]
+ * @returns {boolean}
+ */
+export function isBookLovedForProfile(book, profileId) {
+  if (!book || !Array.isArray(book.lovedByProfileIds) || book.lovedByProfileIds.length === 0) {
+    return false;
+  }
+  const cleanId = typeof profileId === 'string' ? profileId.trim() : '';
+  if (!cleanId) return book.lovedByProfileIds.length > 0;
+  return book.lovedByProfileIds.includes(cleanId);
 }
 
 /** @type {Set<BookTagSource>} */

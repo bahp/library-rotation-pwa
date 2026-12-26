@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useUIActions } from '../../context/AppContext.js';
 import { BookListItem, type BookListItemMetaPart } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { OwnerAvatarStack } from '../common/OwnerAvatar.js';
@@ -44,7 +44,8 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
   onToggleRead,
   onDelete,
 }) => {
-  const { state, store, activeProfile, setInspectedBookId } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
+  const { setInspectedBookId } = useUIActions();
 
   // Form draft state
   const [editTitle, setEditTitle] = useState('');

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useUIActions, useUIModals } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
@@ -16,7 +16,9 @@ import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const ManualBookEntryModal: React.FC = () => {
-  const { manualAddModal, closeManualAddModal, activeProfile, store } = useApp();
+  const { manualAddModal } = useUIModals();
+  const { closeManualAddModal } = useUIActions();
+  const { activeProfile, store } = useLibraryData();
   const isOpen = manualAddModal.isOpen;
   useBodyScrollLock(isOpen);
   const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);

@@ -14,6 +14,7 @@
  */
 
 import { sanitizeTagList, VALID_READING_STAGES } from './rule-tagger.js';
+import { DEFAULT_GEMINI_MODEL, isApiResponseOk } from '../llm/llm-client.js';
 
 /**
  * @typedef {Object} TaggingBookInput
@@ -464,7 +465,7 @@ export function createLlmApiAdapter(options = {}) {
             context.settings.llmModel !== 'gemini-2.5-flash' &&
             context.settings.llmModel !== 'gemini-3.8-flash'
               ? context.settings.llmModel
-              : 'gemini-4-hydrogen',
+              : DEFAULT_GEMINI_MODEL,
           endpointUrl,
           apiKey: context.settings.llmApiKey || '',
           jsonMode: true,
@@ -472,12 +473,11 @@ export function createLlmApiAdapter(options = {}) {
         signal: context.signal,
       });
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || `LLM service returned HTTP ${response.status}.`);
+      const data = await response.json().catch(() => ({}));
+      if (!isApiResponseOk(response, data)) {
+        throw new Error(data?.message || `LLM service returned HTTP ${response.status}.`);
       }
 
-      const data = await response.json();
       const payload = data.data || data;
       return normalizeAiEnrichmentPayload(payload);
     },

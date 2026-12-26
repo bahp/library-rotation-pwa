@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useCatalogData, useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookListItem } from '../common/BookListItem.js';
 import { resolveAvatarToneClass } from '../common/OwnerAvatar.js';
@@ -42,7 +42,8 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
   editingProfileId,
   onClose,
 }) => {
-  const { state, catalogBooks, store } = useApp();
+  const { state, store } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
 
   const existingProfile = editingProfileId
     ? state.profiles.find((p) => p.id === editingProfileId)

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
@@ -210,7 +210,7 @@ export const LibraryFilterControls: React.FC<LibraryFilterControlsProps> = ({
   hubKindCounts,
   onOpenEntityDirectory,
 }) => {
-  const { state, activeProfile } = useApp();
+  const { state, activeProfile } = useLibraryData();
 
   const showRotationHistory = state.settings?.enableRotationHistoryInsights !== false;
 

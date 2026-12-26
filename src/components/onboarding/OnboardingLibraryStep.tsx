@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useCatalogData, useLibraryData, useUIActions } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { ProviderAttribution } from '../common/ProviderAttribution.js';
@@ -24,7 +24,7 @@ import type {
   BookFormat,
   ReadingStage,
 } from '../../types/models.js';
-import { getEffectiveProfileAge } from '../../types/models.js';
+import { getEffectiveProfileAge, isBookLovedForProfile } from '../../types/models.js';
 import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
@@ -38,8 +38,9 @@ interface OnboardingLibraryStepProps {
 export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
   primaryProfileId,
 }) => {
-  const { state, catalogBooks, store, catalogService, pwaStatus, activeProfile, setInspectedBookId, t } =
-    useApp();
+  const { state, store, catalogService, pwaStatus, activeProfile, t } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
+  const { setInspectedBookId } = useUIActions();
 
   const isOffline = !pwaStatus.isOnline;
 
@@ -658,10 +659,10 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
         const targetToneKey = targetReader?.avatarTone || 'teal';
         const activeReaderSolidTone = resolveAvatarToneClass(targetToneKey);
         const isBookLovedByTarget = (book: (typeof ownedBooks)[number]) => {
-          if (!isMultiReader || !targetReader) return Boolean(book.loved);
+          if (isBookLovedForProfile(book, targetReader?.id)) return true;
+          if (!isMultiReader || !targetReader) return false;
           const ratings = book.userRatings;
-          const hasAnyRatings = ratings && Object.keys(ratings).length > 0;
-          return hasAnyRatings ? (ratings[targetReader.id] ?? 0) >= 4 : Boolean(book.loved);
+          return Boolean(ratings && (ratings[targetReader.id] ?? 0) >= 4);
         };
         const readSet = new Set(targetReader?.readHistoryBookIds || []);
         const readCount = ownedBooks.filter((b) => readSet.has(b.id)).length;
@@ -821,7 +822,7 @@ export const OnboardingLibraryStep: React.FC<OnboardingLibraryStepProps> = ({
                               if (isMultiReader && targetReader) {
                                 void store.setUserRating(b.id, isLoved ? 0 : 5, targetReader.id);
                               } else {
-                                void store.toggleBookLoved(b.id);
+                                void store.toggleBookLoved(b.id, undefined, targetReader?.id);
                               }
                             }}
                             className={`w-10 h-10 rounded-full sm:w-auto sm:h-9 sm:px-3 sm:rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 touch-manipulation transition-all active:scale-95 cursor-pointer ${

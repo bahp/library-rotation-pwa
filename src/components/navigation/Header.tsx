@@ -1,5 +1,12 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useApp, useGlobalSearch } from '../../context/AppContext.js';
+import {
+  useCatalogData,
+  useGlobalSearch,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
 import { OwnerAvatar } from '../common/OwnerAvatar.js';
@@ -43,30 +50,27 @@ function bookToCandidatePreview(book: Book): BookCandidate {
 }
 
 export const Header: React.FC = () => {
+  const { state, store, catalogService, pwaStatus, activeProfile, unreadNotificationCount, t } =
+    useLibraryData();
+  const { catalogBooks } = useCatalogData();
   const {
-    state,
-    store,
-    catalogBooks,
-    catalogService,
-    pwaStatus,
     currentRoute,
-    activeProfile,
-    setIsProfileSwitcherOpen,
-    setIsProfileFormOpen,
-    setEditingProfileId,
-    setIsNotificationCenterOpen,
-    unreadNotificationCount,
-    setIsSearchOpen,
-    inspectedBookId,
-    setInspectedBookId,
-    openManualAddModal,
     navigate,
     navigateWithReturn,
     desktopSearchRestoreNonce,
     getSavedRouteScroll,
     sidebarCollapsed,
-    t,
-  } = useApp();
+  } = useNavigation();
+  const {
+    setIsProfileSwitcherOpen,
+    setIsProfileFormOpen,
+    setEditingProfileId,
+    setIsNotificationCenterOpen,
+    setIsSearchOpen,
+    setInspectedBookId,
+    openManualAddModal,
+  } = useUIActions();
+  const { inspectedBookId } = useUIModals();
   const {
     globalSearchQuery,
     setGlobalSearchQuery,

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useNavigation, useUIActions } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BrandEmblem, resolveBrandWordmark } from '../common/BrandEmblem.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
@@ -24,21 +24,14 @@ import {
 type ActiveSidebarPicker = 'none' | 'artwork' | 'divider';
 
 export const Sidebar: React.FC = () => {
+  const { state, store, activeProfile, unreadNotificationCount, t } = useLibraryData();
+  const { currentRoute, navigate, sidebarCollapsed, toggleSidebarCollapsed } = useNavigation();
   const {
-    state,
-    store,
-    currentRoute,
-    navigate,
-    activeProfile,
     setIsProfileSwitcherOpen,
     setIsProfileFormOpen,
     setEditingProfileId,
     setIsNotificationCenterOpen,
-    unreadNotificationCount,
-    sidebarCollapsed,
-    toggleSidebarCollapsed,
-    t,
-  } = useApp();
+  } = useUIActions();
 
   const [hoveredTip, setHoveredTip] = useState<{ label: string; top: number } | null>(null);
   const [activePicker, setActivePicker] = useState<ActiveSidebarPicker>('none');

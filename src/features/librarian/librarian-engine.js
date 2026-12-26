@@ -23,6 +23,7 @@ import {
   getBookTagSlugs,
   getBookUserRating,
   getEffectiveProfileAge,
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeCollectionStatus,
 } from '../../types/models.js';
@@ -242,7 +243,7 @@ export function buildSanitizedLibrarianContext({ books = [], rotations = [], pro
     format: b.format,
     readingStage: b.readingStage,
     tags: getBookTagSlugs(b).slice(0, 5),
-    loved: Boolean(b.loved),
+    loved: isBookLovedForProfile(b, profile?.id),
     seriesName: getBookSeriesName(b) || extractSeriesNameFromTitle(b.title) || undefined,
     onActiveShelf: Boolean(activeRot && activeRot.bookIds.includes(b.id)),
   }));
@@ -433,7 +434,7 @@ export function analyzeLibraryForProfile({
   // Patterns in favorite/high-rated books
   const favoriteBooks = ownedBooks.filter((b) => {
     const rating = profile ? getBookUserRating(b, profile.id) : 0;
-    return b.loved || rating >= 4 || memory?.likedBookIds?.includes(b.id);
+    return isBookLovedForProfile(b, profile?.id) || rating >= 4 || memory?.likedBookIds?.includes(b.id);
   });
 
   /** @type {Map<string, number>} */
@@ -620,7 +621,7 @@ export function computeBunkoDiscoveries({
       fitScore += 6;
       reasons.push(`by ${book.authors[0]}`);
     }
-    if (book.loved || likedSet.has(book.id)) {
+    if (isBookLovedForProfile(book, profile?.id) || likedSet.has(book.id)) {
       fitScore += 4;
       reasons.push('already a warm favorite');
     }
@@ -864,7 +865,7 @@ export function buildReadingPath({ books = [], profile = null, topicOrGoal = '',
       if (queryLower && haystack.includes(queryLower)) score += 16;
       if (queryVec) score += cosineSimilarity(queryVec, bookVecs[idx]) * 18;
       if (profile && book.readingStage === profile.readingStage) score += 6;
-      if (book.loved) score += 4;
+      if (isBookLovedForProfile(book, profile?.id)) score += 4;
       const stageIdx = book.readingStage ? STAGE_ORDER.indexOf(book.readingStage) : -1;
       return { book, score, stageIdx: stageIdx >= 0 ? stageIdx : 1 };
     })
@@ -1069,7 +1070,7 @@ function searchBooksLocally(query, books, profile, memory, opts = {}) {
       }
 
       if (score > 0) {
-        if (book.loved) score += 3;
+        if (isBookLovedForProfile(book, profile?.id)) score += 3;
         if (dislikedIds.has(book.id)) score -= 18;
         if (tagsLower.some((t) => avoided.has(t))) score -= 14;
       }
@@ -2339,7 +2340,7 @@ export async function runLibrarianTurn({
     const gemCandidates = analysis.ownedBooks
       .filter((b) => {
         const u = analysis.usageByBookId.get(b.id);
-        return !b.loved && !u?.isCurrentlyOnActiveShelf && (!u?.isReadByActiveProfile || u?.neverRotated || u?.isLongUnseen);
+        return !isBookLovedForProfile(b, profile?.id) && !u?.isCurrentlyOnActiveShelf && (!u?.isReadByActiveProfile || u?.neverRotated || u?.isLongUnseen);
       })
       .map((book) => {
         const u = analysis.usageByBookId.get(book.id);
@@ -2492,7 +2493,7 @@ export async function runLibrarianTurn({
         if (typeof book.ageMin === 'number' && typeof book.ageMax === 'number' && readerAge >= book.ageMin && readerAge <= book.ageMax) {
           score += 5;
         }
-        if (book.loved) {
+        if (isBookLovedForProfile(book, profile?.id)) {
           score += 4;
           reasons.push('a trusted favorite');
         }

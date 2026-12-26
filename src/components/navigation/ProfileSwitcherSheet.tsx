@@ -1,5 +1,10 @@
 import React from 'react';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { formatProfileAgeLabel, formatReadingStage } from '../../types/models.js';
@@ -9,15 +14,10 @@ import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const ProfileSwitcherSheet: React.FC = () => {
-  const {
-    state,
-    store,
-    isProfileSwitcherOpen,
-    setIsProfileSwitcherOpen,
-    setIsProfileFormOpen,
-    setEditingProfileId,
-    navigate,
-  } = useApp();
+  const { state, store } = useLibraryData();
+  const { navigate } = useNavigation();
+  const { isProfileSwitcherOpen } = useUIModals();
+  const { setIsProfileSwitcherOpen, setIsProfileFormOpen, setEditingProfileId } = useUIActions();
 
   useBodyScrollLock(isProfileSwitcherOpen);
   const { shouldRender, isClosing, backdropRef } = useSheetExit(isProfileSwitcherOpen);

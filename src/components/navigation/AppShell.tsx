@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useNavigation } from '../../context/AppContext.js';
 import { Sidebar } from './Sidebar.js';
 import { Header } from './Header.js';
 import { BottomNav } from './BottomNav.js';
@@ -25,7 +25,8 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
-  const { state, pwaStatus, sidebarCollapsed, currentRoute } = useApp();
+  const { state, pwaStatus } = useLibraryData();
+  const { sidebarCollapsed, currentRoute } = useNavigation();
   const [fabPortalEl, setFabPortalEl] = useState<HTMLDivElement | null>(null);
   const isLockedScrollRoute =
     currentRoute === 'library' ||

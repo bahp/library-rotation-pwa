@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FloatingActionPortal } from '../navigation/AppShell.js';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useNavigation } from '../../context/AppContext.js';
 import { PresetCard } from '../cards/PresetCard.js';
 import { Icon } from '../common/Icon.js';
 import { SlidingSegmented } from '../common/SlidingSegmented.js';
@@ -39,7 +39,8 @@ interface PresetsViewProps {
 }
 
 export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBack }) => {
-  const { state, store, activeProfile, activeRotation, navigate, t } = useApp();
+  const { state, store, activeProfile, activeRotation, t } = useLibraryData();
+  const { navigate } = useNavigation();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);

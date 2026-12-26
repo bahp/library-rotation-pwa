@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
@@ -22,7 +22,7 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
   targetBookId,
   onClose,
 }) => {
-  const { state, store, activeProfile } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAddIds, setSelectedAddIds] = useState<string[]>([]);
 

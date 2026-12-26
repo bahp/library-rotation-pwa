@@ -13,6 +13,7 @@ import {
   getBookTagSlugs,
   humanizeTagSlug,
   inferReadingStageFromAge,
+  isBookLovedForProfile,
   isBookRotatable,
   mergeStructuredBookTags,
   normalizeBirthDate,
@@ -24,6 +25,7 @@ import {
   normalizeBookTags,
   normalizeCollectionStatus,
   normalizeIsbn,
+  normalizeLovedByProfileIds,
   normalizeOpenLibraryWorkKey,
   normalizeOwnersList,
   normalizeTagSlugValue,
@@ -120,7 +122,6 @@ import {
 import {
   createEmptyClientConfig,
   loadClientConfig,
-  readCachedClientConfig,
 } from '../features/catalog/client-config-loader.js';
 import {
   applyBookOverrides,
@@ -477,7 +478,7 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /** @type {import('../types/models.js').ClientConfig} */
-  let clientConfigCache = readCachedClientConfig() || createEmptyClientConfig();
+  let clientConfigCache = createEmptyClientConfig();
   /** @type {Set<() => void>} */
   const clientConfigListeners = new Set();
 
@@ -946,6 +947,7 @@ export function createAppStore(storage, deps = {}) {
    *   collectionStatus?: import('../types/models.js').CollectionStatus,
    *   condition?: import('../types/models.js').BookCondition,
    *   loved?: boolean,
+   *   lovedByProfileIds?: string[],
    *   owners?: string[],
    *   dominantColor?: string,
    *   dominantColorSwatches?: string[],
@@ -1060,6 +1062,15 @@ export function createAppStore(storage, deps = {}) {
     const collectionStatus = normalizeCollectionStatus(input.collectionStatus);
     const condition = normalizeBookCondition(input.condition);
     const loved = Boolean(input.loved);
+    const activeLoveProfileId =
+      String(state.activeProfileId || state.profiles[0]?.id || '').trim();
+    const lovedByProfileIds = normalizeLovedByProfileIds(
+      Array.isArray(input.lovedByProfileIds)
+        ? input.lovedByProfileIds
+        : loved && activeLoveProfileId
+          ? [activeLoveProfileId]
+          : []
+    );
     const parsedOwners = normalizeOwnersList(input.owners);
     const owners = parsedOwners.length > 0 ? parsedOwners : ['shared'];
     const dominantColor = normalizeHexColor(input.dominantColor);
@@ -1162,7 +1173,7 @@ export function createAppStore(storage, deps = {}) {
       tags: enriched.tags,
       collectionStatus,
       condition,
-      loved,
+      ...(lovedByProfileIds.length > 0 ? { lovedByProfileIds } : {}),
       owners,
       ...(dominantColor ? { dominantColor: dominantColor, dominantColorSource: 'auto' } : {}),
       ...(dominantColorSwatches ? { dominantColorSwatches } : {}),
@@ -1219,6 +1230,7 @@ export function createAppStore(storage, deps = {}) {
    *   collectionStatus?: import('../types/models.js').CollectionStatus,
    *   condition?: import('../types/models.js').BookCondition,
    *   loved?: boolean,
+   *   lovedByProfileIds?: string[],
    *   owners?: string[],
    *   dominantColor?: string,
    *   dominantColorSwatches?: string[],
@@ -1287,6 +1299,15 @@ export function createAppStore(storage, deps = {}) {
     const collectionStatus = normalizeCollectionStatus(intakeOptions.collectionStatus);
     const condition = normalizeBookCondition(intakeOptions.condition);
     const loved = Boolean(intakeOptions.loved);
+    const activeLoveProfileId =
+      String(state.activeProfileId || state.profiles[0]?.id || '').trim();
+    const lovedByProfileIds = normalizeLovedByProfileIds(
+      Array.isArray(intakeOptions.lovedByProfileIds)
+        ? intakeOptions.lovedByProfileIds
+        : loved && activeLoveProfileId
+          ? [activeLoveProfileId]
+          : []
+    );
     const parsedOwners = normalizeOwnersList(intakeOptions.owners);
     const owners = parsedOwners.length > 0 ? parsedOwners : ['shared'];
     const dominantColor = normalizeHexColor(intakeOptions.dominantColor);
@@ -1316,7 +1337,7 @@ export function createAppStore(storage, deps = {}) {
       tags: enriched.tags,
       collectionStatus,
       condition,
-      loved,
+      ...(lovedByProfileIds.length > 0 ? { lovedByProfileIds } : {}),
       owners,
       ...(dominantColor ? { dominantColor, dominantColorSource: 'auto' } : {}),
       ...(dominantColorSwatches ? { dominantColorSwatches } : {}),
@@ -1411,6 +1432,7 @@ export function createAppStore(storage, deps = {}) {
    *   collectionStatus?: import('../types/models.js').CollectionStatus,
    *   condition?: import('../types/models.js').BookCondition,
    *   loved?: boolean,
+   *   lovedByProfileIds?: string[],
    *   owners?: string[],
    *   dominantColor?: string | null,
    *   dominantColorSource?: 'auto' | 'manual',
@@ -1623,8 +1645,10 @@ export function createAppStore(storage, deps = {}) {
       patch.condition !== undefined
         ? normalizeBookCondition(patch.condition)
         : existing.condition;
-    const nextLoved =
-      patch.loved !== undefined ? Boolean(patch.loved) : existing.loved;
+    const nextLovedByProfileIds =
+      patch.lovedByProfileIds !== undefined
+        ? normalizeLovedByProfileIds(patch.lovedByProfileIds)
+        : normalizeLovedByProfileIds(existing.lovedByProfileIds);
     const nextOwners =
       patch.owners !== undefined ? normalizeOwnersList(patch.owners) : existing.owners;
 
@@ -1777,7 +1801,7 @@ export function createAppStore(storage, deps = {}) {
       tags: nextTags,
       ...(nextCollectionStatus ? { collectionStatus: nextCollectionStatus } : {}),
       ...(nextCondition ? { condition: nextCondition } : {}),
-      ...(nextLoved !== undefined ? { loved: nextLoved } : {}),
+      ...(nextLovedByProfileIds.length > 0 ? { lovedByProfileIds: nextLovedByProfileIds } : {}),
       ...(nextOwners && nextOwners.length > 0 ? { owners: nextOwners } : {}),
       ...(nextCoverUrl ? { coverUrl: nextCoverUrl } : {}),
       ...(nextSummaryPitch ? { summaryPitch: nextSummaryPitch } : {}),
@@ -1833,6 +1857,7 @@ export function createAppStore(storage, deps = {}) {
       ...(existing.discoveredAt ? { discoveredAt: existing.discoveredAt } : {}),
       ...(existing.discoveryQuery ? { discoveryQuery: existing.discoveryQuery } : {}),
       ...(existing.discoveryShelfKey ? { discoveryShelfKey: existing.discoveryShelfKey } : {}),
+      ...(nextLovedByProfileIds.length > 0 ? { lovedByProfileIds: nextLovedByProfileIds } : {}),
       ...(existing.discardedAt ? { discardedAt: existing.discardedAt } : {}),
       ...(Array.isArray(existing.discardedByProfileIds) && existing.discardedByProfileIds.length > 0
         ? { discardedByProfileIds: existing.discardedByProfileIds }
@@ -1876,17 +1901,33 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Toggles a book's Loved favorite flag in one tap (or sets it explicitly when `nextValueOverride` is provided).
+   * Toggles a book's Loved favorite flag for the active (or given) reader profile.
    * @param {string} bookId
    * @param {boolean} [nextValueOverride]
+   * @param {string} [profileId]
    */
-  async function toggleBookLoved(bookId, nextValueOverride) {
+  async function toggleBookLoved(bookId, nextValueOverride, profileId) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) return null;
+    const effectiveProfileId =
+      String(profileId || state.activeProfileId || state.profiles[0]?.id || 'shared').trim() ||
+      'shared';
+    const currentList = normalizeLovedByProfileIds(target.lovedByProfileIds);
+    const currentlyLoved = currentList.includes(effectiveProfileId);
     const nextLoved =
-      typeof nextValueOverride === 'boolean' ? nextValueOverride : !target.loved;
-    if (Boolean(target.loved) === nextLoved) return target;
-    const updatedBook = { ...target, loved: nextLoved };
+      typeof nextValueOverride === 'boolean' ? nextValueOverride : !currentlyLoved;
+    if (currentlyLoved === nextLoved) return target;
+    const nextList = nextLoved
+      ? normalizeLovedByProfileIds([...currentList, effectiveProfileId])
+      : currentList.filter((pid) => pid !== effectiveProfileId);
+    /** @type {import('../types/models.js').Book} */
+    const updatedBook = { ...target };
+    if (nextList.length > 0) {
+      updatedBook.lovedByProfileIds = nextList;
+    } else {
+      delete updatedBook.lovedByProfileIds;
+    }
+    delete updatedBook.loved;
     await commitFast(
       {
         ...state,
@@ -1898,7 +1939,7 @@ export function createAppStore(storage, deps = {}) {
       event_type: 'heart',
       signal_kind: 'explicit',
       book: updatedBook,
-      profileId: state.activeProfileId,
+      profileId: effectiveProfileId,
       payload: { loved: nextLoved },
     });
     notify(
@@ -3231,6 +3272,13 @@ export function createAppStore(storage, deps = {}) {
         books: state.books.map((b) => (b.id === existing.id ? updatedBook : b)),
       });
       scheduleVectorIndexing([updatedBook]);
+      void syncService.recordInteractionEvent({
+        event_type: 'discard',
+        signal_kind: 'explicit',
+        book: updatedBook,
+        profileId: effectiveProfileId,
+        payload: { title: updatedBook.title },
+      });
       notify(`Hid "${updatedBook.title}" from Discovery.`, 'info', {
         actionLabel: 'Undo',
         onAction: () => {
@@ -3270,6 +3318,13 @@ export function createAppStore(storage, deps = {}) {
       await storage.saveBookPayload(createdDiscarded.id, bookOrCandidate.rawPayloads);
     }
     scheduleVectorIndexing([createdDiscarded]);
+    void syncService.recordInteractionEvent({
+      event_type: 'discard',
+      signal_kind: 'explicit',
+      book: createdDiscarded,
+      profileId: effectiveProfileId,
+      payload: { title: createdDiscarded.title },
+    });
     notify(`Hid "${createdDiscarded.title}" from Discovery.`, 'info', {
       actionLabel: 'Undo',
       onAction: () => {
@@ -3302,20 +3357,26 @@ export function createAppStore(storage, deps = {}) {
           : [];
 
     const restoredBook = { ...existing };
-    if (restoreSnapshot?.prevDiscardedAt) {
-      restoredBook.discardedAt = restoreSnapshot.prevDiscardedAt;
-    } else {
-      delete restoredBook.discardedAt;
-    }
     if (remainingProfiles.length > 0) {
       restoredBook.discardedByProfileIds = remainingProfiles;
+      if (restoreSnapshot?.prevDiscardedAt) {
+        restoredBook.discardedAt = restoreSnapshot.prevDiscardedAt;
+      }
     } else {
       delete restoredBook.discardedByProfileIds;
+      delete restoredBook.discardedAt;
     }
 
     await commitFast({
       ...state,
       books: state.books.map((b) => (b.id === bookId ? restoredBook : b)),
+    });
+    void syncService.recordInteractionEvent({
+      event_type: 'restore',
+      signal_kind: 'explicit',
+      book: restoredBook,
+      profileId: effectiveProfileId,
+      payload: { title: restoredBook.title },
     });
     notify(`Restored "${restoredBook.title}" to Discovery.`, 'success');
     return restoredBook;
@@ -3467,18 +3528,40 @@ export function createAppStore(storage, deps = {}) {
     const normTitleAuthor = (/** @type {import('../types/models.js').Book} */ b) =>
       `${String(b.title || '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${String(b.authors?.[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 
+    /** @type {Map<string, number>} */
+    const indexById = new Map();
+    /** @type {Map<string, number>} */
+    const indexByIsbn13 = new Map();
+    /** @type {Map<string, number>} */
+    const indexByTitleAuthor = new Map();
+    const indexBookAt = (/** @type {import('../types/models.js').Book} */ b, /** @type {number} */ idx) => {
+      if (b.id) indexById.set(b.id, idx);
+      if (b.isbn13) indexByIsbn13.set(b.isbn13, idx);
+      const taKey = normTitleAuthor(b);
+      if (taKey && taKey !== '|') indexByTitleAuthor.set(taKey, idx);
+    };
+    for (let i = 0; i < nextBooks.length; i += 1) {
+      indexBookAt(nextBooks[i], i);
+    }
+
+    /** @type {Array<{ book: import('../types/models.js').Book, vote: 'like' | 'dislike' }>} */
+    const eventsToLog = [];
+
     for (const entry of votes) {
       const sample = entry?.book;
       const vote = entry?.vote;
       if (!sample || !sample.title || (vote !== 'like' && vote !== 'dislike')) continue;
 
       const sampleKey = normTitleAuthor(sample);
-      const existingIdx = nextBooks.findIndex(
-        (b) =>
-          b.id === sample.id ||
-          (sample.isbn13 && b.isbn13 === sample.isbn13) ||
-          normTitleAuthor(b) === sampleKey
-      );
+      const existingIdx =
+        (sample.id && indexById.has(sample.id) ? indexById.get(sample.id) : undefined) ??
+        (sample.isbn13 && indexByIsbn13.has(sample.isbn13)
+          ? indexByIsbn13.get(sample.isbn13)
+          : undefined) ??
+        (sampleKey && sampleKey !== '|' && indexByTitleAuthor.has(sampleKey)
+          ? indexByTitleAuthor.get(sampleKey)
+          : undefined) ??
+        -1;
 
       if (vote === 'like') {
         for (const t of getBookTagSlugs(sample)) {
@@ -3503,13 +3586,13 @@ export function createAppStore(storage, deps = {}) {
           };
           if (nextDiscardedIds.length === 0) {
             delete updated.discardedByProfileIds;
-            if (normalizeCollectionStatus(updated.collectionStatus) === 'interested') {
-              delete updated.discardedAt;
-            }
+            delete updated.discardedAt;
           }
           nextBooks[existingIdx] = updated;
           touchedBooks.push(updated);
+          eventsToLog.push({ book: updated, vote: 'like' });
         } else {
+          // Keep ownership, wishlist status, and loved marks untouched when hiding from Discovery
           const nextDiscardedIds = Array.from(
             new Set([...(existing.discardedByProfileIds || []), profileId])
           );
@@ -3520,6 +3603,7 @@ export function createAppStore(storage, deps = {}) {
           };
           nextBooks[existingIdx] = updated;
           touchedBooks.push(updated);
+          eventsToLog.push({ book: updated, vote: 'dislike' });
         }
       } else {
         /** @type {import('../types/models.js').Book} */
@@ -3530,15 +3614,17 @@ export function createAppStore(storage, deps = {}) {
           discoveredAt: nowIso,
           discoveryQuery: 'taste-calibration',
           owners: ['shared'],
-          loved: false,
           addedAt: nowIso,
           ...(vote === 'like'
             ? { userRatings: { [profileId]: 5 } }
             : { discardedAt: nowIso, discardedByProfileIds: [profileId] }),
         };
+        delete created.loved;
+        indexBookAt(created, nextBooks.length);
         nextBooks.push(created);
         touchedBooks.push(created);
         undoBooks.push({ bookId: created.id, created: true, previousBook: null });
+        eventsToLog.push({ book: created, vote });
       }
     }
 
@@ -3560,6 +3646,18 @@ export function createAppStore(storage, deps = {}) {
       books: nextBooks,
       profiles: nextProfiles,
     });
+    for (const logged of eventsToLog) {
+      void syncService.recordInteractionEvent({
+        event_type: logged.vote === 'like' ? 'rating' : 'book_open',
+        signal_kind: 'explicit',
+        book: logged.book,
+        profileId,
+        payload:
+          logged.vote === 'like'
+            ? { rating: 5, source: 'taste-calibration' }
+            : { discarded: true, source: 'taste-calibration' },
+      });
+    }
     if (touchedBooks.length > 0) {
       scheduleVectorIndexing(touchedBooks);
     }
@@ -5870,7 +5968,7 @@ export function createAppStore(storage, deps = {}) {
             b.owners.includes('shared');
           const hasRating =
             Boolean(b.userRatings && typeof b.userRatings[activeProfile.id] === 'number');
-          const isLoved = Boolean(b.loved && isOwnerOrShared);
+          const isLoved = isBookLovedForProfile(b, activeProfile.id);
           const isWishlist =
             normalizeCollectionStatus(b.collectionStatus) === 'wishlist' && isOwnerOrShared;
           const isDisliked =
@@ -6821,7 +6919,7 @@ export function createAppStore(storage, deps = {}) {
         if (!isAutoOrCatalogDup) return true;
 
         const hasUserState = Boolean(
-          b.loved ||
+          (Array.isArray(b.lovedByProfileIds) && b.lovedByProfileIds.length > 0) ||
             (b.userRatings && Object.keys(b.userRatings).length > 0) ||
             (Array.isArray(b.bookNotes) && b.bookNotes.length > 0) ||
             (Array.isArray(b.recordings) && b.recordings.length > 0) ||
@@ -6886,8 +6984,8 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Loads and caches editorial configuration (`public/data/client_config.json`)
-   * with resilient offline localStorage fallback.
+   * Loads and caches editorial configuration (`public/data/client_config.json`) in memory
+   * (backed by the Service Worker runtime cache for offline access).
    *
    * @param {{ forceRefresh?: boolean, fetcher?: typeof fetch, url?: string, configData?: unknown }} [options]
    */

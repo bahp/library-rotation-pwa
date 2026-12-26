@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FloatingActionPortal } from '../navigation/AppShell.js';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { RotationShelfCard } from '../cards/RotationShelfCard.js';
 import { RotationEditorModal } from '../modals/RotationEditorModal.js';
 import {
@@ -98,16 +103,10 @@ const RotationFannedCovers: React.FC<RotationFannedCoversProps> = ({
 };
 
 export const RotationsView: React.FC = () => {
-  const {
-    state,
-    store,
-    activeProfile,
-    currentRoute,
-    navigate,
-    routeParams,
-    rotationEditor,
-    setRotationEditor,
-  } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
+  const { currentRoute, navigate, routeParams } = useNavigation();
+  const { rotationEditor } = useUIModals();
+  const { setRotationEditor } = useUIActions();
 
   const isPresetsTab = currentRoute === 'presets';
 

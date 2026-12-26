@@ -1,5 +1,11 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { useApp, pwaManager } from '../../context/AppContext.js';
+import {
+  pwaManager,
+  useCatalogData,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+} from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { ToggleSwitch } from '../common/ToggleSwitch.js';
@@ -343,23 +349,12 @@ const FlatCardsSection: React.FC<{
 );
 
 export const SettingsView: React.FC = () => {
-  const {
-    state,
-    store,
-    clientConfig,
-    catalogService,
-    pwaStatus,
-    routeParams,
-    navigate,
-    goBackOrNavigate,
-    activeReturnTarget,
-    returnToCallerOrNavigate,
-    activeProfile,
-    hasQaSnapshot,
-    setInspectedBookId,
-    setIsWelcomeModalOpen,
-    t,
-  } = useApp();
+  const { state, store, catalogService, pwaStatus, activeProfile, hasQaSnapshot, t } =
+    useLibraryData();
+  const { clientConfig } = useCatalogData();
+  const { routeParams, navigate, goBackOrNavigate, activeReturnTarget, returnToCallerOrNavigate } =
+    useNavigation();
+  const { setInspectedBookId, setIsWelcomeModalOpen } = useUIActions();
 
   const lang = normalizeLanguage(state.settings.language);
   const currentLanguageOption = useMemo(

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useUIActions } from '../../context/AppContext.js';
 import {
   BookCoverCard,
   BookCoverGrid,
@@ -52,7 +52,8 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
   onActivate,
   onDelete,
 }) => {
-  const { state, store, activeProfile, setInspectedBookId } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
+  const { setInspectedBookId } = useUIActions();
   const [localEditorOpen, setLocalEditorOpen] = useState(false);
   const [isPlacementOpen, setIsPlacementOpen] = useState(false);
   const [isRefreshLibraryOpen, setIsRefreshLibraryOpen] = useState(false);

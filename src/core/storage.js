@@ -65,7 +65,8 @@ import {
   DB_NAME,
   DB_STORES,
   DB_VERSION,
-  openDatabase,
+  resetDatabaseCache,
+  withDatabase,
 } from './db/schema.js';
 import { createDatabaseRepositories } from './db/repositories.js';
 
@@ -84,7 +85,7 @@ export { DB_NAME, DB_VERSION, DB_STORES };
 let sharedRepositoriesInstance = null;
 
 /**
- * Returns the shared singleton v4 structured database repositories (`catalogBooks`, `overrides`, `events`, `syncQueue`, `syncMeta`).
+ * Returns the shared singleton v5 structured database repositories (`catalogBooks`, `overrides`, `events`, `syncQueue`, `syncMeta`).
  */
 export function getSharedRepositories() {
   if (!sharedRepositoriesInstance) {
@@ -364,63 +365,64 @@ export async function getDetailedStorageBreakdown(state) {
   let bookPayloadsBytes = 0;
   let bookPayloadsCount = 0;
   try {
-    const db = await openIndexedDb();
-    const idbStats = await new Promise((resolve) => {
-      try {
-        const tx = db.transaction([AUDIO_STORE_NAME, BOOK_PAYLOADS_STORE_NAME], 'readonly');
-        const audioStore = tx.objectStore(AUDIO_STORE_NAME);
-        const audioReq = audioStore.openCursor();
-        let bytes = 0;
-        let count = 0;
-        /** @type {Record<string, number>} */
-        const sizes = {};
-        audioReq.onsuccess = () => {
-          const cursor = audioReq.result;
-          if (cursor) {
-            count += 1;
-            const val = cursor.value;
-            const sz = val && typeof val.size === 'number' ? val.size : 0;
-            bytes += sz;
-            if (typeof cursor.primaryKey === 'string') {
-              sizes[cursor.primaryKey] = sz;
+    const { idbStats, payloadStats } = await withDatabase(async (db) => {
+      const aStats = await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
+          const audioStore = tx.objectStore(AUDIO_STORE_NAME);
+          const audioReq = audioStore.openCursor();
+          let bytes = 0;
+          let count = 0;
+          /** @type {Record<string, number>} */
+          const sizes = {};
+          audioReq.onsuccess = () => {
+            const cursor = audioReq.result;
+            if (cursor) {
+              count += 1;
+              const val = cursor.value;
+              const sz = val && typeof val.size === 'number' ? val.size : 0;
+              bytes += sz;
+              if (typeof cursor.primaryKey === 'string') {
+                sizes[cursor.primaryKey] = sz;
+              }
+              cursor.continue();
+            } else {
+              resolve({ bytes, count, sizes });
             }
-            cursor.continue();
-          } else {
-            resolve({ bytes, count, sizes });
-          }
-        };
-        audioReq.onerror = () => resolve({ bytes: 0, count: 0, sizes: {} });
-      } catch (_) {
-        resolve({ bytes: 0, count: 0, sizes: {} });
-      }
+          };
+          audioReq.onerror = () => resolve({ bytes: 0, count: 0, sizes: {} });
+        } catch (_) {
+          resolve({ bytes: 0, count: 0, sizes: {} });
+        }
+      });
+      const pStats = await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+          const store = tx.objectStore(BOOK_PAYLOADS_STORE_NAME);
+          const req = store.openCursor();
+          let pBytes = 0;
+          let pCount = 0;
+          req.onsuccess = () => {
+            const cursor = req.result;
+            if (cursor) {
+              pCount += 1;
+              const json = JSON.stringify(cursor.value || {});
+              pBytes +=
+                typeof TextEncoder !== 'undefined'
+                  ? new TextEncoder().encode(json).length
+                  : json.length;
+              cursor.continue();
+            } else {
+              resolve({ pBytes, pCount });
+            }
+          };
+          req.onerror = () => resolve({ pBytes: 0, pCount: 0 });
+        } catch (_) {
+          resolve({ pBytes: 0, pCount: 0 });
+        }
+      });
+      return { idbStats: aStats, payloadStats: pStats };
     });
-    const payloadStats = await new Promise((resolve) => {
-      try {
-        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
-        const store = tx.objectStore(BOOK_PAYLOADS_STORE_NAME);
-        const req = store.openCursor();
-        let pBytes = 0;
-        let pCount = 0;
-        req.onsuccess = () => {
-          const cursor = req.result;
-          if (cursor) {
-            pCount += 1;
-            const json = JSON.stringify(cursor.value || {});
-            pBytes +=
-              typeof TextEncoder !== 'undefined'
-                ? new TextEncoder().encode(json).length
-                : json.length;
-            cursor.continue();
-          } else {
-            resolve({ pBytes, pCount });
-          }
-        };
-        req.onerror = () => resolve({ pBytes: 0, pCount: 0 });
-      } catch (_) {
-        resolve({ pBytes: 0, pCount: 0 });
-      }
-    });
-    db.close();
     audioBytes = idbStats.bytes;
     audioClipCount = idbStats.count;
     Object.assign(audioSizesById, idbStats.sizes);
@@ -1249,11 +1251,13 @@ export function migrateState(state, referenceDate = new Date()) {
 }
 
 /**
- * Opens the versioned IndexedDB database via `core/db/schema.js` (`DB_VERSION = 5`).
- * @returns {Promise<IDBDatabase>}
+ * Runs a callback with the shared cached IndexedDB handle (`DB_VERSION = 5`).
+ * @template R
+ * @param {(db: IDBDatabase) => Promise<R>} fn
+ * @returns {Promise<R>}
  */
-function openIndexedDb() {
-  return openDatabase();
+function withSharedDb(fn) {
+  return withDatabase(fn);
 }
 
 /**
@@ -1486,6 +1490,21 @@ export function normalizeBookRecord(rawBook) {
     }
   }
 
+  if (Array.isArray(rawBook.lovedByProfileIds)) {
+    const cleanLovedIds = Array.from(
+      new Set(
+        rawBook.lovedByProfileIds
+          .map((/** @type {any} */ pid) => String(pid || '').trim())
+          .filter(Boolean)
+      )
+    );
+    if (cleanLovedIds.length > 0) {
+      nextBook.lovedByProfileIds = cleanLovedIds;
+    } else {
+      delete nextBook.lovedByProfileIds;
+    }
+  }
+
   return /** @type {import('../types/models.js').Book} */ (nextBook);
 }
 
@@ -1579,26 +1598,26 @@ export async function saveBookPayload(bookId, patch, opts = {}) {
   if (!bookId || !patch || typeof patch !== 'object') return null;
   const map = opts.targetMap || memoryBookPayloads;
   const existingMem = map.get(bookId) || null;
-  let existingDb = null;
 
   if (!opts.forceMemory) {
     try {
-      const db = await openIndexedDb();
-      existingDb = await new Promise((resolve, reject) => {
-        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
-        const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).get(bookId);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => reject(req.error);
+      const merged = await withSharedDb(async (db) => {
+        const existingRow = await new Promise((resolve, reject) => {
+          const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+          const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).get(bookId);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+        const nextMerged = mergeBookPayloadArchive(bookId, existingRow || existingMem, patch);
+        map.set(bookId, nextMerged);
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
+          tx.objectStore(BOOK_PAYLOADS_STORE_NAME).put(nextMerged);
+          tx.oncomplete = () => resolve(undefined);
+          tx.onerror = () => reject(tx.error);
+        });
+        return nextMerged;
       });
-      const merged = mergeBookPayloadArchive(bookId, existingDb || existingMem, patch);
-      map.set(bookId, merged);
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
-        tx.objectStore(BOOK_PAYLOADS_STORE_NAME).put(merged);
-        tx.oncomplete = () => resolve(undefined);
-        tx.onerror = () => reject(tx.error);
-      });
-      db.close();
       return merged;
     } catch (_) {
       // Fallback cleanly to localStorage / memory
@@ -1632,14 +1651,15 @@ export async function getBookPayload(bookId, opts = {}) {
 
   if (!opts.forceMemory) {
     try {
-      const db = await openIndexedDb();
-      const record = await new Promise((resolve, reject) => {
-        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
-        const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).get(bookId);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => reject(req.error);
-      });
-      db.close();
+      const record = await withSharedDb(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+            const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).get(bookId);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
+          })
+      );
       if (record) {
         map.set(bookId, record);
         return record;
@@ -1671,14 +1691,15 @@ export async function getAllBookPayloads(opts = {}) {
   const map = opts.targetMap || memoryBookPayloads;
   if (!opts.forceMemory) {
     try {
-      const db = await openIndexedDb();
-      const items = await new Promise((resolve, reject) => {
-        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
-        const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).getAll();
-        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
-        req.onerror = () => reject(req.error);
-      });
-      db.close();
+      const items = await withSharedDb(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readonly');
+            const req = tx.objectStore(BOOK_PAYLOADS_STORE_NAME).getAll();
+            req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+            req.onerror = () => reject(req.error);
+          })
+      );
       for (const item of items) {
         if (item?.bookId) map.set(item.bookId, item);
       }
@@ -1714,14 +1735,15 @@ export async function deleteBookPayload(bookId, opts = {}) {
   map.delete(bookId);
   if (!opts.forceMemory) {
     try {
-      const db = await openIndexedDb();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
-        tx.objectStore(BOOK_PAYLOADS_STORE_NAME).delete(bookId);
-        tx.oncomplete = () => resolve(undefined);
-        tx.onerror = () => reject(tx.error);
-      });
-      db.close();
+      await withSharedDb(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
+            tx.objectStore(BOOK_PAYLOADS_STORE_NAME).delete(bookId);
+            tx.oncomplete = () => resolve(undefined);
+            tx.onerror = () => reject(tx.error);
+          })
+      );
     } catch (_) {
       try {
         if (typeof localStorage !== 'undefined') {
@@ -1745,14 +1767,15 @@ export async function clearAllBookPayloads(opts = {}) {
   map.clear();
   if (!opts.forceMemory) {
     try {
-      const db = await openIndexedDb();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
-        tx.objectStore(BOOK_PAYLOADS_STORE_NAME).clear();
-        tx.oncomplete = () => resolve(undefined);
-        tx.onerror = () => reject(tx.error);
-      });
-      db.close();
+      await withSharedDb(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(BOOK_PAYLOADS_STORE_NAME, 'readwrite');
+            tx.objectStore(BOOK_PAYLOADS_STORE_NAME).clear();
+            tx.oncomplete = () => resolve(undefined);
+            tx.onerror = () => reject(tx.error);
+          })
+      );
     } catch (_) {
       try {
         if (typeof localStorage !== 'undefined') {
@@ -1769,47 +1792,52 @@ export async function clearAllBookPayloads(opts = {}) {
  * @param {'by_isbn13' | 'by_isbn10' | 'by_openLibraryWorkKey' | 'by_wikidataQid' | 'by_seriesName' | 'by_collectionStatus' | 'by_subjects' | 'by_tagSlugs'} indexName
  * @param {string} key
  * @param {import('../types/models.js').Book[]} [fallbackBooks]
+ * @param {{ forceMemory?: boolean }} [options]
  * @returns {Promise<import('../types/models.js').Book[]>}
  */
-export async function queryBooksStoreByIndex(indexName, key, fallbackBooks = []) {
+export async function queryBooksStoreByIndex(indexName, key, fallbackBooks = [], options = {}) {
   const cleanKey = String(key || '').trim();
   if (!cleanKey) return [];
-  try {
-    const db = await openIndexedDb();
-    const rows = await new Promise((resolve, reject) => {
-      const tx = db.transaction(BOOKS_STORE_NAME, 'readonly');
-      const index = tx.objectStore(BOOKS_STORE_NAME).index(indexName);
-      const req = index.getAll(cleanKey);
-      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    return rows.map((/** @type {any} */ r) => normalizeBookRecord(r));
-  } catch (_) {
-    const lower = cleanKey.toLowerCase();
-    return (fallbackBooks || []).filter((book) => {
-      switch (indexName) {
-        case 'by_isbn13':
-          return book.isbn13 === cleanKey;
-        case 'by_isbn10':
-          return book.isbn10 === cleanKey;
-        case 'by_openLibraryWorkKey':
-          return book.openLibraryWorkKey === cleanKey;
-        case 'by_wikidataQid':
-          return book.wikidataQid === cleanKey;
-        case 'by_seriesName':
-          return getBookSeriesName(book).toLowerCase() === lower;
-        case 'by_collectionStatus':
-          return (book.collectionStatus || 'owned') === cleanKey;
-        case 'by_subjects':
-          return (book.subjects || []).some((s) => s.toLowerCase() === lower);
-        case 'by_tagSlugs':
-          return getBookTagSlugs(book).includes(lower);
-        default:
-          return false;
-      }
-    });
+  if (!options.forceMemory) {
+    try {
+      const rows = await withSharedDb(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const tx = db.transaction(BOOKS_STORE_NAME, 'readonly');
+            const index = tx.objectStore(BOOKS_STORE_NAME).index(indexName);
+            const req = index.getAll(cleanKey);
+            req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+            req.onerror = () => reject(req.error);
+          })
+      );
+      return rows.map((/** @type {any} */ r) => normalizeBookRecord(r));
+    } catch (_) {
+      // fall through to in-memory filter
+    }
   }
+  const lower = cleanKey.toLowerCase();
+  return (fallbackBooks || []).filter((book) => {
+    switch (indexName) {
+      case 'by_isbn13':
+        return book.isbn13 === cleanKey;
+      case 'by_isbn10':
+        return book.isbn10 === cleanKey;
+      case 'by_openLibraryWorkKey':
+        return book.openLibraryWorkKey === cleanKey;
+      case 'by_wikidataQid':
+        return book.wikidataQid === cleanKey;
+      case 'by_seriesName':
+        return getBookSeriesName(book).toLowerCase() === lower;
+      case 'by_collectionStatus':
+        return (book.collectionStatus || 'owned') === cleanKey;
+      case 'by_subjects':
+        return (book.subjects || []).some((s) => s.toLowerCase() === lower);
+      case 'by_tagSlugs':
+        return getBookTagSlugs(book).includes(lower);
+      default:
+        return false;
+    }
+  });
 }
 
 /**
@@ -1822,14 +1850,15 @@ export async function saveBookAudioBlob(recordingId, blob) {
   if (!recordingId || !blob) return;
   memoryAudioBlobs.set(recordingId, blob);
   try {
-    const db = await openIndexedDb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
-      tx.objectStore(AUDIO_STORE_NAME).put(blob, recordingId);
-      tx.oncomplete = () => resolve(undefined);
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    await withSharedDb(
+      (db) =>
+        new Promise((resolve, reject) => {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
+          tx.objectStore(AUDIO_STORE_NAME).put(blob, recordingId);
+          tx.oncomplete = () => resolve(undefined);
+          tx.onerror = () => reject(tx.error);
+        })
+    );
   } catch (_) {
     // Keep memory fallback seamlessly
   }
@@ -1843,14 +1872,15 @@ export async function saveBookAudioBlob(recordingId, blob) {
 export async function getBookAudioBlob(recordingId) {
   if (!recordingId) return null;
   try {
-    const db = await openIndexedDb();
-    const res = await new Promise((resolve, reject) => {
-      const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
-      const req = tx.objectStore(AUDIO_STORE_NAME).get(recordingId);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
+    const res = await withSharedDb(
+      (db) =>
+        new Promise((resolve, reject) => {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
+          const req = tx.objectStore(AUDIO_STORE_NAME).get(recordingId);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        })
+    );
     if (res) return res;
   } catch (_) {
     // Fallback below
@@ -1867,14 +1897,15 @@ export async function deleteBookAudioBlob(recordingId) {
   if (!recordingId) return;
   memoryAudioBlobs.delete(recordingId);
   try {
-    const db = await openIndexedDb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
-      tx.objectStore(AUDIO_STORE_NAME).delete(recordingId);
-      tx.oncomplete = () => resolve(undefined);
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    await withSharedDb(
+      (db) =>
+        new Promise((resolve, reject) => {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
+          tx.objectStore(AUDIO_STORE_NAME).delete(recordingId);
+          tx.oncomplete = () => resolve(undefined);
+          tx.onerror = () => reject(tx.error);
+        })
+    );
   } catch (_) {
     // Best-effort cleanup
   }
@@ -1885,7 +1916,18 @@ export async function deleteBookAudioBlob(recordingId) {
  * @param {import('../types/models.js').AppState} state
  */
 export function saveQaUserSnapshot(state) {
-  const serialized = JSON.stringify(state);
+  const sanitized =
+    state && typeof state === 'object' && state.settings
+      ? {
+          ...state,
+          settings: {
+            ...state.settings,
+            llmApiKey: '',
+            ...(typeof state.settings.syncAuthToken === 'string' ? { syncAuthToken: '' } : {}),
+          },
+        }
+      : state;
+  const serialized = JSON.stringify(sanitized);
   memoryQaSnapshotJson = serialized;
   try {
     if (typeof localStorage !== 'undefined') {
@@ -1964,33 +2006,6 @@ export function createStorageAdapter(options = {}) {
   /** @type {Map<string, any>} */
   const persistedBookRefById = new Map();
   let hasHydratedPersistedBooksMap = false;
-  /** @type {Promise<IDBDatabase> | null} */
-  let cachedDbPromise = null;
-
-  function getCachedDb() {
-    if (!cachedDbPromise) {
-      cachedDbPromise = openIndexedDb()
-        .then((db) => {
-          if (db) {
-            db.onversionchange = () => {
-              try {
-                db.close();
-              } catch (_) {}
-              cachedDbPromise = null;
-            };
-            db.onclose = () => {
-              cachedDbPromise = null;
-            };
-          }
-          return db;
-        })
-        .catch((err) => {
-          cachedDbPromise = null;
-          throw err;
-        });
-    }
-    return cachedDbPromise;
-  }
 
   const createInitialState = () => migrateState(createEmptyOnboardingState());
 
@@ -2002,25 +2017,26 @@ export function createStorageAdapter(options = {}) {
     if (!options.forceMemory) {
       // 1. Attempt IndexedDB two-tier stores (`app_state` + `books`)
       try {
-        const db = await openIndexedDb();
-        const { storedState, idbBooks } = await new Promise((resolve, reject) => {
-          const tx = db.transaction([STORE_NAME, BOOKS_STORE_NAME], 'readonly');
-          const stateReq = tx.objectStore(STORE_NAME).get(RECORD_KEY);
-          const booksReq = tx.objectStore(BOOKS_STORE_NAME).getAll();
-          /** @type {any} */
-          let sRes;
-          /** @type {any[]} */
-          let bRes = [];
-          stateReq.onsuccess = () => {
-            sRes = stateReq.result;
-          };
-          booksReq.onsuccess = () => {
-            bRes = Array.isArray(booksReq.result) ? booksReq.result : [];
-          };
-          tx.oncomplete = () => resolve({ storedState: sRes, idbBooks: bRes });
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
+        const { storedState, idbBooks } = await withSharedDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction([STORE_NAME, BOOKS_STORE_NAME], 'readonly');
+              const stateReq = tx.objectStore(STORE_NAME).get(RECORD_KEY);
+              const booksReq = tx.objectStore(BOOKS_STORE_NAME).getAll();
+              /** @type {any} */
+              let sRes;
+              /** @type {any[]} */
+              let bRes = [];
+              stateReq.onsuccess = () => {
+                sRes = stateReq.result;
+              };
+              booksReq.onsuccess = () => {
+                bRes = Array.isArray(booksReq.result) ? booksReq.result : [];
+              };
+              tx.oncomplete = () => resolve({ storedState: sRes, idbBooks: bRes });
+              tx.onerror = () => reject(tx.error);
+            })
+        );
         activeBackend = 'indexeddb';
         if (storedState && typeof storedState === 'object') {
           const order = Array.isArray(storedState.bookOrderIds) ? storedState.bookOrderIds : null;
@@ -2210,17 +2226,7 @@ export function createStorageAdapter(options = {}) {
         });
       };
 
-      let db = await getCachedDb();
-      try {
-        await runSaveTx(db);
-      } catch (_) {
-        cachedDbPromise = null;
-        try {
-          db.close();
-        } catch (__) {}
-        db = await getCachedDb();
-        await runSaveTx(db);
-      }
+      await withSharedDb((db) => runSaveTx(db));
 
       if (!canDiffByRef) {
         persistedBookJsonById.clear();
@@ -2239,7 +2245,7 @@ export function createStorageAdapter(options = {}) {
       activeBackend = 'indexeddb';
       return;
     } catch (_) {
-      cachedDbPromise = null;
+      resetDatabaseCache();
       persistedBookJsonById.clear();
       persistedBookRefById.clear();
       hasHydratedPersistedBooksMap = false;
@@ -2302,7 +2308,10 @@ export function createStorageAdapter(options = {}) {
     queryBooksByIndex: (
       /** @type {'by_isbn13' | 'by_isbn10' | 'by_openLibraryWorkKey' | 'by_wikidataQid' | 'by_seriesName' | 'by_collectionStatus' | 'by_subjects' | 'by_tagSlugs'} */ indexName,
       /** @type {string} */ key
-    ) => queryBooksStoreByIndex(indexName, key, memorySnapshot?.books || []),
+    ) =>
+      queryBooksStoreByIndex(indexName, key, memorySnapshot?.books || [], {
+        forceMemory: Boolean(options.forceMemory),
+      }),
   };
 }
 

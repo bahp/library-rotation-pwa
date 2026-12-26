@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { ListSelectionTick } from '../common/BookListItem.js';
 import { BookCover } from '../common/BookCover.js';
@@ -42,7 +42,7 @@ interface CustomCertificateStyle {
 }
 
 export const ReadingPassportStudio: React.FC<ReadingPassportStudioProps> = ({ onClose }) => {
-  const { state, activeProfile, activeRotation } = useApp();
+  const { state, activeProfile, activeRotation } = useLibraryData();
 
   // Presets & Templates state
   const [allPresets, setAllPresets] = useState<PassportPreset[]>(() => getAllPassportPresets());

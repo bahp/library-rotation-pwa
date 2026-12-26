@@ -14,6 +14,7 @@ import {
   getBookSubjects,
   getBookSynopsis,
   getBookTagSlugs,
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeBookSeries,
   syncTargetAgeRange,
@@ -21,6 +22,19 @@ import {
 import { queryLogger } from '../telemetry/query-logger.js';
 
 export const GEMINI_ENRICHMENT_PROMPT_VERSION = '2026-11-v3';
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+
+/**
+ * Checks whether a proxied server response succeeded (handles HTTP 200 error payloads).
+ * @param {Response | null | undefined} res
+ * @param {any} data
+ * @returns {boolean}
+ */
+export function isApiResponseOk(res, data) {
+  if (!res || !res.ok) return false;
+  if (data && typeof data === 'object' && data.ok === false) return false;
+  return true;
+}
 
 /**
  * @param {unknown} rawModel
@@ -29,7 +43,7 @@ export const GEMINI_ENRICHMENT_PROMPT_VERSION = '2026-11-v3';
 function resolveDefaultGeminiModel(rawModel) {
   const clean = typeof rawModel === 'string' ? rawModel.trim() : '';
   if (!clean || clean === 'gemini-2.5-flash' || clean === 'gemini-3.8-flash') {
-    return 'gemini-4-hydrogen';
+    return DEFAULT_GEMINI_MODEL;
   }
   return clean;
 }
@@ -518,12 +532,14 @@ Respond ONLY with valid JSON.`;
  * @param {number} [limit=45]
  * @param {Set<string>} [readBookIds]
  * @param {Set<string>} [activeBookIds]
+ * @param {string} [profileId]
  */
 export function formatCompactCandidateBooks(
   books,
   limit = 45,
   readBookIds = new Set(),
-  activeBookIds = new Set()
+  activeBookIds = new Set(),
+  profileId
 ) {
   return (books || [])
     .filter((b) => !b.excludeFromRotations && b.collectionStatus !== 'wishlist')
@@ -536,7 +552,7 @@ export function formatCompactCandidateBooks(
       age: b.targetAgeRange?.label || `${b.ageMin ?? 1}-${b.ageMax ?? 6}`,
       stage: b.readingStage,
       tags: getBookTagSlugs(b).slice(0, 5),
-      loved: Boolean(b.loved),
+      loved: isBookLovedForProfile(b, profileId),
       read: readBookIds.has(b.id),
       onShelfNow: activeBookIds.has(b.id),
     }));
@@ -595,7 +611,8 @@ export async function querySmartRotationPlan(params) {
     sortedCandidates,
     30,
     readBookIds,
-    activeBookIds
+    activeBookIds,
+    profile?.id
   );
 
   const rotationDirective = String(settings?.llmPrompts?.rotationCuration || DEFAULT_LLM_PROMPTS.rotationCuration).trim();
@@ -702,7 +719,7 @@ export async function queryLibraryRecommendations(params) {
   // Compute compact summary of collection
   const totalBooks = libraryBooks.length;
   const lovedBooks = libraryBooks
-    .filter((b) => b.loved)
+    .filter((b) => isBookLovedForProfile(b, profile?.id))
     .map((b) => `"${b.title}" by ${b.authors[0] || 'Unknown'} (${getBookTagSlugs(b).slice(0, 3).join(', ')})`);
 
   // Count top topics in library

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useUIActions } from '../../context/AppContext.js';
 import { PlayAppCard } from '../cards/PlayAppCard.js';
 import { BookCoverCard } from '../common/BookCoverCard.js';
 import { BookCover } from '../common/BookCover.js';
@@ -15,7 +15,8 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const PlayView: React.FC = () => {
-  const { state, activeProfile, activeRotation, setInspectedBookId } = useApp();
+  const { state, activeProfile, activeRotation } = useLibraryData();
+  const { setInspectedBookId } = useUIActions();
 
   const [activeAppId, setActiveAppId] = useState<string | null>(null);
 

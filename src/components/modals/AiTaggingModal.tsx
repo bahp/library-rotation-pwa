@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import {
   INTERACTIVE_FORMAT_CATEGORIES,
@@ -25,7 +25,7 @@ interface AiTaggingModalProps {
 }
 
 export const AiTaggingModal: React.FC<AiTaggingModalProps> = ({ bookId, isOpen, onClose }) => {
-  const { state, store } = useApp();
+  const { state, store } = useLibraryData();
   const book = state.books.find((b) => b.id === bookId);
 
   const [isLoading, setIsLoading] = useState(false);
