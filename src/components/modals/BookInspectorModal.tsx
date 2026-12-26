@@ -543,6 +543,10 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const [optimisticReadingStatus, setOptimisticReadingStatus] =
     useState<BookReadingStatus | null>(null);
+  const [optimisticLoved, setOptimisticLoved] = useState<{
+    bookId: string;
+    value: boolean;
+  } | null>(null);
   const statusDispatchTimerRef = useRef<number | null>(null);
   const pendingStatusRef = useRef<{
     readerId: string | undefined;
@@ -1016,9 +1020,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     [activeProfile, activeRot, state.profiles]
   );
 
-  // Keep similarity scoring stable across reading-status/loved/owner clicks that don't alter book identity or tags
+  // Keep similarity scoring stable across edits that don't alter identity, tags, subjects, authors, series, or age
   const latestBooksRef = useRef(state.books);
   latestBooksRef.current = state.books;
+  const latestCatalogBooksRef = useRef(catalogBooks);
+  latestCatalogBooksRef.current = catalogBooks;
   const bookSimilarityKey = book
     ? `${book.id}|${book.title}|${(book.authors || []).join(',')}|${(book.series && (typeof book.series === 'string' ? book.series : book.series.name)) || ''}|${(book.tags || []).map((t) => (typeof t === 'string' ? t : t.slug)).join(',')}|${(book.subjects || []).join(',')}|${book.ageMin ?? ''}|${book.ageMax ?? ''}`
     : '';
@@ -1028,6 +1034,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const relatedLookupPool = useMemo(() => {
     if (!bookSimilarityKey) return [];
     const books = latestBooksRef.current;
+    const catBooks = latestCatalogBooksRef.current;
     if (!isCatalogPreview && catalogCount === 0) return books;
     const seenKeys = new Set<string>();
     const pool = [...books];
@@ -1037,7 +1044,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       if (b.isbn13) seenKeys.add(b.isbn13);
       if (b.isbn10) seenKeys.add(b.isbn10);
     }
-    for (const rec of catalogBooks) {
+    for (const rec of catBooks) {
       const k = resolveCanonicalBookKey(rec);
       if (
         (k && seenKeys.has(k)) ||
@@ -1049,7 +1056,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       pool.push(catalogBookRecordToBook(rec));
     }
     return pool;
-  }, [bookSimilarityKey, booksCount, catalogCount, catalogBooks, isCatalogPreview]);
+  }, [bookSimilarityKey, booksCount, catalogCount, isCatalogPreview]);
 
   const seriesAndSimilar = useMemo(() => {
     if (!book || !bookSimilarityKey) {
@@ -1146,15 +1153,31 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     }
   }, [computedReadingStatus, book?.id, effectiveReader?.id, flushPendingReadingStatus]);
 
+  useEffect(() => {
+    setOptimisticLoved((prev) => {
+      if (!prev) return null;
+      if (!book || prev.bookId !== book.id) return null;
+      if (Boolean(book.loved) === prev.value) return null;
+      return prev;
+    });
+  }, [book?.id, book?.loved]);
+
   useBodyScrollLock(Boolean(book));
 
   if (!book || !usageSummary) return null;
+
+  const isLovedDisplay =
+    optimisticLoved && optimisticLoved.bookId === book.id
+      ? optimisticLoved.value
+      : Boolean(book.loved);
 
   const handleRatingChange = async (rating: number, targetProfileId?: string) => {
     await store.setUserRating(book.id, rating, targetProfileId || effectiveReader?.id);
   };
 
   const handleToggleLoved = async () => {
+    const nextLoved = !isLovedDisplay;
+    setOptimisticLoved({ bookId: book.id, value: nextLoved });
     if (isCatalogPreview && matchedCatalogRecord) {
       try {
         const candidate = catalogBookRecordToCandidate(matchedCatalogRecord);
@@ -1167,11 +1190,17 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           replaceInspectedBookId(added.id);
         }
       } catch (err) {
+        setOptimisticLoved(null);
         store.notify(err instanceof Error ? err.message : String(err), 'error');
       }
       return;
     }
-    await store.toggleBookLoved(book.id);
+    try {
+      await store.toggleBookLoved(book.id);
+    } catch (err) {
+      setOptimisticLoved(null);
+      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    }
   };
 
   const handleToggleEligibility = async () => {
@@ -3086,16 +3115,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         type="button"
                         data-action="toggle-book-loved"
                         onClick={handleToggleLoved}
-                        aria-pressed={book.loved ? 'true' : 'false'}
-                        aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+                        aria-pressed={isLovedDisplay ? 'true' : 'false'}
+                        aria-label={isLovedDisplay ? 'Remove Loved mark' : 'Mark as Loved'}
                         className={`min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-colors active:scale-95 cursor-pointer ${
-                          book.loved
+                          isLovedDisplay
                             ? 'bg-loved border-loved text-loved-fg'
                             : 'bg-surface-subtle/90 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
                         }`}
                       >
-                        <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
-                        <span>{book.loved ? 'Loved' : 'Love'}</span>
+                        <Icon name={isLovedDisplay ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+                        <span>{isLovedDisplay ? 'Loved' : 'Love'}</span>
                       </button>
 
                       {activeRot && (inActiveShelf || rotatable) && (
@@ -4015,16 +4044,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               type="button"
               data-action="toggle-book-loved"
               onClick={handleToggleLoved}
-              aria-pressed={book.loved ? 'true' : 'false'}
-              aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+              aria-pressed={isLovedDisplay ? 'true' : 'false'}
+              aria-label={isLovedDisplay ? 'Remove Loved mark' : 'Mark as Loved'}
               className={`h-11 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                book.loved
+                isLovedDisplay
                   ? 'bg-loved text-loved-fg shadow-xs transition-transform duration-150 active:scale-105'
                   : 'bg-surface-subtle hover:bg-surface-elevated border border-edge shadow-xs text-ink-secondary hover:text-ink lr-top-circle-btn'
               }`}
             >
-              <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
-              <span>{book.loved ? 'Loved' : 'Love'}</span>
+              <Icon name={isLovedDisplay ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+              <span>{isLovedDisplay ? 'Loved' : 'Love'}</span>
             </button>
 
             <ModalCloseButton

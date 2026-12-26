@@ -17,6 +17,62 @@ const LS_PREFIX = 'bunko_db_v4_';
 /** @type {Map<string, Map<string, any>>} */
 const sharedMemoryStores = new Map();
 
+/** @type {Promise<IDBDatabase> | null} */
+let cachedDbPromise = null;
+
+/**
+ * Returns a shared cached IndexedDB handle, clearing the cache on version change, close, or error.
+ * @returns {Promise<IDBDatabase>}
+ */
+function getCachedRepositoryDb() {
+  if (!cachedDbPromise) {
+    cachedDbPromise = openDatabase()
+      .then((db) => {
+        if (db) {
+          db.onversionchange = () => {
+            try {
+              db.close();
+            } catch (_) {}
+            cachedDbPromise = null;
+          };
+          db.onclose = () => {
+            cachedDbPromise = null;
+          };
+        }
+        return db;
+      })
+      .catch((err) => {
+        cachedDbPromise = null;
+        throw err;
+      });
+  }
+  return cachedDbPromise;
+}
+
+/**
+ * Runs a callback with the cached DB handle, retrying once if the connection was invalidated.
+ * @template R
+ * @param {(db: IDBDatabase) => Promise<R>} fn
+ * @returns {Promise<R>}
+ */
+async function withRepositoryDb(fn) {
+  let db = await getCachedRepositoryDb();
+  try {
+    return await fn(db);
+  } catch (err) {
+    const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+    if (name === 'InvalidStateError' || name === 'UnknownError' || name === 'TransactionInactiveError') {
+      cachedDbPromise = null;
+      try {
+        db.close();
+      } catch (_) {}
+      db = await getCachedRepositoryDb();
+      return await fn(db);
+    }
+    throw err;
+  }
+}
+
 /**
  * Returns or creates a shared in-memory Map for a given store name.
  * @param {string} storeName
@@ -174,14 +230,15 @@ function createStoreDriver(opts) {
 
     if (!forceMemory) {
       try {
-        const db = await openDatabase();
-        const result = await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readonly');
-          const req = tx.objectStore(storeName).get(cleanKey);
-          req.onsuccess = () => resolve(req.result || null);
-          req.onerror = () => reject(req.error);
-        });
-        db.close();
+        const result = await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, 'readonly');
+              const req = tx.objectStore(storeName).get(cleanKey);
+              req.onsuccess = () => resolve(req.result || null);
+              req.onerror = () => reject(req.error);
+            })
+        );
         if (result) {
           memMap.set(cleanKey, result);
           return result;
@@ -201,14 +258,15 @@ function createStoreDriver(opts) {
   async function getAll() {
     if (!forceMemory) {
       try {
-        const db = await openDatabase();
-        const rows = await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readonly');
-          const req = tx.objectStore(storeName).getAll();
-          req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
-          req.onerror = () => reject(req.error);
-        });
-        db.close();
+        const rows = await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, 'readonly');
+              const req = tx.objectStore(storeName).getAll();
+              req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+              req.onerror = () => reject(req.error);
+            })
+        );
         memMap.clear();
         for (const row of rows) {
           if (row && typeof row === 'object' && row[keyField]) {
@@ -235,14 +293,15 @@ function createStoreDriver(opts) {
 
     if (!forceMemory) {
       try {
-        const db = await openDatabase();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readwrite');
-          tx.objectStore(storeName).put(record);
-          tx.oncomplete = () => resolve(undefined);
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
+        await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, 'readwrite');
+              tx.objectStore(storeName).put(record);
+              tx.oncomplete = () => resolve(undefined);
+              tx.onerror = () => reject(tx.error);
+            })
+        );
         return record;
       } catch (_) {
         flushToLocalStorage();
@@ -265,17 +324,18 @@ function createStoreDriver(opts) {
 
     if (!forceMemory) {
       try {
-        const db = await openDatabase();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readwrite');
-          const store = tx.objectStore(storeName);
-          for (const record of records) {
-            if (record?.[keyField]) store.put(record);
-          }
-          tx.oncomplete = () => resolve(undefined);
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
+        await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, 'readwrite');
+              const store = tx.objectStore(storeName);
+              for (const record of records) {
+                if (record?.[keyField]) store.put(record);
+              }
+              tx.oncomplete = () => resolve(undefined);
+              tx.onerror = () => reject(tx.error);
+            })
+        );
         return records.length;
       } catch (_) {
         flushToLocalStorage();
@@ -296,14 +356,15 @@ function createStoreDriver(opts) {
 
     if (!forceMemory) {
       try {
-        const db = await openDatabase();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readwrite');
-          tx.objectStore(storeName).delete(cleanKey);
-          tx.oncomplete = () => resolve(undefined);
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
+        await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, 'readwrite');
+              tx.objectStore(storeName).delete(cleanKey);
+              tx.oncomplete = () => resolve(undefined);
+              tx.onerror = () => reject(tx.error);
+            })
+        );
         return;
       } catch (_) {
         flushToLocalStorage();
@@ -318,14 +379,15 @@ function createStoreDriver(opts) {
     memMap.clear();
     if (!forceMemory) {
       try {
-        const db = await openDatabase();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readwrite');
-          tx.objectStore(storeName).clear();
-          tx.oncomplete = () => resolve(undefined);
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
+        await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, 'readwrite');
+              tx.objectStore(storeName).clear();
+              tx.oncomplete = () => resolve(undefined);
+              tx.onerror = () => reject(tx.error);
+            })
+        );
         return;
       } catch (_) {
         try {
@@ -341,14 +403,15 @@ function createStoreDriver(opts) {
   async function count() {
     if (!forceMemory) {
       try {
-        const db = await openDatabase();
-        const total = await new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readonly');
-          const req = tx.objectStore(storeName).count();
-          req.onsuccess = () => resolve(typeof req.result === 'number' ? req.result : 0);
-          req.onerror = () => reject(req.error);
-        });
-        db.close();
+        const total = await withRepositoryDb(
+          (db) =>
+            new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, 'readonly');
+              const req = tx.objectStore(storeName).count();
+              req.onsuccess = () => resolve(typeof req.result === 'number' ? req.result : 0);
+              req.onerror = () => reject(req.error);
+            })
+        );
         return total;
       } catch (_) {
         hydrateFromLocalStorage();

@@ -123,6 +123,7 @@ import {
   readCachedClientConfig,
 } from '../features/catalog/client-config-loader.js';
 import {
+  applyBookOverrides,
   diffBookFieldOverrides,
   mergeCatalogWithOverrides,
   resolveCanonicalBookKey,
@@ -501,6 +502,40 @@ export function createAppStore(storage, deps = {}) {
     return catalogCacheRecords;
   }
 
+  /**
+   * Patches matching record(s) inside `catalogCacheRecords` in memory without re-reading IndexedDB.
+   * Only emits if at least one cached catalog record actually changed.
+   * @param {import('../types/models.js').BookOverrideRecord[]} overrides
+   * @returns {boolean}
+   */
+  function applyOverridesToCatalogCacheInPlace(overrides) {
+    if (!Array.isArray(overrides) || overrides.length === 0 || catalogCacheRecords.length === 0) {
+      return false;
+    }
+    /** @type {Set<string>} */
+    const keySet = new Set();
+    for (const ovr of overrides) {
+      if (!ovr) continue;
+      if (ovr.book_key) keySet.add(ovr.book_key);
+      if (ovr.book_id) keySet.add(ovr.book_id);
+    }
+    if (keySet.size === 0) return false;
+    let changed = false;
+    const next = catalogCacheRecords.map((rec) => {
+      const k1 = resolveCanonicalBookKey(rec);
+      const k2 = typeof rec.id === 'string' ? rec.id : '';
+      if ((!k1 || !keySet.has(k1)) && (!k2 || !keySet.has(k2))) return rec;
+      const updated = applyBookOverrides(rec, overrides);
+      if (updated !== rec) changed = true;
+      return updated;
+    });
+    if (changed) {
+      catalogCacheRecords = next;
+      emitCatalog();
+    }
+    return changed;
+  }
+
   /** @type {string | null} */
   let lastAppliedDomThemeKey = null;
   /** @type {Promise<void> | null} */
@@ -511,7 +546,7 @@ export function createAppStore(storage, deps = {}) {
   /**
    * Commits a state update and persists asynchronously after the current frame paints.
    * @param {import('../types/models.js').AppState} next
-   * @param {{ skipMigrate?: boolean }} [options]
+   * @param {{ skipMigrate?: boolean, awaitPersist?: boolean }} [options]
    */
   async function commit(next, options) {
     state = options?.skipMigrate ? next : migrateState(next);
@@ -545,16 +580,19 @@ export function createAppStore(storage, deps = {}) {
         pendingPersistPromise = null;
       });
     }
-    await pendingPersistPromise;
+    if (options?.awaitPersist !== false) {
+      await pendingPersistPromise;
+    }
   }
 
   /**
    * Fast structural-sharing commit for hot single-item mutations where the caller
    * already updated only the affected slice(s) from the already-migrated `state`.
    * @param {import('../types/models.js').AppState} next
+   * @param {{ awaitPersist?: boolean }} [options]
    */
-  async function commitFast(next) {
-    await commit(next, { skipMigrate: true });
+  async function commitFast(next, options) {
+    await commit(next, { skipMigrate: true, awaitPersist: options?.awaitPersist });
   }
 
   let backfillInFlight = false;
@@ -1802,16 +1840,21 @@ export function createAppStore(storage, deps = {}) {
       sources: existing.sources,
     };
 
-    await commit({
-      ...state,
-      books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
-    });
+    await commitFast(
+      {
+        ...state,
+        books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
+      },
+      { awaitPersist: false }
+    );
     const fieldDiffs = diffBookFieldOverrides(existing, updatedBook, {
       profileId: state.activeProfileId,
     });
     if (fieldDiffs.length > 0) {
-      await syncService.enqueueBookOverrides(fieldDiffs);
-      void refreshCatalogCache();
+      applyOverridesToCatalogCacheInPlace(fieldDiffs);
+      void syncService.enqueueBookOverrides(fieldDiffs).catch((err) => {
+        console.warn('Failed to enqueue book overrides:', err);
+      });
     }
     if (
       normalizeCollectionStatus(existing.collectionStatus) !== 'wishlist' &&
@@ -1841,10 +1884,13 @@ export function createAppStore(storage, deps = {}) {
     if (!target) return null;
     const nextLoved = !target.loved;
     const updatedBook = { ...target, loved: nextLoved };
-    await commitFast({
-      ...state,
-      books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
-    });
+    await commitFast(
+      {
+        ...state,
+        books: state.books.map((b) => (b.id === bookId ? updatedBook : b)),
+      },
+      { awaitPersist: false }
+    );
     void syncService.recordInteractionEvent({
       event_type: 'heart',
       signal_kind: 'explicit',
@@ -7104,9 +7150,28 @@ export function createAppStore(storage, deps = {}) {
       fields: CATALOG_OVERRIDE_FIELDS,
     });
     if (diffs.length > 0) {
-      await syncService.enqueueBookOverrides(diffs);
-      await refreshCatalogCache();
+      const prevCache = catalogCacheRecords;
+      if (!applyOverridesToCatalogCacheInPlace(diffs)) {
+        const targetKeyNorm = resolveCanonicalBookKey(baseRecord);
+        const targetIdNorm = typeof baseRecord.id === 'string' ? baseRecord.id : '';
+        const nextList = catalogCacheRecords.map((rec) => {
+          const k1 = resolveCanonicalBookKey(rec);
+          const k2 = typeof rec.id === 'string' ? rec.id : '';
+          if ((targetKeyNorm && k1 === targetKeyNorm) || (targetIdNorm && k2 === targetIdNorm)) {
+            return /** @type {import('../types/models.js').CatalogBookRecord} */ (nextRecord);
+          }
+          return rec;
+        });
+        catalogCacheRecords = nextList;
+        emitCatalog();
+      }
       notify(`Saved catalog edit for "${nextRecord.title}".`, 'success');
+      void syncService.enqueueBookOverrides(diffs).catch((err) => {
+        console.warn('Failed to persist catalog override:', err);
+        catalogCacheRecords = prevCache;
+        emitCatalog();
+        notify('Could not save catalog edit. Changes were reverted.', 'error');
+      });
     }
     return /** @type {import('../types/models.js').CatalogBookRecord} */ (nextRecord);
   }
