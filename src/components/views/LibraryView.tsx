@@ -97,7 +97,7 @@ interface LibraryBookCardItemProps {
   onRestoreDiscarded: (bookId: string) => void;
   onQuickMarkRead: (bookId: string, nextStatus: 'read' | 'to-read') => void;
   onQuickMarkWishlist: (book: Book) => void;
-  onQuickMarkLoved: (bookId: string) => void;
+  onQuickMarkLoved: (bookId: string, nextLoved?: boolean) => void;
 }
 
 const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
@@ -121,6 +121,49 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
 }) => {
   const isReadByActive = Boolean(usage?.isReadByActiveProfile);
   const isWishlisted = normalizeCollectionStatus(book.collectionStatus) === 'wishlist';
+  const [optimisticLoved, setOptimisticLoved] = useState<{
+    bookId: string;
+    value: boolean;
+  } | null>(null);
+  const lovedTimerRef = useRef<number | null>(null);
+  const pendingLovedRef = useRef<{ bookId: string; value: boolean } | null>(null);
+  const isLovedDisplay =
+    optimisticLoved && optimisticLoved.bookId === book.id
+      ? optimisticLoved.value
+      : Boolean(book.loved);
+
+  useEffect(() => {
+    const pending = pendingLovedRef.current;
+    if (pending && pending.bookId !== book.id) {
+      if (lovedTimerRef.current !== null) {
+        window.clearTimeout(lovedTimerRef.current);
+        lovedTimerRef.current = null;
+      }
+      pendingLovedRef.current = null;
+      onQuickMarkLoved(pending.bookId, pending.value);
+      setOptimisticLoved(null);
+      return;
+    }
+    if (!pending) {
+      setOptimisticLoved((prev) =>
+        prev && (prev.bookId !== book.id || prev.value === Boolean(book.loved)) ? null : prev
+      );
+    }
+  }, [book.id, book.loved, onQuickMarkLoved]);
+
+  useEffect(() => {
+    return () => {
+      if (lovedTimerRef.current !== null) {
+        window.clearTimeout(lovedTimerRef.current);
+        lovedTimerRef.current = null;
+      }
+      const pending = pendingLovedRef.current;
+      if (pending) {
+        pendingLovedRef.current = null;
+        onQuickMarkLoved(pending.bookId, pending.value);
+      }
+    };
+  }, [onQuickMarkLoved]);
 
   const handleRestore = useCallback(
     (e: React.MouseEvent) => {
@@ -149,9 +192,21 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
   const handleLoved = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
-      onQuickMarkLoved(book.id);
+      const nextLoved = !isLovedDisplay;
+      setOptimisticLoved({ bookId: book.id, value: nextLoved });
+      pendingLovedRef.current = { bookId: book.id, value: nextLoved };
+      if (lovedTimerRef.current !== null) {
+        window.clearTimeout(lovedTimerRef.current);
+      }
+      lovedTimerRef.current = window.setTimeout(() => {
+        lovedTimerRef.current = null;
+        const pending = pendingLovedRef.current;
+        if (!pending) return;
+        pendingLovedRef.current = null;
+        onQuickMarkLoved(pending.bookId, pending.value);
+      }, 180);
     },
-    [book.id, onQuickMarkLoved]
+    [book.id, isLovedDisplay, onQuickMarkLoved]
   );
 
   const listTrailingAction = useMemo(() => {
@@ -202,20 +257,20 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
         <button
           type="button"
           data-action="quick-mark-loved"
-          aria-pressed={book.loved ? 'true' : 'false'}
-          aria-label={book.loved ? `Remove ${book.title} from favorites` : `Mark ${book.title} as favorite`}
+          aria-pressed={isLovedDisplay ? 'true' : 'false'}
+          aria-label={isLovedDisplay ? `Remove ${book.title} from favorites` : `Mark ${book.title} as favorite`}
           onClick={handleLoved}
           className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
-            book.loved
+            isLovedDisplay
               ? 'bg-loved border-loved text-loved-fg shadow-2xs'
               : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
           }`}
         >
-          <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+          <Icon name={isLovedDisplay ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
         </button>
       </div>
     );
-  }, [layout, isDiscarded, isQuickMarkMode, isReadByActive, isWishlisted, book.title, book.loved, handleRestore, handleRead, handleWishlist, handleLoved]);
+  }, [layout, isDiscarded, isQuickMarkMode, isReadByActive, isWishlisted, book.title, isLovedDisplay, handleRestore, handleRead, handleWishlist, handleLoved]);
 
   const topLeftCoverAction = useMemo(() => {
     if (layout !== 'grid' || !isQuickMarkMode || isDiscarded) return undefined;
@@ -262,24 +317,24 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
       <button
         type="button"
         data-action="quick-mark-loved"
-        aria-pressed={book.loved ? 'true' : 'false'}
-        aria-label={book.loved ? `Remove ${book.title} from favorites` : `Mark ${book.title} as favorite`}
-        title={book.loved ? 'Favorite' : 'Mark as favorite'}
+        aria-pressed={isLovedDisplay ? 'true' : 'false'}
+        aria-label={isLovedDisplay ? `Remove ${book.title} from favorites` : `Mark ${book.title} as favorite`}
+        title={isLovedDisplay ? 'Favorite' : 'Mark as favorite'}
         onClick={handleLoved}
         className="absolute top-0.5 right-0.5 z-30 min-h-[38px] min-w-[38px] flex items-start justify-end p-1.5 cursor-pointer"
       >
         <span
           className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
-            book.loved
+            isLovedDisplay
               ? 'bg-loved border-loved text-loved-fg'
               : 'bg-surface/95 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-loved'
           }`}
         >
-          <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+          <Icon name={isLovedDisplay ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
         </span>
       </button>
     );
-  }, [layout, isDiscarded, isQuickMarkMode, book.title, book.loved, handleRestore, handleLoved]);
+  }, [layout, isDiscarded, isQuickMarkMode, book.title, isLovedDisplay, handleRestore, handleLoved]);
 
   const bottomRightCoverAction = useMemo(() => {
     if (layout !== 'grid' || !isQuickMarkMode || isDiscarded) return undefined;
@@ -473,8 +528,8 @@ export const LibraryView: React.FC = () => {
   );
 
   const handleQuickMarkLoved = useCallback(
-    (bookId: string) => {
-      void store.toggleBookLoved(bookId);
+    (bookId: string, nextLoved?: boolean) => {
+      void store.toggleBookLoved(bookId, nextLoved);
     },
     [store]
   );

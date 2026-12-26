@@ -1587,10 +1587,71 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     }
   };
 
-  const handleToggleCurrentBookLoved = async (e: React.MouseEvent) => {
+  const [optimisticBottomBarLoved, setOptimisticBottomBarLoved] = useState<{
+    bookId: string;
+    value: boolean;
+  } | null>(null);
+  const bottomBarLovedTimerRef = useRef<number | null>(null);
+  const pendingBottomBarLovedRef = useRef<{ bookId: string; value: boolean } | null>(null);
+  const isBottomBarLovedDisplay =
+    bottomBarBook && optimisticBottomBarLoved && optimisticBottomBarLoved.bookId === bottomBarBook.id
+      ? optimisticBottomBarLoved.value
+      : Boolean(bottomBarBook?.loved);
+
+  useEffect(() => {
+    const pending = pendingBottomBarLovedRef.current;
+    if (pending && (!bottomBarBook || pending.bookId !== bottomBarBook.id)) {
+      if (bottomBarLovedTimerRef.current !== null) {
+        window.clearTimeout(bottomBarLovedTimerRef.current);
+        bottomBarLovedTimerRef.current = null;
+      }
+      pendingBottomBarLovedRef.current = null;
+      void store.toggleBookLoved(pending.bookId, pending.value);
+      setOptimisticBottomBarLoved(null);
+      return;
+    }
+    if (!pending) {
+      setOptimisticBottomBarLoved((prev) =>
+        prev && (!bottomBarBook || prev.bookId !== bottomBarBook.id || prev.value === Boolean(bottomBarBook.loved))
+          ? null
+          : prev
+      );
+    }
+  }, [bottomBarBook?.id, bottomBarBook?.loved, store]);
+
+  useEffect(() => {
+    return () => {
+      if (bottomBarLovedTimerRef.current !== null) {
+        window.clearTimeout(bottomBarLovedTimerRef.current);
+        bottomBarLovedTimerRef.current = null;
+      }
+      const pending = pendingBottomBarLovedRef.current;
+      if (pending) {
+        pendingBottomBarLovedRef.current = null;
+        void store.toggleBookLoved(pending.bookId, pending.value);
+      }
+    };
+  }, [store]);
+
+  const handleToggleCurrentBookLoved = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!bottomBarBook) return;
-    await store.toggleBookLoved(bottomBarBook.id);
+    const nextLoved = !isBottomBarLovedDisplay;
+    setOptimisticBottomBarLoved({ bookId: bottomBarBook.id, value: nextLoved });
+    pendingBottomBarLovedRef.current = { bookId: bottomBarBook.id, value: nextLoved };
+    if (bottomBarLovedTimerRef.current !== null) {
+      window.clearTimeout(bottomBarLovedTimerRef.current);
+    }
+    bottomBarLovedTimerRef.current = window.setTimeout(() => {
+      bottomBarLovedTimerRef.current = null;
+      const pending = pendingBottomBarLovedRef.current;
+      if (!pending) return;
+      pendingBottomBarLovedRef.current = null;
+      void store.toggleBookLoved(pending.bookId, pending.value).catch((err) => {
+        setOptimisticBottomBarLoved(null);
+        store.notify(err instanceof Error ? err.message : String(err), 'error');
+      });
+    }, 180);
   };
 
   const handleOpenExternalCandidate = useCallback(
@@ -2733,17 +2794,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
               <button
                 type="button"
                 onClick={handleToggleCurrentBookLoved}
-                aria-pressed={Boolean(bottomBarBook.loved)}
-                aria-label={bottomBarBook.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-                title={bottomBarBook.loved ? 'Loved' : 'Mark as Loved'}
+                aria-pressed={isBottomBarLovedDisplay}
+                aria-label={isBottomBarLovedDisplay ? 'Remove Loved mark' : 'Mark as Loved'}
+                title={isBottomBarLovedDisplay ? 'Loved' : 'Mark as Loved'}
                 className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                  bottomBarBook.loved
+                  isBottomBarLovedDisplay
                     ? 'text-loved hover:bg-surface-elevated'
                     : 'text-ink-secondary hover:text-loved hover:bg-surface-elevated'
                 }`}
               >
                 <Icon
-                  name={bottomBarBook.loved ? 'heartFilled' : 'heart'}
+                  name={isBottomBarLovedDisplay ? 'heartFilled' : 'heart'}
                   className="w-4 h-4"
                 />
               </button>

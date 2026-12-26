@@ -553,6 +553,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     bookId: string;
     status: BookReadingStatus;
   } | null>(null);
+  const lovedDispatchTimerRef = useRef<number | null>(null);
+  const pendingLovedRef = useRef<{
+    bookId: string;
+    value: boolean;
+  } | null>(null);
 
   const flushPendingReadingStatus = useCallback(() => {
     if (statusDispatchTimerRef.current !== null) {
@@ -565,8 +570,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     void store.setProfileBookReadingStatus(pending.readerId, pending.bookId, pending.status);
   }, [store]);
 
+  const flushPendingLoved = useCallback(() => {
+    if (lovedDispatchTimerRef.current !== null) {
+      window.clearTimeout(lovedDispatchTimerRef.current);
+      lovedDispatchTimerRef.current = null;
+    }
+    const pending = pendingLovedRef.current;
+    if (!pending) return;
+    pendingLovedRef.current = null;
+    void store.toggleBookLoved(pending.bookId, pending.value);
+  }, [store]);
+
   const requestClose = useCallback(() => {
     flushPendingReadingStatus();
+    flushPendingLoved();
     if (closeTimerRef.current !== null) return;
     // Skip waiting if swipe-to-dismiss already animated the sheet & backdrop off-screen
     if (backdropRef.current && backdropRef.current.style.opacity === '0') {
@@ -579,7 +596,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       setIsClosing(false);
       onClose();
     }, 240);
-  }, [onClose, flushPendingReadingStatus]);
+  }, [onClose, flushPendingReadingStatus, flushPendingLoved]);
 
   useEffect(() => {
     return () => {
@@ -587,8 +604,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         window.clearTimeout(closeTimerRef.current);
       }
       flushPendingReadingStatus();
+      flushPendingLoved();
     };
-  }, [flushPendingReadingStatus]);
+  }, [flushPendingReadingStatus, flushPendingLoved]);
 
   const existingPublishers = useMemo<PublisherOption[]>(() => {
     if (activeEditorialField !== 'publisher') return [];
@@ -1154,13 +1172,21 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   }, [computedReadingStatus, book?.id, effectiveReader?.id, flushPendingReadingStatus]);
 
   useEffect(() => {
-    setOptimisticLoved((prev) => {
-      if (!prev) return null;
-      if (!book || prev.bookId !== book.id) return null;
-      if (Boolean(book.loved) === prev.value) return null;
-      return prev;
-    });
-  }, [book?.id, book?.loved]);
+    const pending = pendingLovedRef.current;
+    if (pending && (!book || pending.bookId !== book.id)) {
+      flushPendingLoved();
+      setOptimisticLoved(null);
+      return;
+    }
+    if (!pending) {
+      setOptimisticLoved((prev) => {
+        if (!prev) return null;
+        if (!book || prev.bookId !== book.id) return null;
+        if (Boolean(book.loved) === prev.value) return null;
+        return prev;
+      });
+    }
+  }, [book?.id, book?.loved, flushPendingLoved]);
 
   useBodyScrollLock(Boolean(book));
 
@@ -1195,12 +1221,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       }
       return;
     }
-    try {
-      await store.toggleBookLoved(book.id);
-    } catch (err) {
-      setOptimisticLoved(null);
-      store.notify(err instanceof Error ? err.message : String(err), 'error');
+    pendingLovedRef.current = { bookId: book.id, value: nextLoved };
+    if (lovedDispatchTimerRef.current !== null) {
+      window.clearTimeout(lovedDispatchTimerRef.current);
     }
+    lovedDispatchTimerRef.current = window.setTimeout(() => {
+      lovedDispatchTimerRef.current = null;
+      const pending = pendingLovedRef.current;
+      if (!pending) return;
+      pendingLovedRef.current = null;
+      void store.toggleBookLoved(pending.bookId, pending.value).catch((err) => {
+        setOptimisticLoved(null);
+        store.notify(err instanceof Error ? err.message : String(err), 'error');
+      });
+    }, 180);
   };
 
   const handleToggleEligibility = async () => {

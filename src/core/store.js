@@ -1876,13 +1876,16 @@ export function createAppStore(storage, deps = {}) {
   }
 
   /**
-   * Toggles a book's Loved favorite flag in one tap.
+   * Toggles a book's Loved favorite flag in one tap (or sets it explicitly when `nextValueOverride` is provided).
    * @param {string} bookId
+   * @param {boolean} [nextValueOverride]
    */
-  async function toggleBookLoved(bookId) {
+  async function toggleBookLoved(bookId, nextValueOverride) {
     const target = state.books.find((b) => b.id === bookId);
     if (!target) return null;
-    const nextLoved = !target.loved;
+    const nextLoved =
+      typeof nextValueOverride === 'boolean' ? nextValueOverride : !target.loved;
+    if (Boolean(target.loved) === nextLoved) return target;
     const updatedBook = { ...target, loved: nextLoved };
     await commitFast(
       {
