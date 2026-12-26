@@ -836,7 +836,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         {/* Bottom Overlay Scrim Info Mode */}
         {isOverlay && (hasOverlayText || bottomLeftCoverAction || bottomRightCoverAction) && (
           <div
-            className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-8 pb-2 px-2 lr-cover-overlay-scrim flex items-end gap-1.5 ${
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-5 pb-1.5 px-2 lr-cover-overlay-scrim flex items-end gap-1.5 ${
               isCentered ? 'justify-center' : 'justify-between'
             } ${overlayScrimCornerClass}`}
           >

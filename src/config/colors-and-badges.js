@@ -448,6 +448,15 @@ export function normalizeCoverBadgePlacement(raw) {
 }
 
 /**
+ * Normalizes flush-to-edge cover badge shape ('tab' | 'round').
+ * @param {unknown} raw
+ * @returns {'tab' | 'round'}
+ */
+export function normalizeCoverBadgeFlushShape(raw) {
+  return raw === 'round' ? 'round' : 'tab';
+}
+
+/**
  * Schema version for built-in cover badge default colors.
  * Bump only when updating built-in defaults so older persisted states migrate once
  * without overriding intentional custom color choices afterwards.

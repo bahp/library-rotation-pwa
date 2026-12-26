@@ -214,7 +214,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
   const homeBooks = stableHomeBooksRef.current;
   const homeRotations = stableHomeRotationsRef.current;
   const homeActiveProfile = stableHomeProfileRef.current;
-  const { badgePlacement, badgeStyle, showPill, showBorder } = useCoverBadgeSettings();
+  const { badgePlacement, flushShape, badgeStyle, showPill, showBorder } = useCoverBadgeSettings();
 
   // Keep read-independent references (entity hubs, wishlist, taste count, external
   // discovery dedupe) completely unchanged when only `lastReadAt` / read lists flip.
@@ -1325,15 +1325,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         : `Mark ${book.title} as picked and read`;
 
     const isFlushBadge = badgePlacement === 'flush';
+    const isFlushTabBadge = isFlushBadge && flushShape === 'tab';
     const buttonCorner = isOverlay ? 'top-left' : 'bottom-left';
-    const unreadShapeClass = isFlushBadge
+    const unreadShapeClass = isFlushTabBadge
       ? isOverlay
         ? 'rounded-none rounded-br-lg'
         : 'rounded-none rounded-tr-lg'
       : 'rounded-full';
     const unreadBorderClass =
       showPill && showBorder
-        ? isFlushBadge
+        ? isFlushTabBadge
           ? isOverlay
             ? 'border border-t-0 border-l-0 border-edge'
             : 'border border-b-0 border-l-0 border-edge'
@@ -1341,8 +1342,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         : 'border-0';
     const unreadSurfaceClass = !showPill
       ? badgeStyle === 'overlay'
-        ? 'bg-transparent drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] hover:brightness-110'
-        : 'bg-transparent text-ink-muted hover:text-ink drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]'
+        ? 'bg-transparent drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.82)] drop-shadow-[0_2px_5px_rgba(0,0,0,0.52)] hover:brightness-110'
+        : 'bg-transparent text-ink-muted hover:text-ink drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.82)] drop-shadow-[0_2px_5px_rgba(0,0,0,0.52)]'
       : badgeStyle === 'white'
         ? 'bg-white text-slate-600 hover:text-slate-900'
         : badgeStyle === 'overlay'
@@ -1352,8 +1353,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       badgeStyle === 'overlay'
         ? showPill
           ? {
-              backgroundColor: 'color-mix(in srgb, var(--cover-overlay-fg) 18%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--cover-overlay-fg) 30%, transparent)',
+              backgroundColor: 'color-mix(in srgb, rgba(255, 252, 246, 0.20) 28%, rgba(16, 14, 12, 0.56))',
+              borderColor: 'color-mix(in srgb, var(--cover-overlay-fg) 38%, transparent)',
               color: 'var(--cover-overlay-fg)',
             }
           : {
@@ -1372,10 +1373,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
           isOverlay
             ? isFlushBadge
               ? 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-0 cursor-pointer'
-              : 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-1.5 cursor-pointer'
+              : 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-1 cursor-pointer'
             : isFlushBadge
               ? 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-0 cursor-pointer'
-              : 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-1.5 cursor-pointer'
+              : 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-1 cursor-pointer'
         }
       >
         {isRead ? (
@@ -1396,7 +1397,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
               showPill ? 'shadow-xs' : 'shadow-none'
             } transition-colors`}
           >
-            <Icon name="check" className={showPill ? 'w-3 h-3' : 'w-3.5 h-3.5'} strokeWidth={2.25} />
+            <Icon name="check" className="w-3 h-3" strokeWidth={2.25} />
           </span>
         )}
       </button>
@@ -1439,9 +1440,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     shelfTitle?: string,
     shelfSubtitle?: string
   ): string | null => {
-    const mode = suggestedCardConfig.suggestionHint || 'off';
-    if (mode === 'off') return null;
-    if (mode === 'ownership') return ownershipLabel;
+    const hints = Array.isArray(suggestedCardConfig.suggestionHint)
+      ? suggestedCardConfig.suggestionHint
+      : [];
+    const showOwnership = hints.includes('ownership');
+    const showReason = hints.includes('reason');
+    if (!showOwnership && !showReason) return null;
+    if (showOwnership && !showReason) return ownershipLabel || null;
 
     const cleanReason = String(rawReason || '').trim();
     const norm = (s: string) =>
@@ -1460,6 +1465,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       (tNorm && (rNorm === tNorm || tNorm.includes(rNorm) || rNorm.includes(tNorm))) ||
       (sNorm && (rNorm === sNorm || sNorm.includes(rNorm) || rNorm.includes(sNorm)));
     const meaningfulReason = isRedundant ? '' : cleanReason;
+
+    if (!showOwnership) {
+      return meaningfulReason || null;
+    }
     if (ownershipLabel && meaningfulReason) {
       return meaningfulReason.toLowerCase().includes(ownershipLabel.toLowerCase())
         ? meaningfulReason

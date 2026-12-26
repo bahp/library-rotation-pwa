@@ -97,6 +97,7 @@ export {
   normalizeCoverBadgeStyle,
   normalizeCoverBadgeTopScrim,
   normalizeCoverBadgePlacement,
+  normalizeCoverBadgeFlushShape,
   normalizeCoverBadgeConfig,
 } from './colors-and-badges.js';
 

@@ -206,7 +206,8 @@ const VALID_COVER_ASPECT_RATIOS = new Set(['square', 'portrait']);
 const VALID_COVER_CORNERS = new Set(['sharp', 'rounded']);
 const VALID_BOOK_CARD_AGE_FORMATS = new Set(['full', 'short', 'pill']);
 const VALID_BOOK_CARD_TEXT_ALIGNS = new Set(['left', 'center']);
-const VALID_BOOK_CARD_SUGGESTION_HINTS = new Set(['off', 'ownership', 'reason']);
+const VALID_BOOK_CARD_SUGGESTION_HINT_FIELDS = new Set(['ownership', 'reason']);
+const VALID_BOOK_CARD_SUGGESTION_LEGACY = new Set(['off', 'ownership', 'reason', 'both']);
 /** @type {Set<string>} */
 const VALID_BOOK_CARD_FIELDS_SET = new Set(ALL_BOOK_CARD_FIELDS);
 /** @type {Set<string>} */
@@ -300,15 +301,32 @@ export function normalizeBookCardTextAlign(rawTextAlign) {
 }
 
 /**
+ * Normalizes suggestion hint selection to a deduped array of fields.
+ * Migrates legacy string modes ('off' | 'ownership' | 'reason' | 'both').
  * @param {unknown} rawHint
  * @returns {import('../types/models.js').BookCardSuggestionHintMode}
  */
 export function normalizeBookCardSuggestionHint(rawHint) {
-  const val = String(rawHint || '').trim().toLowerCase();
-  if (VALID_BOOK_CARD_SUGGESTION_HINTS.has(val)) {
-    return /** @type {import('../types/models.js').BookCardSuggestionHintMode} */ (val);
+  if (Array.isArray(rawHint)) {
+    const seen = new Set();
+    /** @type {import('../types/models.js').BookCardSuggestionHintField[]} */
+    const out = [];
+    for (const item of rawHint) {
+      const val = String(item || '').trim().toLowerCase();
+      if (VALID_BOOK_CARD_SUGGESTION_HINT_FIELDS.has(val) && !seen.has(val)) {
+        seen.add(val);
+        out.push(/** @type {import('../types/models.js').BookCardSuggestionHintField} */ (val));
+      }
+    }
+    /** @type {import('../types/models.js').BookCardSuggestionHintField[]} */
+    const ordered = ['ownership', 'reason'];
+    return ordered.filter((f) => out.includes(f));
   }
-  return 'off';
+  const val = String(rawHint || '').trim().toLowerCase();
+  if (val === 'ownership') return ['ownership'];
+  if (val === 'reason') return ['reason'];
+  if (val === 'both') return ['ownership', 'reason'];
+  return [];
 }
 
 /**
@@ -396,13 +414,11 @@ export function normalizeBookCardSectionOverrides(rawOverrides) {
       );
     }
     if (
-      typeof cfg.suggestionHint === 'string' &&
-      VALID_BOOK_CARD_SUGGESTION_HINTS.has(cfg.suggestionHint)
+      Array.isArray(cfg.suggestionHint) ||
+      (typeof cfg.suggestionHint === 'string' &&
+        VALID_BOOK_CARD_SUGGESTION_LEGACY.has(cfg.suggestionHint.trim().toLowerCase()))
     ) {
-      nextCfg.suggestionHint =
-        /** @type {import('../types/models.js').BookCardSuggestionHintMode} */ (
-          cfg.suggestionHint
-        );
+      nextCfg.suggestionHint = normalizeBookCardSuggestionHint(cfg.suggestionHint);
     }
     if (Object.keys(nextCfg).length > 0) {
       result[/** @type {import('../types/models.js').BookCardSectionKey} */ (sectionKey)] = nextCfg;
@@ -472,9 +488,10 @@ export function resolveBookCardDisplayConfig(settings, section) {
     textAlign: sectionOverride?.textAlign
       ? normalizeBookCardTextAlign(sectionOverride.textAlign)
       : globalTextAlign,
-    suggestionHint: sectionOverride?.suggestionHint
-      ? normalizeBookCardSuggestionHint(sectionOverride.suggestionHint)
-      : globalSuggestionHint,
+    suggestionHint:
+      sectionOverride?.suggestionHint !== undefined
+        ? normalizeBookCardSuggestionHint(sectionOverride.suggestionHint)
+        : globalSuggestionHint,
     aspectRatio: sectionOverride?.aspectRatio || globalAspectRatio,
     coverCorners: sectionOverride?.coverCorners
       ? normalizeCoverCorners(sectionOverride.coverCorners)
@@ -512,6 +529,7 @@ export function createDefaultAppSettings() {
     coverBadgeStyle: 'white',
     coverBadgeTopScrim: 'none',
     coverBadgePlacement: 'inset',
+    coverBadgeFlushShape: 'tab',
     showCoverBadgePill: true,
     showCoverBadgeBorder: true,
     coverBadgeKeepColor: true,
@@ -521,7 +539,7 @@ export function createDefaultAppSettings() {
     bookCardFields: [...DEFAULT_BOOK_CARD_FIELDS],
     bookCardAgeFormat: 'full',
     bookCardTextAlign: 'left',
-    bookCardSuggestionHint: 'off',
+    bookCardSuggestionHint: [],
     bookCardSectionOverrides: {},
     sidebarArtworkMode: 'theme',
     sidebarArtworkId: 'books-reading-lamp',

@@ -37,15 +37,11 @@ import {
 } from '../../config/defaults.js';
 import {
   BookCoverCard,
-  BookCoverGrid,
-  BookCoverList,
-  BookCoverSlide,
   getBookCardWidthTokens,
 } from '../common/BookCoverCard.js';
 import { CoverOverlayGallery } from '../settings/CoverOverlayGallery.js';
 import { CoverBadgeSettingsSection } from '../settings/CoverBadgeSettingsSection.js';
 import { CoverTintModePreview } from '../settings/CoverTintModePreview.js';
-import type { SectionBookLayout } from '../common/BookSectionViewToggle.js';
 import {
   getBookSynopsis,
   getBookTagSlugs,
@@ -62,7 +58,7 @@ import {
   type BookCardDisplayConfig,
   type BookCardAgeFormat,
   type BookCardTextAlign,
-  type BookCardSuggestionHintMode,
+  type BookCardSuggestionHintField,
   type BookCardShadowMode,
   type HomeActiveRotationStyle,
   type HomeActiveRotationProgressStyle,
@@ -241,6 +237,110 @@ const GOOGLE_BOOKS_WORKER_SAMPLE_SCRIPT = [
   '  },',
   '};',
 ].join('\n');
+
+type AppearancePanelId =
+  | 'cardsLayout'
+  | 'cardsBadges'
+  | 'cardsGallery'
+  | 'cardsHomeRotation'
+  | 'detailsLayout'
+  | 'detailsTint'
+  | 'chromeNav'
+  | 'chromeSidebar'
+  | 'chromePresets';
+
+const AppearanceAccordion: React.FC<{
+  id: AppearancePanelId;
+  title: string;
+  summary: string;
+  icon: string;
+  isOpen: boolean;
+  onToggle: (id: AppearancePanelId) => void;
+  children: React.ReactNode;
+}> = ({ id, title, summary, icon, isOpen, onToggle, children }) => (
+  <div
+    data-appearance-panel={id}
+    className="rounded-xl border border-edge bg-surface shadow-xs overflow-x-clip"
+  >
+    <button
+      type="button"
+      onClick={() => onToggle(id)}
+      aria-expanded={isOpen}
+      className={`w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-surface-subtle/70 transition-colors cursor-pointer ${
+        isOpen ? 'rounded-t-xl' : 'rounded-xl'
+      }`}
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <span className="w-8 h-8 rounded-lg bg-surface-subtle border border-edge-subtle flex items-center justify-center shrink-0 text-ink-secondary">
+          <Icon name={icon} className="w-4 h-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink truncate">{title}</p>
+          <p className="text-xs text-ink-muted truncate mt-0.5">{summary}</p>
+        </div>
+      </div>
+      <Icon
+        name="chevronDown"
+        className={`w-4 h-4 text-ink-muted shrink-0 transition-transform duration-150 ${
+          isOpen ? 'rotate-180' : ''
+        }`}
+      />
+    </button>
+    {isOpen && (
+      <div className="border-t border-edge-subtle p-4 sm:p-5 space-y-5">{children}</div>
+    )}
+  </div>
+);
+
+const BRIGHT_SAMPLE_COVER_URL =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fffdf8"/><stop offset="48%" stop-color="#f7efe1"/><stop offset="100%" stop-color="#efe0c5"/></linearGradient><radialGradient id="sun" cx="0.72" cy="0.24" r="0.34"><stop offset="0%" stop-color="#ffe7a8"/><stop offset="100%" stop-color="#fffdf8" stop-opacity="0"/></radialGradient></defs><rect width="300" height="400" fill="url(#sky)"/><rect width="300" height="400" fill="url(#sun)"/><path d="M0 300 Q80 262 165 292 T300 282 L300 400 L0 400 Z" fill="#e6cfa8"/><path d="M0 338 Q110 308 215 332 T300 322 L300 400 L0 400 Z" fill="#d9be92"/></svg>'
+  );
+
+const FlatCardsSection: React.FC<{
+  id: AppearancePanelId;
+  index: string;
+  title: string;
+  summary: string;
+  isOpen: boolean;
+  onToggle: (id: AppearancePanelId) => void;
+  children: React.ReactNode;
+}> = ({ id, index, title, summary, isOpen, onToggle, children }) => (
+  <div data-appearance-panel={id} className="overflow-x-clip">
+    <button
+      type="button"
+      onClick={() => onToggle(id)}
+      aria-expanded={isOpen}
+      className={`w-full flex items-center justify-between gap-4 px-4 sm:px-5 py-3.5 text-left transition-colors cursor-pointer ${
+        isOpen ? 'bg-surface-subtle/55' : 'hover:bg-surface-subtle/40'
+      }`}
+    >
+      <div className="flex items-start gap-3 min-w-0">
+        <span
+          className={`text-[11px] font-mono-tabular font-semibold pt-0.5 shrink-0 transition-colors ${
+            isOpen ? 'text-primary' : 'text-ink-muted'
+          }`}
+        >
+          {index}
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink truncate leading-snug">{title}</p>
+          <p className="text-xs text-ink-muted truncate mt-0.5">{summary}</p>
+        </div>
+      </div>
+      <Icon
+        name="chevronDown"
+        className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+          isOpen ? 'rotate-180 text-primary' : 'text-ink-muted'
+        }`}
+      />
+    </button>
+    {isOpen && (
+      <div className="border-t border-edge-subtle px-4 sm:px-5 py-5">{children}</div>
+    )}
+  </div>
+);
 
 export const SettingsView: React.FC = () => {
   const {
@@ -634,8 +734,44 @@ export const SettingsView: React.FC = () => {
     setAppearanceTabDir(nextIdx > prevIdx ? 'forward' : 'back');
     setAppearanceTab(next);
   };
+  const [appearanceOpenPanels, setAppearanceOpenPanels] = useState<
+    Record<AppearancePanelId, boolean>
+  >({
+    cardsLayout: true,
+    cardsBadges: false,
+    cardsGallery: false,
+    cardsHomeRotation: false,
+    detailsLayout: true,
+    detailsTint: false,
+    chromeNav: true,
+    chromeSidebar: false,
+    chromePresets: false,
+  });
+  const toggleAppearancePanel = (id: AppearancePanelId) => {
+    const cardsPanels: AppearancePanelId[] = [
+      'cardsLayout',
+      'cardsBadges',
+      'cardsGallery',
+      'cardsHomeRotation',
+    ];
+    if (cardsPanels.includes(id)) {
+      setAppearanceOpenPanels((prev) => {
+        const willOpen = !prev[id];
+        return {
+          ...prev,
+          cardsLayout: willOpen && id === 'cardsLayout',
+          cardsBadges: willOpen && id === 'cardsBadges',
+          cardsGallery: willOpen && id === 'cardsGallery',
+          cardsHomeRotation: willOpen && id === 'cardsHomeRotation',
+        };
+      });
+      return;
+    }
+    setAppearanceOpenPanels((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
   const [cardConfigScope, setCardConfigScope] = useState<'global' | BookCardSectionKey>('global');
-  const [cardPreviewLayout, setCardPreviewLayout] = useState<SectionBookLayout>('grid');
+  const [cardPreviewLayout, setCardPreviewLayout] = useState<'grid' | 'list'>('grid');
+  const [cardsPreviewSurface, setCardsPreviewSurface] = useState<'book' | 'bright'>('book');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -830,7 +966,7 @@ export const SettingsView: React.FC = () => {
         bookCardFields: ['title', 'author', 'age', 'format', 'usage'],
         bookCardAgeFormat: 'full',
         bookCardTextAlign: 'left',
-        bookCardSuggestionHint: 'off',
+        bookCardSuggestionHint: [],
       });
       return;
     }
@@ -1678,6 +1814,19 @@ export const SettingsView: React.FC = () => {
                 );
             void updateScopedBookCardConfig({ fields: nextFields });
           };
+          const scopedSuggestionHints: BookCardSuggestionHintField[] = Array.isArray(
+            scopedConfig.suggestionHint
+          )
+            ? scopedConfig.suggestionHint
+            : [];
+          const toggleScopedSuggestionHint = (fieldId: BookCardSuggestionHintField) => {
+            const ordered: BookCardSuggestionHintField[] = ['ownership', 'reason'];
+            const exists = scopedSuggestionHints.includes(fieldId);
+            const nextHints = exists
+              ? scopedSuggestionHints.filter((f) => f !== fieldId)
+              : ordered.filter((f) => f === fieldId || scopedSuggestionHints.includes(f));
+            void updateScopedBookCardConfig({ suggestionHint: nextHints });
+          };
 
           return (
             <>
@@ -1845,1084 +1994,1100 @@ export const SettingsView: React.FC = () => {
               )}
 
               {/* SUBSECTION 2: BOOK CARDS & COVER DISPLAY */}
-              {appearanceTab === 'cards' && (
-                <section
-                  key="appearance-cards"
-                  className={`rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5 ${
-                    appearanceTabDir === 'forward'
-                      ? 'animate-slide-in-right'
-                      : appearanceTabDir === 'back'
-                        ? 'animate-slide-in-left'
-                        : ''
-                  }`}
-                >
-                  {/* Global Shelf & Catalog View Mode */}
-                  <div className="max-w-md">
-                    <p className="text-sm font-semibold text-ink">
-                      {t('settings.bookViewModeLabel')}
-                    </p>
-                    <p className="text-xs text-ink-secondary mt-0.5">
-                      Show book cards in a visual cover grid or scannable list rows.
-                    </p>
-                    <SlidingSegmented
-                      activeKey={state.settings.bookViewMode || 'grid'}
-                      thumbRadiusClass="rounded-md"
-                      thumbClassName="bg-primary shadow-xs"
-                      role="group"
-                      aria-label={t('settings.bookViewModeLabel')}
-                      className="mt-2.5 flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge"
-                    >
-                      {[
-                        { id: 'grid' as const, label: t('settings.bookViewGrid'), icon: 'grid' },
-                        { id: 'list' as const, label: t('settings.bookViewList'), icon: 'list' },
-                      ].map((item) => {
-                        const active = (state.settings.bookViewMode || 'grid') === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => handleBookViewModeChange(item.id)}
-                            aria-pressed={active}
-                            className={`relative z-10 flex-1 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors duration-100 whitespace-nowrap cursor-pointer ${
-                              active
-                                ? 'text-primary-fg'
-                                : 'text-ink-secondary hover:text-ink'
-                            }`}
-                          >
-                            <Icon name={item.icon} className="w-3.5 h-3.5" />
-                            <span>{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </SlidingSegmented>
-                  </div>
+              {appearanceTab === 'cards' && (() => {
+                const fallbackSample: Book = {
+                  id: 'preview-sample-1',
+                  isbn13: '9780000000001',
+                  title: 'The Snowy Day',
+                  authors: ['Ezra Jack Keats'],
+                  publishedYear: 1962,
+                  pageCount: 40,
+                  format: 'hardcover',
+                  ageMin: 2,
+                  ageMax: 6,
+                  readingStage: 'picture-book',
+                  tags: normalizeBookTags(['winter', 'bedtime']),
+                  subjects: ['Winter', 'Bedtime'],
+                  collectionStatus: 'owned',
+                  condition: 'good',
+                  loved: true,
+                  owners: [activeProfile?.id || state.profiles[0]?.id || 'shared'],
+                  spineColor: 'amber',
+                  sources: [],
+                  addedAt: '',
+                };
+                const baseBook =
+                  state.books.length > 0
+                    ? state.books
+                        .map((book, originalIndex) => {
+                          const hasCover = Boolean(book.coverUrl);
+                          const status = String(book.collectionStatus || 'owned');
+                          const isRotatable =
+                            !book.excludeFromRotations &&
+                            (status === 'owned' || status === 'library') &&
+                            book.condition !== 'broken';
+                          const hasAge =
+                            typeof book.ageMin === 'number' ||
+                            typeof book.targetAgeRange?.min === 'number';
+                          const score =
+                            (hasCover ? 10 : 0) +
+                            (isRotatable ? 6 : 0) +
+                            (hasAge ? 3 : 0) +
+                            (book.format ? 2 : 0) +
+                            (book.publishedYear ? 1 : 0);
+                          return { book, score, originalIndex };
+                        })
+                        .sort((a, b) => b.score - a.score || a.originalIndex - b.originalIndex)[0]?.book ||
+                      state.books[0]
+                    : null;
+                const hasBaseAge =
+                  baseBook &&
+                  (typeof baseBook.ageMin === 'number' ||
+                    typeof baseBook.targetAgeRange?.min === 'number');
+                const nonSharedBaseOwners = Array.isArray(baseBook?.owners)
+                  ? baseBook.owners.filter((o) => o !== 'shared')
+                  : [];
+                const previewOwnerId = activeProfile?.id || state.profiles[0]?.id;
+                const resolvedOwners =
+                  nonSharedBaseOwners.length > 0
+                    ? baseBook!.owners
+                    : state.settings.showCoverOwners && previewOwnerId
+                      ? [previewOwnerId]
+                      : ['shared'];
+                const previewBook: Book = {
+                  ...(baseBook || fallbackSample),
+                  coverUrl:
+                    cardsPreviewSurface === 'bright'
+                      ? BRIGHT_SAMPLE_COVER_URL
+                      : baseBook?.coverUrl || undefined,
+                  publishedYear: baseBook?.publishedYear ?? fallbackSample.publishedYear,
+                  pageCount:
+                    typeof baseBook?.pageCount === 'number' && baseBook.pageCount > 0
+                      ? baseBook.pageCount
+                      : fallbackSample.pageCount,
+                  format: baseBook?.format || fallbackSample.format,
+                  ageMin: hasBaseAge ? baseBook!.ageMin : fallbackSample.ageMin,
+                  ageMax: hasBaseAge ? baseBook!.ageMax : fallbackSample.ageMax,
+                  collectionStatus: 'owned',
+                  condition: 'good',
+                  loved: true,
+                  excludeFromRotations: false,
+                  owners: resolvedOwners,
+                };
+                const tokens = getBookCardWidthTokens(
+                  scopedConfig.size,
+                  scopedConfig.customWidth,
+                  scopedConfig.infoPlacement
+                );
+                const widthBadge =
+                  tokens.sm === tokens.lg
+                    ? `${tokens.lg}px`
+                    : `${tokens.sm}–${tokens.lg}px`;
+                const desktopCoverWidth = Math.min(204, Math.max(124, tokens.lg));
+                const hasOwnershipHint = scopedSuggestionHints.includes('ownership');
+                const hasReasonHint = scopedSuggestionHints.includes('reason');
+                const previewCustomMeta =
+                  hasOwnershipHint && hasReasonHint
+                    ? 'Owned · Similar to Bear Snores On'
+                    : hasOwnershipHint
+                      ? 'Owned'
+                      : hasReasonHint
+                        ? 'Similar to Bear Snores On'
+                        : null;
 
-                  {/* Unified BookCoverCard Configuration (Global Default or Per-Section) */}
-                  <div className="pt-4 border-t border-edge-subtle space-y-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-ink">
-                          Book Card Layout & Info Fields
-                        </p>
-                        <p className="text-xs text-ink-secondary mt-0.5">
-                          Configure cover ratio, card size, full-bleed or framed style, overlays, and details globally or per view.
-                        </p>
-                      </div>
-                      {cardConfigScope !== 'global' && scopedConfig.hasCustomOverride && (
-                        <button
-                          type="button"
-                          onClick={resetScopedBookCardConfig}
-                          className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-                        >
-                          Reset to Default
-                        </button>
-                      )}
-                    </div>
+                const activePlacementOption = placementOptions.find((opt) =>
+                  opt.placement === 'below'
+                    ? scopedConfig.infoPlacement === 'below' &&
+                      scopedConfig.cardFrame === opt.frame
+                    : scopedConfig.infoPlacement === opt.placement
+                );
 
-                    {/* Section Scope Pills */}
-                    <SlidingSegmented
-                      activeKey={cardConfigScope}
-                      thumbRadiusClass="rounded-full"
-                      thumbClassName="bg-primary shadow-2xs"
-                      role="tablist"
-                      aria-label="Configure book card scope"
-                      className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
-                    >
-                      {scopeTabs.map((tab) => {
-                        const selected = cardConfigScope === tab.id;
-                        const hasOverride =
-                          tab.id !== 'global' &&
-                          Boolean(
-                            state.settings.bookCardSectionOverrides?.[tab.id] &&
-                              Object.keys(state.settings.bookCardSectionOverrides[tab.id] || {}).length > 0
-                          );
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={selected}
-                            onClick={() => setCardConfigScope(tab.id)}
-                            className={`relative z-10 min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer border ${
-                              selected
-                                ? 'text-primary-fg border-transparent'
-                                : 'bg-surface-subtle text-ink-secondary hover:text-ink border-edge'
-                            }`}
-                          >
-                            <span>{tab.label}</span>
-                            {hasOverride && (
-                              <span
-                                aria-label="Customized"
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  selected ? 'bg-primary-fg' : 'bg-primary'
-                                }`}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </SlidingSegmented>
-
-                    <div className="space-y-4">
-                      {cardConfigScope !== 'global' && !scopedConfig.hasCustomOverride && (
-                        <p className="text-[11px] font-medium text-ink-secondary">
-                          Currently inheriting <span className="font-semibold text-ink">All Views (Default)</span>. Changing any setting below saves a custom rule for this section.
-                        </p>
-                      )}
-
-                      {/* Live Interactive Book Card Preview */}
-                      {(() => {
-                        const fallbackSamples: Book[] = [
-                          {
-                            id: 'preview-sample-1',
-                            isbn13: '9780000000001',
-                            title: 'The Snowy Day',
-                            authors: ['Ezra Jack Keats'],
-                            publishedYear: 1962,
-                            pageCount: 40,
-                            format: 'hardcover',
-                            ageMin: 2,
-                            ageMax: 6,
-                            readingStage: 'picture-book',
-                            tags: normalizeBookTags(['winter', 'bedtime']),
-                            subjects: ['Winter', 'Bedtime'],
-                            collectionStatus: 'owned',
-                            condition: 'good',
-                            loved: true,
-                            owners: activeProfile ? [activeProfile.id] : ['shared'],
-                            spineColor: 'amber',
-                            sources: [],
-                            addedAt: '',
-                          },
-                          {
-                            id: 'preview-sample-2',
-                            isbn13: '9780000000002',
-                            title: 'Where the Wild Things Are',
-                            authors: ['Maurice Sendak'],
-                            publishedYear: 1963,
-                            pageCount: 48,
-                            format: 'paperback',
-                            ageMin: 5,
-                            readingStage: 'picture-book',
-                            tags: normalizeBookTags(['imagination', 'animals']),
-                            subjects: ['Monsters', 'Imagination'],
-                            collectionStatus: 'owned',
-                            condition: 'good',
-                            loved: false,
-                            owners: ['shared'],
-                            spineColor: 'emerald',
-                            sources: [],
-                            addedAt: '',
-                          },
-                          {
-                            id: 'preview-sample-3',
-                            isbn13: '9780000000003',
-                            title: 'Goodnight Moon',
-                            authors: ['Margaret Wise Brown'],
-                            publishedYear: 1947,
-                            pageCount: 32,
-                            format: 'board-book',
-                            ageMin: 0,
-                            ageMax: 4,
-                            readingStage: 'board-toddler',
-                            tags: normalizeBookTags(['bedtime']),
-                            subjects: ['Bedtime'],
-                            collectionStatus: 'owned',
-                            condition: 'good',
-                            loved: false,
-                            owners: ['shared'],
-                            spineColor: 'indigo',
-                            sources: [],
-                            addedAt: '',
-                          },
-                        ];
-                        const scoredLibraryBooks =
-                          state.books.length > 0
-                            ? state.books
-                                .map((book, originalIndex) => {
-                                  const status = String(book.collectionStatus || 'owned');
-                                  const isRotatable =
-                                    !book.excludeFromRotations &&
-                                    (status === 'owned' || status === 'library') &&
-                                    book.condition !== 'broken';
-                                  const hasAge =
-                                    typeof book.ageMin === 'number' ||
-                                    typeof book.targetAgeRange?.min === 'number';
-                                  const hasFormat = Boolean(book.format);
-                                  const hasYear = Boolean(book.publishedYear);
-                                  const hasPages =
-                                    typeof book.pageCount === 'number' && book.pageCount > 0;
-                                  const score =
-                                    (isRotatable ? 8 : 0) +
-                                    (hasAge ? 4 : 0) +
-                                    (hasFormat ? 3 : 0) +
-                                    (hasYear ? 1 : 0) +
-                                    (hasPages ? 1 : 0);
-                                  return { book, score, originalIndex };
-                                })
-                                .sort((a, b) => b.score - a.score || a.originalIndex - b.originalIndex)
-                                .slice(0, 3)
-                                .map(({ book }, idx) => {
-                                  const sample = fallbackSamples[idx] || fallbackSamples[0];
-                                  const hasAge =
-                                    typeof book.ageMin === 'number' ||
-                                    typeof book.targetAgeRange?.min === 'number';
-                                  const status = String(book.collectionStatus || 'owned');
-                                  const isRotatable =
-                                    !book.excludeFromRotations &&
-                                    (status === 'owned' || status === 'library') &&
-                                    book.condition !== 'broken';
-                                  return {
-                                    ...book,
-                                    publishedYear: book.publishedYear ?? sample.publishedYear,
-                                    pageCount:
-                                      typeof book.pageCount === 'number' && book.pageCount > 0
-                                        ? book.pageCount
-                                        : sample.pageCount,
-                                    format: book.format || sample.format,
-                                    ageMin: hasAge ? book.ageMin : sample.ageMin,
-                                    ageMax: hasAge ? book.ageMax : sample.ageMax,
-                                    collectionStatus: isRotatable ? book.collectionStatus : 'owned',
-                                    condition: isRotatable ? book.condition : 'good',
-                                    excludeFromRotations: isRotatable
-                                      ? book.excludeFromRotations
-                                      : false,
-                                  };
-                                })
-                            : [];
-                        const previewBooks =
-                          scoredLibraryBooks.length > 0 ? scoredLibraryBooks : fallbackSamples;
-                        const tokens = getBookCardWidthTokens(
-                          scopedConfig.size,
-                          scopedConfig.customWidth,
-                          scopedConfig.infoPlacement
-                        );
-                        const widthBadge =
-                          tokens.sm === tokens.lg
-                            ? `${tokens.lg}px`
-                            : `${tokens.sm}–${tokens.lg}px`;
-
-                        return (
-                          <div
-                            data-book-card-preview="true"
-                            className="rounded-xl bg-canvas border border-edge p-3 sm:p-3.5 space-y-2.5"
-                          >
+                return (
+                  <section
+                    key="appearance-cards"
+                    className={`flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_252px] lg:gap-6 lg:items-start gap-3 ${
+                      appearanceTabDir === 'forward'
+                        ? 'animate-slide-in-right'
+                        : appearanceTabDir === 'back'
+                          ? 'animate-slide-in-left'
+                          : ''
+                    }`}
+                  >
+                    {/* Single Flat Exclusive Accordion Panel — Zero Nested Card-in-Card Boxes */}
+                    <div className="min-w-0 order-2 lg:order-1 rounded-2xl border border-edge bg-surface divide-y divide-edge-subtle overflow-x-clip">
+                      {/* 01. Layout & Info Fields */}
+                      <FlatCardsSection
+                        id="cardsLayout"
+                        index="01"
+                        title="Layout & fields"
+                        summary={`${(state.settings.bookViewMode || 'grid') === 'list' ? 'List' : 'Grid'} · ${
+                          scopedConfig.infoPlacement === 'overlay'
+                            ? 'Overlay'
+                            : scopedConfig.infoPlacement === 'cover-only'
+                              ? 'Cover only'
+                              : 'Below'
+                        } · ${
+                          scopedConfig.cardFrame === 'full-bleed'
+                            ? 'Full-bleed'
+                            : scopedConfig.cardFrame === 'framed'
+                              ? 'Framed'
+                              : 'Borderless'
+                        }`}
+                        isOpen={appearanceOpenPanels.cardsLayout}
+                        onToggle={toggleAppearancePanel}
+                      >
+                        <div className="divide-y divide-edge-subtle">
+                          {/* Scoped Target Header — every option below applies to this scope */}
+                          <div className="pb-5 space-y-2.5 min-w-0">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-secondary">
-                                  Live Preview
-                                </span>
-                                <span className="text-[11px] font-mono-tabular text-ink-muted">
-                                  · {widthBadge}
-                                </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-ink">Apply changes to</p>
+                                <p className="text-[11px] text-ink-muted leading-relaxed mt-0.5">
+                                  {cardConfigScope === 'global'
+                                    ? 'All controls in this section below set the default look across every view unless overridden.'
+                                    : scopedConfig.hasCustomOverride
+                                      ? `Editing custom overrides for ${scopeTabs.find((tab) => tab.id === cardConfigScope)?.label || cardConfigScope}. Controls below affect only this view.`
+                                      : `Currently inheriting All Views. Changing any control below saves a custom override for ${scopeTabs.find((tab) => tab.id === cardConfigScope)?.label || cardConfigScope}.`}
+                                </p>
                               </div>
+                              {cardConfigScope !== 'global' && scopedConfig.hasCustomOverride && (
+                                <button
+                                  type="button"
+                                  onClick={resetScopedBookCardConfig}
+                                  className="text-[11px] font-semibold text-primary hover:underline cursor-pointer whitespace-nowrap"
+                                >
+                                  Reset override
+                                </button>
+                              )}
+                            </div>
+                            <div
+                              role="tablist"
+                              aria-label="Configure book card scope"
+                              className="flex flex-wrap items-center gap-1.5"
+                            >
+                              {scopeTabs.map((tab) => {
+                                const selected = cardConfigScope === tab.id;
+                                const hasOverride =
+                                  tab.id !== 'global' &&
+                                  Boolean(
+                                    state.settings.bookCardSectionOverrides?.[tab.id] &&
+                                      Object.keys(state.settings.bookCardSectionOverrides[tab.id] || {}).length > 0
+                                  );
+                                return (
+                                  <button
+                                    key={tab.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={selected}
+                                    onClick={() => setCardConfigScope(tab.id)}
+                                    className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                                      selected
+                                        ? 'bg-primary text-primary-fg border-primary shadow-2xs'
+                                        : 'bg-surface-subtle text-ink-secondary hover:text-ink border-edge'
+                                    }`}
+                                  >
+                                    <span>{tab.label}</span>
+                                    {hasOverride && (
+                                      <span
+                                        aria-label="Customized"
+                                        className={`w-1.5 h-1.5 rounded-full ${
+                                          selected ? 'bg-primary-fg' : 'bg-primary'
+                                        }`}
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Row 2: Card Size & Cover Geometry */}
+                          <div className="py-5 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5 items-start">
+                            <div className="space-y-1.5 min-w-0">
+                              <p className="text-xs font-semibold text-ink">
+                                {t('settings.bookCardSizeLabel')}
+                              </p>
                               <SlidingSegmented
-                                activeKey={cardPreviewLayout}
-                                thumbRadiusClass="rounded-md"
+                                activeKey={scopedConfig.size}
+                                thumbRadiusClass="rounded-[6px]"
                                 thumbClassName="bg-primary shadow-2xs"
-                                role="group"
-                                aria-label="Preview layout mode"
-                                className="inline-flex items-center p-0.5 rounded-lg bg-surface border border-edge"
+                                className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
                               >
-                                {(
-                                  [
-                                    { id: 'grid' as const, icon: 'grid', label: 'Grid' },
-                                    { id: 'scroll' as const, icon: 'bookOpen', label: 'Carousel' },
-                                    { id: 'list' as const, icon: 'list', label: 'List' },
-                                  ]
-                                ).map((mode) => {
-                                  const selected = cardPreviewLayout === mode.id;
+                                {[
+                                  { id: 'compact' as const, label: t('settings.bookCardCompact') },
+                                  { id: 'regular' as const, label: t('settings.bookCardRegular') },
+                                  { id: 'large' as const, label: t('settings.bookCardLarge') },
+                                  { id: 'custom' as const, label: t('settings.bookCardCustom') },
+                                ].map((item) => {
+                                  const active = scopedConfig.size === item.id;
                                   return (
                                     <button
-                                      key={mode.id}
+                                      key={item.id}
                                       type="button"
-                                      onClick={() => setCardPreviewLayout(mode.id)}
-                                      aria-pressed={selected}
-                                      aria-label={`Preview in ${mode.label} layout`}
-                                      className={`relative z-10 min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer ${
-                                        selected
+                                      data-card-size-option={item.id}
+                                      onClick={() => void updateScopedBookCardConfig({ size: item.id })}
+                                      aria-pressed={active}
+                                      className={`relative z-10 h-8 px-1.5 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                        active
                                           ? 'text-primary-fg'
                                           : 'text-ink-secondary hover:text-ink'
                                       }`}
                                     >
-                                      <Icon name={mode.icon} className="w-3 h-3" />
-                                      <span className="hidden sm:inline">{mode.label}</span>
+                                      {item.label}
                                     </button>
                                   );
                                 })}
                               </SlidingSegmented>
+                              {scopedConfig.size === 'custom' ? (
+                                <div className="pt-2 space-y-1 max-w-sm">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <label
+                                      htmlFor="book-card-custom-width-slider"
+                                      className="text-[11px] font-medium text-ink-secondary"
+                                    >
+                                      {t('settings.bookCardCustomWidthLabel')}
+                                    </label>
+                                    <span className="text-xs font-mono-tabular font-semibold text-primary">
+                                      {scopedConfig.customWidth}px
+                                    </span>
+                                  </div>
+                                  <input
+                                    id="book-card-custom-width-slider"
+                                    type="range"
+                                    min={NUMERIC_BOUNDS.bookCardCustomWidthMin}
+                                    max={NUMERIC_BOUNDS.bookCardCustomWidthMax}
+                                    step={4}
+                                    value={scopedConfig.customWidth}
+                                    onChange={(e) =>
+                                      void updateScopedBookCardConfig({
+                                        customWidth: Number(e.target.value),
+                                      })
+                                    }
+                                    className="w-full accent-primary cursor-pointer"
+                                  />
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-ink-muted leading-relaxed">
+                                  Controls how many covers fit per row ({widthBadge} wide).
+                                </p>
+                              )}
                             </div>
 
-                            {cardPreviewLayout === 'list' ? (
-                              <BookCoverList>
-                                {previewBooks.slice(0, 2).map((sampleBook, idx) => (
-                                  <BookCoverCard
-                                    key={sampleBook.id}
-                                    dataBookCard={`preview-${sampleBook.id}`}
-                                    book={sampleBook}
-                                    activeProfile={activeProfile}
-                                    profiles={state.profiles}
-                                    layout="list"
-                                    size={scopedConfig.size}
-                                    customWidth={scopedConfig.customWidth}
-                                    aspectRatio={scopedConfig.aspectRatio}
-                                    cornerStyle={scopedConfig.coverCorners}
-                                    infoPlacement={scopedConfig.infoPlacement}
-                                    cardFrame={scopedConfig.cardFrame}
-                                    showCoverOverlays={scopedConfig.showCoverOverlays}
-                                    fields={scopedConfig.fields}
-                                    ageFormat={scopedConfig.ageFormat}
-                                    textAlign={scopedConfig.textAlign}
-                                    customMetaLine={
-                                      scopedConfig.suggestionHint === 'ownership'
-                                        ? 'Owned'
-                                        : scopedConfig.suggestionHint === 'reason'
-                                          ? idx === 0
-                                            ? 'Owned · Similar to Bear Snores On'
-                                            : 'Owned'
-                                          : null
-                                    }
-                                    usage={{
-                                      compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Rotated 14d ago',
-                                      isCurrentlyOnActiveShelf: idx === 0,
-                                    }}
-                                    onInspect={() => {}}
-                                  />
-                                ))}
-                              </BookCoverList>
-                            ) : cardPreviewLayout === 'scroll' ? (
-                              <BookCoverSlide
-                                itemCount={previewBooks.length}
-                                ariaLabel="Book card live preview carousel"
+                            <div className="grid grid-cols-2 gap-3 max-w-sm min-w-0">
+                              <div className="space-y-1.5">
+                                <p className="text-xs font-semibold text-ink">
+                                  {t('settings.coverAspectLabel')}
+                                </p>
+                                <SlidingSegmented
+                                  activeKey={scopedConfig.aspectRatio}
+                                  thumbRadiusClass="rounded-[6px]"
+                                  thumbClassName="bg-primary shadow-2xs"
+                                  className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge"
+                                >
+                                  {[
+                                    { id: 'square' as const, label: t('settings.coverAspectSquare') },
+                                    { id: 'portrait' as const, label: t('settings.coverAspectPortrait') },
+                                  ].map((item) => {
+                                    const active = scopedConfig.aspectRatio === item.id;
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        data-cover-aspect-option={item.id}
+                                        onClick={() =>
+                                          void updateScopedBookCardConfig({ aspectRatio: item.id })
+                                        }
+                                        aria-pressed={active}
+                                        className={`relative z-10 h-8 px-1.5 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                          active
+                                            ? 'text-primary-fg'
+                                            : 'text-ink-secondary hover:text-ink'
+                                        }`}
+                                      >
+                                        {item.label}
+                                      </button>
+                                    );
+                                  })}
+                                </SlidingSegmented>
+                                <p className="text-[11px] text-ink-muted leading-relaxed">
+                                  {scopedConfig.aspectRatio === 'square'
+                                    ? 'Equal height and width.'
+                                    : 'Classic 3:4 upright book shape.'}
+                                </p>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                <p className="text-xs font-semibold text-ink">Corners</p>
+                                <SlidingSegmented
+                                  activeKey={scopedConfig.coverCorners}
+                                  thumbRadiusClass="rounded-[6px]"
+                                  thumbClassName="bg-primary shadow-2xs"
+                                  className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge"
+                                >
+                                  {[
+                                    { id: 'sharp' as const, label: 'Sharp' },
+                                    { id: 'rounded' as const, label: 'Rounded' },
+                                  ].map((item) => {
+                                    const active = scopedConfig.coverCorners === item.id;
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        data-cover-corners-option={item.id}
+                                        onClick={() =>
+                                          void updateScopedBookCardConfig({ coverCorners: item.id })
+                                        }
+                                        aria-pressed={active}
+                                        className={`relative z-10 h-8 px-1.5 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                          active
+                                            ? 'text-primary-fg'
+                                            : 'text-ink-secondary hover:text-ink'
+                                        }`}
+                                      >
+                                        {item.label}
+                                      </button>
+                                    );
+                                  })}
+                                </SlidingSegmented>
+                                <p className="text-[11px] text-ink-muted leading-relaxed">
+                                  {scopedConfig.coverCorners === 'sharp'
+                                    ? 'Crisp printed-book edges.'
+                                    : 'Softly curved jacket corners.'}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Row 3: Info Placement & Card Frame */}
+                          <div className="py-5 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5 items-start">
+                            <div className="space-y-1.5 min-w-0">
+                              <p className="text-xs font-semibold text-ink">Info placement</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {placementOptions.map((opt) => {
+                                  const active =
+                                    opt.placement === 'below'
+                                      ? scopedConfig.infoPlacement === 'below' &&
+                                        scopedConfig.cardFrame === opt.frame
+                                      : scopedConfig.infoPlacement === opt.placement;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      data-info-placement-option={opt.id}
+                                      onClick={() =>
+                                        void updateScopedBookCardConfig(
+                                          opt.frame !== undefined
+                                            ? { infoPlacement: opt.placement, cardFrame: opt.frame }
+                                            : { infoPlacement: opt.placement }
+                                        )
+                                      }
+                                      aria-pressed={active}
+                                      className={`h-8 px-3 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                        active
+                                          ? 'bg-primary text-primary-fg border-primary shadow-2xs'
+                                          : 'bg-surface-subtle text-ink-secondary border-edge hover:text-ink'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <p className="text-[11px] text-ink-muted leading-relaxed">
+                                {activePlacementOption?.hint ||
+                                  'Decides whether title and details appear beneath, over, or hidden from covers.'}
+                              </p>
+                            </div>
+
+                            <div className="space-y-1.5 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold text-ink">
+                                  {t('settings.bookCardFrameLabel')}
+                                </p>
+                                {scopedConfig.infoPlacement === 'cover-only' && (
+                                  <span className="text-[11px] text-ink-muted whitespace-nowrap">
+                                    Borderless in grid
+                                  </span>
+                                )}
+                              </div>
+                              <SlidingSegmented
+                                activeKey={scopedConfig.cardFrame}
+                                thumbRadiusClass="rounded-[6px]"
+                                thumbClassName="bg-primary shadow-2xs"
+                                className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
                               >
-                                {previewBooks.map((sampleBook, idx) => (
-                                  <BookCoverCard
-                                    key={sampleBook.id}
-                                    dataBookCard={`preview-${sampleBook.id}`}
-                                    book={sampleBook}
-                                    activeProfile={activeProfile}
-                                    profiles={state.profiles}
-                                    layout="carousel"
-                                    size={scopedConfig.size}
-                                    customWidth={scopedConfig.customWidth}
-                                    aspectRatio={scopedConfig.aspectRatio}
-                                    cornerStyle={scopedConfig.coverCorners}
-                                    infoPlacement={scopedConfig.infoPlacement}
-                                    cardFrame={scopedConfig.cardFrame}
-                                    showCoverOverlays={scopedConfig.showCoverOverlays}
-                                    fields={scopedConfig.fields}
-                                    ageFormat={scopedConfig.ageFormat}
-                                    textAlign={scopedConfig.textAlign}
-                                    customMetaLine={
-                                      scopedConfig.suggestionHint === 'ownership'
-                                        ? 'Owned'
-                                        : scopedConfig.suggestionHint === 'reason'
-                                          ? idx === 0
-                                            ? 'Owned · Similar to Bear Snores On'
-                                            : 'Owned'
-                                          : null
-                                    }
-                                    usage={{
-                                      compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Fresh pick',
-                                      isCurrentlyOnActiveShelf: idx === 0,
-                                    }}
-                                    hideBookCoverInternalBadges
-                                    onInspect={() => {}}
-                                  />
-                                ))}
-                              </BookCoverSlide>
-                            ) : (
-                              <BookCoverGrid
-                                size={scopedConfig.size}
-                                customWidth={scopedConfig.customWidth}
-                                infoPlacement={scopedConfig.infoPlacement}
+                                {(
+                                  [
+                                    { id: 'framed' as BookCardFrame, label: t('settings.bookCardFrameFramed') },
+                                    { id: 'full-bleed' as BookCardFrame, label: t('settings.bookCardFrameFullBleed') },
+                                    { id: 'borderless' as BookCardFrame, label: t('settings.bookCardFrameBorderless') },
+                                  ] as const
+                                ).map((opt) => {
+                                  const active = scopedConfig.cardFrame === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      data-card-frame-option={opt.id}
+                                      aria-pressed={active}
+                                      onClick={() =>
+                                        void updateScopedBookCardConfig({ cardFrame: opt.id })
+                                      }
+                                      className={`relative z-10 h-8 px-2 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                        active
+                                          ? 'text-primary-fg'
+                                          : 'text-ink-secondary hover:text-ink'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </SlidingSegmented>
+                              <p className="text-[11px] text-ink-muted leading-relaxed">
+                                {scopedConfig.infoPlacement === 'cover-only'
+                                  ? 'Cover Only grids always hide card borders and margins.'
+                                  : scopedConfig.cardFrame === 'framed'
+                                    ? 'Adds a subtle card border with even padding around the cover.'
+                                    : scopedConfig.cardFrame === 'full-bleed'
+                                      ? 'Lets cover artwork run edge-to-edge across the top of the card.'
+                                      : 'Removes the outer card frame so covers sit directly on the page.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Row 4: Visible Fields & Corner Badges Master Switch */}
+                          <div className="py-5 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5 items-start">
+                            <div className="space-y-1.5 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold text-ink">Visible fields</p>
+                                {scopedConfig.infoPlacement === 'cover-only' && (
+                                  <span className="text-[11px] text-ink-muted whitespace-nowrap">
+                                    List rows only
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className={`flex flex-wrap gap-1.5 ${
+                                  scopedConfig.infoPlacement === 'cover-only' ? 'opacity-60' : ''
+                                }`}
                               >
-                                {previewBooks.map((sampleBook, idx) => (
-                                  <BookCoverCard
-                                    key={sampleBook.id}
-                                    dataBookCard={`preview-${sampleBook.id}`}
-                                    book={sampleBook}
-                                    activeProfile={activeProfile}
-                                    profiles={state.profiles}
-                                    layout="grid"
-                                    size={scopedConfig.size}
-                                    customWidth={scopedConfig.customWidth}
-                                    aspectRatio={scopedConfig.aspectRatio}
-                                    cornerStyle={scopedConfig.coverCorners}
-                                    infoPlacement={scopedConfig.infoPlacement}
-                                    cardFrame={scopedConfig.cardFrame}
-                                    showCoverOverlays={scopedConfig.showCoverOverlays}
-                                    fields={scopedConfig.fields}
-                                    ageFormat={scopedConfig.ageFormat}
-                                    textAlign={scopedConfig.textAlign}
-                                    customMetaLine={
-                                      scopedConfig.suggestionHint === 'ownership'
-                                        ? 'Owned'
-                                        : scopedConfig.suggestionHint === 'reason'
-                                          ? idx === 0
-                                            ? 'Owned · Similar to Bear Snores On'
-                                            : 'Owned'
-                                          : null
-                                    }
-                                    usage={{
-                                      compactRecencyLabel: idx === 0 ? 'On active shelf' : 'Fresh pick',
-                                      isCurrentlyOnActiveShelf: idx === 0,
-                                    }}
-                                    hideBookCoverInternalBadges
-                                    onInspect={() => {}}
-                                  />
-                                ))}
-                              </BookCoverGrid>
-                            )}
-                          </div>
-                        );
-                      })()}
+                                {ALL_BOOK_CARD_FIELDS.map((fieldId) => {
+                                  const selected = scopedConfig.fields.includes(fieldId);
+                                  return (
+                                    <button
+                                      key={fieldId}
+                                      type="button"
+                                      aria-pressed={selected}
+                                      onClick={() => toggleScopedField(fieldId)}
+                                      className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border transition-colors whitespace-nowrap cursor-pointer ${
+                                        selected
+                                          ? 'bg-primary/12 border-primary text-primary'
+                                          : 'bg-surface-subtle border-edge text-ink-secondary hover:text-ink'
+                                      }`}
+                                    >
+                                      {selected && <Icon name="check" className="w-3 h-3" />}
+                                      <span>{allFieldLabels[fieldId]}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <p className="text-[11px] text-ink-muted leading-relaxed">
+                                Toggle which details display beneath or over each book cover.
+                              </p>
+                            </div>
 
-                      {/* Card Size & Cover Ratio */}
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 items-start">
-                          <div>
-                            <p className="text-xs font-semibold text-ink">
-                              {t('settings.bookCardSizeLabel')}
-                            </p>
-                            <SlidingSegmented
-                              activeKey={scopedConfig.size}
-                              thumbRadiusClass="rounded-md"
-                              thumbClassName="bg-primary shadow-xs"
-                              className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-surface border border-edge"
-                            >
-                              {[
-                                { id: 'compact' as const, label: t('settings.bookCardCompact') },
-                                { id: 'regular' as const, label: t('settings.bookCardRegular') },
-                                { id: 'large' as const, label: t('settings.bookCardLarge') },
-                                { id: 'custom' as const, label: t('settings.bookCardCustom') },
-                              ].map((item) => {
-                                const active = scopedConfig.size === item.id;
-                                return (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    data-card-size-option={item.id}
-                                    onClick={() => void updateScopedBookCardConfig({ size: item.id })}
-                                    aria-pressed={active}
-                                    className={`relative z-10 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                      active
-                                        ? 'text-primary-fg'
-                                        : 'text-ink-secondary hover:text-ink'
-                                    }`}
-                                  >
-                                    {item.label}
-                                  </button>
-                                );
-                              })}
-                            </SlidingSegmented>
+                            <div className="flex items-start justify-between gap-4 min-w-0 md:pt-1">
+                              <div className="min-w-0 space-y-1">
+                                <p id="label-book-cover-overlays" className="text-xs font-semibold text-ink">
+                                  Show corner badges on cover
+                                </p>
+                                <p className="text-[11px] text-ink-muted leading-relaxed">
+                                  Turns loved hearts, wishlist and loan tags, owner initials, and shelf status marks on or off across every cover. Customize their style in section 02.
+                                </p>
+                              </div>
+                              <ToggleSwitch
+                                checked={scopedConfig.showCoverOverlays}
+                                onChange={() =>
+                                  void updateScopedBookCardConfig({
+                                    showCoverOverlays: !scopedConfig.showCoverOverlays,
+                                  })
+                                }
+                                ariaLabelledBy="label-book-cover-overlays"
+                                onLabel={t('common.on')}
+                                offLabel={t('common.off')}
+                              />
+                            </div>
                           </div>
 
-                          <div>
-                            <p className="text-xs font-semibold text-ink">
-                              {t('settings.coverAspectLabel')}
-                            </p>
-                            <SlidingSegmented
-                              activeKey={scopedConfig.aspectRatio}
-                              thumbRadiusClass="rounded-md"
-                              thumbClassName="bg-primary shadow-xs"
-                              className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge"
-                            >
-                              {[
-                                { id: 'square' as const, label: t('settings.coverAspectSquare') },
-                                { id: 'portrait' as const, label: t('settings.coverAspectPortrait') },
-                              ].map((item) => {
-                                const active = scopedConfig.aspectRatio === item.id;
-                                return (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    data-cover-aspect-option={item.id}
-                                    onClick={() =>
-                                      void updateScopedBookCardConfig({ aspectRatio: item.id })
-                                    }
-                                    aria-pressed={active}
-                                    className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                      active
-                                        ? 'text-primary-fg'
-                                        : 'text-ink-secondary hover:text-ink'
-                                    }`}
-                                  >
-                                    {item.label}
-                                  </button>
-                                );
-                              })}
-                            </SlidingSegmented>
-                          </div>
-
-                          <div>
-                            <p className="text-xs font-semibold text-ink">Cover Corners</p>
-                            <SlidingSegmented
-                              activeKey={scopedConfig.coverCorners}
-                              thumbRadiusClass="rounded-md"
-                              thumbClassName="bg-primary shadow-xs"
-                              className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge"
-                            >
-                              {[
-                                { id: 'sharp' as const, label: 'Sharp' },
-                                { id: 'rounded' as const, label: 'Rounded' },
-                              ].map((item) => {
-                                const active = scopedConfig.coverCorners === item.id;
-                                return (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    data-cover-corners-option={item.id}
-                                    onClick={() =>
-                                      void updateScopedBookCardConfig({ coverCorners: item.id })
-                                    }
-                                    aria-pressed={active}
-                                    className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                      active
-                                        ? 'text-primary-fg'
-                                        : 'text-ink-secondary hover:text-ink'
-                                    }`}
-                                  >
-                                    {item.label}
-                                  </button>
-                                );
-                              })}
-                            </SlidingSegmented>
-                          </div>
-                        </div>
-
-                        {scopedConfig.size === 'custom' && (
-                          <div className="rounded-lg bg-surface border border-edge p-3 max-w-lg space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <label
-                                htmlFor="book-card-custom-width-slider"
-                                className="text-xs font-semibold text-ink"
+                          {/* Row 5: Age Format & Text Align */}
+                          <div className="py-5 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5 items-start">
+                            <div className={`space-y-1.5 min-w-0 ${!scopedConfig.fields.includes('age') ? 'opacity-55' : ''}`}>
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold text-ink">Age format</p>
+                                {!scopedConfig.fields.includes('age') && (
+                                  <span className="text-[11px] text-ink-muted whitespace-nowrap">Hidden</span>
+                                )}
+                              </div>
+                              <SlidingSegmented
+                                activeKey={scopedConfig.ageFormat}
+                                thumbRadiusClass="rounded-[6px]"
+                                thumbClassName="bg-primary shadow-2xs"
+                                role="group"
+                                aria-label="Age format"
+                                className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
                               >
-                                {t('settings.bookCardCustomWidthLabel')}
-                              </label>
-                              <span className="text-xs font-mono-tabular font-semibold text-primary">
-                                {scopedConfig.customWidth}px
+                                {(
+                                  [
+                                    { id: 'full' as BookCardAgeFormat, label: 'Ages 2–5' },
+                                    { id: 'short' as BookCardAgeFormat, label: '2–5' },
+                                    { id: 'pill' as BookCardAgeFormat, label: 'Pill' },
+                                  ] as const
+                                ).map((opt) => {
+                                  const active = scopedConfig.ageFormat === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      data-age-format-option={opt.id}
+                                      aria-pressed={active}
+                                      onClick={() =>
+                                        void updateScopedBookCardConfig({ ageFormat: opt.id })
+                                      }
+                                      className={`relative z-10 h-8 px-1.5 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                        active
+                                          ? 'text-primary-fg'
+                                          : 'text-ink-secondary hover:text-ink'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </SlidingSegmented>
+                              <p className="text-[11px] text-ink-muted leading-relaxed">
+                                {scopedConfig.ageFormat === 'full'
+                                  ? 'Writes out “Ages 2–5” inline with other metadata.'
+                                  : scopedConfig.ageFormat === 'short'
+                                    ? 'Shows compact numbers like “2–5” without the word Ages.'
+                                    : 'Frames the age range inside a small rounded badge.'}
+                              </p>
+                            </div>
+
+                            <div className={`space-y-1.5 min-w-0 ${scopedConfig.infoPlacement === 'cover-only' ? 'opacity-55' : ''}`}>
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold text-ink">Text align</p>
+                                {scopedConfig.infoPlacement === 'cover-only' && (
+                                  <span className="text-[11px] text-ink-muted whitespace-nowrap">Hidden</span>
+                                )}
+                              </div>
+                              <SlidingSegmented
+                                activeKey={scopedConfig.textAlign}
+                                thumbRadiusClass="rounded-[6px]"
+                                thumbClassName="bg-primary shadow-2xs"
+                                role="group"
+                                aria-label="Info alignment"
+                                className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                              >
+                                {(
+                                  [
+                                    { id: 'left' as BookCardTextAlign, label: 'Left' },
+                                    { id: 'center' as BookCardTextAlign, label: 'Center' },
+                                  ] as const
+                                ).map((opt) => {
+                                  const active = scopedConfig.textAlign === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      data-text-align-option={opt.id}
+                                      aria-pressed={active}
+                                      onClick={() =>
+                                        void updateScopedBookCardConfig({ textAlign: opt.id })
+                                      }
+                                      className={`relative z-10 h-8 px-3 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                        active
+                                          ? 'text-primary-fg'
+                                          : 'text-ink-secondary hover:text-ink'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </SlidingSegmented>
+                              <p className="text-[11px] text-ink-muted leading-relaxed">
+                                Aligns titles, authors, age badges, and notes on each card.
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Row 6: Suggestion Hint (Multi-select, scoped) */}
+                          <div className="py-5 space-y-1.5 min-w-0">
+                            <div className="flex items-center justify-between gap-2 max-w-sm">
+                              <p className="text-xs font-semibold text-ink">Suggestion hint</p>
+                              <span className="text-[11px] text-ink-muted whitespace-nowrap">
+                                Home suggestion rows
                               </span>
                             </div>
-                            <input
-                              id="book-card-custom-width-slider"
-                              type="range"
-                              min={NUMERIC_BOUNDS.bookCardCustomWidthMin}
-                              max={NUMERIC_BOUNDS.bookCardCustomWidthMax}
-                              step={4}
-                              value={scopedConfig.customWidth}
-                              onChange={(e) =>
-                                void updateScopedBookCardConfig({
-                                  customWidth: Number(e.target.value),
-                                })
-                              }
-                              className="w-full accent-primary cursor-pointer"
-                            />
-                            <div className="flex items-center justify-between text-[10px] font-mono-tabular text-ink-muted">
-                              <span>{NUMERIC_BOUNDS.bookCardCustomWidthMin}px</span>
-                              <span>136px</span>
-                              <span>{NUMERIC_BOUNDS.bookCardCustomWidthMax}px</span>
+                            <div
+                              role="group"
+                              aria-label="Suggestion hint fields"
+                              className="flex flex-wrap gap-1.5"
+                            >
+                              {(
+                                [
+                                  { id: 'ownership' as BookCardSuggestionHintField, label: 'Owned' },
+                                  { id: 'reason' as BookCardSuggestionHintField, label: 'Reason' },
+                                ] as const
+                              ).map((opt) => {
+                                const selected = scopedSuggestionHints.includes(opt.id);
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    data-suggestion-hint-option={opt.id}
+                                    aria-pressed={selected}
+                                    onClick={() => toggleScopedSuggestionHint(opt.id)}
+                                    className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border transition-colors whitespace-nowrap cursor-pointer ${
+                                      selected
+                                        ? 'bg-primary/12 border-primary text-primary'
+                                        : 'bg-surface-subtle border-edge text-ink-secondary hover:text-ink'
+                                    }`}
+                                  >
+                                    {selected && <Icon name="check" className="w-3 h-3" />}
+                                    <span>{opt.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <p className="text-[11px] text-ink-muted leading-relaxed">
+                              {hasOwnershipHint && hasReasonHint
+                                ? 'Shows both ownership status and why the book was suggested.'
+                                : hasOwnershipHint
+                                  ? 'Shows only Owned, Wishlist, or Loan status on suggestions.'
+                                  : hasReasonHint
+                                    ? 'Shows only why the book was suggested.'
+                                    : 'No extra suggestion line shown. Toggle Owned, Reason, or both.'}
+                            </p>
+                          </div>
+
+                          {/* App-wide Defaults (independent of selected scope above) */}
+                          <div className="pt-5 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                                App-wide defaults
+                              </span>
+                              <span className="text-[11px] text-ink-muted">
+                                Applies to all views regardless of scope above
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5 items-start">
+                              <div className="space-y-1.5 min-w-0">
+                                <p className="text-xs font-semibold text-ink">
+                                  {t('settings.bookViewModeLabel')}
+                                </p>
+                                <SlidingSegmented
+                                  activeKey={state.settings.bookViewMode || 'grid'}
+                                  thumbRadiusClass="rounded-[6px]"
+                                  thumbClassName="bg-primary shadow-2xs"
+                                  role="group"
+                                  aria-label={t('settings.bookViewModeLabel')}
+                                  className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                                >
+                                  {[
+                                    { id: 'grid' as const, label: t('settings.bookViewGrid'), icon: 'grid' },
+                                    { id: 'list' as const, label: t('settings.bookViewList'), icon: 'list' },
+                                  ].map((item) => {
+                                    const active = (state.settings.bookViewMode || 'grid') === item.id;
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => handleBookViewModeChange(item.id)}
+                                        aria-pressed={active}
+                                        className={`relative z-10 h-8 px-3 rounded-[6px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                                          active
+                                            ? 'text-primary-fg'
+                                            : 'text-ink-secondary hover:text-ink'
+                                        }`}
+                                      >
+                                        <Icon name={item.icon} className="w-3.5 h-3.5" />
+                                        <span>{item.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </SlidingSegmented>
+                                <p className="text-[11px] text-ink-muted leading-relaxed">
+                                  Choose between a cover grid or compact horizontal list rows across your shelves.
+                                </p>
+                              </div>
+
+                              <div className="space-y-1.5 min-w-0">
+                                <p className="text-xs font-semibold text-ink">
+                                  {t('settings.bookCardShadowLabel')}
+                                </p>
+                                <SlidingSegmented
+                                  activeKey={state.settings.bookCardShadow || 'subtle'}
+                                  thumbRadiusClass="rounded-[6px]"
+                                  thumbClassName="bg-primary shadow-2xs"
+                                  className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                                >
+                                  {[
+                                    { id: 'none' as const, label: t('settings.bookCardShadowNone') },
+                                    { id: 'subtle' as const, label: t('settings.bookCardShadowSubtle') },
+                                    { id: 'elevated' as const, label: t('settings.bookCardShadowElevated') },
+                                  ].map((opt) => {
+                                    const active = (state.settings.bookCardShadow || 'subtle') === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        data-card-shadow-option={opt.id}
+                                        onClick={() => handleBookCardShadowChange(opt.id)}
+                                        aria-pressed={active}
+                                        className={`relative z-10 h-8 px-2 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                          active
+                                            ? 'text-primary-fg'
+                                            : 'text-ink-secondary hover:text-ink'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </SlidingSegmented>
+                                <p className="text-[11px] text-ink-muted leading-relaxed">
+                                  {t('settings.bookCardShadowHint')}
+                                </p>
+                              </div>
                             </div>
                           </div>
-                        )}
-                      </div>
-
-                      {/* Info Placement: Below / Full-Bleed Top / Below (No Card) / Overlay / Cover Only */}
-                      <div>
-                        <p className="text-xs font-semibold text-ink">
-                          Info Placement
-                        </p>
-                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                          {placementOptions.map((opt) => {
-                            const active =
-                              opt.placement === 'below'
-                                ? scopedConfig.infoPlacement === 'below' &&
-                                  scopedConfig.cardFrame === opt.frame
-                                : scopedConfig.infoPlacement === opt.placement;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                data-info-placement-option={opt.id}
-                                onClick={() =>
-                                  void updateScopedBookCardConfig(
-                                    opt.frame !== undefined
-                                      ? { infoPlacement: opt.placement, cardFrame: opt.frame }
-                                      : { infoPlacement: opt.placement }
-                                  )
-                                }
-                                aria-pressed={active}
-                                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                                  active
-                                    ? 'bg-surface border-primary ring-1 ring-primary/35 shadow-2xs'
-                                    : 'bg-surface/65 border-edge hover:border-primary/45'
-                                }`}
-                              >
-                                <p className="text-xs font-semibold text-ink leading-tight">{opt.label}</p>
-                                <p className="text-[11px] text-ink-secondary mt-0.5 leading-snug">
-                                  {opt.hint}
-                                </p>
-                              </button>
-                            );
-                          })}
                         </div>
-                      </div>
+                      </FlatCardsSection>
 
-                      {/* Card Border & Frame */}
-                      <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs font-semibold text-ink">
-                            {t('settings.bookCardFrameLabel')}
-                          </p>
-                          {scopedConfig.infoPlacement === 'cover-only' && (
-                            <span className="text-[11px] text-ink-muted">
-                              Cover Only grid always renders borderless
-                            </span>
-                          )}
-                        </div>
-                        <SlidingSegmented
-                          activeKey={scopedConfig.cardFrame}
-                          thumbRadiusClass="rounded-md"
-                          thumbClassName="bg-primary shadow-xs"
-                          className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge max-w-xl"
-                        >
-                          {(
-                            [
-                              { id: 'framed' as BookCardFrame, label: t('settings.bookCardFrameFramed') },
-                              { id: 'full-bleed' as BookCardFrame, label: t('settings.bookCardFrameFullBleed') },
-                              { id: 'borderless' as BookCardFrame, label: t('settings.bookCardFrameBorderless') },
-                            ] as const
-                          ).map((opt) => {
-                            const active = scopedConfig.cardFrame === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                data-card-frame-option={opt.id}
-                                aria-pressed={active}
-                                onClick={() =>
-                                  void updateScopedBookCardConfig({ cardFrame: opt.id })
-                                }
-                                className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                  active
-                                    ? 'text-primary-fg'
-                                    : 'text-ink-secondary hover:text-ink'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </SlidingSegmented>
-                      </div>
-
-                      {/* Corner Badges & Icons Over Cover */}
-                      <div className="flex items-center justify-between gap-4 pt-1 border-t border-edge-subtle">
-                        <div className="min-w-0">
-                          <p
-                            id="label-book-cover-overlays"
-                            className="text-xs font-semibold text-ink"
-                          >
-                            Show Corner Badges & Icons Over Cover
-                          </p>
-                          <p className="text-[11px] text-ink-secondary mt-0.5">
-                            Loved hearts, wishlist/loan tags, owner initials & status badges.
-                          </p>
-                        </div>
-                        <ToggleSwitch
-                          checked={scopedConfig.showCoverOverlays}
-                          onChange={() =>
-                            void updateScopedBookCardConfig({
-                              showCoverOverlays: !scopedConfig.showCoverOverlays,
-                            })
-                          }
-                          ariaLabelledBy="label-book-cover-overlays"
-                          onLabel={t('common.on')}
-                          offLabel={t('common.off')}
-                        />
-                      </div>
-
-                      {/* Visible Info Parameters */}
-                      <div className="pt-2 border-t border-edge-subtle space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs font-semibold text-ink">
-                            Visible Info Parameters
-                          </p>
-                          {scopedConfig.infoPlacement === 'cover-only' && (
-                            <span className="text-[11px] text-ink-muted">
-                              Hidden in Cover Only grid mode (still applies to List rows)
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className={`flex flex-wrap gap-1.5 ${
-                            scopedConfig.infoPlacement === 'cover-only' ? 'opacity-65' : ''
-                          }`}
-                        >
-                          {ALL_BOOK_CARD_FIELDS.map((fieldId) => {
-                            const selected = scopedConfig.fields.includes(fieldId);
-                            return (
-                              <button
-                                key={fieldId}
-                                type="button"
-                                aria-pressed={selected}
-                                onClick={() => toggleScopedField(fieldId)}
-                                className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                                  selected
-                                    ? 'bg-primary/15 border-primary text-primary'
-                                    : 'bg-surface border-edge text-ink-secondary hover:text-ink'
-                                }`}
-                              >
-                                {selected && <Icon name="check" className="w-3 h-3" />}
-                                <span>{allFieldLabels[fieldId]}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Age Format & Info Alignment */}
-                      <div className="pt-3 border-t border-edge-subtle grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
-                        <div>
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <p className="text-xs font-semibold text-ink">Age Format</p>
-                            {!scopedConfig.fields.includes('age') && (
-                              <span className="text-[11px] text-ink-muted">Ages hidden</span>
-                            )}
-                          </div>
-                          <SlidingSegmented
-                            activeKey={scopedConfig.ageFormat}
-                            thumbRadiusClass="rounded-md"
-                            thumbClassName="bg-primary shadow-xs"
-                            role="group"
-                            aria-label="Age format"
-                            className={`mt-2 grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge ${
-                              !scopedConfig.fields.includes('age') ? 'opacity-65' : ''
-                            }`}
-                          >
-                            {(
-                              [
-                                { id: 'full' as BookCardAgeFormat, label: 'Ages 2–5' },
-                                { id: 'short' as BookCardAgeFormat, label: '2–5' },
-                                { id: 'pill' as BookCardAgeFormat, label: 'Pill' },
-                              ] as const
-                            ).map((opt) => {
-                              const active = scopedConfig.ageFormat === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  data-age-format-option={opt.id}
-                                  aria-pressed={active}
-                                  onClick={() =>
-                                    void updateScopedBookCardConfig({ ageFormat: opt.id })
-                                  }
-                                  className={`relative z-10 min-h-[38px] px-2 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                    active
-                                      ? 'text-primary-fg'
-                                      : 'text-ink-secondary hover:text-ink'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
-                          </SlidingSegmented>
-                          <p className="text-[11px] text-ink-secondary mt-1">
-                            {scopedConfig.ageFormat === 'full'
-                              ? 'Shows “Ages 2–5” or “Ages 5+” inline.'
-                              : scopedConfig.ageFormat === 'short'
-                                ? 'Compact “2–5” or “5+” without the word Ages.'
-                                : 'Displays “2–5” or “5+” in a compact pill badge.'}
-                          </p>
-                        </div>
-
-                        <div>
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <p className="text-xs font-semibold text-ink">Info Alignment</p>
-                            {scopedConfig.infoPlacement === 'cover-only' && (
-                              <span className="text-[11px] text-ink-muted">Grid hidden</span>
-                            )}
-                          </div>
-                          <SlidingSegmented
-                            activeKey={scopedConfig.textAlign}
-                            thumbRadiusClass="rounded-md"
-                            thumbClassName="bg-primary shadow-xs"
-                            role="group"
-                            aria-label="Info alignment"
-                            className={`mt-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface border border-edge ${
-                              scopedConfig.infoPlacement === 'cover-only' ? 'opacity-65' : ''
-                            }`}
-                          >
-                            {(
-                              [
-                                { id: 'left' as BookCardTextAlign, label: 'Left' },
-                                { id: 'center' as BookCardTextAlign, label: 'Center' },
-                              ] as const
-                            ).map((opt) => {
-                              const active = scopedConfig.textAlign === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  data-text-align-option={opt.id}
-                                  aria-pressed={active}
-                                  onClick={() =>
-                                    void updateScopedBookCardConfig({ textAlign: opt.id })
-                                  }
-                                  className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                    active
-                                      ? 'text-primary-fg'
-                                      : 'text-ink-secondary hover:text-ink'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
-                          </SlidingSegmented>
-                          <p className="text-[11px] text-ink-secondary mt-1">
-                            Align title, author, age badge, and details on cards.
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Suggestion Hint (Home Carousels) */}
-                      <div className="pt-3 border-t border-edge-subtle space-y-2 max-w-md">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <p className="text-xs font-semibold text-ink">Suggestion Hint</p>
-                          <span className="text-[11px] text-ink-muted">Home carousels</span>
-                        </div>
-                        <SlidingSegmented
-                          activeKey={scopedConfig.suggestionHint}
-                          thumbRadiusClass="rounded-md"
-                          thumbClassName="bg-primary shadow-xs"
-                          role="group"
-                          aria-label="Suggestion hint mode"
-                          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface border border-edge"
-                        >
-                          {(
-                            [
-                              { id: 'off' as BookCardSuggestionHintMode, label: 'Off' },
-                              { id: 'ownership' as BookCardSuggestionHintMode, label: 'Ownership' },
-                              { id: 'reason' as BookCardSuggestionHintMode, label: 'Reason' },
-                            ] as const
-                          ).map((opt) => {
-                            const active = scopedConfig.suggestionHint === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                data-suggestion-hint-option={opt.id}
-                                aria-pressed={active}
-                                onClick={() =>
-                                  void updateScopedBookCardConfig({ suggestionHint: opt.id })
-                                }
-                                className={`relative z-10 min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                  active
-                                    ? 'text-primary-fg'
-                                    : 'text-ink-secondary hover:text-ink'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </SlidingSegmented>
-                        <p className="text-[11px] text-ink-secondary">
-                          {scopedConfig.suggestionHint === 'off'
-                            ? 'Keeps suggestion cards clean with only your selected fields.'
-                            : scopedConfig.suggestionHint === 'ownership'
-                              ? 'Shows Owned, On Wishlist, or On Loan (omits unowned catalog labels).'
-                              : 'Shows ownership plus per-book reasons that do not repeat the shelf title.'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Book Card Shadows (Separate from Navigation Chrome) */}
-                  <div className="pt-4 border-t border-edge-subtle space-y-2.5">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">
-                        {t('settings.bookCardShadowLabel')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {t('settings.bookCardShadowHint')}
-                      </p>
-                    </div>
-                    <SlidingSegmented
-                      activeKey={state.settings.bookCardShadow || 'subtle'}
-                      thumbRadiusClass="rounded-md"
-                      thumbClassName="bg-primary shadow-xs"
-                      className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
-                    >
-                      {(
-                        [
-                          { id: 'none' as const, label: t('settings.bookCardShadowNone') },
-                          { id: 'subtle' as const, label: t('settings.bookCardShadowSubtle') },
-                          { id: 'elevated' as const, label: t('settings.bookCardShadowElevated') },
-                        ]
-                      ).map((opt) => {
-                        const active = (state.settings.bookCardShadow || 'subtle') === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-card-shadow-option={opt.id}
-                            onClick={() => handleBookCardShadowChange(opt.id)}
-                            aria-pressed={active}
-                            className={`relative z-10 flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                              active
-                                ? 'text-primary-fg'
-                                : 'text-ink-secondary hover:text-ink'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </SlidingSegmented>
-                  </div>
-
-                  {/* Cover Badge Icons & Global Style Configurator */}
-                  <CoverBadgeSettingsSection
-                    sampleBook={state.books[0] || null}
-                    profiles={state.profiles}
-                    aspectRatio={scopedConfig.aspectRatio}
-                    cornerStyle={scopedConfig.coverCorners}
-                    onChangeStyle={(coverBadgeStyle) =>
-                      store.updateSettings({ coverBadgeStyle })
-                    }
-                    onChangeTopScrim={(coverBadgeTopScrim) =>
-                      store.updateSettings({ coverBadgeTopScrim })
-                    }
-                    onChangePlacement={(coverBadgePlacement) =>
-                      store.updateSettings({ coverBadgePlacement })
-                    }
-                    onChangeShowPill={(showCoverBadgePill) =>
-                      store.updateSettings({ showCoverBadgePill })
-                    }
-                    onChangeShowBorder={(showCoverBadgeBorder) =>
-                      store.updateSettings({ showCoverBadgeBorder })
-                    }
-                    onChangeKeepIconColor={(coverBadgeKeepColor) =>
-                      store.updateSettings({ coverBadgeKeepColor })
-                    }
-                    onChangeShowOwners={(showCoverOwners) =>
-                      store.updateSettings({ showCoverOwners })
-                    }
-                    onChangeConfig={(coverBadgeConfig) =>
-                      store.updateSettings({ coverBadgeConfig })
-                    }
-                  />
-
-                  {/* Cover Badge & Overlay Reference Gallery */}
-                  <CoverOverlayGallery
-                    sampleBook={state.books[0] || null}
-                    profiles={state.profiles}
-                    aspectRatio={scopedConfig.aspectRatio}
-                    cornerStyle={scopedConfig.coverCorners}
-                  />
-
-                  {/* Home Active Rotation Card Framing */}
-                  <div className="pt-4 border-t border-edge-subtle space-y-2.5">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">
-                        {t('settings.homeActiveRotationLabel')}
-                      </p>
-                      <p className="text-xs text-ink-secondary mt-0.5">
-                        {t('settings.homeActiveRotationHint')}
-                      </p>
-                    </div>
-                    <SlidingSegmented
-                      activeKey={state.settings.homeActiveRotationStyle || 'card'}
-                      thumbRadiusClass="rounded-md"
-                      thumbClassName="bg-primary shadow-xs"
-                      className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
-                    >
-                      {(
-                        [
-                          { id: 'card' as const, label: t('settings.homeActiveRotationCard') },
-                          { id: 'seamless' as const, label: t('settings.homeActiveRotationSeamless') },
-                        ]
-                      ).map((opt) => {
-                        const active = (state.settings.homeActiveRotationStyle || 'card') === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-home-rotation-style-option={opt.id}
-                            onClick={() => handleHomeActiveRotationStyleChange(opt.id)}
-                            aria-pressed={active}
-                            className={`relative z-10 flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                              active
-                                ? 'text-primary-fg'
-                                : 'text-ink-secondary hover:text-ink'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </SlidingSegmented>
-
-                    <div className="pt-3 space-y-2.5">
-                      <div>
-                        <p className="text-sm font-semibold text-ink">
-                          {t('settings.homeActiveRotationProgressLabel')}
-                        </p>
-                        <p className="text-xs text-ink-secondary mt-0.5">
-                          {t('settings.homeActiveRotationProgressHint')}
-                        </p>
-                      </div>
-                      <SlidingSegmented
-                        activeKey={state.settings.homeActiveRotationProgressStyle || 'line'}
-                        thumbRadiusClass="rounded-md"
-                        thumbClassName="bg-primary shadow-xs"
-                        className="flex items-center gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-md"
+                      {/* 02. Cover Badge Icons & Backdrop */}
+                      <FlatCardsSection
+                        id="cardsBadges"
+                        index="02"
+                        title="Badges & backdrop"
+                        summary={`${
+                          state.settings.showCoverBadgePill === false ? 'No pill' : 'Pill'
+                        } · ${
+                          state.settings.coverBadgeStyle === 'overlay'
+                            ? 'Glass'
+                            : state.settings.coverBadgeStyle === 'solid'
+                              ? 'Solid'
+                              : state.settings.coverBadgeStyle === 'tinted'
+                                ? 'Tinted'
+                                : 'White'
+                        } · ${
+                          state.settings.coverBadgeTopScrim === 'top'
+                            ? 'Full top backdrop'
+                            : state.settings.coverBadgeTopScrim === 'corners'
+                              ? 'Corner backdrop'
+                              : 'No backdrop'
+                        }`}
+                        isOpen={appearanceOpenPanels.cardsBadges}
+                        onToggle={toggleAppearancePanel}
                       >
-                        {(
-                          [
-                            {
-                              id: 'line' as const,
-                              label: t('settings.homeActiveRotationProgressLine'),
-                            },
-                            {
-                              id: 'corner' as const,
-                              label: t('settings.homeActiveRotationProgressCorner'),
-                            },
-                          ]
-                        ).map((opt) => {
-                          const active =
-                            (state.settings.homeActiveRotationProgressStyle || 'line') === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              data-home-rotation-progress-style-option={opt.id}
-                              onClick={() => handleHomeActiveRotationProgressStyleChange(opt.id)}
-                              aria-pressed={active}
-                              className={`relative z-10 flex-1 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                                active
-                                  ? 'text-primary-fg'
-                                  : 'text-ink-secondary hover:text-ink'
-                              }`}
+                        <CoverBadgeSettingsSection
+                          onChangeStyle={(coverBadgeStyle) =>
+                            store.updateSettings({ coverBadgeStyle })
+                          }
+                          onChangeTopScrim={(coverBadgeTopScrim) =>
+                            store.updateSettings({ coverBadgeTopScrim })
+                          }
+                          onChangePlacement={(coverBadgePlacement) =>
+                            store.updateSettings({ coverBadgePlacement })
+                          }
+                          onChangeFlushShape={(coverBadgeFlushShape) =>
+                            store.updateSettings({ coverBadgeFlushShape })
+                          }
+                          onChangeShowPill={(showCoverBadgePill) =>
+                            store.updateSettings({ showCoverBadgePill })
+                          }
+                          onChangeShowBorder={(showCoverBadgeBorder) =>
+                            store.updateSettings({ showCoverBadgeBorder })
+                          }
+                          onChangeKeepIconColor={(coverBadgeKeepColor) =>
+                            store.updateSettings({ coverBadgeKeepColor })
+                          }
+                          onChangeShowOwners={(showCoverOwners) =>
+                            store.updateSettings({ showCoverOwners })
+                          }
+                          onChangeConfig={(coverBadgeConfig) =>
+                            store.updateSettings({ coverBadgeConfig })
+                          }
+                        />
+                      </FlatCardsSection>
+
+                      {/* 03. Badge Reference Gallery */}
+                      <FlatCardsSection
+                        id="cardsGallery"
+                        index="03"
+                        title="Badge reference"
+                        summary="See every status icon, rank corner, and owner monogram"
+                        isOpen={appearanceOpenPanels.cardsGallery}
+                        onToggle={toggleAppearancePanel}
+                      >
+                        <CoverOverlayGallery
+                          sampleBook={state.books[0] || null}
+                          profiles={state.profiles}
+                          aspectRatio={scopedConfig.aspectRatio}
+                          cornerStyle={scopedConfig.coverCorners}
+                        />
+                      </FlatCardsSection>
+
+                      {/* 04. Home Active Rotation Card Framing */}
+                      <FlatCardsSection
+                        id="cardsHomeRotation"
+                        index="04"
+                        title="Home rotation card"
+                        summary={`${
+                          (state.settings.homeActiveRotationStyle || 'card') === 'seamless'
+                            ? 'Seamless'
+                            : 'Card'
+                        } · ${
+                          (state.settings.homeActiveRotationProgressStyle || 'line') === 'corner'
+                            ? 'Corner badge'
+                            : 'Progress line'
+                        }`}
+                        isOpen={appearanceOpenPanels.cardsHomeRotation}
+                        onToggle={toggleAppearancePanel}
+                      >
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5 items-start">
+                          <div className="space-y-1.5 min-w-0">
+                            <p className="text-xs font-semibold text-ink">
+                              {t('settings.homeActiveRotationLabel')}
+                            </p>
+                            <SlidingSegmented
+                              activeKey={state.settings.homeActiveRotationStyle || 'card'}
+                              thumbRadiusClass="rounded-[6px]"
+                              thumbClassName="bg-primary shadow-2xs"
+                              className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
                             >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </SlidingSegmented>
+                              {[
+                                { id: 'card' as const, label: t('settings.homeActiveRotationCard') },
+                                { id: 'seamless' as const, label: t('settings.homeActiveRotationSeamless') },
+                              ].map((opt) => {
+                                const active = (state.settings.homeActiveRotationStyle || 'card') === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    data-home-rotation-style-option={opt.id}
+                                    onClick={() => handleHomeActiveRotationStyleChange(opt.id)}
+                                    aria-pressed={active}
+                                    className={`relative z-10 h-8 px-3 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      active
+                                        ? 'text-primary-fg'
+                                        : 'text-ink-secondary hover:text-ink'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </SlidingSegmented>
+                            <p className="text-[11px] text-ink-muted leading-relaxed">
+                              {t('settings.homeActiveRotationHint')}
+                            </p>
+                          </div>
+
+                          <div className="space-y-1.5 min-w-0">
+                            <p className="text-xs font-semibold text-ink">
+                              {t('settings.homeActiveRotationProgressLabel')}
+                            </p>
+                            <SlidingSegmented
+                              activeKey={state.settings.homeActiveRotationProgressStyle || 'line'}
+                              thumbRadiusClass="rounded-[6px]"
+                              thumbClassName="bg-primary shadow-2xs"
+                              className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface-subtle border border-edge max-w-sm"
+                            >
+                              {[
+                                {
+                                  id: 'line' as const,
+                                  label: t('settings.homeActiveRotationProgressLine'),
+                                },
+                                {
+                                  id: 'corner' as const,
+                                  label: t('settings.homeActiveRotationProgressCorner'),
+                                },
+                              ].map((opt) => {
+                                const active =
+                                  (state.settings.homeActiveRotationProgressStyle || 'line') === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    data-home-rotation-progress-style-option={opt.id}
+                                    onClick={() => handleHomeActiveRotationProgressStyleChange(opt.id)}
+                                    aria-pressed={active}
+                                    className={`relative z-10 h-8 px-3 rounded-[6px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      active
+                                        ? 'text-primary-fg'
+                                        : 'text-ink-secondary hover:text-ink'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </SlidingSegmented>
+                            <p className="text-[11px] text-ink-muted leading-relaxed">
+                              {t('settings.homeActiveRotationProgressHint')}
+                            </p>
+                          </div>
+                        </div>
+                      </FlatCardsSection>
                     </div>
-                  </div>
-                </section>
-              )}
+
+                    {/* Single Sticky Floating Sample Cover (Mobile below top bar, Desktop right rail) */}
+                    <aside
+                      data-book-card-preview="true"
+                      className="order-first lg:order-last sticky top-[calc(max(0.75rem,env(safe-area-inset-top,0px))+3.875rem)] z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2.5 bg-canvas/95 backdrop-blur-md border-b border-edge-subtle lg:top-6 lg:self-start lg:mx-0 lg:p-4 lg:rounded-2xl lg:border lg:border-edge-subtle lg:bg-surface-subtle/50 lg:backdrop-blur-none"
+                    >
+                      <div
+                        className={`flex ${
+                          cardPreviewLayout === 'list'
+                            ? 'flex-col gap-2'
+                            : 'flex-row items-center gap-3.5'
+                        } lg:flex-col lg:items-center lg:gap-3.5`}
+                      >
+                        <div
+                          className={
+                            cardPreviewLayout === 'list'
+                              ? 'w-full'
+                              : 'shrink-0 w-[112px] lg:w-[var(--lr-preview-w)] transition-[width] duration-150'
+                          }
+                          style={
+                            cardPreviewLayout === 'grid'
+                              ? ({ '--lr-preview-w': `${desktopCoverWidth}px` } as React.CSSProperties)
+                              : undefined
+                          }
+                        >
+                          <BookCoverCard
+                            dataBookCard="preview-single"
+                            book={previewBook}
+                            activeProfile={activeProfile}
+                            profiles={state.profiles}
+                            layout={cardPreviewLayout}
+                            size={scopedConfig.size}
+                            customWidth={scopedConfig.customWidth}
+                            aspectRatio={scopedConfig.aspectRatio}
+                            cornerStyle={scopedConfig.coverCorners}
+                            infoPlacement={scopedConfig.infoPlacement}
+                            cardFrame={scopedConfig.cardFrame}
+                            showCoverOverlays={scopedConfig.showCoverOverlays}
+                            fields={scopedConfig.fields}
+                            ageFormat={scopedConfig.ageFormat}
+                            textAlign={scopedConfig.textAlign}
+                            isOnShelf
+                            customMetaLine={previewCustomMeta}
+                            usage={{
+                              compactRecencyLabel: 'On active shelf',
+                              isCurrentlyOnActiveShelf: true,
+                            }}
+                            onInspect={() => {}}
+                          />
+                        </div>
+
+                        <div
+                          className={`min-w-0 flex-1 lg:flex-none lg:w-full flex ${
+                            cardPreviewLayout === 'list'
+                              ? 'flex-row items-center justify-between gap-2'
+                              : 'flex-col gap-2'
+                          } lg:flex-col lg:items-stretch`}
+                        >
+                          <div className="flex items-center justify-between gap-2 lg:border-t lg:border-edge-subtle lg:pt-3">
+                            <span className="text-xs font-semibold text-ink">Live preview</span>
+                            <span className="text-[11px] font-mono-tabular text-ink-muted whitespace-nowrap">
+                              {widthBadge}
+                            </span>
+                          </div>
+
+                          <div
+                            className={`flex items-center gap-1.5 ${
+                              cardPreviewLayout === 'list' ? '' : 'flex-wrap'
+                            } lg:grid lg:grid-cols-2 lg:gap-1.5`}
+                          >
+                            <div
+                              role="group"
+                              aria-label="Preview cover brightness"
+                              className="inline-grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-surface border border-edge flex-1 min-w-[100px]"
+                            >
+                              {(
+                                [
+                                  { id: 'book' as const, label: 'Book' },
+                                  { id: 'bright' as const, label: 'Bright' },
+                                ] as const
+                              ).map((opt) => {
+                                const selected = cardsPreviewSurface === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => setCardsPreviewSurface(opt.id)}
+                                    className={`h-7 px-2 rounded-[6px] text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      selected
+                                        ? 'bg-primary text-primary-fg shadow-2xs'
+                                        : 'text-ink-secondary hover:text-ink'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div
+                              role="group"
+                              aria-label="Preview layout mode"
+                              className="inline-grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-surface border border-edge flex-1 min-w-[88px]"
+                            >
+                              {(
+                                [
+                                  { id: 'grid' as const, label: 'Grid' },
+                                  { id: 'list' as const, label: 'List' },
+                                ] as const
+                              ).map((opt) => {
+                                const selected = cardPreviewLayout === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => setCardPreviewLayout(opt.id)}
+                                    className={`h-7 px-2 rounded-[6px] text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      selected
+                                        ? 'bg-primary text-primary-fg shadow-2xs'
+                                        : 'text-ink-secondary hover:text-ink'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <p className="hidden lg:block text-[11px] text-ink-muted leading-relaxed">
+                            Try <span className="font-medium text-ink-secondary">Bright</span> to check icon contrast on light covers.
+                          </p>
+                        </div>
+                      </div>
+                    </aside>
+                  </section>
+                );
+              })()}
 
               {/* SUBSECTION 3: BOOK DETAILS & DYNAMIC COVER TINT */}
               {appearanceTab === 'details' && (
                 <section
                   key="appearance-details"
-                  className={`rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5 ${
+                  className={`space-y-3 ${
                     appearanceTabDir === 'forward'
                       ? 'animate-slide-in-right'
                       : appearanceTabDir === 'back'
@@ -2930,6 +3095,26 @@ export const SettingsView: React.FC = () => {
                         : ''
                   }`}
                 >
+                  <AppearanceAccordion
+                    id="detailsLayout"
+                    title="Page Layout & Cover"
+                    summary={`${
+                      (state.settings.bookDetailStyle || 'editorial') === 'compact'
+                        ? 'Compact'
+                        : 'Editorial'
+                    } · ${
+                      (state.settings.bookDetailCoverMode || 'large') === 'standard'
+                        ? 'Standard cover'
+                        : 'Large cover'
+                    } · ${
+                      (state.settings.bookDetailSectionStyle || 'flat') === 'cards'
+                        ? 'Cards'
+                        : 'Flat'
+                    }`}
+                    icon="bookOpen"
+                    isOpen={appearanceOpenPanels.detailsLayout}
+                    onToggle={toggleAppearancePanel}
+                  >
                   {/* Book Detail Layout: Compact vs. Editorial */}
                   <div>
                     <p className="text-sm font-semibold text-ink">
@@ -3069,9 +3254,32 @@ export const SettingsView: React.FC = () => {
                       offLabel={t('common.off')}
                     />
                   </div>
+                  </AppearanceAccordion>
 
                   {/* Dynamic Cover Tint Switch & Options */}
-                  <div className="pt-4 border-t border-edge-subtle space-y-4">
+                  <AppearanceAccordion
+                    id="detailsTint"
+                    title="Dynamic Cover Tint"
+                    summary={
+                      state.settings.dynamicCoverTint === false
+                        ? 'Off'
+                        : `On · ${
+                            state.settings.dynamicCoverTintStyle === 'linear'
+                              ? 'Linear'
+                              : 'Circular'
+                          } · ${
+                            state.settings.dynamicCoverTintMode === 'dominant'
+                              ? 'Dominant'
+                              : state.settings.dynamicCoverTintMode === 'soft'
+                                ? 'Soft'
+                                : 'Prominent'
+                          }`
+                    }
+                    icon="palette"
+                    isOpen={appearanceOpenPanels.detailsTint}
+                    onToggle={toggleAppearancePanel}
+                  >
+                  <div className="space-y-4">
                     <div className="flex items-center justify-between gap-4">
                       <div className="min-w-0">
                         <p
@@ -3378,6 +3586,7 @@ export const SettingsView: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  </AppearanceAccordion>
                 </section>
               )}
 
@@ -3385,7 +3594,7 @@ export const SettingsView: React.FC = () => {
               {appearanceTab === 'chrome' && (
                 <section
                   key="appearance-chrome"
-                  className={`rounded-xl bg-surface border border-edge p-4 sm:p-5 shadow-xs space-y-5 ${
+                  className={`space-y-3 ${
                     appearanceTabDir === 'forward'
                       ? 'animate-slide-in-right'
                       : appearanceTabDir === 'back'
@@ -3394,6 +3603,22 @@ export const SettingsView: React.FC = () => {
                   }`}
                 >
                   {/* Granular Navigation Chrome Controls */}
+                  <AppearanceAccordion
+                    id="chromeNav"
+                    title="Navigation Bars"
+                    summary={`${
+                      (state.settings.topNavStyle || 'minimal') === 'classic'
+                        ? 'Classic top'
+                        : 'Minimal top'
+                    } · ${
+                      (state.settings.bottomNavStyle || 'floating') === 'full'
+                        ? 'Full-width bottom'
+                        : 'Floating bottom'
+                    }`}
+                    icon="sliders"
+                    isOpen={appearanceOpenPanels.chromeNav}
+                    onToggle={toggleAppearancePanel}
+                  >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-4">
                       <div className="min-w-0">
@@ -3529,8 +3754,25 @@ export const SettingsView: React.FC = () => {
                       </SlidingSegmented>
                     </div>
                   </div>
+                  </AppearanceAccordion>
 
                   {/* Sidebar Artwork Mode, Visual Integration & Divider Style */}
+                  <AppearanceAccordion
+                    id="chromeSidebar"
+                    title="Sidebar Artwork & Divider"
+                    summary={`${
+                      (state.settings.sidebarArtworkMode || 'theme') === 'none'
+                        ? 'Artwork hidden'
+                        : (state.settings.sidebarArtworkMode || 'theme') === 'engraving'
+                          ? 'Engraving'
+                          : (state.settings.sidebarArtworkMode || 'theme') === 'illustration'
+                            ? 'Illustration'
+                            : 'Theme default'
+                    } · ${state.settings.sidebarDividerStyle || 'laurel'}`}
+                    icon="image"
+                    isOpen={appearanceOpenPanels.chromeSidebar}
+                    onToggle={toggleAppearancePanel}
+                  >
                   {(() => {
                     const selectedSidebarArtwork = resolveSidebarArtworkInfo(
                       state.settings,
@@ -3567,7 +3809,7 @@ export const SettingsView: React.FC = () => {
                       (activeMode === 'theme' && themeUsesIllustration);
 
                     return (
-                      <div className="pt-4 border-t border-edge-subtle space-y-4">
+                      <div className="space-y-4">
                         <div>
                           <p className="text-sm font-semibold text-ink">
                             {t('settings.sidebarArtworkLabel')}
@@ -3825,9 +4067,18 @@ export const SettingsView: React.FC = () => {
                       </div>
                     );
                   })()}
+                  </AppearanceAccordion>
 
                   {/* Corner Decorations Switch & Prompt Template */}
-                  <div className="pt-4 border-t border-edge-subtle space-y-4">
+                  <AppearanceAccordion
+                    id="chromePresets"
+                    title="Preset Corner Illustrations"
+                    summary={state.settings.showPresetDecorations !== false ? 'Shown' : 'Hidden'}
+                    icon="sparkles"
+                    isOpen={appearanceOpenPanels.chromePresets}
+                    onToggle={toggleAppearancePanel}
+                  >
+                  <div className="space-y-4">
                     <div className="flex items-center justify-between gap-4">
                       <div className="min-w-0">
                         <p
@@ -3934,6 +4185,7 @@ export const SettingsView: React.FC = () => {
                       </div>
                     </form>
                   </div>
+                  </AppearanceAccordion>
                 </section>
               )}
             </>

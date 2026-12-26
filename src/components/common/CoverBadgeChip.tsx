@@ -2,6 +2,7 @@ import React from 'react';
 import { Icon } from './Icon.js';
 import {
   useCoverBadgeSettings,
+  type CoverBadgeFlushShape,
   type CoverBadgeItemConfig,
   type CoverBadgeKey,
   type CoverBadgePlacement,
@@ -20,6 +21,8 @@ interface CoverBadgeChipProps {
   styleOverride?: CoverBadgeStyle;
   /** Optional placement override ('inset' | 'flush') for live previews inside Settings. */
   placementOverride?: CoverBadgePlacement;
+  /** Optional flush-to-edge shape override ('tab' | 'round') for live previews inside Settings. */
+  flushShapeOverride?: CoverBadgeFlushShape;
   /** Optional pill background override for live previews inside Settings. */
   showPillOverride?: boolean;
   /** Optional border override for live previews inside Settings. */
@@ -59,6 +62,7 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
   textOverride,
   styleOverride,
   placementOverride,
+  flushShapeOverride,
   showPillOverride,
   showBorderOverride,
   keepIconColorOverride,
@@ -67,17 +71,19 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
   size = 'cover',
   className = '',
 }) => {
-  const { badgeStyle, badgePlacement, showPill, showBorder, keepIconColor, badgeConfig } =
+  const { badgeStyle, badgePlacement, flushShape, showPill, showBorder, keepIconColor, badgeConfig } =
     useCoverBadgeSettings();
   const baseCfg = badgeConfig[badgeKey];
   const cfg: CoverBadgeItemConfig = configOverride ? { ...baseCfg, ...configOverride } : baseCfg;
   const effectiveStyle = styleOverride ?? badgeStyle;
   const effectivePlacement = placementOverride ?? badgePlacement;
+  const effectiveFlushShape = flushShapeOverride ?? flushShape;
   const effectiveShowPill = showPillOverride ?? showPill;
   const effectiveShowBorder = showBorderOverride ?? showBorder;
   const effectiveKeepIconColor = keepIconColorOverride ?? keepIconColor;
   const effectiveCorner = corner ?? cfg.position;
   const isFlush = size !== 'preview' && effectivePlacement === 'flush' && effectiveShowPill;
+  const isFlushTab = isFlush && effectiveFlushShape === 'tab';
 
   if (!cfg.enabled && size === 'cover') return null;
 
@@ -90,9 +96,7 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
   const isWhite = effectiveStyle === 'white';
   const isSolid = effectiveStyle === 'solid';
   const isOverlay = effectiveStyle === 'overlay';
-  const overlayIconColor = effectiveKeepIconColor
-    ? `color-mix(in srgb, ${cfg.color} 78%, var(--cover-overlay-fg))`
-    : 'var(--cover-overlay-fg)';
+  const luminousOverlayColor = `color-mix(in srgb, ${cfg.color} 68%, #FFFCF6)`;
   const visualStyle: React.CSSProperties = !effectiveShowPill
     ? {
         backgroundColor: 'transparent',
@@ -108,13 +112,13 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
       : isOverlay
         ? effectiveKeepIconColor
           ? {
-              backgroundColor: `color-mix(in srgb, ${cfg.color} 24%, transparent)`,
-              borderColor: `color-mix(in srgb, ${cfg.color} 44%, color-mix(in srgb, var(--cover-overlay-fg) 22%, transparent))`,
+              backgroundColor: `color-mix(in srgb, ${cfg.color} 22%, rgba(16, 14, 12, 0.62))`,
+              borderColor: `color-mix(in srgb, ${cfg.color} 38%, rgba(255, 252, 246, 0.34))`,
               color: 'var(--cover-overlay-fg)',
             }
           : {
-              backgroundColor: 'color-mix(in srgb, var(--cover-overlay-fg) 18%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--cover-overlay-fg) 30%, transparent)',
+              backgroundColor: 'color-mix(in srgb, rgba(255, 252, 246, 0.20) 28%, rgba(16, 14, 12, 0.56))',
+              borderColor: 'color-mix(in srgb, var(--cover-overlay-fg) 38%, transparent)',
               color: 'var(--cover-overlay-fg)',
             }
         : isWhite
@@ -132,45 +136,39 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
   const iconColorStyle: React.CSSProperties = {
     color: !effectiveShowPill
       ? isOverlay
-        ? overlayIconColor
+        ? effectiveKeepIconColor
+          ? luminousOverlayColor
+          : 'var(--cover-overlay-fg)'
         : cfg.color
       : isSolid
         ? '#ffffff'
         : isOverlay
-          ? overlayIconColor
+          ? effectiveKeepIconColor
+            ? luminousOverlayColor
+            : 'var(--cover-overlay-fg)'
           : cfg.color,
+    filter: isOverlay && effectiveKeepIconColor ? 'saturate(1.24)' : undefined,
   };
 
-  const shapeClass = isFlush ? FLUSH_CORNER_RADIUS[effectiveCorner] : 'rounded-full';
+  const shapeClass = isFlushTab ? FLUSH_CORNER_RADIUS[effectiveCorner] : 'rounded-full';
   const borderClass =
     effectiveShowPill && effectiveShowBorder
-      ? isFlush
+      ? isFlushTab
         ? FLUSH_CORNER_BORDER[effectiveCorner]
         : 'border'
       : 'border-0';
   const backingShadowClass = effectiveShowPill
     ? 'shadow-xs'
-    : 'shadow-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]';
+    : 'shadow-none drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.82)] drop-shadow-[0_2px_5px_rgba(0,0,0,0.52)]';
 
   if (isIconOnly) {
-    const dimClass = !effectiveShowPill
-      ? size === 'preview'
-        ? 'w-5 h-5'
-        : 'w-4 h-4'
-      : size === 'preview'
+    const dimClass =
+      size === 'preview'
         ? 'w-7 h-7'
         : size === 'sm'
           ? 'w-5 h-5'
           : 'w-[22px] h-[22px]';
-    const iconSize = !effectiveShowPill
-      ? size === 'preview'
-        ? 'w-[18px] h-[18px]'
-        : 'w-4 h-4'
-      : size === 'preview'
-        ? 'w-4 h-4'
-        : size === 'sm'
-          ? 'w-3 h-3'
-          : 'w-3 h-3';
+    const iconSize = size === 'preview' ? 'w-4 h-4' : 'w-3 h-3';
 
     return (
       <span
@@ -190,11 +188,8 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
     );
   }
 
-  const pillSizeClass = !effectiveShowPill
-    ? size === 'preview'
-      ? 'text-[11px] px-0.5 py-0.5 gap-1'
-      : 'text-[9.5px] px-0.5 py-0.5 gap-1'
-    : size === 'preview'
+  const pillSizeClass =
+    size === 'preview'
       ? 'text-[11px] px-2.5 py-1 gap-1.5'
       : size === 'sm'
         ? isFlush
@@ -203,15 +198,7 @@ export const CoverBadgeChip: React.FC<CoverBadgeChipProps> = ({
         : isFlush
           ? 'text-[10px] px-2 py-1 gap-1'
           : 'text-[10px] px-1.5 py-0.5 gap-1';
-  const iconSizeClass = !effectiveShowPill
-    ? size === 'preview'
-      ? 'w-4 h-4'
-      : 'w-3 h-3'
-    : size === 'preview'
-      ? 'w-3.5 h-3.5'
-      : size === 'sm'
-        ? 'w-2.5 h-2.5'
-        : 'w-2.5 h-2.5';
+  const iconSizeClass = size === 'preview' ? 'w-3.5 h-3.5' : 'w-2.5 h-2.5';
 
   return (
     <span
@@ -239,16 +226,16 @@ export function getCornerPositionClass(
 ): string {
   const isFlush = placement === 'flush';
   const gap = isFlush ? 'gap-0.5' : 'gap-1';
-  const maxW = isFlush ? 'max-w-full' : 'max-w-[calc(100%-0.75rem)]';
+  const maxW = isFlush ? 'max-w-full' : 'max-w-[calc(100%-0.5rem)]';
   switch (corner) {
     case 'top-left':
-      return `pointer-events-none absolute ${isFlush ? 'top-0 left-0' : 'top-1.5 left-1.5'} z-20 flex items-center ${gap} ${maxW}`;
+      return `pointer-events-none absolute ${isFlush ? 'top-0 left-0' : 'top-1 left-1'} z-20 flex items-center ${gap} ${maxW}`;
     case 'top-right':
-      return `pointer-events-none absolute ${isFlush ? 'top-0 right-0' : 'top-1.5 right-1.5'} z-20 flex items-center ${gap} ${maxW}`;
+      return `pointer-events-none absolute ${isFlush ? 'top-0 right-0' : 'top-1 right-1'} z-20 flex items-center ${gap} ${maxW}`;
     case 'bottom-left':
-      return `pointer-events-none absolute ${isFlush ? 'bottom-0 left-0' : 'bottom-1.5 left-1.5'} z-20 flex items-center ${gap} ${maxW}`;
+      return `pointer-events-none absolute ${isFlush ? 'bottom-0 left-0' : 'bottom-1 left-1'} z-20 flex items-center ${gap} ${maxW}`;
     case 'bottom-right':
-      return `pointer-events-none absolute ${isFlush ? 'bottom-0 right-0' : 'bottom-1.5 right-1.5'} z-20 flex items-center ${gap} ${maxW}`;
+      return `pointer-events-none absolute ${isFlush ? 'bottom-0 right-0' : 'bottom-1 right-1'} z-20 flex items-center ${gap} ${maxW}`;
   }
 }
 
@@ -287,7 +274,7 @@ export const CoverTopScrim: React.FC<CoverTopScrimProps> = ({
       <div
         aria-hidden="true"
         data-cover-top-scrim="top"
-        className={`pointer-events-none absolute inset-x-0 top-0 h-14 z-[15] lr-cover-top-scrim-full ${roundedTopClass}`}
+        className={`pointer-events-none absolute inset-x-0 top-0 h-11 z-[15] lr-cover-top-scrim-full ${roundedTopClass}`}
       />
     );
   }
@@ -298,14 +285,14 @@ export const CoverTopScrim: React.FC<CoverTopScrimProps> = ({
         <div
           aria-hidden="true"
           data-cover-top-scrim="corner-left"
-          className={`pointer-events-none absolute top-0 left-0 w-[68%] max-w-[120px] h-14 z-[15] lr-cover-top-scrim-corner-left ${roundedTopLeftClass}`}
+          className={`pointer-events-none absolute top-0 left-0 w-[50%] max-w-[100px] h-12 z-[15] lr-cover-top-scrim-corner-left ${roundedTopLeftClass}`}
         />
       )}
       {hasTopRight && (
         <div
           aria-hidden="true"
           data-cover-top-scrim="corner-right"
-          className={`pointer-events-none absolute top-0 right-0 w-[68%] max-w-[120px] h-14 z-[15] lr-cover-top-scrim-corner-right ${roundedTopRightClass}`}
+          className={`pointer-events-none absolute top-0 right-0 w-[50%] max-w-[100px] h-12 z-[15] lr-cover-top-scrim-corner-right ${roundedTopRightClass}`}
         />
       )}
     </>

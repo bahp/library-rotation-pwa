@@ -80,7 +80,11 @@
  */
 
 /**
- * @typedef {'off' | 'ownership' | 'reason'} BookCardSuggestionHintMode
+ * @typedef {'ownership' | 'reason'} BookCardSuggestionHintField
+ */
+
+/**
+ * @typedef {BookCardSuggestionHintField[]} BookCardSuggestionHintMode
  */
 
 /**
@@ -691,6 +695,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {'white' | 'tinted' | 'solid' | 'overlay'} [coverBadgeStyle] - Global cover badge backing style ('white' | 'tinted' | 'solid' | 'overlay', default: 'white')
  * @property {'none' | 'corners' | 'top'} [coverBadgeTopScrim] - Optional dark gradient scrim behind top cover badges ('none' | 'corners' | 'top', default: 'none')
  * @property {'inset' | 'flush'} [coverBadgePlacement] - Global cover badge edge spacing ('inset' with margin or 'flush' fixed to border, default: 'inset')
+ * @property {'tab' | 'round'} [coverBadgeFlushShape] - Shape for flush-to-edge pills ('tab' corner tab or 'round' pill, default: 'tab')
  * @property {boolean} [showCoverBadgePill] - Show pill/tab backing behind cover badges (default: true)
  * @property {boolean} [showCoverBadgeBorder] - Show thin hairline border around cover badge pills/tabs (default: true)
  * @property {boolean} [coverBadgeKeepColor] - Keep each badge's configured icon color when using the overlay pill style (default: true)
@@ -700,7 +705,7 @@ export function isBookReadInRotation(rotation, bookId) {
  * @property {BookCardMetaField[]} [bookCardFields] - Ordered list of metadata fields displayed on book cards
  * @property {BookCardAgeFormat} [bookCardAgeFormat] - How age ranges display on book cards ('full' | 'short' | 'pill')
  * @property {BookCardTextAlign} [bookCardTextAlign] - Text alignment for book card details ('left' | 'center')
- * @property {BookCardSuggestionHintMode} [bookCardSuggestionHint] - Optional recommendation hint line on Home suggestion cards ('off' | 'ownership' | 'reason', default: 'off')
+ * @property {BookCardSuggestionHintMode} [bookCardSuggestionHint] - Optional recommendation hint fields shown on Home suggestion cards (default: [])
  * @property {Partial<Record<BookCardSectionKey, BookCardDisplayConfig>>} [bookCardSectionOverrides] - Optional per-view card display overrides
  * @property {SidebarArtworkMode} [sidebarArtworkMode] - Sidebar decorative illustration style ('theme' | 'engraving' | 'illustration' | 'none')
  * @property {string} [sidebarArtworkId] - Selected sidebar illustration ID from the unified artwork library, or 'random' for daily rotation

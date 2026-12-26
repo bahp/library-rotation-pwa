@@ -2,6 +2,7 @@ import React, { createContext, useContext, useMemo } from 'react';
 import {
   DEFAULT_COVER_BADGE_CONFIG,
   normalizeCoverBadgeConfig,
+  normalizeCoverBadgeFlushShape,
   normalizeCoverBadgePlacement,
   normalizeCoverBadgeStyle,
   normalizeCoverBadgeTopScrim,
@@ -10,6 +11,7 @@ import {
 export type CoverBadgeStyle = 'white' | 'tinted' | 'solid' | 'overlay';
 export type CoverBadgeTopScrim = 'none' | 'corners' | 'top';
 export type CoverBadgePlacement = 'inset' | 'flush';
+export type CoverBadgeFlushShape = 'tab' | 'round';
 export type CoverBadgePosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type CoverBadgeDisplayMode = 'icon' | 'text' | 'both';
 export type CoverBadgeKey =
@@ -41,6 +43,7 @@ export interface CoverBadgeSettingsValue {
   badgeStyle: CoverBadgeStyle;
   topScrim: CoverBadgeTopScrim;
   badgePlacement: CoverBadgePlacement;
+  flushShape: CoverBadgeFlushShape;
   showPill: boolean;
   showBorder: boolean;
   keepIconColor: boolean;
@@ -52,6 +55,7 @@ const DEFAULT_VALUE: CoverBadgeSettingsValue = {
   badgeStyle: 'white',
   topScrim: 'none',
   badgePlacement: 'inset',
+  flushShape: 'tab',
   showPill: true,
   showBorder: true,
   keepIconColor: true,
@@ -65,6 +69,7 @@ interface CoverBadgeSettingsProviderProps {
   badgeStyle?: unknown;
   topScrim?: unknown;
   badgePlacement?: unknown;
+  flushShape?: unknown;
   showPill?: boolean;
   showBorder?: boolean;
   keepIconColor?: boolean;
@@ -77,6 +82,7 @@ export const CoverBadgeSettingsProvider: React.FC<CoverBadgeSettingsProviderProp
   badgeStyle,
   topScrim,
   badgePlacement,
+  flushShape,
   showPill = true,
   showBorder = true,
   keepIconColor = true,
@@ -89,13 +95,14 @@ export const CoverBadgeSettingsProvider: React.FC<CoverBadgeSettingsProviderProp
       badgeStyle: normalizeCoverBadgeStyle(badgeStyle) as CoverBadgeStyle,
       topScrim: normalizeCoverBadgeTopScrim(topScrim) as CoverBadgeTopScrim,
       badgePlacement: normalizeCoverBadgePlacement(badgePlacement) as CoverBadgePlacement,
+      flushShape: normalizeCoverBadgeFlushShape(flushShape) as CoverBadgeFlushShape,
       showPill: showPill !== false,
       showBorder: showBorder !== false,
       keepIconColor: keepIconColor !== false,
       showOwners: Boolean(showOwners),
       badgeConfig: normalizeCoverBadgeConfig(badgeConfig) as CoverBadgeConfigMap,
     }),
-    [badgeStyle, topScrim, badgePlacement, showPill, showBorder, keepIconColor, showOwners, badgeConfig]
+    [badgeStyle, topScrim, badgePlacement, flushShape, showPill, showBorder, keepIconColor, showOwners, badgeConfig]
   );
 
   return (

@@ -886,6 +886,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         badgeStyle={appState.settings?.coverBadgeStyle}
         topScrim={appState.settings?.coverBadgeTopScrim}
         badgePlacement={appState.settings?.coverBadgePlacement}
+        flushShape={appState.settings?.coverBadgeFlushShape}
         showPill={appState.settings?.showCoverBadgePill !== false}
         showBorder={appState.settings?.showCoverBadgeBorder !== false}
         keepIconColor={appState.settings?.coverBadgeKeepColor !== false}

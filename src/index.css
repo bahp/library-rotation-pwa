@@ -56,9 +56,11 @@
   /* Book Cover Bottom-Overlay Scrim & Text Tokens */
   --cover-overlay-scrim: linear-gradient(
     180deg,
-    rgba(16, 15, 14, 0) 0%,
-    rgba(16, 15, 14, 0.34) 38%,
-    rgba(14, 13, 12, 0.88) 100%
+    rgba(14, 13, 12, 0) 0%,
+    rgba(14, 13, 12, 0.08) 18%,
+    rgba(14, 13, 12, 0.28) 40%,
+    rgba(14, 13, 12, 0.56) 68%,
+    rgba(14, 13, 12, 0.78) 100%
   );
   --cover-overlay-fg: #FFFCF6;
   --cover-overlay-muted: rgba(255, 252, 246, 0.82);
@@ -2724,25 +2726,31 @@ body {
 .lr-cover-top-scrim-full {
   background: linear-gradient(
     180deg,
-    rgba(14, 13, 12, 0.72) 0%,
-    rgba(16, 15, 14, 0.28) 52%,
-    rgba(16, 15, 14, 0) 100%
+    rgba(14, 13, 12, 0.56) 0%,
+    rgba(14, 13, 12, 0.34) 32%,
+    rgba(14, 13, 12, 0.14) 62%,
+    rgba(14, 13, 12, 0.03) 84%,
+    rgba(14, 13, 12, 0) 100%
   );
 }
 .lr-cover-top-scrim-corner-left {
   background: radial-gradient(
     ellipse at 0% 0%,
-    rgba(14, 13, 12, 0.70) 0%,
-    rgba(16, 15, 14, 0.30) 44%,
-    rgba(16, 15, 14, 0) 76%
+    rgba(14, 13, 12, 0.56) 0%,
+    rgba(14, 13, 12, 0.34) 30%,
+    rgba(14, 13, 12, 0.12) 56%,
+    rgba(14, 13, 12, 0.02) 76%,
+    rgba(14, 13, 12, 0) 100%
   );
 }
 .lr-cover-top-scrim-corner-right {
   background: radial-gradient(
     ellipse at 100% 0%,
-    rgba(14, 13, 12, 0.70) 0%,
-    rgba(16, 15, 14, 0.30) 44%,
-    rgba(16, 15, 14, 0) 76%
+    rgba(14, 13, 12, 0.56) 0%,
+    rgba(14, 13, 12, 0.34) 30%,
+    rgba(14, 13, 12, 0.12) 56%,
+    rgba(14, 13, 12, 0.02) 76%,
+    rgba(14, 13, 12, 0) 100%
   );
 }
 
