@@ -772,11 +772,11 @@ export const Header: React.FC = () => {
         data-translucent-top={useTranslucentHere ? 'true' : 'false'}
         className={`${
           currentRoute === 'librarian' || currentRoute === 'settings' ? 'hidden lg:block ' : ''
-        }fixed top-0 left-0 right-0 ${
+        }fixed top-0 left-0 right-0 isolate ${
           sidebarCollapsed ? 'lg:left-[76px]' : 'lg:left-64'
         } z-30 ${headerSurfaceClasses} pt-safe transition-[left,background-color,border-color,box-shadow] duration-200 ease-out`}
       >
-        <div className="px-safe">
+        <div className="relative z-10 px-safe">
           <div
             className={`w-full px-4 sm:px-6 lg:px-8 ${
               isMinimalTopBar ? 'h-14 lg:h-16' : 'h-14 sm:h-16'

@@ -504,6 +504,9 @@ export const LibraryView: React.FC = () => {
   const handleSearchChange = (next: string) => {
     setSearchQuery(next);
     setGlobalSearchQuery(next);
+    if (libraryScrollRef.current && libraryScrollRef.current.scrollTop > 0) {
+      libraryScrollRef.current.scrollTop = 0;
+    }
   };
 
   const handleInspectBook = useCallback(
@@ -1329,6 +1332,69 @@ export const LibraryView: React.FC = () => {
     return () => observer.disconnect();
   }, [filteredBooks.length, visibleBookLimit]);
 
+  const filterScrollResetKey = useMemo(
+    () =>
+      JSON.stringify([
+        deferredSearchQuery.trim().toLowerCase(),
+        catalogFilter,
+        selectedFormats,
+        selectedInteractive,
+        selectedMediaFilters,
+        descriptionFilter,
+        minStars,
+        ratingSource,
+        selectedStages,
+        selectedLanguages,
+        selectedHighlights,
+        selectedThemes,
+        ownerFilter,
+        selectedOwners,
+        conditionFilter,
+        freshnessFilter,
+        sortBy,
+        activeHubFilter?.kind || '',
+        activeHubFilter?.id || '',
+        hubScope,
+        hubAgeOnly,
+      ]),
+    [
+      deferredSearchQuery,
+      catalogFilter,
+      selectedFormats,
+      selectedInteractive,
+      selectedMediaFilters,
+      descriptionFilter,
+      minStars,
+      ratingSource,
+      selectedStages,
+      selectedLanguages,
+      selectedHighlights,
+      selectedThemes,
+      ownerFilter,
+      selectedOwners,
+      conditionFilter,
+      freshnessFilter,
+      sortBy,
+      activeHubFilter?.kind,
+      activeHubFilter?.id,
+      hubScope,
+      hubAgeOnly,
+    ]
+  );
+  const prevFilterScrollKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevFilterScrollKeyRef.current === null) {
+      prevFilterScrollKeyRef.current = filterScrollResetKey;
+      return;
+    }
+    if (prevFilterScrollKeyRef.current !== filterScrollResetKey) {
+      prevFilterScrollKeyRef.current = filterScrollResetKey;
+      if (libraryScrollRef.current && libraryScrollRef.current.scrollTop > 0) {
+        libraryScrollRef.current.scrollTop = 0;
+      }
+    }
+  }, [filterScrollResetKey]);
+
   const isForActiveReader =
     ownerFilter === 'active-reader' && selectedOwners.length === 0;
   const isAllBooksScope = effectiveOwners.length === 0;
@@ -1403,6 +1469,9 @@ export const LibraryView: React.FC = () => {
     setGlobalSearchQuery('');
     if (activeHubFilter) {
       clearHubFilter();
+    }
+    if (libraryScrollRef.current && libraryScrollRef.current.scrollTop > 0) {
+      libraryScrollRef.current.scrollTop = 0;
     }
   };
 

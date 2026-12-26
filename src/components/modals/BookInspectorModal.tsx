@@ -518,6 +518,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   // Editorial layout interactive states
   const [editorialEditionExpanded, setEditorialEditionExpanded] = useState(true);
   const [activeEditorialField, setActiveEditorialField] = useState<EditorialFieldKey | null>(null);
+  const [authorsExpanded, setAuthorsExpanded] = useState(false);
+  const [expandedCreditRoles, setExpandedCreditRoles] = useState<Record<string, boolean>>({});
 
   // Quotes & Notes slide-up sheet state
   const [quoteSheetState, setQuoteSheetState] = useState<{
@@ -641,6 +643,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setInspectedTagSlug(null);
     setEditorialEditionExpanded(true);
     setActiveEditorialField(null);
+    setAuthorsExpanded(false);
+    setExpandedCreditRoles({});
     setQuoteSheetState({ isOpen: false, note: null });
     setIsVoiceNoteSheetOpen(false);
     setEditingRecording(null);
@@ -1453,6 +1457,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const currentStatus = normalizeCollectionStatus(book.collectionStatus);
+  const isDiscoveryOrCatalog = isCatalogPreview || currentStatus === 'interested';
   const currentCondition = normalizeBookCondition(book.condition);
   const isExcluded = Boolean(book.excludeFromRotations);
   const rotatable = isBookRotatable(book);
@@ -1474,6 +1479,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       store.notify(err instanceof Error ? err.message : String(err), 'error');
     }
   };
+
+  const handleAddToLibrary = () =>
+    isCatalogPreview ? void handleAddCatalogBook('owned') : void handleStatusChange('owned');
+
+  const handleAddToWishlist = () =>
+    isCatalogPreview ? void handleAddCatalogBook('wishlist') : void handleStatusChange('wishlist');
 
   const handleDiscardBook = () => {
     if (isCatalogPreview && matchedCatalogRecord) {
@@ -1677,9 +1688,27 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   })();
 
   const dimensionsLabel = formatBookDimensionsLabel(book.dimensions);
-  const nonAuthorCredits = (() => {
-    if (!Array.isArray(book.contributors) || book.contributors.length === 0) return '';
-    const authorSet = new Set(book.authors.map((a) => a.trim().toLowerCase()));
+  const splitCreditNames = (raw: string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const entry of raw) {
+      for (const part of String(entry || '').split(',')) {
+        const name = part.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(name);
+      }
+    }
+    return out;
+  };
+
+  const authorNames = splitCreditNames(Array.isArray(book.authors) ? book.authors : []);
+
+  const nonAuthorCreditGroups = (() => {
+    if (!Array.isArray(book.contributors) || book.contributors.length === 0) return [];
+    const authorSet = new Set(authorNames.map((a) => a.toLowerCase()));
     const extras = book.contributors.filter((c) => {
       const nameLower = String(c.name || '').trim().toLowerCase();
       const roleLower = String(c.role || '').trim().toLowerCase();
@@ -1687,7 +1716,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       if (authorSet.has(nameLower) && (!roleLower || roleLower === 'author')) return false;
       return true;
     });
-    if (extras.length === 0) return '';
+    if (extras.length === 0) return [];
     const byRole = new Map<string, string[]>();
     for (const c of extras) {
       const rawRole = String(c.role || 'Contributor').trim().toLowerCase();
@@ -1700,13 +1729,113 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               ? 'Edited by'
               : `${rawRole.charAt(0).toUpperCase() + rawRole.slice(1)}:`;
       const list = byRole.get(label) || [];
-      if (!list.includes(c.name)) list.push(c.name);
+      list.push(c.name);
       byRole.set(label, list);
     }
     return Array.from(byRole.entries())
-      .map(([label, names]) => `${label} ${names.join(', ')}`)
-      .join(' · ');
+      .map(([label, rawNames]) => ({ label, names: splitCreditNames(rawNames) }))
+      .filter((group) => group.names.length > 0);
   })();
+
+  const renderAuthorsLine = (variant: 'editorial' | 'compact-mobile' | 'compact-desktop') => {
+    const hasOverflow = authorNames.length > 3;
+    const visibleNames = hasOverflow && !authorsExpanded ? authorNames.slice(0, 2) : authorNames;
+    const hiddenCount = authorNames.length - 2;
+    const prefix = variant === 'editorial' ? 'by ' : '';
+    const wrapperClass =
+      variant === 'editorial'
+        ? 'mt-0.5 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5'
+        : 'mt-0.5 flex flex-wrap items-center justify-start gap-x-1 gap-y-0.5';
+    const buttonClass =
+      variant === 'editorial'
+        ? 'inline-flex items-center justify-center rounded-md px-1.5 py-0.5 font-serif-italic italic text-[15px] text-ink-secondary hover:text-ink hover:bg-surface-subtle/60 transition-colors cursor-pointer text-center'
+        : variant === 'compact-mobile'
+          ? 'text-left text-xs sm:text-sm font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer'
+          : 'text-left text-sm font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer';
+    const toggleClass =
+      'inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-semibold not-italic text-primary hover:bg-primary/10 transition-colors cursor-pointer whitespace-nowrap';
+
+    return (
+      <div className={wrapperClass}>
+        <button
+          type="button"
+          data-editorial-field="authors"
+          onClick={() => setActiveEditorialField('authors')}
+          title="Tap to edit authors"
+          className={buttonClass}
+        >
+          <span>
+            {prefix}
+            {visibleNames.join(', ')}
+          </span>
+        </button>
+        {hasOverflow && (
+          <button
+            type="button"
+            data-action="toggle-authors-expand"
+            aria-expanded={authorsExpanded}
+            onClick={(e) => {
+              e.stopPropagation();
+              setAuthorsExpanded((prev) => !prev);
+            }}
+            className={toggleClass}
+          >
+            {authorsExpanded ? 'Show less' : `+${hiddenCount}`}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderNonAuthorCreditsLine = (
+    variant: 'editorial' | 'compact-mobile' | 'compact-desktop'
+  ) => {
+    if (nonAuthorCreditGroups.length === 0) return null;
+    const textClass =
+      variant === 'editorial'
+        ? 'mt-0.5 text-xs text-ink-muted italic flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5'
+        : variant === 'compact-mobile'
+          ? 'mt-0.5 text-[11px] text-ink-muted italic flex flex-wrap items-center gap-x-1.5 gap-y-0.5'
+          : 'mt-0.5 text-xs text-ink-muted italic flex flex-wrap items-center gap-x-1.5 gap-y-0.5';
+    const toggleClass =
+      'inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold not-italic text-primary hover:bg-primary/10 transition-colors cursor-pointer whitespace-nowrap';
+
+    return (
+      <div className={textClass}>
+        {nonAuthorCreditGroups.map((group, idx) => {
+          const isExpanded = Boolean(expandedCreditRoles[group.label]);
+          const hasOverflow = group.names.length > 3;
+          const visible = hasOverflow && !isExpanded ? group.names.slice(0, 2) : group.names;
+          const hiddenCount = group.names.length - 2;
+          return (
+            <span key={group.label} className="inline-flex flex-wrap items-center gap-x-1">
+              {idx > 0 && <span aria-hidden="true">·</span>}
+              <span>
+                {group.label} {visible.join(', ')}
+              </span>
+              {hasOverflow && (
+                <button
+                  type="button"
+                  data-action="toggle-credits-expand"
+                  aria-expanded={isExpanded}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedCreditRoles((prev) => ({
+                      ...prev,
+                      [group.label]: !prev[group.label],
+                    }));
+                  }}
+                  className={toggleClass}
+                >
+                  {isExpanded ? 'Show less' : `+${hiddenCount}`}
+                </button>
+              )}
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
   const displayedNotes: BookNote[] = Array.isArray(book.bookNotes) ? book.bookNotes : [];
   const recordingsList = Array.isArray(book.recordings) ? book.recordings : [];
 
@@ -2559,7 +2688,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       data-cover-tint-swatches="true"
       className="flex flex-wrap items-center justify-between gap-2.5 pt-2 text-[11px]"
     >
-      {dynamicCoverTint ? (
+      {!isNonLibraryInspection && dynamicCoverTint ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-ink-muted font-medium">
             <span
@@ -3001,18 +3130,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     {book.title}
                   </h2>
                 </button>
-                <button
-                  type="button"
-                  data-editorial-field="authors"
-                  onClick={() => setActiveEditorialField('authors')}
-                  title="Tap to edit authors"
-                  className="mt-0.5 inline-flex items-center justify-center gap-1 rounded-md px-2 py-0.5 font-serif-italic italic text-[15px] text-ink-secondary hover:text-ink hover:bg-surface-subtle/60 transition-colors cursor-pointer"
-                >
-                  <span>by {book.authors.join(', ')}</span>
-                </button>
-                {nonAuthorCredits && (
-                  <p className="mt-0.5 text-xs text-ink-muted italic">{nonAuthorCredits}</p>
-                )}
+                {renderAuthorsLine('editorial')}
+                {renderNonAuthorCreditsLine('editorial')}
                 {!isNonLibraryInspection && (
                   <div
                     data-editorial-active-rating="true"
@@ -3037,12 +3156,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {/* Clean Actions Control (Catalog Preview vs Household) */}
               <div className="mt-2.5 flex flex-col items-center gap-2">
-                {isCatalogPreview ? (
+                {isDiscoveryOrCatalog ? (
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
                       data-action="add-catalog-to-owned"
-                      onClick={() => void handleAddCatalogBook('owned')}
+                      onClick={handleAddToLibrary}
                       className="min-h-[38px] px-4 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                     >
                       <Icon name="plus" className="w-3.5 h-3.5" />
@@ -3051,7 +3170,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     <button
                       type="button"
                       data-action="add-catalog-to-wishlist"
-                      onClick={() => void handleAddCatalogBook('wishlist')}
+                      onClick={handleAddToWishlist}
                       className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Icon name="wishlist" className="w-3.5 h-3.5 text-accent" />
@@ -3227,7 +3346,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                           <span>Restore to Discovery</span>
                         </button>
                       ) : (
-                        (currentStatus === 'interested' || currentStatus === 'wishlist') && (
+                        currentStatus === 'wishlist' && (
                           <button
                             type="button"
                             data-action="discard-suggested-book"
@@ -3874,7 +3993,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {renderRelatedBooksSection('-mx-4 sm:-mx-5 px-4 sm:px-5 scroll-pl-4 sm:scroll-pl-5')}
 
-              {!isNonLibraryInspection && cardTintSwatchesBar}
+              {cardTintSwatchesBar}
 
               {/* Source Provenance, External IDs & Date Added */}
               <div className="pt-2 space-y-2 text-xs">
@@ -3921,7 +4040,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     <span>Restore to Discovery</span>
                   </button>
                 ) : (
-                  (currentStatus === 'interested' || currentStatus === 'wishlist') && (
+                  currentStatus === 'wishlist' && (
                     <button
                       type="button"
                       data-action="discard-suggested-book"
@@ -4181,17 +4300,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   {book.title}
                 </h2>
               </button>
-              <button
-                type="button"
-                data-editorial-field="authors"
-                onClick={() => setActiveEditorialField('authors')}
-                className="block text-left text-xs sm:text-sm font-medium text-ink-secondary mt-0.5 hover:text-ink transition-colors cursor-pointer"
-              >
-                {book.authors.join(', ')}
-              </button>
-              {nonAuthorCredits && (
-                <p className="mt-0.5 text-[11px] text-ink-muted italic">{nonAuthorCredits}</p>
-              )}
+              {renderAuthorsLine('compact-mobile')}
+              {renderNonAuthorCreditsLine('compact-mobile')}
 
               {/* Slightly Separated 2x2 Metadata Cards */}
               <div ref={compactMetaStripRef} className="mt-2.5 grid grid-cols-2 gap-1.5">
@@ -4301,17 +4411,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   {book.title}
                 </h2>
               </button>
-              <button
-                type="button"
-                data-editorial-field="authors"
-                onClick={() => setActiveEditorialField('authors')}
-                className="block text-left text-sm font-medium text-ink-secondary mt-0.5 hover:text-ink transition-colors cursor-pointer"
-              >
-                {book.authors.join(', ')}
-              </button>
-              {nonAuthorCredits && (
-                <p className="mt-0.5 text-xs text-ink-muted italic">{nonAuthorCredits}</p>
-              )}
+              {renderAuthorsLine('compact-desktop')}
+              {renderNonAuthorCreditsLine('compact-desktop')}
 
               {/* Desktop Slightly Separated Metadata Cards */}
               <div className="mt-3 grid grid-cols-4 gap-2">
@@ -4423,16 +4524,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               )}
             </div>
 
-          {isCatalogPreview ? (
+          {isDiscoveryOrCatalog ? (
             <div className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-secondary">
-                Canonical Bunko catalog book (outside your library)
+                {isCatalogPreview
+                  ? 'Canonical Bunko catalog book (outside your library)'
+                  : 'Discovery book (outside your library)'}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   data-action="add-catalog-to-owned"
-                  onClick={() => void handleAddCatalogBook('owned')}
+                  onClick={handleAddToLibrary}
                   className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Icon name="plus" className="w-3.5 h-3.5" />
@@ -4441,7 +4544,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 <button
                   type="button"
                   data-action="add-catalog-to-wishlist"
-                  onClick={() => void handleAddCatalogBook('wishlist')}
+                  onClick={handleAddToWishlist}
                   className="min-h-[38px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Icon name="wishlist" className="w-3.5 h-3.5 text-accent" />
@@ -4751,7 +4854,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
           {renderRelatedBooksSection('-mx-4 sm:-mx-6 px-4 sm:px-6 scroll-pl-4 sm:scroll-pl-6 md:mx-0 md:px-0 md:scroll-pl-0')}
 
-          {!isNonLibraryInspection && cardTintSwatchesBar}
+          {cardTintSwatchesBar}
 
           {/* External Catalog & Review Links in Mobile */}
           {catalogLinksSection}
