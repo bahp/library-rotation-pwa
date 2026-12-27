@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryData, useUIActions } from '../../context/AppContext.js';
-import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
+import { BookAgePill, BookListItem, BookListSignalIcons, ListSelectionTick } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { findMatchingNewBooksForRotation } from '../../features/rotations/rotation-engine.js';
-import { formatBookBinding } from '../../types/models.js';
+import { formatBookAgeLabel, formatBookBinding } from '../../types/models.js';
 import type { RotationRuleConfig, RotationShelf } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
@@ -228,8 +228,8 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
             </div>
           ) : (
             <div className="rounded-xl bg-surface-subtle border border-edge-subtle p-3.5 space-y-1">
-              <p className="text-xs font-semibold text-ink">
-                No new off-shelf books match those exact tags or binding yet
+              <p className="text-xs font-semibold text-ink truncate">
+                No new exact matches yet
               </p>
               <p className="text-[11px] text-ink-secondary leading-relaxed">
                 {fallbackEligible.length > 0
@@ -252,6 +252,8 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
                       ? 'Recently rotated (cooldown)'
                       : formatBookBinding(book.format) || 'In library';
 
+                const ageText = formatBookAgeLabel(book.ageMin, book.ageMax, { withPrefix: false });
+
                 return (
                   <BookListItem
                     key={book.id}
@@ -263,15 +265,26 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
                     onCoverClick={() => setInspectedBookId(book.id)}
                     onClick={() => toggleBook(book.id)}
                     titleBadge={
-                      isStrictMatch ? (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/12 text-primary shrink-0">
-                          Match
-                        </span>
-                      ) : undefined
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        <BookListSignalIcons
+                          book={book}
+                          activeProfileId={activeProfile?.id}
+                          showOwnership={false}
+                        />
+                        {isStrictMatch && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/12 text-primary shrink-0">
+                            Match
+                          </span>
+                        )}
+                      </span>
                     }
-                    subtitle={[book.authors.join(', '), formatBookBinding(book.format)]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
+                    metaParts={
+                      formatBookBinding(book.format)
+                        ? [{ text: formatBookBinding(book.format) }]
+                        : undefined
+                    }
+                    subtitle={book.authors.join(', ') || 'Unknown Author'}
                     metaLine={reasonLine}
                     trailing={<ListSelectionTick selected={checked} />}
                     className={`group px-4 sm:px-5 py-2.5 ${

@@ -404,7 +404,7 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
                     cardFrame="borderless"
                     showCoverOverlays={rotCardConfig.showCoverOverlays}
                     showUsageAdorno={false}
-                    hideOwnedBadge={rotation.status === 'active'}
+                    hideOwnedBadge
                     fields={listFields}
                     ageFormat="pill"
                     textAlign={rotCardConfig.textAlign}

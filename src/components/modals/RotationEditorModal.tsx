@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useLibraryData } from '../../context/AppContext.js';
-import { BookAgePill, BookListItem, ListSelectionTick, type BookListItemMetaPart } from '../common/BookListItem.js';
+import { BookAgePill, BookListItem, BookListSignalIcons, ListSelectionTick, type BookListItemMetaPart } from '../common/BookListItem.js';
 import { extractBookPublicationYear } from '../common/BookCoverCard.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
@@ -177,6 +177,13 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                   ariaPressed={isReplace ? undefined : isSelected}
                   coverSize="sm"
                   aspectRatio="portrait"
+                  titleBadge={
+                    <BookListSignalIcons
+                      book={book}
+                      activeProfileId={activeProfile?.id}
+                      showOwnership={false}
+                    />
+                  }
                   metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
                   metaParts={metaParts}
                   onClick={() => {
