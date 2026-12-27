@@ -7,6 +7,7 @@ import {
   BookCoverList,
 } from '../common/BookCoverCard.js';
 import { Icon } from '../common/Icon.js';
+import { ListSelectionTick } from '../common/BookListItem.js';
 import { SlidingSegmented } from '../common/SlidingSegmented.js';
 import { RotationShelfEditorModal } from '../modals/RotationShelfEditorModal.js';
 import { ShelfPlacementModal } from '../modals/ShelfPlacementModal.js';
@@ -14,7 +15,8 @@ import { RefreshRotationFromLibraryModal } from '../modals/RefreshRotationFromLi
 import { computeRotationSchedule } from '../../features/rotations/rotation-schedule.js';
 import { findMatchingNewBooksForRotation } from '../../features/rotations/rotation-engine.js';
 import { resolveBookCardDisplayConfig } from '../../config/index.js';
-import type { RotationShelf, Book } from '../../types/models.js';
+import { humanizeTagSlug } from '../../types/models.js';
+import type { RotationShelf, Book, BookCardMetaField } from '../../types/models.js';
 
 interface RotationShelfCardProps {
   rotation: RotationShelf;
@@ -164,6 +166,13 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
   }, [books, state.profiles, state.rotations, state.settings?.matchingWeights, rotation, activeProfile]);
 
   const rotCardConfig = resolveBookCardDisplayConfig(state.settings, 'rotations');
+  const listFields = useMemo<BookCardMetaField[]>(
+    () =>
+      rotCardConfig.fields.includes('format')
+        ? rotCardConfig.fields
+        : [...rotCardConfig.fields, 'format'],
+    [rotCardConfig.fields]
+  );
   const viewMode = state.settings?.bookViewMode || 'grid';
 
   const bookMap = useMemo(() => new Map(books.map((b: Book) => [b.id, b])), [books]);
@@ -186,7 +195,7 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
         className={
           variant === 'sheet'
             ? 'space-y-3.5'
-            : `rounded-xl bg-surface border p-4 sm:p-5 lr-card space-y-3.5 transition-shadow ${
+            : `rounded-xl bg-surface border overflow-hidden p-4 sm:p-5 lr-card space-y-3.5 transition-shadow ${
                 isActive
                   ? 'border-primary/50 ring-1 ring-primary/15'
                   : 'border-edge hover:border-secondary'
@@ -343,9 +352,9 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
 
         {/* Progress Bar */}
         {totalCount > 0 && (
-          <div className="mt-2.5 h-1.5 w-full rounded-full lr-progress-track overflow-hidden">
+          <div className="mt-2.5 h-[3px] w-full rounded-full bg-edge-subtle/80 overflow-hidden">
             <div
-              className="h-full rounded-full lr-progress-fill transition-all duration-300"
+              className="h-full rounded-full lr-progress-fill transition-all duration-200"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -353,55 +362,86 @@ export const RotationShelfCard: React.FC<RotationShelfCardProps> = ({
 
         {/* Cover Strip or List Rows */}
         {viewMode === 'list' ? (
-          <BookCoverList className="pt-1">
-            {shelfBooks.map((book: Book) => {
-              const isBookRead = rotation.completedBookIds?.includes(book.id) || false;
-              const isBookPicked = rotation.pickedBookIds?.includes(book.id) || false;
+          <div className="space-y-1.5">
+            {shelfBooks.length > 0 && onToggleRead && (
+              <p className="text-[11px] text-ink-muted">
+                Tap a book for details · Tap the circle to mark read
+              </p>
+            )}
+            <BookCoverList
+              className={
+                variant === 'sheet'
+                  ? '-mx-4 -mb-3.5 border-t border-edge-subtle'
+                  : '-mx-4 sm:-mx-5 -mb-4 sm:-mb-5 border-t border-edge-subtle'
+              }
+            >
+              {shelfBooks.map((book: Book) => {
+                const isBookRead = rotation.completedBookIds?.includes(book.id) || false;
+                const isBookPicked = rotation.pickedBookIds?.includes(book.id) || false;
+                const tagLabels = Array.isArray(book.tags)
+                  ? book.tags
+                      .map((t) =>
+                        typeof t === 'string'
+                          ? humanizeTagSlug(t)
+                          : t?.label || humanizeTagSlug(t?.slug || '')
+                      )
+                      .filter(Boolean)
+                      .slice(0, 3)
+                  : [];
 
-              return (
-                <BookCoverCard
-                  key={book.id}
-                  book={book}
-                  activeProfile={activeProfile}
-                  profiles={state.profiles}
-                  layout="list"
-                  size={rotCardConfig.size}
-                  customWidth={rotCardConfig.customWidth}
-                  aspectRatio={rotCardConfig.aspectRatio}
-                  cornerStyle={rotCardConfig.coverCorners}
-                  infoPlacement={rotCardConfig.infoPlacement}
-                  cardFrame="borderless"
-                  showCoverOverlays={rotCardConfig.showCoverOverlays}
-                  showUsageAdorno={false}
-                  hideOwnedBadge={rotation.status === 'active'}
-                  fields={rotCardConfig.fields}
-                  ageFormat={rotCardConfig.ageFormat}
-                  textAlign={rotCardConfig.textAlign}
-                  isRead={isBookRead}
-                  isPicked={isBookPicked}
-                  highlightState={isBookRead ? 'read' : isBookPicked ? 'picked' : 'none'}
-                  customStatusText={isBookRead ? 'Read' : isBookPicked ? 'Picked' : undefined}
-                  onInspect={(b) => setInspectedBookId(b.id)}
-                  listTrailingAction={
-                    onToggleRead ? (
-                      <button
-                        type="button"
-                        onClick={() => onToggleRead(book.id)}
-                        className={`min-h-[36px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
-                          isBookRead
-                            ? 'bg-primary text-primary-fg'
-                            : 'bg-surface border border-edge text-ink hover:bg-surface-elevated'
-                        }`}
-                      >
-                        <Icon name="check" className="w-3 h-3" />
-                        <span>{isBookRead ? 'Read' : 'Mark Read'}</span>
-                      </button>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-          </BookCoverList>
+                return (
+                  <BookCoverCard
+                    key={book.id}
+                    book={book}
+                    activeProfile={activeProfile}
+                    profiles={state.profiles}
+                    layout="list"
+                    size={rotCardConfig.size}
+                    customWidth={rotCardConfig.customWidth}
+                    aspectRatio={rotCardConfig.aspectRatio}
+                    cornerStyle={rotCardConfig.coverCorners}
+                    infoPlacement={rotCardConfig.infoPlacement}
+                    cardFrame="borderless"
+                    showCoverOverlays={rotCardConfig.showCoverOverlays}
+                    showUsageAdorno={false}
+                    hideOwnedBadge
+                    fields={listFields}
+                    ageFormat="pill"
+                    textAlign={rotCardConfig.textAlign}
+                    isRead={isBookRead}
+                    isPicked={isBookPicked}
+                    highlightState={isBookRead ? 'read' : isBookPicked ? 'picked' : 'none'}
+                    customStatusText={isBookRead ? 'Read' : isBookPicked ? 'Picked' : undefined}
+                    onInspect={(b) => setInspectedBookId(b.id)}
+                    className={variant === 'sheet' ? 'px-4' : 'px-4 sm:px-5'}
+                    listExtraContent={
+                      tagLabels.length > 0 ? (
+                        <p className="text-[11px] text-ink-muted truncate mt-0.5 leading-tight">
+                          {tagLabels.join(' · ')}
+                        </p>
+                      ) : undefined
+                    }
+                    listTrailingAction={
+                      onToggleRead ? (
+                        <button
+                          type="button"
+                          onClick={() => onToggleRead(book.id)}
+                          aria-pressed={isBookRead}
+                          aria-label={
+                            isBookRead ? `Mark ${book.title} unread` : `Mark ${book.title} read`
+                          }
+                          title={isBookRead ? 'Read — tap to mark unread' : 'Mark Read'}
+                          className="group/tick min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center shrink-0 transition-colors hover:bg-primary/10 cursor-pointer"
+                        >
+                          <ListSelectionTick selected={isBookRead} />
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
+            </BookCoverList>
+          </div>
         ) : (
           <BookCoverGrid
             size={rotCardConfig.size}

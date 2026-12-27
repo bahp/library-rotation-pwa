@@ -17,6 +17,7 @@ import {
 import type { Book, CatalogBookRecord, ChildProfile } from '../../types/models.js';
 import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
+import { extractBookPublicationYear } from '../common/BookCoverCard.js';
 
 interface TasteCalibrationModalProps {
   isOpen: boolean;
@@ -284,11 +285,12 @@ const ArenaCardContent = React.memo<{
   fetchPriority?: 'high' | 'low' | 'auto';
 }>(({ book, priority = false, fetchPriority }) => {
   const seriesLabel = formatBookSeriesLabel(book.series) || getBookSeriesName(book);
+  const yearLabel = extractBookPublicationYear(book);
   const ageLabel =
     typeof book.ageMin === 'number'
       ? `Ages ${book.ageMin}${book.ageMax ? `–${book.ageMax}` : '+'}`
       : null;
-  const metaItems = [book.readingStage, ageLabel, seriesLabel].filter(Boolean) as string[];
+  const metaItems = [yearLabel, book.readingStage, ageLabel, seriesLabel].filter(Boolean) as string[];
   const pitch = getBookSummaryPitch(book) || getBookSynopsis(book);
 
   return (

@@ -1,19 +1,14 @@
 import React, { memo, useMemo } from 'react';
 import { BookCover } from './BookCover.js';
+import { BookAgePill, BookListSignalIcons } from './BookListItem.js';
 import { HorizontalBookCarousel } from './HorizontalBookCarousel.js';
 import { Icon } from './Icon.js';
 import { OwnerAvatarStack } from './OwnerAvatar.js';
-import {
-  useCoverBadgeSettings,
-  type CoverBadgeKey,
-} from '../../context/CoverBadgeContext.js';
+import { useCoverBadgeSettings } from '../../context/CoverBadgeContext.js';
 import {
   formatBookAgeLabel,
   formatBookBinding,
-  isBookLovedForProfile,
   isBookRotatable,
-  normalizeBookCondition,
-  normalizeCollectionStatus,
 } from '../../types/models.js';
 import {
   normalizeBookCardCustomWidth,
@@ -208,6 +203,7 @@ export interface BookCoverCardProps {
   bottomLeftCoverAction?: React.ReactNode;
   bottomRightCoverAction?: React.ReactNode;
   listTrailingAction?: React.ReactNode;
+  listExtraContent?: React.ReactNode;
   priority?: boolean;
   fetchPriority?: 'high' | 'low' | 'auto';
   className?: string;
@@ -309,11 +305,7 @@ const BookMetadataBlock: React.FC<BookMetadataBlockProps> = ({
       <div className="space-y-0.5 text-[11px] text-ink-muted leading-tight mt-0.5 font-mono-tabular min-w-0">
         {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText) && (
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
-            {agePillLabel && (
-              <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
-                {agePillLabel}
-              </span>
-            )}
+            {agePillLabel && <BookAgePill label={agePillLabel} />}
             {(inlineSpecs.length > 0 || resolvedUsageText) && (
               <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
                 {inlineSpecs.map((spec, idx) => (
@@ -442,11 +434,12 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   bottomLeftCoverAction,
   bottomRightCoverAction,
   listTrailingAction,
+  listExtraContent,
   priority = false,
   fetchPriority,
   className = '',
 }) => {
-  const { badgeConfig, showOwners } = useCoverBadgeSettings();
+  const { showOwners } = useCoverBadgeSettings();
   const isRoundedCorners = cornerStyle === 'rounded';
   const coverCornerClass = isRoundedCorners ? 'rounded-lg' : 'rounded-none';
   const fullBleedCardCornerClass = isRoundedCorners ? 'rounded-[var(--radius-card)]' : 'rounded-none';
@@ -459,9 +452,6 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   const yearLabel = extractBookPublicationYear(book);
   const pagesLabel =
     typeof book.pageCount === 'number' && book.pageCount > 0 ? `${book.pageCount}p` : null;
-
-  const status = normalizeCollectionStatus(book.collectionStatus);
-  const condition = normalizeBookCondition(book.condition);
 
   const isAgePill = ageFormat === 'pill';
   const isCentered = textAlign === 'center';
@@ -505,56 +495,16 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
     const isListBorderless = cardFrame === 'borderless';
     const isListFullBleed = cardFrame === 'full-bleed';
 
-    const listStatusIcons: Array<{
-      key: CoverBadgeKey;
-      icon: string;
-      color: string;
-      label: string;
-    }> = [];
-    if (status === 'wishlist') {
-      const cfg = badgeConfig.wishlist;
-      listStatusIcons.push({ key: 'wishlist', icon: cfg.icon, color: cfg.color, label: cfg.label });
-    } else if (status === 'library') {
-      const cfg = badgeConfig.loan;
-      listStatusIcons.push({ key: 'loan', icon: cfg.icon, color: cfg.color, label: cfg.label });
-    } else if (status !== 'interested' && condition !== 'good') {
-      const condKey: CoverBadgeKey = condition === 'torn' ? 'torn' : 'broken';
-      const cfg = badgeConfig[condKey];
-      listStatusIcons.push({ key: condKey, icon: cfg.icon, color: cfg.color, label: cfg.label });
-    } else if (
-      showCoverOverlays &&
-      !hideOwnedBadge &&
-      status === 'owned' &&
-      badgeConfig.owned?.enabled
-    ) {
-      const cfg = badgeConfig.owned;
-      listStatusIcons.push({
-        key: 'owned',
-        icon: cfg.icon,
-        color: cfg.color,
-        label: 'Owned · At home',
-      });
-    }
-    if (showCoverOverlays && isBookLovedForProfile(book, activeProfile?.id) && badgeConfig.loved?.enabled !== false) {
-      const cfg = badgeConfig.loved;
-      listStatusIcons.push({
-        key: 'loved',
-        icon: cfg.icon,
-        color: cfg.color,
-        label: 'Loved favorite',
-      });
-    }
-
     return (
       <article
         data-book-card={dataBookCard ?? book.id}
         data-card-frame={cardFrame}
         className={
           isListBorderless
-            ? `group isolate min-w-0 rounded-none border-0 px-1 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+            ? `group isolate min-w-0 rounded-none border-0 ${/\bpx-/.test(className) ? '' : 'px-1 '}py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
                 highlightState === 'read' || highlightState === 'picked'
-                  ? 'bg-primary/6 hover:bg-primary/9'
-                  : 'bg-transparent hover:bg-surface-subtle/50'
+                  ? 'bg-primary/8 hover:bg-primary/10'
+                  : 'bg-transparent hover:bg-surface-subtle/60'
               } ${className}`
             : isListFullBleed
               ? `group isolate min-w-0 ${fullBleedCardCornerClass} overflow-hidden bg-surface border ${
@@ -614,21 +564,14 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
                 >
                   {book.title}
                 </h2>
-                {listStatusIcons.length > 0 && (
-                  <span className="shrink-0 inline-flex items-center gap-1">
-                    {listStatusIcons.map((item) => (
-                      <span
-                        key={item.key}
-                        title={item.label}
-                        aria-label={item.label}
-                        style={{ color: item.color }}
-                        className="shrink-0 inline-flex items-center justify-center"
-                      >
-                        <Icon name={item.icon} className="w-3.5 h-3.5" strokeWidth={2.2} />
-                      </span>
-                    ))}
-                  </span>
-                )}
+                <BookListSignalIcons
+                  book={book}
+                  activeProfileId={activeProfile?.id}
+                  showOwnership={!hideOwnedBadge}
+                  showLoved
+                  showCondition
+                  showRating
+                />
               </div>
             )}
 
@@ -648,6 +591,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               isRead={isRead}
               isPicked={isPicked}
             />
+
+            {listExtraContent}
           </div>
         </button>
 

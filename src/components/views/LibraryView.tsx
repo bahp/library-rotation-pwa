@@ -387,7 +387,7 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
       showUsageAdorno={showCoverUsageAdornos}
       showRotationHistory={showRotationHistory}
       fields={cardConfig.fields}
-      ageFormat={cardConfig.ageFormat}
+      ageFormat={layout === 'list' ? 'pill' : cardConfig.ageFormat}
       textAlign={cardConfig.textAlign}
       usage={usage}
       priority={priority}

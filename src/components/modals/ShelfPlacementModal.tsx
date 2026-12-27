@@ -114,8 +114,8 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
               >
                 {rotation.title}
               </h2>
-              <p className="text-xs text-ink-secondary mt-0.5 font-mono-tabular">
-                {placedCount} of {shelfBooks.length} placed
+              <p className="text-xs text-ink-muted mt-0.5">
+                Tap a book to mark placed
               </p>
             </div>
 

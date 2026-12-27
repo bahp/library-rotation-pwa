@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
+import {
+  BookAgePill,
+  BookListItem,
+  BookListSignalIcons,
+  ListSelectionTick,
+  type BookListItemMetaPart,
+} from '../common/BookListItem.js';
+import { extractBookPublicationYear } from '../common/BookCoverCard.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { AiListSkeleton } from '../common/SkeletonLoaders.js';
 import {
@@ -11,7 +18,14 @@ import {
 } from '../../features/rotations/rotation-presets.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
-import { getBookTagSlugs, isBookLovedForProfile, isBookRotatable } from '../../types/models.js';
+import {
+  formatBookAgeLabel,
+  formatBookBinding,
+  getBookTagSlugs,
+  humanizeTagSlug,
+  isBookLovedForProfile,
+  isBookRotatable,
+} from '../../types/models.js';
 import type { BookFormat, RotationPreset } from '../../types/models.js';
 import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
@@ -75,13 +89,15 @@ export const QUICK_RULE_OPTIONS: ReadonlyArray<{
   },
 ];
 
-type CreationMethod = 'preset' | 'custom' | 'ai';
+type CreationMethod = 'preset' | 'manual' | 'custom' | 'ai';
 
 type WizardStep =
   | 'method'
   | 'preset-pick'
   | 'preset-config'
   | 'quick-rule-config'
+  | 'manual-pick'
+  | 'manual-config'
   | 'custom-details'
   | 'custom-rules'
   | 'ai-prompt'
@@ -158,15 +174,40 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   } | null>(null);
   const [selectedAiBookIds, setSelectedAiBookIds] = useState<Set<string>>(new Set());
 
+  // Manual pick branch state
+  const [manualSearch, setManualSearch] = useState('');
+  const [manualFilter, setManualFilter] = useState<'all' | 'unread' | 'loved'>('all');
+  const [selectedManualBookIds, setSelectedManualBookIds] = useState<Set<string>>(new Set());
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualSwapDays, setManualSwapDays] = useState(14);
+
   const allPresets = useMemo(
     () => getAllRotationPresets(state).filter((p) => p.isActive !== false),
     [state]
   );
 
-  const rotatableLibraryCount = useMemo(
-    () => state.books.filter((b) => isBookRotatable(b)).length,
+  const rotatableLibraryBooks = useMemo(
+    () => state.books.filter((b) => isBookRotatable(b)),
     [state.books]
   );
+  const rotatableLibraryCount = rotatableLibraryBooks.length;
+
+  const manualCandidates = useMemo(() => {
+    const q = manualSearch.trim().toLowerCase();
+    const readHistorySet = new Set(activeProfile?.readHistoryBookIds || []);
+    return rotatableLibraryBooks.filter((book) => {
+      if (manualFilter === 'unread' && readHistorySet.has(book.id)) return false;
+      if (manualFilter === 'loved' && !isBookLovedForProfile(book, activeProfile?.id)) return false;
+      if (!q) return true;
+      const tagLabels = Array.isArray(book.tags)
+        ? book.tags
+            .map((t) => (typeof t === 'string' ? t : `${t?.label || ''} ${t?.slug || ''}`))
+            .join(' ')
+        : '';
+      const hay = `${book.title} ${book.authors.join(' ')} ${getBookTagSlugs(book).join(' ')} ${tagLabels}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [rotatableLibraryBooks, manualSearch, manualFilter, activeProfile]);
 
   const topLibraryTags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -273,6 +314,12 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setIsCurating(false);
     setCuratorPlan(null);
     setSelectedAiBookIds(new Set());
+
+    setManualSearch('');
+    setManualFilter('all');
+    setSelectedManualBookIds(new Set());
+    setManualTitle('');
+    setManualSwapDays(14);
   }, [isOpen, activeProfile?.id, initialQuickRule, initialPresetId]);
 
   if (!shouldRender) return null;
@@ -295,6 +342,15 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
 
   const toggleAiBook = (id: string) => {
     setSelectedAiBookIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleManualBook = (id: string) => {
+    setSelectedManualBookIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -338,12 +394,16 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     switch (step) {
       case 'preset-pick':
       case 'quick-rule-config':
+      case 'manual-pick':
       case 'custom-details':
       case 'ai-prompt':
         setStep('method');
         return;
       case 'preset-config':
         setStep('preset-pick');
+        return;
+      case 'manual-config':
+        setStep('manual-pick');
         return;
       case 'custom-rules':
         setStep('custom-details');
@@ -360,8 +420,19 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setError('');
     if (step === 'method') {
       if (method === 'preset') setStep('preset-pick');
+      else if (method === 'manual') setStep('manual-pick');
       else if (method === 'custom') setStep('custom-details');
       else setStep('ai-prompt');
+      return;
+    }
+
+    if (step === 'manual-pick') {
+      if (selectedManualBookIds.size === 0) {
+        setError('Select at least one book for this shelf.');
+        return;
+      }
+      setManualTitle((prev) => prev || `${activeProfile?.name || 'Custom'}’s Shelf`);
+      setStep('manual-config');
       return;
     }
 
@@ -612,6 +683,30 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
       return;
     }
 
+    if (step === 'manual-config') {
+      if (selectedManualBookIds.size === 0) {
+        setError('Select at least one book for this shelf.');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        await store.saveCuratedRotation({
+          title: manualTitle.trim() || `${activeProfile?.name || 'Custom'}’s Shelf`,
+          objective: 'Manually selected shelf',
+          bookIds: Array.from(selectedManualBookIds),
+          swapDays: Math.max(1, Math.min(90, Number(manualSwapDays) || 14)),
+          setActive: targetStatus === 'active',
+          keepOtherActive: true,
+        });
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     if (step === 'ai-review') {
       if (selectedAiBookIds.size === 0) {
         setError('Keep at least one book selected for this rotation.');
@@ -643,6 +738,13 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
         return { title: 'Use a Preset', subtitle: 'Step 2 of 3 · Pick a collection template' };
       case 'preset-config':
         return { title: 'Use a Preset', subtitle: 'Step 3 of 3 · Name & book limit' };
+      case 'manual-pick':
+        return {
+          title: 'Pick Manually',
+          subtitle: `Step 2 of 3 · ${selectedManualBookIds.size} selected · Tap books to include`,
+        };
+      case 'manual-config':
+        return { title: 'Pick Manually', subtitle: 'Step 3 of 3 · Name & shelf pacing' };
       case 'quick-rule-config': {
         const ruleMeta =
           QUICK_RULE_OPTIONS.find((r) => r.id === quickRuleId) || QUICK_RULE_OPTIONS[0];
@@ -661,6 +763,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
 
   const isFinalStep =
     step === 'preset-config' ||
+    step === 'manual-config' ||
     step === 'quick-rule-config' ||
     step === 'custom-rules' ||
     step === 'ai-review';
@@ -669,6 +772,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     isSubmitting ||
     isCurating ||
     (step === 'preset-pick' && !selectedPreset) ||
+    (step === 'manual-pick' && selectedManualBookIds.size === 0) ||
     (step === 'ai-review' && (!curatorPlan || selectedAiBookIds.size === 0));
 
   const continueLabel = (() => {
@@ -747,6 +851,12 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     title: 'Use a Preset',
                     desc: 'Seasonal themes, cultural celebrations, and evergreen rules.',
                     icon: 'calendar',
+                  },
+                  {
+                    id: 'manual' as const,
+                    title: 'Pick Manually',
+                    desc: 'Choose the exact books from your library to place on this shelf.',
+                    icon: 'checklist',
                   },
                   {
                     id: 'custom' as const,
@@ -1162,6 +1272,211 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
             </div>
           )}
 
+          {/* BRANCH M · STEP 2: Manual Book Selection */}
+          {step === 'manual-pick' && (
+            <div className="space-y-3 text-xs">
+              <ClearableInput
+                id="wizard-manual-search"
+                value={manualSearch}
+                onValueChange={setManualSearch}
+                placeholder="Search owned books by title, author, or topic…"
+                className="px-3.5 py-2.5 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5" role="group" aria-label="Filter library books">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'unread', label: 'Unread' },
+                      { id: 'loved', label: 'Loved' },
+                    ] as const
+                  ).map((f) => {
+                    const active = manualFilter === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setManualFilter(f.id)}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-primary text-primary-fg border-primary'
+                            : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedManualBookIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedManualBookIds(new Set())}
+                    className="text-xs font-semibold text-ink-secondary hover:text-danger transition-colors cursor-pointer"
+                  >
+                    Clear ({selectedManualBookIds.size})
+                  </button>
+                )}
+              </div>
+
+              {manualCandidates.length === 0 ? (
+                <div className="py-10 text-center text-ink-secondary space-y-1">
+                  <p className="font-semibold text-ink">No matching owned books found.</p>
+                  <p className="text-[11px] text-ink-muted">
+                    Try clearing your search or switching the filter above.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-edge-subtle -mx-4 sm:-mx-5 border-t border-edge-subtle">
+                  {manualCandidates.map((book) => {
+                    const isChecked = selectedManualBookIds.has(book.id);
+                    const ageText = formatBookAgeLabel(book.ageMin, book.ageMax, {
+                      withPrefix: false,
+                    });
+                    const yearText = extractBookPublicationYear(book);
+                    const formatText = formatBookBinding(book.format);
+                    const metaParts: BookListItemMetaPart[] = [
+                      ...(yearText ? [{ text: yearText, className: 'font-mono-tabular' }] : []),
+                      ...(formatText ? [{ text: formatText }] : []),
+                    ];
+                    const topicLabels = Array.isArray(book.tags)
+                      ? book.tags
+                          .map((t) =>
+                            typeof t === 'string'
+                              ? humanizeTagSlug(t)
+                              : t?.label || humanizeTagSlug(t?.slug || '')
+                          )
+                          .filter(Boolean)
+                          .slice(0, 3)
+                      : [];
+
+                    return (
+                      <BookListItem
+                        key={book.id}
+                        book={book}
+                        as="button"
+                        ariaPressed={isChecked}
+                        coverSize="sm"
+                        aspectRatio="portrait"
+                        titleBadge={
+                          <BookListSignalIcons
+                            book={book}
+                            activeProfileId={activeProfile?.id}
+                            showOwnership={false}
+                          />
+                        }
+                        metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
+                        metaParts={metaParts}
+                        onClick={() => toggleManualBook(book.id)}
+                        trailing={<ListSelectionTick selected={isChecked} />}
+                        className={`group min-h-[60px] px-4 sm:px-5 py-2.5 ${
+                          isChecked
+                            ? 'bg-primary/8 hover:bg-primary/10'
+                            : 'hover:bg-surface-subtle/60'
+                        }`}
+                      >
+                        {topicLabels.length > 0 && (
+                          <p className="text-[11px] text-ink-muted truncate mt-0.5 leading-tight">
+                            {topicLabels.join(' · ')}
+                          </p>
+                        )}
+                      </BookListItem>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* BRANCH M · STEP 3: Manual Shelf Config */}
+          {step === 'manual-config' && (
+            <div className="space-y-4 text-xs">
+              <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-1">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-accent">
+                  Hand-Picked Shelf
+                </p>
+                <p className="font-display text-base font-semibold text-ink font-mono-tabular">
+                  {selectedManualBookIds.size}{' '}
+                  {selectedManualBookIds.size === 1 ? 'book' : 'books'} selected
+                </p>
+                <p className="text-ink-secondary leading-snug">
+                  You can always add, swap, or remove books later from the shelf editor.
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="wizard-manual-name" className="block font-semibold text-ink mb-1">
+                  Rotation Name
+                </label>
+                <input
+                  id="wizard-manual-name"
+                  type="text"
+                  value={manualTitle}
+                  onChange={(e) => setManualTitle(e.target.value)}
+                  placeholder={`${activeProfile?.name || 'Custom'}’s Shelf`}
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="wizard-manual-swap-days"
+                  className="block font-semibold text-ink-secondary mb-1"
+                >
+                  Swap Cycle (Days)
+                </label>
+                <input
+                  id="wizard-manual-swap-days"
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={manualSwapDays}
+                  onChange={(e) => setManualSwapDays(Number(e.target.value))}
+                  className="w-full h-11 px-3 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                />
+              </div>
+
+              <div>
+                <p className="font-semibold text-ink mb-1.5">Shelf Status</p>
+                <div
+                  role="radiogroup"
+                  aria-label="New shelf initial state"
+                  className="grid grid-cols-2 p-1 rounded-xl bg-surface-subtle border border-edge"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={targetStatus === 'active'}
+                    onClick={() => setTargetStatus('active')}
+                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
+                      targetStatus === 'active'
+                        ? 'bg-primary text-primary-fg shadow-2xs'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    Active Shelf
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={targetStatus === 'saved'}
+                    onClick={() => setTargetStatus('saved')}
+                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
+                      targetStatus === 'saved'
+                        ? 'bg-surface text-ink shadow-2xs'
+                        : 'text-ink-secondary hover:text-ink'
+                    }`}
+                  >
+                    Save for Later
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* BRANCH B · STEP 2: Custom Details & Topics */}
           {step === 'custom-details' && (
             <div className="space-y-4 text-xs">
@@ -1525,6 +1840,15 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                         const book = bookMap.get(slot.bookId);
                         if (!book) return null;
                         const isChecked = selectedAiBookIds.has(book.id);
+                        const ageText = formatBookAgeLabel(book.ageMin, book.ageMax, {
+                          withPrefix: false,
+                        });
+                        const yearText = extractBookPublicationYear(book);
+                        const formatText = formatBookBinding(book.format);
+                        const metaParts: BookListItemMetaPart[] = [
+                          ...(yearText ? [{ text: yearText, className: 'font-mono-tabular' }] : []),
+                          ...(formatText ? [{ text: formatText }] : []),
+                        ];
 
                         return (
                           <BookListItem
@@ -1532,7 +1856,16 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                             book={book}
                             coverSize="sm"
                             aspectRatio="portrait"
+                            titleBadge={
+                              <BookListSignalIcons
+                                book={book}
+                                activeProfileId={activeProfile?.id}
+                                showOwnership={false}
+                              />
+                            }
                             subtitle={book.authors[0] || 'Unknown Author'}
+                            metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
+                            metaParts={metaParts}
                             metaLine={slot.reason}
                             metaLineClassName="text-[10px] text-primary mt-0.5 line-clamp-1"
                             ariaPressed={isChecked}

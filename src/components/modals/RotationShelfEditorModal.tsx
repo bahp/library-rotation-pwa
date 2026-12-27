@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useLibraryData, useUIActions } from '../../context/AppContext.js';
-import { BookListItem, type BookListItemMetaPart } from '../common/BookListItem.js';
+import { BookAgePill, BookListItem, type BookListItemMetaPart } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
-import { OwnerAvatarStack } from '../common/OwnerAvatar.js';
 import { computeBookUsageSummary } from '../../features/rotations/usage-insights.js';
 import { findMatchingNewBooksForRotation } from '../../features/rotations/rotation-engine.js';
 import {
   formatBookAgeLabel,
   formatBookBinding,
   formatReadingStage,
-  normalizeOwnersList,
+  humanizeTagSlug,
 } from '../../types/models.js';
 import type { RotationShelf, Book, BookFormat } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
@@ -500,11 +499,17 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
               {shelfBooks.map((book: Book) => {
                 const isBookRead = rotation.completedBookIds?.includes(book.id) || false;
                 const isBookPicked = rotation.pickedBookIds?.includes(book.id) || false;
+                const topicsList = Array.isArray(book.tags)
+                  ? book.tags
+                      .map((t) =>
+                        typeof t === 'string'
+                          ? humanizeTagSlug(t)
+                          : t?.label || humanizeTagSlug(t?.slug || '')
+                      )
+                      .filter(Boolean)
+                  : [];
                 const topicsLabel =
-                  book.tags && book.tags.length > 0 ? book.tags.slice(0, 4).join(' · ') : 'general';
-                const owners = normalizeOwnersList(book.owners).filter(
-                  (o) => o.toLowerCase() !== 'shared'
-                );
+                  topicsList.length > 0 ? topicsList.slice(0, 4).join(' · ') : 'general';
 
                 const usage = computeBookUsageSummary(book, {
                   profiles: state.profiles,
@@ -515,9 +520,8 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                   staleBookDays,
                 });
 
-                const ageText = formatBookAgeLabel(book.ageMin, book.ageMax);
+                const ageText = formatBookAgeLabel(book.ageMin, book.ageMax, { withPrefix: false });
                 const specParts: BookListItemMetaPart[] = [
-                  ...(ageText ? [{ text: ageText, className: 'font-mono-tabular' }] : []),
                   ...(formatBookBinding(book.format) ? [{ text: formatBookBinding(book.format) }] : []),
                   ...(formatReadingStage(book.readingStage)
                     ? [{ text: formatReadingStage(book.readingStage) }]
@@ -535,20 +539,10 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                       book={book}
                       coverSize="sm"
                       aspectRatio={coverAspect}
-                      coverOverlay={
-                        owners.length > 0 ? (
-                          <OwnerAvatarStack
-                            owners={owners}
-                            profiles={state.profiles}
-                            size="xs"
-                            fallbackTone="indigo"
-                            className="pointer-events-none absolute -bottom-1 -right-1 z-20"
-                          />
-                        ) : undefined
-                      }
                       alignTop
                       titleClamp={2}
                       strikeThrough={isBookRead}
+                      metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
                       metaParts={specParts}
                       onClick={() => setInspectedBookId(book.id)}
                       onCoverClick={() => setInspectedBookId(book.id)}
