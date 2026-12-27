@@ -1,19 +1,22 @@
-import React, { useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useLibraryData, useUIActions } from '../../context/AppContext.js';
 import { PlayAppCard } from '../cards/PlayAppCard.js';
-import { BookCard } from '../cards/BookCard.js';
+import { BookCoverCard } from '../common/BookCoverCard.js';
 import { BookCover } from '../common/BookCover.js';
 import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
+import { resolveBookCardDisplayConfig } from '../../config/index.js';
 import { PLAY_APPS_CONFIG } from '../../config/play-apps.js';
 import { pickStorytimeBooks, createBookHuntChallenge } from '../../features/play/play-activities.js';
 import { ReadingPassportStudio } from '../play/ReadingPassportStudio.js';
 import type { Book } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const PlayView: React.FC = () => {
-  const { state, activeProfile, activeRotation, setInspectedBookId } = useApp();
+  const { state, activeProfile, activeRotation } = useLibraryData();
+  const { setInspectedBookId } = useUIActions();
 
   const [activeAppId, setActiveAppId] = useState<string | null>(null);
 
@@ -42,6 +45,17 @@ export const PlayView: React.FC = () => {
 
   const activeApp = PLAY_APPS_CONFIG.find((a) => a.id === activeAppId) || null;
   useBodyScrollLock(Boolean(activeAppId && activeApp));
+
+  const cardConfig = useMemo(
+    () => resolveBookCardDisplayConfig(state.settings),
+    [state.settings]
+  );
+  const handleInspectBook = useCallback(
+    (book: Book) => {
+      setInspectedBookId(book.id);
+    },
+    [setInspectedBookId]
+  );
 
   const activeShelfBookCount = activeRotation?.bookIds?.length || 0;
   const ownedBookCount = state.books.filter((b) => b.collectionStatus !== 'wishlist').length;
@@ -203,14 +217,11 @@ export const PlayView: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
+              <ModalCloseButton
+                iconClassName="w-5 h-5 sm:w-4 sm:h-4"
                 onClick={() => setActiveAppId(null)}
                 aria-label="Close activity sheet"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary flex items-center justify-center transition-all active:scale-95 cursor-pointer"
-              >
-                <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
+              />
             </div>
 
             {/* Scrollable Sheet Content */}
@@ -349,10 +360,24 @@ export const PlayView: React.FC = () => {
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
                           {pickedBooks.map((book) => (
                             <div key={book.id} className="space-y-1">
-                              <BookCard
+                              <BookCoverCard
                                 book={book}
-                                variant="grid"
-                                onInspect={() => setInspectedBookId(book.id)}
+                                activeProfile={activeProfile}
+                                profiles={state.profiles}
+                                layout="grid"
+                                size={cardConfig.size}
+                                customWidth={cardConfig.customWidth}
+                                aspectRatio={cardConfig.aspectRatio}
+                                cornerStyle={cardConfig.coverCorners}
+                                infoPlacement={cardConfig.infoPlacement}
+                                cardFrame={cardConfig.cardFrame}
+                                showCoverOverlays={cardConfig.showCoverOverlays}
+                                showUsageAdorno={state.settings?.showCoverUsageAdornos !== false}
+                                showRotationHistory={state.settings?.enableRotationHistoryInsights !== false}
+                                fields={cardConfig.fields}
+                                ageFormat={cardConfig.ageFormat}
+                                textAlign={cardConfig.textAlign}
+                                onInspect={handleInspectBook}
                               />
                               {pickedReasons[book.id] && (
                                 <p className="text-[10px] text-primary font-medium leading-tight">
@@ -439,7 +464,7 @@ export const PlayView: React.FC = () => {
                       <div className="pt-2 flex flex-col items-center gap-3">
                         {huntPeekRevealed ? (
                           <div className="w-32 aspect-[3/4] rounded-lg overflow-hidden shadow-lg animate-sheet-up">
-                            <BookCover book={huntBook} size="md" aspectRatio="portrait" />
+                            <BookCover book={huntBook} size="grid" aspectRatio="portrait" />
                           </div>
                         ) : (
                           <button

@@ -5,7 +5,7 @@
  * Pure, deterministic helpers with zero DOM or network side effects.
  */
 
-import { isBookRotatable } from '../../types/models.js';
+import { isBookLovedForProfile, isBookRotatable } from '../../types/models.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -472,7 +472,7 @@ export function computeBookUsageSummary(book, context = {}) {
     freshnessTier,
     shortRecencyLabel,
     compactRecencyLabel,
-    loved: Boolean(book.loved),
+    loved: isBookLovedForProfile(book, activeProfile?.id),
     isReadByActiveProfile,
     readByProfileIds,
     readByProfileNames,

@@ -1,8 +1,10 @@
 import React from 'react';
 import { Icon } from '../common/Icon.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export interface ReaderChoice {
   key: string;
@@ -38,15 +40,14 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
   const isAllSelected = effectiveOwners.length === 0;
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="reader-filter-sheet-title"
       data-reader-filter-sheet="true"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -77,14 +78,10 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close reader filter"
-            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-5 py-4 space-y-4">
@@ -127,7 +124,6 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
               const active = effectiveOwners.some(
                 (o) => o.toLowerCase() === choice.key.toLowerCase()
               );
-              const toneClass = AVATAR_TONES[choice.tone] || AVATAR_TONES.teal;
               const isShared = choice.key.toLowerCase() === 'shared';
 
               return (
@@ -155,11 +151,13 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
                         />
                       </span>
                     ) : (
-                      <span
-                        className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 shadow-2xs ${toneClass}`}
-                      >
-                        {choice.initial}
-                      </span>
+                      <OwnerAvatar
+                        label={choice.label}
+                        initial={choice.initial}
+                        tone={choice.tone}
+                        size="lg"
+                        className="shadow-2xs"
+                      />
                     )}
                     <span
                       className={`text-sm truncate ${
@@ -200,6 +198,6 @@ export const ReaderFilterSheet: React.FC<ReaderFilterSheetProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

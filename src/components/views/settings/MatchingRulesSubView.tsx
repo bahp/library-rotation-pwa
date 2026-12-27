@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useApp } from '../../../context/AppContext.js';
+import { useLibraryData } from '../../../context/AppContext.js';
 import { Icon } from '../../common/Icon.js';
 import { SlidingSegmented } from '../../common/SlidingSegmented.js';
 import { ToggleSwitch } from '../../common/ToggleSwitch.js';
@@ -24,6 +24,7 @@ import { scoreEligibleBooks } from '../../../features/rotations/rotation-engine.
 import {
   getBookSubjects,
   getBookSynopsis,
+  isBookLovedForProfile,
   type BookSimilarityWeights,
   type CustomTagRule,
   type MatchingWeightsConfig,
@@ -101,7 +102,7 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
   onBack,
   backLabel,
 }) => {
-  const { state, store, activeProfile, activeRotation } = useApp();
+  const { state, store, activeProfile, activeRotation } = useLibraryData();
   const [activeTab, setActiveTab] = useState<MatchingTab>('weights');
 
   // Normalized current settings
@@ -121,7 +122,8 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
   );
   const [previewAnchorBookId, setPreviewAnchorBookId] = useState<string>(() => {
     const owned = state.books.filter(isBookOwnedAndRotatable);
-    const loved = owned.find((b) => b.loved);
+    const initialPid = activeProfile?.id || state.profiles[0]?.id;
+    const loved = owned.find((b) => isBookLovedForProfile(b, initialPid));
     return loved?.id || owned[0]?.id || state.books[0]?.id || '';
   });
   const [expandedBreakdownId, setExpandedBreakdownId] = useState<string | null>(null);
@@ -712,7 +714,9 @@ export const MatchingRulesSubView: React.FC<MatchingRulesSubViewProps> = ({
                   ) : (
                     ownedBooks.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.loved ? '♥ ' : ''}
+                        {isBookLovedForProfile(b, previewProfile?.id || activeProfile?.id)
+                          ? '♥ '
+                          : ''}
                         {b.title}
                       </option>
                     ))

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useCatalogData, useLibraryData } from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { Icon } from '../common/Icon.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
@@ -11,9 +11,12 @@ import {
   getBookSeriesName,
   getBookSummaryPitch,
   getBookSynopsis,
+  isBookLovedForProfile,
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import type { Book, CatalogBookRecord, ChildProfile } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface TasteCalibrationModalProps {
   isOpen: boolean;
@@ -29,6 +32,8 @@ const EXIT_CLEANUP_MARGIN_MS = 80;
 const BATCH_SIZE = 12;
 const APPEND_LOOKAHEAD = 6;
 const SAMPLE_POOL_LIMIT = 120;
+const VOTE_MICRO_BATCH_SIZE = 5;
+const VOTE_FLUSH_DEBOUNCE_MS = 1500;
 
 const SPRING_BACK_EASE = 'cubic-bezier(0.2, 1.06, 0.34, 1)';
 const PROMOTE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -342,7 +347,8 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   onClose,
   targetProfileId,
 }) => {
-  const { state, catalogBooks, store } = useApp();
+  const { state, store } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
   const effectiveProfileId = targetProfileId || state.activeProfileId;
   const activeProfile =
     state.profiles.find((p) => p.id === effectiveProfileId) || state.profiles[0];
@@ -381,6 +387,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   const exitTimersRef = useRef<Map<number, number>>(new Map());
   const cancelAppendIdleRef = useRef<(() => void) | null>(null);
   const appendRetryTimerRef = useRef<number | null>(null);
+  const voteFlushTimerRef = useRef<number | null>(null);
   const pendingVotesRef = useRef<PendingVoteItem[]>([]);
   const isAppendingRef = useRef(false);
   const isExhaustedRef = useRef(false);
@@ -439,16 +446,13 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   }, [currentIndex, enteringState, getActiveEl, getPeekEl]);
 
   const flushPendingVotes = useCallback(() => {
+    if (voteFlushTimerRef.current !== null) {
+      window.clearTimeout(voteFlushTimerRef.current);
+      voteFlushTimerRef.current = null;
+    }
     const batch = pendingVotesRef.current;
     if (batch.length === 0) return;
     pendingVotesRef.current = [];
-
-    const batchIds = new Set(batch.map((item) => item.voteId));
-    for (const entry of historyRef.current) {
-      if (entry.pendingVoteId !== undefined && batchIds.has(entry.pendingVoteId)) {
-        entry.pendingVoteId = undefined;
-      }
-    }
 
     const profileId = batch[0].profileId;
     saveQueueRef.current = saveQueueRef.current
@@ -457,6 +461,12 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
           profileId,
           batch.map((item) => ({ book: item.book, vote: item.vote }))
         );
+        const batchIds = new Set(batch.map((item) => item.voteId));
+        for (const entry of historyRef.current) {
+          if (entry.pendingVoteId !== undefined && batchIds.has(entry.pendingVoteId)) {
+            entry.pendingVoteId = undefined;
+          }
+        }
         if (!dismissedNotifRef.current) {
           dismissedNotifRef.current = true;
           const calibNotif = latestNotifsRef.current.find(
@@ -468,9 +478,35 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
         }
       })
       .catch(() => {
-        // Keep close transition non-blocking on background persistence error
+        // Restore unsaved votes to the front of the queue so nothing is silently lost
+        const existingIds = new Set(pendingVotesRef.current.map((item) => item.voteId));
+        const restored = batch.filter((item) => !existingIds.has(item.voteId));
+        if (restored.length > 0) {
+          pendingVotesRef.current = [...restored, ...pendingVotesRef.current];
+        }
+        store.notify('Could not save your recent votes. Tap Retry to try again.', 'error', {
+          actionLabel: 'Retry',
+          durationMs: 8000,
+          onAction: () => {
+            flushPendingVotes();
+          },
+        });
       });
   }, [store]);
+
+  const scheduleVoteFlush = useCallback(() => {
+    if (pendingVotesRef.current.length >= VOTE_MICRO_BATCH_SIZE) {
+      flushPendingVotes();
+      return;
+    }
+    if (voteFlushTimerRef.current !== null) {
+      window.clearTimeout(voteFlushTimerRef.current);
+    }
+    voteFlushTimerRef.current = window.setTimeout(() => {
+      voteFlushTimerRef.current = null;
+      flushPendingVotes();
+    }, VOTE_FLUSH_DEBOUNCE_MS);
+  }, [flushPendingVotes]);
 
   const clearTimers = useCallback(() => {
     for (const timer of exitTimersRef.current.values()) {
@@ -484,6 +520,10 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     if (appendRetryTimerRef.current !== null) {
       window.clearTimeout(appendRetryTimerRef.current);
       appendRetryTimerRef.current = null;
+    }
+    if (voteFlushTimerRef.current !== null) {
+      window.clearTimeout(voteFlushTimerRef.current);
+      voteFlushTimerRef.current = null;
     }
   }, []);
 
@@ -542,7 +582,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
     for (const b of latestBooksRef.current) {
       const alreadyRated = b.userRatings?.[profile.id] !== undefined;
       const alreadyDiscarded = b.discardedByProfileIds?.includes(profile.id);
-      const alreadyLoved = Boolean(b.loved && (b.owners || []).includes(profile.id));
+      const alreadyLoved = isBookLovedForProfile(b, profile.id);
       const alreadyWishlisted =
         normalizeCollectionStatus(b.collectionStatus) === 'wishlist' &&
         ((b.owners || []).includes(profile.id) || (b.owners || []).includes('shared'));
@@ -821,6 +861,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
           action,
           pendingVoteId: voteId,
         });
+        scheduleVoteFlush();
       } else {
         setSkippedCount((c) => c + 1);
         historyRef.current.push({
@@ -839,6 +880,7 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
       getPeekEl,
       removeExitingCard,
       resetStampsImperative,
+      scheduleVoteFlush,
     ]
   );
 
@@ -1122,15 +1164,14 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
   }
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="taste-arena-title"
       onClick={handleClose}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
-        isClosing ? ' is-closing' : ''
-      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -1182,14 +1223,10 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
                   <Icon name="undo" className="w-[18px] h-[18px]" strokeWidth={2.1} />
                 </button>
               )}
-              <button
-                type="button"
+              <ModalCloseButton
                 onClick={handleClose}
                 aria-label="Close Taste Arena"
-                className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-              >
-                <Icon name="close" className="w-5 h-5" />
-              </button>
+              />
             </div>
           </div>
         </div>
@@ -1429,6 +1466,6 @@ export const TasteCalibrationModal: React.FC<TasteCalibrationModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

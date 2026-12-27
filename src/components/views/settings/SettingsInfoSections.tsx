@@ -5,6 +5,28 @@ import { useCoverBadgeSettings, type CoverBadgeKey } from '../../../context/Cove
 import { COVER_BADGE_KEYS, DEFAULT_COVER_BADGE_CONFIG } from '../../../config/index.js';
 import { APP_VERSION } from '../../../version.js';
 
+const BadgeLegendPreview: React.FC<{ badgeKey: CoverBadgeKey; suffix?: string }> = ({
+  badgeKey,
+  suffix,
+}) => {
+  const { badgeStyle } = useCoverBadgeSettings();
+  const isOverlay = badgeStyle === 'overlay';
+  return (
+    <div
+      className={`w-9 h-9 flex items-center justify-center rounded-lg ${
+        isOverlay ? 'bg-slate-800/85 dark:bg-black/45' : ''
+      }`}
+    >
+      <CoverBadgeChip
+        badgeKey={badgeKey}
+        suffix={suffix}
+        size="preview"
+        configOverride={{ display: 'icon' }}
+      />
+    </div>
+  );
+};
+
 interface ReleaseEntry {
   version: string;
   date: string;
@@ -298,14 +320,7 @@ const ICON_LEGEND_GROUPS: LegendGroup[] = [
           description: def.description,
           where: positionPretty[def.position] || 'Cover corner',
           renderPreview: () => (
-            <div className="w-9 h-9 flex items-center justify-center">
-              <CoverBadgeChip
-                badgeKey={key}
-                suffix={suffix}
-                size="preview"
-                configOverride={{ display: 'icon' }}
-              />
-            </div>
+            <BadgeLegendPreview badgeKey={key} suffix={suffix} />
           ),
         };
       }),

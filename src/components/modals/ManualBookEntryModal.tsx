@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData, useUIActions, useUIModals } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
@@ -12,9 +12,13 @@ import {
   type ReadingStage,
 } from '../../types/models.js';
 import { LANGUAGE_SUGGESTIONS } from './EditorialFieldSheet.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export const ManualBookEntryModal: React.FC = () => {
-  const { manualAddModal, closeManualAddModal, activeProfile, store } = useApp();
+  const { manualAddModal } = useUIModals();
+  const { closeManualAddModal } = useUIActions();
+  const { activeProfile, store } = useLibraryData();
   const isOpen = manualAddModal.isOpen;
   useBodyScrollLock(isOpen);
   const { shouldRender, isClosing, backdropRef } = useSheetExit(isOpen);
@@ -136,14 +140,12 @@ export const ManualBookEntryModal: React.FC = () => {
   };
 
   return (
-    <div
+    <ModalShell
+      isClosing={isClosing}
       ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="manual-book-entry-title"
-      className={`sheet-backdrop fixed inset-0 z-50 bg-ink/45 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={closeManualAddModal}
     >
       <div
@@ -170,14 +172,11 @@ export const ManualBookEntryModal: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
+            <ModalCloseButton
+              iconClassName="w-4 h-4"
               onClick={closeManualAddModal}
               aria-label="Close manual book entry"
-              className="min-h-[40px] min-w-[40px] rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-muted hover:text-ink flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Icon name="close" className="w-4 h-4" />
-            </button>
+            />
           </div>
         </div>
 
@@ -483,6 +482,6 @@ export const ManualBookEntryModal: React.FC = () => {
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

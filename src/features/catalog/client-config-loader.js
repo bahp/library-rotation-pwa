@@ -1,10 +1,8 @@
 /**
  * @fileoverview Client editorial configuration loader & normalizer (`public/data/client_config.json`).
  * Loads featured characters, creators, series, shelf definitions, and hidden tags safely with
- * offline localStorage caching and resilient image URL sanitization.
+ * resilient image URL sanitization (cached by the Service Worker runtime cache and in-memory store).
  */
-
-const CLIENT_CONFIG_STORAGE_KEY = 'lr_client_config_cache_v1';
 
 /**
  * Resolves the hosted `data/client_config.json` path respecting Vite `BASE_URL`.
@@ -223,22 +221,8 @@ export function parseClientConfigPayload(rawPayload) {
 }
 
 /**
- * Reads cached `ClientConfig` synchronously from localStorage when available.
- * @returns {import('../../types/models.js').ClientConfig | null}
- */
-export function readCachedClientConfig() {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(CLIENT_CONFIG_STORAGE_KEY);
-    if (!raw) return null;
-    return parseClientConfigPayload(raw);
-  } catch (_) {
-    return null;
-  }
-}
-
-/**
- * Loads `public/data/client_config.json` (or injected `configData`) with safe offline caching.
+ * Loads `public/data/client_config.json` (or injected `configData`).
+ * Relies on the Service Worker runtime cache and the store's in-memory cache rather than duplicating in localStorage.
  *
  * @param {{
  *   url?: string,
@@ -246,7 +230,7 @@ export function readCachedClientConfig() {
  *   fetcher?: typeof fetch,
  *   configData?: unknown
  * }} [options]
- * @returns {Promise<{ config: import('../../types/models.js').ClientConfig, source: 'fetched' | 'cache' | 'empty' }>}
+ * @returns {Promise<{ config: import('../../types/models.js').ClientConfig, source: 'fetched' | 'empty' }>}
  */
 export async function loadClientConfig(options = {}) {
   if (options.configData !== undefined) {
@@ -254,7 +238,6 @@ export async function loadClientConfig(options = {}) {
     return { config, source: 'fetched' };
   }
 
-  const cached = !options.forceRefresh ? readCachedClientConfig() : null;
   const fetchImpl = options.fetcher || (typeof fetch === 'function' ? fetch : null);
   const targetUrl = options.url || getDefaultClientConfigJsonPath();
 
@@ -266,22 +249,12 @@ export async function loadClientConfig(options = {}) {
       if (response.ok) {
         const text = await response.text();
         const config = parseClientConfigPayload(text);
-        try {
-          if (typeof localStorage !== 'undefined') {
-            localStorage.setItem(CLIENT_CONFIG_STORAGE_KEY, JSON.stringify(config));
-          }
-        } catch (_) {
-          // ignore quota errors for client config cache
-        }
         return { config, source: 'fetched' };
       }
     } catch (_) {
-      // fall back to cached config offline
+      // fall back to empty config offline when SW cache misses
     }
   }
 
-  if (cached) {
-    return { config: cached, source: 'cache' };
-  }
   return { config: createEmptyClientConfig(), source: 'empty' };
 }

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useCatalogData, useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { BookCover } from '../common/BookCover.js';
-import { PROFILE_AVATAR_TONE_OPTIONS, AVATAR_TONES } from '../../config/index.js';
+import { BookListItem } from '../common/BookListItem.js';
+import { resolveAvatarToneClass } from '../common/OwnerAvatar.js';
+import { PROFILE_AVATAR_TONE_OPTIONS } from '../../config/index.js';
 import {
   computeAgeFromBirthDate,
   inferReadingStageFromAge,
@@ -12,6 +13,8 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { catalogBookRecordToBook } from '../../features/catalog/catalog-loader.js';
 import { selectClusterDiverseStarterBooks } from '../../features/tagging/vector-store.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface ProfileFormSheetProps {
   isOpen: boolean;
@@ -39,7 +42,8 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
   editingProfileId,
   onClose,
 }) => {
-  const { state, catalogBooks, store } = useApp();
+  const { state, store } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
 
   const existingProfile = editingProfileId
     ? state.profiles.find((p) => p.id === editingProfileId)
@@ -295,7 +299,7 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
         <div className="flex items-center gap-3 flex-wrap">
           {PROFILE_AVATAR_TONE_OPTIONS.map((opt) => {
             const isSelected = avatarTone === opt.id;
-            const toneStyle = AVATAR_TONES[opt.id] || AVATAR_TONES.teal;
+            const toneStyle = resolveAvatarToneClass(opt.id);
 
             return (
               <button
@@ -425,59 +429,61 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
             {calibrationBooks.map((book) => {
               const vote = tasteVotes[book.id];
               return (
-                <div
+                <BookListItem
                   key={book.id}
-                  className={`rounded-lg border p-2 flex items-center gap-2 transition-colors ${
+                  book={book}
+                  as="div"
+                  coverSize="grid"
+                  coverWrapperClassName="w-10 aspect-[3/4] rounded border border-edge-subtle"
+                  coverNoShadow
+                  aspectRatio="portrait"
+                  titleClassName="text-xs font-semibold text-ink leading-tight"
+                  authorFallback="Classic"
+                  className={`rounded-lg border p-2 ${
                     vote === 'like'
                       ? 'bg-primary/8 border-primary/50'
                       : vote === 'dislike'
                         ? 'bg-surface-subtle/60 border-edge opacity-65'
                         : 'bg-surface-subtle/40 border-edge'
                   }`}
-                >
-                  <div className="w-10 aspect-[3/4] rounded overflow-hidden shrink-0 border border-edge-subtle bg-surface-subtle">
-                    <BookCover book={book} size="grid" aspectRatio="portrait" noShadow className="w-full h-full" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-ink leading-tight line-clamp-1">
-                      {book.title}
-                    </p>
-                    <p className="text-[10px] text-ink-secondary truncate">
-                      {book.authors?.[0] || 'Classic'}
-                    </p>
-                    <div className="mt-1 flex items-center gap-1">
+                  trailing={
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         aria-pressed={vote === 'like'}
+                        aria-label={`Interested: ${book.title}`}
+                        title="Interested"
                         onClick={() => handleToggleTasteVote(book.id, 'like')}
-                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        className={`w-9 h-9 rounded-full sm:w-auto sm:h-8 sm:px-2.5 sm:rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1 touch-manipulation transition-all active:scale-95 cursor-pointer ${
                           vote === 'like'
-                            ? 'bg-primary text-primary-fg'
-                            : 'bg-surface border border-edge text-ink hover:bg-surface-elevated'
+                            ? 'bg-primary border-transparent text-primary-fg shadow-2xs'
+                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
                         }`}
                       >
                         <Icon
-                          name={vote === 'like' ? 'heartFilled' : 'heart'}
-                          className="w-3 h-3"
+                          name={vote === 'like' ? 'check' : 'bookmark'}
+                          className="w-3.5 h-3.5 shrink-0"
                         />
-                        <span>Love</span>
+                        <span className="hidden sm:inline">Like</span>
                       </button>
                       <button
                         type="button"
                         aria-pressed={vote === 'dislike'}
+                        aria-label={`Not interested: ${book.title}`}
+                        title="Not interested"
                         onClick={() => handleToggleTasteVote(book.id, 'dislike')}
-                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        className={`w-9 h-9 rounded-full sm:w-auto sm:h-8 sm:px-2.5 sm:rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1 touch-manipulation transition-all active:scale-95 cursor-pointer ${
                           vote === 'dislike'
-                            ? 'bg-danger-solid text-danger-solid-fg'
-                            : 'bg-surface border border-edge text-ink-secondary hover:bg-surface-elevated'
+                            ? 'bg-danger-solid border-danger-solid text-danger-solid-fg shadow-2xs'
+                            : 'bg-surface hover:bg-surface-elevated border-edge text-ink-secondary hover:text-danger'
                         }`}
                       >
-                        <Icon name="eyeOff" className="w-3 h-3" />
-                        <span>Skip</span>
+                        <Icon name="eyeOff" className="w-3.5 h-3.5 shrink-0" />
+                        <span className="hidden sm:inline">Skip</span>
                       </button>
                     </div>
-                  </div>
-                </div>
+                  }
+                />
               );
             })}
           </div>
@@ -487,14 +493,13 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
   );
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-form-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -531,14 +536,10 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close profile form"
-            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         {/* Optional compact step/mode bar */}
@@ -641,6 +642,6 @@ export const ProfileFormSheet: React.FC<ProfileFormSheetProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

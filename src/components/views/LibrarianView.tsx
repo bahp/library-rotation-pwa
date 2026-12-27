@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useCatalogData,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+} from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
 import { BookCover } from '../common/BookCover.js';
-import { FoundBookSheet } from '../modals/FoundBookSheet.js';
-import type { FoundBookIntakeOptions } from '../modals/FoundBookSheet.js';
+import { BookListItem } from '../common/BookListItem.js';
 import { BunkoIllustration } from '../librarian/BunkoIllustration.js';
 import {
   LibrarianMessageCard,
@@ -33,6 +37,7 @@ import {
   getBookSynopsis,
   getBookTagSlugs,
   getEffectiveProfileAge,
+  isBookLovedForProfile,
   normalizeBookTags,
   normalizeCollectionStatus,
 } from '../../types/models.js';
@@ -472,19 +477,10 @@ const LANDING_ACTION_CARDS: Array<{
 ];
 
 export const LibrarianView: React.FC = () => {
-  const {
-    state,
-    store,
-    activeProfile,
-    catalogBooks,
-    catalogService,
-    pwaStatus,
-    routeParams,
-    navigate,
-    goBackOrNavigate,
-    setInspectedBookId,
-    openManualAddModal,
-  } = useApp();
+  const { state, store, activeProfile, catalogService, pwaStatus } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
+  const { routeParams, navigate, goBackOrNavigate } = useNavigation();
+  const { setInspectedBookId, openBookCandidate } = useUIActions();
 
   const profileId = activeProfile?.id || state.activeProfileId || 'default';
   const coverAspectRatio = state.settings?.coverAspectRatio || 'square';
@@ -572,6 +568,7 @@ export const LibrarianView: React.FC = () => {
   const [pickerMode, setPickerMode] = useState<'none' | 'seed-similar' | 'compare-two'>('none');
   const [compareSelection, setCompareSelection] = useState<string[]>([]);
   const prevModeRef = useRef<'landing' | 'submenu' | 'chat'>(mode);
+  const skipNextModeAnimRef = useRef(false);
   const [modeAnimClass, setModeAnimClass] = useState<string>('');
   const prevPickerRef = useRef<'none' | 'seed-similar' | 'compare-two'>(pickerMode);
   const [pickerAnimClass, setPickerAnimClass] = useState<string>('');
@@ -579,12 +576,17 @@ export const LibrarianView: React.FC = () => {
   useEffect(() => {
     const prev = prevModeRef.current;
     if (prev !== mode) {
-      const rank: Record<'landing' | 'submenu' | 'chat', number> = {
-        landing: 0,
-        submenu: 1,
-        chat: 2,
-      };
-      setModeAnimClass(rank[mode] >= rank[prev] ? 'animate-slide-in-right' : 'animate-slide-in-left');
+      if (skipNextModeAnimRef.current) {
+        skipNextModeAnimRef.current = false;
+        setModeAnimClass('');
+      } else {
+        const rank: Record<'landing' | 'submenu' | 'chat', number> = {
+          landing: 0,
+          submenu: 1,
+          chat: 2,
+        };
+        setModeAnimClass(rank[mode] >= rank[prev] ? 'animate-slide-in-right' : 'animate-slide-in-left');
+      }
       prevModeRef.current = mode;
     }
   }, [mode]);
@@ -627,7 +629,6 @@ export const LibrarianView: React.FC = () => {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isMemoryOpen, setIsMemoryOpen] = useState(false);
   const [isMeetBunkoOpen, setIsMeetBunkoOpen] = useState(false);
-  const [inspectedPickCandidate, setInspectedPickCandidate] = useState<BookCandidate | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
   const threadScrollRef = useRef<HTMLDivElement>(null);
@@ -638,11 +639,11 @@ export const LibrarianView: React.FC = () => {
   const suggestionsHoverTimeoutRef = useRef<number | null>(null);
 
   const openSuggestions = () => {
+    if (isAttachmentMenuOpen) return;
     if (suggestionsHoverTimeoutRef.current !== null) {
       window.clearTimeout(suggestionsHoverTimeoutRef.current);
       suggestionsHoverTimeoutRef.current = null;
     }
-    setIsAttachmentMenuOpen(false);
     setShowSuggestionsBar(true);
   };
 
@@ -711,6 +712,7 @@ export const LibrarianView: React.FC = () => {
     setDraftMessages([]);
     setFocusedBook(null);
     setTypingMessageId(null);
+    skipNextModeAnimRef.current = true;
     setMode('landing');
     setPickerMode('none');
     setCompareSelection([]);
@@ -746,6 +748,7 @@ export const LibrarianView: React.FC = () => {
       setActiveConversationId(found.id);
       setDraftMessages(found.messages);
       setFocusedBook(found.focusedBook || null);
+      skipNextModeAnimRef.current = true;
       setMode('chat');
     }
   }, [
@@ -806,6 +809,7 @@ export const LibrarianView: React.FC = () => {
       setDraftMessages(existingConv.messages);
       setFocusedBook(existingConv.focusedBook || null);
       setTypingMessageId(null);
+      skipNextModeAnimRef.current = true;
       setMode('chat');
       setPickerMode('none');
       setIsAttachmentMenuOpen(false);
@@ -851,6 +855,7 @@ export const LibrarianView: React.FC = () => {
     setDraftMessages([]);
     setFocusedBook(focused);
     setTypingMessageId(null);
+    skipNextModeAnimRef.current = true;
     setMode('chat');
     setPickerMode('none');
     setIsAttachmentMenuOpen(false);
@@ -981,10 +986,11 @@ export const LibrarianView: React.FC = () => {
   );
 
   const favoriteOrOwnedForPicker = useMemo(() => {
-    const favs = ownedBooks.filter((b) => b.loved);
-    const rest = ownedBooks.filter((b) => !b.loved);
+    const pid = activeProfile?.id;
+    const favs = ownedBooks.filter((b) => isBookLovedForProfile(b, pid));
+    const rest = ownedBooks.filter((b) => !isBookLovedForProfile(b, pid));
     return [...favs, ...rest].slice(0, 10);
-  }, [ownedBooks]);
+  }, [ownedBooks, activeProfile?.id]);
 
   // Contextual follow-up suggestion chips above bottom composer
   const focusedBookStarterPrompts = useMemo(() => {
@@ -1367,38 +1373,6 @@ export const LibrarianView: React.FC = () => {
     }
   };
 
-  const handleAddCandidateFromSheet = async (
-    cand: BookCandidate,
-    status: 'owned' | 'wishlist' | 'interested',
-    opts?: FoundBookIntakeOptions
-  ) => {
-    try {
-      const saved = await store.addBookFromCandidate(cand, {
-        collectionStatus: status,
-        condition: opts?.condition || 'good',
-        owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
-        loved: opts?.loved || false,
-        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
-        readByProfileId: activeProfile?.id,
-        dominantColor: opts?.dominantColor,
-        dominantColorSwatches: opts?.dominantColorSwatches,
-        dominantColorMode: opts?.dominantColorMode,
-      });
-      setInspectedPickCandidate(null);
-      if (saved?.id) {
-        await store.recordLibrarianFeedback(profileId, {
-          bookId: saved.id,
-          vote: status === 'interested' ? 'like' : 'accept',
-          authors: cand.authors,
-          tags: getBookTagSlugs(cand),
-        });
-      }
-      store.notify(`Added "${cand.title}" to your library.`, 'success');
-    } catch (err) {
-      store.notify(err instanceof Error ? err.message : String(err), 'error');
-    }
-  };
-
   const handleStartNewChat = () => {
     appliedRouteBookIdRef.current = '';
     setActiveConversationId(null);
@@ -1536,7 +1510,9 @@ export const LibrarianView: React.FC = () => {
           <div
             onMouseEnter={openSuggestions}
             onMouseLeave={scheduleCloseSuggestions}
-            className="static pb-2 pt-1 md:pt-2 md:absolute md:bottom-full md:left-0 md:right-0 z-20 flex items-center"
+            className={`static pb-2 pt-1 md:pt-2 md:absolute md:bottom-full md:left-0 md:right-0 z-20 flex items-center ${
+              isAttachmentMenuOpen ? 'md:opacity-0 md:pointer-events-none' : ''
+            }`}
           >
             <button
               type="button"
@@ -1594,7 +1570,7 @@ export const LibrarianView: React.FC = () => {
           <div
             role="menu"
             aria-label="Ask Bunko quick topics"
-            className="absolute bottom-full mb-2 left-0 w-max min-w-[290px] sm:min-w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface border border-edge p-2 shadow-xl z-20 space-y-1"
+            className="absolute bottom-full mb-2 left-0 w-max min-w-[290px] sm:min-w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface border border-edge p-2 shadow-xl z-30 space-y-1"
           >
             <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-secondary px-2 py-1">
               Ask about...
@@ -1704,23 +1680,30 @@ export const LibrarianView: React.FC = () => {
             <div className="row-start-2 col-start-2 min-w-0 flex items-center">
               <div
                 data-librarian-focused-book={focusedBook.title}
-                className="inline-flex items-center gap-1.5 max-w-full h-8 pl-1 pr-1.5 rounded-full bg-surface-subtle border border-edge text-xs font-medium text-ink-secondary"
+                className="inline-flex items-center gap-1 max-w-full h-8 pl-1 pr-1.5 rounded-full bg-surface-subtle border border-edge text-xs font-medium text-ink-secondary"
               >
-                {focusedBook.coverUrl ? (
+                <button
+                  type="button"
+                  data-action="inspect-focused-book-pill"
+                  onClick={() => setInspectedBookId(focusedBook.bookId || focusedBook.key)}
+                  aria-label={`View details for ${focusedBook.title}`}
+                  title={`View ${focusedBook.title}`}
+                  className="inline-flex items-center gap-1.5 min-w-0 h-full pr-0.5 rounded-full hover:text-ink transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
+                >
                   <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface">
-                    <img
-                      src={focusedBook.coverUrl}
+                    <BookCover
+                      book={{ title: focusedBook.title, coverUrl: focusedBook.coverUrl }}
                       alt=""
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      size="fill"
+                      flush
+                      noShadow
+                      hideFallbackText
+                      fallbackIcon="bookOpen"
+                      fallbackIconClassName="w-3 h-3 text-ink-muted"
                     />
                   </span>
-                ) : (
-                  <span className="w-6 h-6 rounded-full bg-surface ring-1 ring-hairline text-ink-muted flex items-center justify-center shrink-0">
-                    <Icon name="bookOpen" className="w-3 h-3" />
-                  </span>
-                )}
-                <span className="truncate min-w-0">{focusedBook.title}</span>
+                  <span className="truncate min-w-0">{focusedBook.title}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2214,9 +2197,12 @@ export const LibrarianView: React.FC = () => {
                     </div>
                     <div className="divide-y divide-edge-subtle rounded-xl border border-edge-subtle overflow-hidden">
                       {favoriteOrOwnedForPicker.map((book) => (
-                        <button
+                        <BookListItem
                           key={book.id}
-                          type="button"
+                          book={book}
+                          coverSize="xs"
+                          aspectRatio={coverAspectRatio}
+                          showChevron
                           onClick={() =>
                             void executeTurn({
                               userText: `Find books similar to "${book.title}"`,
@@ -2226,21 +2212,8 @@ export const LibrarianView: React.FC = () => {
                               startFreshThread: true,
                             })
                           }
-                          className="w-full min-h-[52px] px-3 py-2 bg-surface hover:bg-surface-elevated flex items-center justify-between gap-3 text-left cursor-pointer"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <BookCover book={book} size="xs" aspectRatio={coverAspectRatio} />
-                            <div className="min-w-0">
-                              <p className="font-display text-sm font-semibold text-ink truncate">
-                                {book.title}
-                              </p>
-                              <p className="text-xs text-ink-secondary truncate">
-                                {book.authors.join(', ')}
-                              </p>
-                            </div>
-                          </div>
-                          <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
-                        </button>
+                          className="min-h-[52px] px-3 py-2 bg-surface hover:bg-surface-elevated"
+                        />
                       ))}
                     </div>
                   </section>
@@ -2262,9 +2235,12 @@ export const LibrarianView: React.FC = () => {
                       {favoriteOrOwnedForPicker.map((book) => {
                         const isPicked = compareSelection.includes(book.id);
                         return (
-                          <button
+                          <BookListItem
                             key={book.id}
-                            type="button"
+                            book={book}
+                            coverSize="xs"
+                            aspectRatio={coverAspectRatio}
+                            ariaPressed={isPicked}
                             onClick={() => {
                               const next = isPicked
                                 ? compareSelection.filter((id) => id !== book.id)
@@ -2282,28 +2258,18 @@ export const LibrarianView: React.FC = () => {
                                 });
                               }
                             }}
-                            className={`w-full min-h-[52px] px-3 py-2 flex items-center justify-between gap-3 text-left cursor-pointer ${
+                            trailing={
+                              <Icon
+                                name={isPicked ? 'checkCircle' : 'plus'}
+                                className={`w-4 h-4 shrink-0 ${
+                                  isPicked ? 'text-primary' : 'text-ink-muted'
+                                }`}
+                              />
+                            }
+                            className={`min-h-[52px] px-3 py-2 ${
                               isPicked ? 'bg-primary/10' : 'bg-surface hover:bg-surface-elevated'
                             }`}
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <BookCover book={book} size="xs" aspectRatio={coverAspectRatio} />
-                              <div className="min-w-0">
-                                <p className="font-display text-sm font-semibold text-ink truncate">
-                                  {book.title}
-                                </p>
-                                <p className="text-xs text-ink-secondary truncate">
-                                  {book.authors.join(', ')}
-                                </p>
-                              </div>
-                            </div>
-                            <Icon
-                              name={isPicked ? 'checkCircle' : 'plus'}
-                              className={`w-4 h-4 shrink-0 ${
-                                isPicked ? 'text-primary' : 'text-ink-muted'
-                              }`}
-                            />
-                          </button>
+                          />
                         );
                       })}
                     </div>
@@ -2342,33 +2308,41 @@ export const LibrarianView: React.FC = () => {
                       messages.length === 0 ? 'py-6 sm:py-10' : 'pt-2 pb-4 border-b border-edge-subtle'
                     } flex flex-col items-center text-center gap-3.5`}
                   >
-                    <div className="w-20 sm:w-24 rounded-xl overflow-hidden shadow-cover ring-1 ring-hairline bg-surface-subtle">
-                      <BookCover
-                        book={{
-                          id: focusedBook.bookId || focusedBook.key,
-                          title: focusedBook.title,
-                          authors: focusedBook.authors,
-                          coverUrl: focusedBook.coverUrl,
-                          isbn13: focusedBook.isbn13,
-                        } as Book}
-                        size="grid"
-                        aspectRatio={coverAspectRatio}
-                        noShadow
-                      />
-                    </div>
-                    <div className="space-y-1 max-w-md">
-                      <h2 className="font-display text-lg sm:text-xl font-semibold text-ink leading-tight">
-                        {focusedBook.title}
-                      </h2>
-                      {focusedBook.authors.length > 0 && (
-                        <p className="text-xs sm:text-sm text-ink-secondary italic font-serif-italic">
-                          by {focusedBook.authors.join(', ')}
-                        </p>
-                      )}
-                      <p className="text-xs text-ink-muted pt-0.5">
-                        Ask anything about this book, or pick a prompt to get started.
-                      </p>
-                    </div>
+                    <button
+                      type="button"
+                      data-action="inspect-focused-book-card"
+                      onClick={() => setInspectedBookId(focusedBook.bookId || focusedBook.key)}
+                      aria-label={`View details for ${focusedBook.title}`}
+                      className="group flex flex-col items-center text-center gap-3 cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-all active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <div className="w-20 sm:w-24 rounded-xl overflow-hidden shadow-cover ring-1 ring-hairline group-hover:ring-primary/50 bg-surface-subtle transition-all">
+                        <BookCover
+                          book={{
+                            id: focusedBook.bookId || focusedBook.key,
+                            title: focusedBook.title,
+                            authors: focusedBook.authors,
+                            coverUrl: focusedBook.coverUrl,
+                            isbn13: focusedBook.isbn13,
+                          } as Book}
+                          size="grid"
+                          aspectRatio={coverAspectRatio}
+                          noShadow
+                        />
+                      </div>
+                      <div className="space-y-1 max-w-md">
+                        <h2 className="font-display text-lg sm:text-xl font-semibold text-ink group-hover:text-primary transition-colors leading-tight">
+                          {focusedBook.title}
+                        </h2>
+                        {focusedBook.authors.length > 0 && (
+                          <p className="text-xs sm:text-sm text-ink-secondary italic font-serif-italic">
+                            by {focusedBook.authors.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                    <p className="text-xs text-ink-muted -mt-2 max-w-md">
+                      Ask anything about this book, or pick a prompt to get started.
+                    </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 max-w-lg pt-0.5">
                       {focusedBookStarterPrompts.map((prompt) => (
                         <button
@@ -2397,9 +2371,11 @@ export const LibrarianView: React.FC = () => {
                       setTypingMessageId((prev) => (prev === doneId ? null : prev));
                     }}
                     onInspectBook={(bookId) => setInspectedBookId(bookId)}
-                    onInspectCandidate={(pick) =>
-                      setInspectedPickCandidate(pickToCandidate(pick))
-                    }
+                    onInspectCandidate={(pick) => {
+                      void openBookCandidate(pickToCandidate(pick)).catch((err) => {
+                        store.notify(err instanceof Error ? err.message : String(err), 'error');
+                      });
+                    }}
                     onAddExternalToWishlist={(pick) => void handleAddExternalToWishlist(pick)}
                     onFeedback={(pick, vote, messageId) =>
                       void handlePickFeedback(pick, vote, messageId)
@@ -2501,22 +2477,16 @@ export const LibrarianView: React.FC = () => {
                   const book = pick.bookId ? booksById.get(pick.bookId) : undefined;
                   if (!book) return null;
                   return (
-                    <button
+                    <BookListItem
                       key={pick.key}
-                      type="button"
+                      book={book}
+                      coverSize="xs"
+                      aspectRatio={coverAspectRatio}
+                      titleClassName="font-display text-xs font-semibold text-ink leading-snug"
+                      subtitle={pick.whyText}
                       onClick={() => setInspectedBookId(book.id)}
-                      className="w-full py-2.5 first:pt-0 last:pb-0 flex items-center gap-3 text-left hover:bg-surface-subtle/50 rounded-lg px-1 transition-colors cursor-pointer"
-                    >
-                      <BookCover book={book} size="xs" aspectRatio={coverAspectRatio} />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-display text-xs font-semibold text-ink truncate">
-                          {book.title}
-                        </p>
-                        <p className="text-[11px] text-ink-secondary line-clamp-1">
-                          {pick.whyText}
-                        </p>
-                      </div>
-                    </button>
+                      className="py-2.5 first:pt-0 last:pb-0 hover:bg-surface-subtle/50 rounded-lg px-1"
+                    />
                   );
                 })}
               </div>
@@ -2701,25 +2671,6 @@ export const LibrarianView: React.FC = () => {
         coverAspectRatio={coverAspectRatio}
         onSelectBook={handleAttachLibraryBook}
         onClose={() => setIsBookPickerOpen(false)}
-      />
-
-      <FoundBookSheet
-        candidate={inspectedPickCandidate}
-        isOpen={Boolean(inspectedPickCandidate)}
-        onAddOwned={(cand, opts) => void handleAddCandidateFromSheet(cand, 'owned', opts)}
-        onAddWishlist={(cand, opts) => void handleAddCandidateFromSheet(cand, 'wishlist', opts)}
-        onAddInterested={(cand, opts) =>
-          void handleAddCandidateFromSheet(cand, 'interested', opts)
-        }
-        onEditManual={(cand) => {
-          setInspectedPickCandidate(null);
-          openManualAddModal({
-            title: cand.title,
-            authors: cand.authors.join(', '),
-            isbn: cand.isbn13 || cand.isbn10 || '',
-          });
-        }}
-        onClose={() => setInspectedPickCandidate(null)}
       />
     </div>
   );

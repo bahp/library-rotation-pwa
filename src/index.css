@@ -56,9 +56,11 @@
   /* Book Cover Bottom-Overlay Scrim & Text Tokens */
   --cover-overlay-scrim: linear-gradient(
     180deg,
-    rgba(16, 15, 14, 0) 0%,
-    rgba(16, 15, 14, 0.34) 38%,
-    rgba(14, 13, 12, 0.88) 100%
+    rgba(14, 13, 12, 0) 0%,
+    rgba(14, 13, 12, 0.08) 18%,
+    rgba(14, 13, 12, 0.28) 40%,
+    rgba(14, 13, 12, 0.56) 68%,
+    rgba(14, 13, 12, 0.78) 100%
   );
   --cover-overlay-fg: #FFFCF6;
   --cover-overlay-muted: rgba(255, 252, 246, 0.82);
@@ -82,6 +84,9 @@
   --elevation-preset-glow: 0 1px 2px rgba(0, 0, 0, 0.08);
 
   /* Overlay, Glass & Hairline Tokens */
+  --z-modal-base: 50;
+  --z-modal-nested: 60;
+  --z-modal-top: 75;
   --scrim-dense: rgba(15, 16, 15, 0.70);
   --hairline-ring: rgba(20, 35, 33, 0.14);
   --overlay-tint: rgba(20, 35, 33, 0.08);
@@ -2493,9 +2498,10 @@ body {
   }
 }
 
-/* Calm progressive frosted glass for Minimal top bars (Home, Settings, Profiles, Librarian, etc.) — seamless at the notch with no hard bottom line */
+/* Calm progressive scrim for Minimal top bars (Home, Settings, Profiles, Librarian, etc.) — avoids iOS Safari mask-image + backdrop-filter blur artifacts */
 .lr-top-bar-glass {
   background-color: transparent;
+  isolation: isolate;
 }
 
 .lr-top-bar-glass::before {
@@ -2503,26 +2509,23 @@ body {
   position: absolute;
   inset: 0;
   top: -2px;
-  bottom: -14px;
+  bottom: -10px;
   z-index: -1;
   pointer-events: none;
+  transform: translateZ(0);
   background: linear-gradient(
     to bottom,
     var(--background) 0%,
-    var(--background) env(safe-area-inset-top, 0px),
-    color-mix(in srgb, var(--background) 88%, transparent) calc(env(safe-area-inset-top, 0px) + 12px),
-    color-mix(in srgb, var(--background) 56%, transparent) 66%,
+    var(--background) calc(env(safe-area-inset-top, 0px) + 18px),
+    color-mix(in srgb, var(--background) 92%, transparent) 72%,
     transparent 100%
   );
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
-  backdrop-filter: blur(14px) saturate(1.2);
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
-  mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
 }
 
 @media (max-width: 1023px) {
   .lr-top-bar-glass-mobile {
     background-color: transparent;
+    isolation: isolate;
   }
 
   .lr-top-bar-glass-mobile::before {
@@ -2530,21 +2533,17 @@ body {
     position: absolute;
     inset: 0;
     top: -2px;
-    bottom: -14px;
+    bottom: -10px;
     z-index: -1;
     pointer-events: none;
+    transform: translateZ(0);
     background: linear-gradient(
       to bottom,
       var(--background) 0%,
-      var(--background) env(safe-area-inset-top, 0px),
-      color-mix(in srgb, var(--background) 88%, transparent) calc(env(safe-area-inset-top, 0px) + 12px),
-      color-mix(in srgb, var(--background) 56%, transparent) 66%,
+      var(--background) calc(env(safe-area-inset-top, 0px) + 18px),
+      color-mix(in srgb, var(--background) 92%, transparent) 72%,
       transparent 100%
     );
-    -webkit-backdrop-filter: blur(14px) saturate(1.2);
-    backdrop-filter: blur(14px) saturate(1.2);
-    -webkit-mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
-    mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
   }
 }
 
@@ -2720,6 +2719,36 @@ body {
   background-color: color-mix(in srgb, var(--cover-overlay-fg) 18%, transparent);
   border-color: color-mix(in srgb, var(--cover-overlay-fg) 30%, transparent);
   color: var(--cover-overlay-fg);
+}
+.lr-cover-top-scrim-full {
+  background: linear-gradient(
+    180deg,
+    rgba(14, 13, 12, 0.56) 0%,
+    rgba(14, 13, 12, 0.34) 32%,
+    rgba(14, 13, 12, 0.14) 62%,
+    rgba(14, 13, 12, 0.03) 84%,
+    rgba(14, 13, 12, 0) 100%
+  );
+}
+.lr-cover-top-scrim-corner-left {
+  background: radial-gradient(
+    ellipse at 0% 0%,
+    rgba(14, 13, 12, 0.56) 0%,
+    rgba(14, 13, 12, 0.34) 30%,
+    rgba(14, 13, 12, 0.12) 56%,
+    rgba(14, 13, 12, 0.02) 76%,
+    rgba(14, 13, 12, 0) 100%
+  );
+}
+.lr-cover-top-scrim-corner-right {
+  background: radial-gradient(
+    ellipse at 100% 0%,
+    rgba(14, 13, 12, 0.56) 0%,
+    rgba(14, 13, 12, 0.34) 30%,
+    rgba(14, 13, 12, 0.12) 56%,
+    rgba(14, 13, 12, 0.02) 76%,
+    rgba(14, 13, 12, 0) 100%
+  );
 }
 
 /* Theme-driven Reader Profile Pills (solid in light themes, tinted slate in dark themes) */

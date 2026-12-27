@@ -1,11 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
-import { BookCover } from '../common/BookCover.js';
+import { useLibraryData } from '../../context/AppContext.js';
+import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { formatBookBinding } from '../../types/models.js';
 import type { Book, RotationShelf } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface ShelfPlacementModalProps {
   rotation: RotationShelf | null;
@@ -20,7 +22,7 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { state, store } = useApp();
+  const { state, store } = useLibraryData();
   const [filter, setFilter] = useState<PlacementFilter>('all');
 
   const coverAspect = state.settings?.coverAspectRatio || 'square';
@@ -81,14 +83,13 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
   const allPlaced = shelfBooks.length > 0 && placedCount === shelfBooks.length;
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="shelf-placement-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -118,14 +119,10 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
               </p>
             </div>
 
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close shelf placement checklist"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
 
           {/* Thin Progress Line */}
@@ -180,76 +177,62 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
         </div>
 
         {/* Fast Single-Tap Checklist */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {filteredBooks.length > 0 ? (
-            filteredBooks.map((book) => {
-              const isPlaced = placedSet.has(book.id);
-              const isRead = readSet.has(book.id);
-              const isPicked = pickedSet.has(book.id);
-              const primaryAuthor = book.authors[0] || 'Unknown Author';
+            <div className="divide-y divide-edge-subtle">
+              {filteredBooks.map((book) => {
+                const isPlaced = placedSet.has(book.id);
+                const isRead = readSet.has(book.id);
+                const isPicked = pickedSet.has(book.id);
+                const primaryAuthor = book.authors[0] || 'Unknown Author';
 
-              const statusTag =
-                isPicked && isRead
-                  ? 'Picked & Read'
-                  : isPicked
-                    ? 'Picked'
-                    : isRead
-                      ? 'Read'
-                      : null;
+                const statusTag =
+                  isPicked && isRead
+                    ? 'Picked & Read'
+                    : isPicked
+                      ? 'Picked'
+                      : isRead
+                        ? 'Read'
+                        : null;
 
-              return (
-                <button
-                  key={book.id}
-                  type="button"
-                  data-placement-book-id={book.id}
-                  aria-pressed={isPlaced}
-                  onClick={() => handleTogglePlaced(book.id)}
-                  className={`w-full min-h-[58px] px-3 py-2 rounded-xl border flex items-center gap-3 text-left transition-colors cursor-pointer ${
-                    isPlaced
-                      ? 'bg-surface-subtle border-edge-subtle'
-                      : 'bg-surface hover:bg-surface-subtle border-edge'
-                  }`}
-                >
-                  <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                return (
+                  <BookListItem
+                    key={book.id}
+                    book={book}
+                    as="button"
+                    ariaPressed={isPlaced}
+                    dataAttrs={{ 'data-placement-book-id': book.id }}
+                    coverSize="xs"
+                    aspectRatio={coverAspect}
+                    titleClassName="font-sans text-xs sm:text-sm font-semibold text-ink leading-snug"
+                    strikeThrough={isPlaced}
+                    subtitle={[primaryAuthor, formatBookBinding(book.format)].filter(Boolean).join(' · ')}
+                    onClick={() => handleTogglePlaced(book.id)}
+                    trailing={
+                      <span className="flex items-center gap-2 shrink-0">
+                        {statusTag && (
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap ${
+                              isPlaced
+                                ? 'bg-surface-elevated/70 text-ink-muted'
+                                : 'bg-primary/10 text-primary'
+                            }`}
+                          >
+                            {statusTag}
+                          </span>
+                        )}
+                        <ListSelectionTick selected={isPlaced} />
+                      </span>
+                    }
+                    className={`group min-h-[58px] px-4 sm:px-5 py-2.5 ${
                       isPlaced
-                        ? 'bg-primary text-primary-fg'
-                        : 'border-2 border-edge bg-canvas'
+                        ? 'bg-primary/8 hover:bg-primary/10'
+                        : 'hover:bg-surface-subtle/60'
                     }`}
-                    aria-hidden="true"
-                  >
-                    {isPlaced && <Icon name="check" className="w-3.5 h-3.5" />}
-                  </span>
-
-                  <BookCover book={book} size="xs" aspectRatio={coverAspect} />
-
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={`font-sans text-xs sm:text-sm font-semibold text-ink leading-snug truncate ${
-                        isPlaced ? 'line-through opacity-60' : ''
-                      }`}
-                    >
-                      {book.title}
-                    </p>
-                    <p className="text-[11px] text-ink-secondary truncate mt-0.5">
-                      {[primaryAuthor, formatBookBinding(book.format)].filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
-
-                  {statusTag && (
-                    <span
-                      className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap ${
-                        isPlaced
-                          ? 'bg-surface-elevated text-ink-muted border-edge-subtle'
-                          : 'bg-primary/10 text-primary border-primary/30'
-                      }`}
-                    >
-                      {statusTag}
-                    </span>
-                  )}
-                </button>
-              );
-            })
+                  />
+                );
+              })}
+            </div>
           ) : (
             <div className="h-full flex items-center justify-center px-6 text-center text-xs text-ink-secondary">
               {filter === 'remaining'
@@ -304,6 +287,6 @@ export const ShelfPlacementModal: React.FC<ShelfPlacementModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -167,7 +167,7 @@ export function bookToReconciliationPayload(book, opts = {}) {
  */
 
 /**
- * Creates a decoupled sync & outbox service backed by the v4 database repositories.
+ * Creates a decoupled sync & outbox service backed by the v5 database repositories.
  *
  * @param {{
  *   repositories: ReturnType<typeof import('./db/repositories.js').createDatabaseRepositories>,
@@ -261,9 +261,8 @@ export function createSyncService(options) {
 
     const rawUrl = resolveTargetUrl(meta);
     const validation = validateSyncEndpointUrl(rawUrl);
-    const activeItems = queueItems.filter((item) => item.status !== 'synced');
-    const failedCount = activeItems.filter((item) => item.status === 'failed').length;
-    const readyCount = Math.max(0, activeItems.length - failedCount);
+    const failedCount = queueItems.filter((item) => item.status === 'failed').length;
+    const readyCount = Math.max(0, queueItems.length - failedCount);
     const pendingOverridesCount = allOverrides.filter((o) => o.status === 'pending').length;
 
     return {
@@ -271,7 +270,7 @@ export function createSyncService(options) {
       isValidUrl: validation.valid,
       ...(validation.error ? { urlError: validation.error } : {}),
       deviceId: meta.deviceId,
-      pendingCount: activeItems.length,
+      pendingCount: queueItems.length,
       readyCount,
       failedCount,
       eventsCount,
@@ -514,7 +513,7 @@ export function createSyncService(options) {
       }
 
       const pending = opts.force
-        ? (await repositories.syncQueue.listAll()).filter((item) => item.status !== 'synced')
+        ? await repositories.syncQueue.listAll()
         : await repositories.syncQueue.listPending(nowMs);
 
       if (pending.length === 0) {
@@ -550,11 +549,19 @@ export function createSyncService(options) {
       };
 
       try {
+        /** @type {Record<string, string>} */
+        const headers = {
+          'Content-Type': 'application/json',
+        };
+        const configuredToken = getSettings?.()?.syncAuthToken;
+        const rawToken = typeof configuredToken === 'string' ? configuredToken.trim() : '';
+        if (rawToken) {
+          headers.Authorization = `Bearer ${rawToken}`;
+        }
+
         const response = await fetcher(validation.url, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers,
           body: JSON.stringify(body),
         });
 
@@ -569,7 +576,9 @@ export function createSyncService(options) {
           .map((i) => i.entity_id)
           .filter(Boolean);
 
-        await repositories.syncQueue.markCompleted(queueIds);
+        await (typeof repositories.syncQueue.markCompletedBatch === 'function'
+          ? repositories.syncQueue.markCompletedBatch(queueIds)
+          : repositories.syncQueue.markCompleted(queueIds));
         if (overrideIds.length > 0) {
           await repositories.overrides.markSynced(overrideIds);
         }
@@ -591,11 +600,21 @@ export function createSyncService(options) {
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err || 'Network error');
-        for (const item of pending) {
+        const failureEntries = pending.map((item) => {
           const nextAttempts = (item.attempts || 0) + 1;
           const backoffMs = Math.min(60 * 60 * 1000, Math.pow(2, Math.min(nextAttempts, 6)) * 15000);
-          const nextRetryIso = new Date(nowMs + backoffMs).toISOString();
-          await repositories.syncQueue.markFailed(item.id, message, nextRetryIso);
+          return {
+            id: item.id,
+            errorMsg: message,
+            nextRetryAt: new Date(nowMs + backoffMs).toISOString(),
+          };
+        });
+        if (typeof repositories.syncQueue.markFailedBatch === 'function') {
+          await repositories.syncQueue.markFailedBatch(failureEntries);
+        } else {
+          for (const entry of failureEntries) {
+            await repositories.syncQueue.markFailed(entry.id, entry.errorMsg, entry.nextRetryAt);
+          }
         }
         await repositories.syncMeta.update({
           targetUrl: validation.url,

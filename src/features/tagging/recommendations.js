@@ -9,6 +9,7 @@ import {
   getBookSynopsis,
   getBookTagSlugs,
   getBookUserRating,
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeBookLanguageList,
   normalizeCollectionStatus,
@@ -232,7 +233,7 @@ export function getProfileRecommendations(input) {
       breakdown.push({ label: 'Cooldown penalty', points: w.cooldownPenalty });
     }
 
-    if (book.loved === true) {
+    if (isBookLovedForProfile(book, profile?.id)) {
       score += w.lovedBonus;
       reasons.push('Loved favorite');
       breakdown.push({ label: 'Loved favorite', points: w.lovedBonus });
@@ -632,8 +633,7 @@ export function getSeriesAndSimilarBooksForBook(anchorBook, books, profile, limi
     (b) =>
       b.id !== anchorBook.id &&
       !seriesIds.has(b.id) &&
-      (normalizeCollectionStatus(b.collectionStatus) !== 'interested' || isCatalogEntry(b)) &&
-      !isBookDiscardedForProfile(b, profile?.id)
+      (normalizeCollectionStatus(b.collectionStatus) !== 'interested' || isCatalogEntry(b))
   );
 
   /** @type {Map<string, import('../../types/models.js').SimilarBookNeighbor[]>} */
@@ -700,7 +700,7 @@ export function getLovedBookSimilarityShelves(input) {
 
   // Loved anchors can be currently on or off shelf, as long as household-owned
   const lovedAnchors = books
-    .filter((b) => b.loved === true && normalizeCollectionStatus(b.collectionStatus) === 'owned')
+    .filter((b) => isBookLovedForProfile(b, profile?.id) && normalizeCollectionStatus(b.collectionStatus) === 'owned')
     .slice()
     .sort((a, b) => {
       const aRating = getBookUserRating(a, profile.id) ?? 0;
@@ -812,7 +812,7 @@ export function getFavoriteGenreRecommendationShelf(input) {
   // 2. Signals from loved books and reading history
   for (const book of books) {
     if (normalizeCollectionStatus(book.collectionStatus) !== 'owned') continue;
-    const isLoved = book.loved === true;
+    const isLoved = isBookLovedForProfile(book, profile?.id);
     const isRead = readSet.has(book.id);
     if (!isLoved && !isRead) continue;
     for (const tag of getBookTagSlugs(book)) {
@@ -862,7 +862,7 @@ export function getFavoriteGenreRecommendationShelf(input) {
       if (isUnread) score += 10;
       if (!inCooldown) score += 12;
       else score -= 18;
-      if (book.loved === true) score += 6;
+      if (isBookLovedForProfile(book, profile?.id)) score += 6;
 
       return {
         book,
@@ -987,13 +987,14 @@ export function getBedtimeWindDownShelf(input) {
       score += 14;
     }
     if (!activeBookSet.has(book.id)) score += 6;
-    if (book.loved) score += 8;
+    const bookLoved = isBookLovedForProfile(book, profile?.id);
+    if (bookLoved) score += 8;
 
     const inCooldown = isBookInCooldown(book, profile.cooldownDays, nowIso);
     const reasons = [];
     if (matchedTags.length > 0) reasons.push(formatRecommendationTopicLabel(matchedTags[0]));
     else if (titleMatch || descMatch) reasons.push('Calm bedtime read');
-    if (book.loved) reasons.push('Loved favorite');
+    if (bookLoved) reasons.push('Loved favorite');
 
     scored.push({
       book,
@@ -1131,7 +1132,8 @@ export function getReadyForRereadShelf(input) {
       isBookDiscardedForProfile(book, profile.id)
     ) continue;
     const rating = getBookUserRating(book, profile.id) ?? 0;
-    const isFavorite = book.loved === true || rating >= 4;
+    const isLoved = isBookLovedForProfile(book, profile.id);
+    const isFavorite = isLoved || rating >= 4;
     if (!isFavorite) continue;
 
     const lastReadMs = book.lastReadAt ? Date.parse(book.lastReadAt) : NaN;
@@ -1149,7 +1151,7 @@ export function getReadyForRereadShelf(input) {
     const daysSince = Number.isFinite(refMs) ? Math.floor((nowMs - refMs) / dayMs) : minDaysSinceRead + 15;
     if (daysSince < minDaysSinceRead) continue;
 
-    let score = Math.min(60, daysSince) + (book.loved ? 20 : 0) + rating * 6;
+    let score = Math.min(60, daysSince) + (isLoved ? 20 : 0) + rating * 6;
     const reason = Number.isFinite(refMs) ? `Re-read · ${daysSince}d ago` : 'Loved classic to revisit';
 
     picks.push({
@@ -1197,7 +1199,7 @@ export function getMoreByAuthorShelf(input) {
   const authorWeights = new Map();
   for (const book of books) {
     if (normalizeCollectionStatus(book.collectionStatus) !== 'owned') continue;
-    const isLoved = book.loved === true;
+    const isLoved = isBookLovedForProfile(book, profile.id);
     const isRead = readSet.has(book.id);
     for (const rawAuthor of book.authors || []) {
       const display = String(rawAuthor || '').trim();
@@ -1236,7 +1238,7 @@ export function getMoreByAuthorShelf(input) {
     .map((book) => {
       const isUnread = !readSet.has(book.id);
       const inCooldown = isBookInCooldown(book, profile.cooldownDays, nowIso);
-      let score = (isUnread ? 16 : 4) + (book.loved ? 10 : 0) + (!inCooldown ? 10 : -15);
+      let score = (isUnread ? 16 : 4) + (isBookLovedForProfile(book, profile.id) ? 10 : 0) + (!inCooldown ? 10 : -15);
       return {
         book,
         score,
@@ -1280,7 +1282,7 @@ export function getSeriesAndAuthorTargets(books, profile) {
     const rating = profile ? (getBookUserRating(book, profile.id) ?? 0) : 0;
     if (rating > 0 && rating <= 2) continue; // Exclude explicitly low-rated books
 
-    const isLoved = book.loved === true;
+    const isLoved = isBookLovedForProfile(book, profile?.id);
     const isWishlist = status === 'wishlist';
     const isOwned = status === 'owned';
 
@@ -1388,7 +1390,7 @@ export function getLanguageShelf(input) {
       const aOff = activeBookSet.has(a.id) ? 0 : 1;
       const bOff = activeBookSet.has(b.id) ? 0 : 1;
       if (bOff !== aOff) return bOff - aOff;
-      return (b.loved ? 1 : 0) - (a.loved ? 1 : 0) || a.title.localeCompare(b.title);
+      return (isBookLovedForProfile(b, profile.id) ? 1 : 0) - (isBookLovedForProfile(a, profile.id) ? 1 : 0) || a.title.localeCompare(b.title);
     })
     .slice(0, limit)
     .map((book) => ({
@@ -1500,7 +1502,9 @@ export function getWishlistSpotlightShelf({ books, limit = 10, profileId }) {
     )
     .slice()
     .sort((a, b) => {
-      if (Boolean(b.loved) !== Boolean(a.loved)) return b.loved ? 1 : -1;
+      const bLoved = isBookLovedForProfile(b, profileId);
+      const aLoved = isBookLovedForProfile(a, profileId);
+      if (bLoved !== aLoved) return bLoved ? 1 : -1;
       const aTime = Date.parse(a.addedAt || '') || 0;
       const bTime = Date.parse(b.addedAt || '') || 0;
       return bTime - aTime;
@@ -1763,7 +1767,7 @@ export function planHomeDiscoveryShelves(input) {
         size: 'compact',
         items: wishlistSpotlight.map((book) => ({
           book,
-          matchReasons: [book.loved ? 'Loved wishlist pick' : 'On wishlist'],
+          matchReasons: [isBookLovedForProfile(book, profile?.id) ? 'Loved wishlist pick' : 'On wishlist'],
         })),
         targetRotation: null,
         contextReason: 'Saved to borrow or buy',
@@ -1794,7 +1798,7 @@ export function planHomeDiscoveryShelves(input) {
     lovedShelves[0]?.anchorBook ||
     (books || []).find(
       (b) =>
-        b.loved &&
+        isBookLovedForProfile(b, profile?.id) &&
         !isBookDiscardedForProfile(b, profile?.id) &&
         normalizeCollectionStatus(b.collectionStatus) === 'owned'
     ) ||

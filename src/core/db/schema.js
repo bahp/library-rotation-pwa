@@ -126,7 +126,8 @@ export function applyDatabaseSchemaUpgrade(db, tx) {
 }
 
 /**
- * Opens the versioned IndexedDB database (`library_rotation_db` v4).
+ * Opens a fresh versioned IndexedDB database connection (`library_rotation_db` v5).
+ * Prefer `getDatabase()` / `withDatabase()` to share a single cached connection across modules.
  * @returns {Promise<IDBDatabase>}
  */
 export function openDatabase() {
@@ -143,6 +144,74 @@ export function openDatabase() {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('Failed to open IndexedDB'));
   });
+}
+
+/** @type {Promise<IDBDatabase> | null} */
+let sharedDbPromise = null;
+
+/**
+ * Clears the cached IndexedDB connection reference so the next call opens a fresh handle.
+ */
+export function resetDatabaseCache() {
+  sharedDbPromise = null;
+}
+
+/**
+ * Returns a single shared cached IndexedDB connection across repositories and storage helpers.
+ * Automatically resets the cache on `versionchange`, `close`, or open error.
+ * @returns {Promise<IDBDatabase>}
+ */
+export function getDatabase() {
+  if (!sharedDbPromise) {
+    sharedDbPromise = openDatabase()
+      .then((db) => {
+        if (db) {
+          db.onversionchange = () => {
+            try {
+              db.close();
+            } catch (_) {}
+            sharedDbPromise = null;
+          };
+          db.onclose = () => {
+            sharedDbPromise = null;
+          };
+        }
+        return db;
+      })
+      .catch((err) => {
+        sharedDbPromise = null;
+        throw err;
+      });
+  }
+  return sharedDbPromise;
+}
+
+/**
+ * Runs a callback with the shared cached IndexedDB handle, retrying once if invalidated.
+ * @template R
+ * @param {(db: IDBDatabase) => Promise<R>} fn
+ * @returns {Promise<R>}
+ */
+export async function withDatabase(fn) {
+  let db = await getDatabase();
+  try {
+    return await fn(db);
+  } catch (err) {
+    const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+    if (
+      name === 'InvalidStateError' ||
+      name === 'UnknownError' ||
+      name === 'TransactionInactiveError'
+    ) {
+      sharedDbPromise = null;
+      try {
+        db.close();
+      } catch (_) {}
+      db = await getDatabase();
+      return await fn(db);
+    }
+    throw err;
+  }
 }
 
 /**

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { compressImageFileToDataUrl } from '../../features/catalog/cover-image-utils.js';
-import { computeOwnerInitials, type BookNote, type ChildProfile } from '../../types/models.js';
+import { type BookNote, type ChildProfile } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface BookQuotesSheetProps {
   isOpen: boolean;
@@ -119,12 +121,11 @@ export const BookQuotesSheet: React.FC<BookQuotesSheetProps> = ({
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-backdrop-action="close-quote-sheet"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -146,14 +147,10 @@ export const BookQuotesSheet: React.FC<BookQuotesSheetProps> = ({
               <Icon name="quote" className="w-3.5 h-3.5" />
               <span>Quotes &amp; Notes</span>
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close note sheet"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <h3 className="font-display text-2xl font-semibold text-ink mt-1 leading-tight">
             {isEditing ? 'Edit reading note' : 'Save a favorite quote or note'}
@@ -242,17 +239,9 @@ export const BookQuotesSheet: React.FC<BookQuotesSheetProps> = ({
                 </label>
                 <div className="flex items-center gap-2">
                   {selectedAuthor ? (
-                    <span
-                      className={`w-8 h-8 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${
-                        AVATAR_TONES[selectedAuthor.avatarTone || 'teal'] || AVATAR_TONES.teal
-                      }`}
-                    >
-                      {computeOwnerInitials(selectedAuthor.name)}
-                    </span>
+                    <OwnerAvatar profile={selectedAuthor} size="xl" />
                   ) : (
-                    <span className="w-8 h-8 rounded-full bg-surface-subtle border border-edge text-ink-muted text-xs font-bold inline-flex items-center justify-center shrink-0">
-                      H
-                    </span>
+                    <OwnerAvatar label="Household" initial="H" size="xl" neutral />
                   )}
                   <select
                     id="quote-sheet-author"
@@ -352,6 +341,6 @@ export const BookQuotesSheet: React.FC<BookQuotesSheetProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

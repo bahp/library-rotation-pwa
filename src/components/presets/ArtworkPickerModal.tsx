@@ -8,6 +8,8 @@ import {
   type ArtworkLibraryCategory,
   type PresetArtworkOption,
 } from '../../ui/preset-artwork.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export type PickerCategoryFilter = 'all' | ArtworkLibraryCategory;
 
@@ -109,14 +111,14 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
   if (!shouldRender) return null;
 
   return (
-    <div
+    <ModalShell
+      layer="nested"
+      scroll="hidden"
+      isClosing={isClosing}
       ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="artwork-picker-title"
-      className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -146,14 +148,10 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close artwork browser"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-lg text-ink-secondary hover:bg-surface-elevated flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         {/* Search + Category Filter Bar */}
@@ -417,6 +415,6 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

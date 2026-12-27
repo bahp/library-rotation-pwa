@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
-import { BookCover } from '../common/BookCover.js';
+import { useLibraryData, useUIActions } from '../../context/AppContext.js';
+import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { Icon } from '../common/Icon.js';
 import { findMatchingNewBooksForRotation } from '../../features/rotations/rotation-engine.js';
 import { formatBookBinding } from '../../types/models.js';
 import type { RotationRuleConfig, RotationShelf } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface RefreshRotationFromLibraryModalProps {
   rotation: RotationShelf | null;
@@ -21,7 +23,8 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
   rulesOverride,
   onClose,
 }) => {
-  const { state, store, activeProfile, setInspectedBookId } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
+  const { setInspectedBookId } = useUIActions();
   const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(new Set());
   const [showOtherEligible, setShowOtherEligible] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
@@ -151,15 +154,15 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
   }
 
   return (
-    <div
+    <ModalShell
+      layer="nested"
+      scroll="hidden"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="refresh-library-modal-title"
       data-refresh-library-modal="true"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[55] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={(e) => {
         e.stopPropagation();
         onClose();
@@ -188,14 +191,10 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
               {ruleSummaryParts.length > 0 ? ` · ${ruleSummaryParts.join(' · ')}` : ''}
             </p>
           </div>
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close refresh from library"
-            className="min-h-[44px] min-w-[44px] p-2 rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-all active:scale-95 flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         {/* Body */}
@@ -241,7 +240,7 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
           )}
 
           {displayedCandidates.length > 0 && (
-            <div className="space-y-2">
+            <div className="divide-y divide-edge-subtle -mx-4 sm:-mx-5">
               {displayedCandidates.map((entry) => {
                 const { book, matchedReasons, inCooldown } = entry;
                 const isStrictMatch = strictIds.has(book.id);
@@ -254,53 +253,33 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
                       : formatBookBinding(book.format) || 'In library';
 
                 return (
-                  <div
+                  <BookListItem
                     key={book.id}
-                    className={`rounded-xl border p-2.5 flex items-center gap-3 transition-colors ${
+                    book={book}
+                    as="div"
+                    dataAttrs={{ 'aria-pressed': String(checked) }}
+                    coverSize="xs"
+                    aspectRatio={coverAspect}
+                    onCoverClick={() => setInspectedBookId(book.id)}
+                    onClick={() => toggleBook(book.id)}
+                    titleBadge={
+                      isStrictMatch ? (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/12 text-primary shrink-0">
+                          Match
+                        </span>
+                      ) : undefined
+                    }
+                    subtitle={[book.authors.join(', '), formatBookBinding(book.format)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    metaLine={reasonLine}
+                    trailing={<ListSelectionTick selected={checked} />}
+                    className={`group px-4 sm:px-5 py-2.5 ${
                       checked
-                        ? 'bg-primary/6 border-primary/55'
-                        : 'bg-surface-subtle border-edge-subtle hover:border-edge'
+                        ? 'bg-primary/8 hover:bg-primary/10'
+                        : 'hover:bg-surface-subtle/60'
                     }`}
-                  >
-                    <input
-                      type="checkbox"
-                      id={`refresh-pick-${book.id}`}
-                      checked={checked}
-                      onChange={() => toggleBook(book.id)}
-                      className="h-4 w-4 rounded accent-primary shrink-0 cursor-pointer"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => setInspectedBookId(book.id)}
-                      aria-label={`Inspect ${book.title}`}
-                      className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
-                    >
-                      <BookCover book={book} size="xs" aspectRatio={coverAspect} />
-                    </button>
-
-                    <label
-                      htmlFor={`refresh-pick-${book.id}`}
-                      className="min-w-0 flex-1 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="font-display text-sm font-semibold text-ink truncate">
-                          {book.title}
-                        </p>
-                        {isStrictMatch && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/12 text-primary shrink-0">
-                            Match
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-ink-secondary truncate">
-                        {[book.authors.join(', '), formatBookBinding(book.format)]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                      <p className="text-[11px] text-ink-muted truncate mt-0.5">{reasonLine}</p>
-                    </label>
-                  </div>
+                  />
                 );
               })}
             </div>
@@ -358,6 +337,6 @@ export const RefreshRotationFromLibraryModal: React.FC<RefreshRotationFromLibrar
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

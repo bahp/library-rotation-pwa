@@ -3,6 +3,8 @@ import { Icon } from '../common/Icon.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { INTERACTIVE_BOOK_CATEGORIES } from '../../features/catalog/library-filters.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface BookTypeFilterSheetProps {
   isOpen: boolean;
@@ -50,15 +52,14 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
   const isAllSelected = selectedFormats.length === 0 && selectedInteractive.length === 0;
 
   return (
-    <div
+    <ModalShell
+      scroll="hidden"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="book-type-filter-sheet-title"
       data-book-type-filter-sheet="true"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-50 bg-scrim sm:backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -89,14 +90,10 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
             onClick={onClose}
             aria-label="Close book type filter"
-            className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5" />
-          </button>
+          />
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-5 py-4 space-y-5">
@@ -240,6 +237,6 @@ export const BookTypeFilterSheet: React.FC<BookTypeFilterSheetProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

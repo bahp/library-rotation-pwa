@@ -56,12 +56,16 @@ export const CURATED_SUBJECT_FEEDS = [
   },
 ];
 
+/** @type {Promise<IDBDatabase | null> | null} */
+let cachedDiscoveryDbPromise = null;
+
 /**
  * @returns {Promise<IDBDatabase | null>}
  */
-function openDiscoveryDb() {
+function getDiscoveryDb() {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (cachedDiscoveryDbPromise) return cachedDiscoveryDbPromise;
+  cachedDiscoveryDbPromise = new Promise((resolve) => {
     try {
       const req = indexedDB.open(DISCOVERY_DB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -70,12 +74,30 @@ function openDiscoveryDb() {
           db.createObjectStore(DISCOVERY_STORE_NAME);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        const reset = () => {
+          cachedDiscoveryDbPromise = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch (_) {}
+          reset();
+        };
+        db.onclose = reset;
+        resolve(db);
+      };
+      req.onerror = () => {
+        cachedDiscoveryDbPromise = null;
+        resolve(null);
+      };
     } catch (_) {
+      cachedDiscoveryDbPromise = null;
       resolve(null);
     }
   });
+  return cachedDiscoveryDbPromise;
 }
 
 /**
@@ -86,7 +108,7 @@ async function readCachedFeed(key) {
   const mem = memorySubjectCache.get(key);
   if (mem) return mem;
 
-  const db = await openDiscoveryDb();
+  const db = await getDiscoveryDb();
   if (db) {
     try {
       const record = await new Promise((resolve) => {
@@ -95,15 +117,12 @@ async function readCachedFeed(key) {
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
       });
-      db.close();
       if (record && Array.isArray(record.items)) {
         memorySubjectCache.set(key, record);
         return record;
       }
     } catch (_) {
-      try {
-        db.close();
-      } catch (_) {}
+      cachedDiscoveryDbPromise = null;
     }
   }
 
@@ -130,7 +149,7 @@ async function readCachedFeed(key) {
 async function writeCachedFeed(key, entry) {
   memorySubjectCache.set(key, entry);
 
-  const db = await openDiscoveryDb();
+  const db = await getDiscoveryDb();
   if (db) {
     try {
       await new Promise((resolve) => {
@@ -139,12 +158,9 @@ async function writeCachedFeed(key, entry) {
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
       });
-      db.close();
       return;
     } catch (_) {
-      try {
-        db.close();
-      } catch (_) {}
+      cachedDiscoveryDbPromise = null;
     }
   }
 

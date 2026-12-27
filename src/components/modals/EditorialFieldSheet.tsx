@@ -19,6 +19,8 @@ import {
   type CollectionStatus,
   type ReadingStage,
 } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export type EditorialFieldKey =
   | 'title'
@@ -548,12 +550,11 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-editorial-sheet-backdrop="true"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -574,14 +575,10 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
               {sheetMeta.eyebrow}
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close editor"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <h3 className="font-display text-2xl font-semibold text-ink mt-1 leading-tight">
             {sheetMeta.question}
@@ -1278,6 +1275,6 @@ export const EditorialFieldSheet: React.FC<EditorialFieldSheetProps> = ({
           </form>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 };

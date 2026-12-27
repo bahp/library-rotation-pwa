@@ -3,6 +3,7 @@ import { BookCover } from '../common/BookCover.js';
 import { BookCoverCard } from '../common/BookCoverCard.js';
 import { CoverBadgeChip, getCornerPositionClass } from '../common/CoverBadgeChip.js';
 import { Icon } from '../common/Icon.js';
+import { OwnerAvatarStack } from '../common/OwnerAvatar.js';
 import {
   CoverBadgeSettingsProvider,
   useCoverBadgeSettings,
@@ -53,6 +54,7 @@ function buildDemoBook(base: Book | null, overrides: Partial<Book> & { id: strin
     collectionStatus: overrides.collectionStatus ?? 'owned',
     condition: overrides.condition ?? 'good',
     loved: overrides.loved ?? false,
+    lovedByProfileIds: overrides.loved ? ['preview'] : [],
     owners: overrides.owners ?? ['shared'],
     rotationCount: overrides.rotationCount ?? 2,
   };
@@ -64,7 +66,8 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
   aspectRatio,
   cornerStyle = 'sharp',
 }) => {
-  const { badgeStyle, badgePlacement, showBorder, badgeConfig } = useCoverBadgeSettings();
+  const { badgeStyle, topScrim, badgePlacement, flushShape, showPill, showBorder, keepIconColor, badgeConfig } =
+    useCoverBadgeSettings();
   const galleryBadgeConfig = useMemo(() => {
     const next = {} as Record<CoverBadgeKey, CoverBadgeItemConfig>;
     for (const key of Object.keys(badgeConfig) as CoverBadgeKey[]) {
@@ -399,18 +402,12 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
             </div>
           }
           bottomRightCoverAction={
-            <span className={`pointer-events-none absolute ${isFlush ? 'bottom-1 right-1' : 'bottom-1.5 right-1.5'} z-20 flex -space-x-1`}>
-              {[primaryOwner, demoProfiles[1].id].map((ownerId, idx) => (
-                <span
-                  key={ownerId}
-                  className={`w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shadow-xs border border-surface ${
-                    idx === 0 ? 'bg-reader-teal text-reader-teal-fg' : 'bg-reader-amber text-reader-amber-fg'
-                  }`}
-                >
-                  {demoProfiles[idx].name.charAt(0).toUpperCase()}
-                </span>
-              ))}
-            </span>
+            <OwnerAvatarStack
+              owners={[primaryOwner, demoProfiles[1].id]}
+              profiles={demoProfiles}
+              size="xs"
+              className={`pointer-events-none absolute ${isFlush ? 'bottom-1 right-1' : 'bottom-1.5 right-1.5'} z-20`}
+            />
           }
         />
       ),
@@ -420,7 +417,7 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
   return (
     <div
       data-cover-overlay-gallery="true"
-      className="pt-4 border-t border-edge-subtle space-y-3"
+      className="space-y-3"
     >
       <div>
         <p className="text-sm font-semibold text-ink">Cover Badge &amp; Overlay Reference</p>
@@ -431,8 +428,12 @@ export const CoverOverlayGallery: React.FC<CoverOverlayGalleryProps> = ({
 
       <CoverBadgeSettingsProvider
         badgeStyle={badgeStyle}
+        topScrim={topScrim}
         badgePlacement={badgePlacement}
+        flushShape={flushShape}
+        showPill={showPill}
         showBorder={showBorder}
+        keepIconColor={keepIconColor}
         showOwners={true}
         badgeConfig={galleryBadgeConfig}
       >

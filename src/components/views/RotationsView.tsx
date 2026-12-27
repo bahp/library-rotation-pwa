@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FloatingActionPortal } from '../navigation/AppShell.js';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { RotationShelfCard } from '../cards/RotationShelfCard.js';
 import { RotationEditorModal } from '../modals/RotationEditorModal.js';
 import {
@@ -21,6 +26,8 @@ import {
 } from '../../features/rotations/rotation-presets.js';
 import { isBookRotatable } from '../../types/models.js';
 import type { Book, CoverAspectRatio, RotationShelf } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface RotationFannedCoversProps {
   books: Book[];
@@ -96,16 +103,10 @@ const RotationFannedCovers: React.FC<RotationFannedCoversProps> = ({
 };
 
 export const RotationsView: React.FC = () => {
-  const {
-    state,
-    store,
-    activeProfile,
-    currentRoute,
-    navigate,
-    routeParams,
-    rotationEditor,
-    setRotationEditor,
-  } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
+  const { currentRoute, navigate, routeParams } = useNavigation();
+  const { rotationEditor } = useUIModals();
+  const { setRotationEditor } = useUIActions();
 
   const isPresetsTab = currentRoute === 'presets';
 
@@ -620,13 +621,13 @@ export const RotationsView: React.FC = () => {
         );
 
         return (
-          <div
+          <ModalShell
+            align="sheet-mobile"
             role="dialog"
             aria-modal="true"
             aria-labelledby="rotation-sheet-title"
             data-rotation-sheet="true"
             onClick={() => setSheetRotationId(null)}
-            className="sheet-backdrop fixed inset-0 z-[45] bg-scrim backdrop-blur-xs flex items-end justify-center p-0 md:hidden"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -663,14 +664,10 @@ export const RotationsView: React.FC = () => {
                   </p>
                 </div>
 
-                <button
-                  type="button"
+                <ModalCloseButton
                   onClick={() => setSheetRotationId(null)}
                   aria-label="Close rotation details"
-                  className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-                >
-                  <Icon name="close" className="w-5 h-5" />
-                </button>
+                />
               </div>
 
               <div className="flex-1 overflow-y-auto px-4 py-3.5">
@@ -701,7 +698,7 @@ export const RotationsView: React.FC = () => {
                 />
               </div>
             </div>
-          </div>
+          </ModalShell>
         );
       })()}
 

@@ -611,7 +611,7 @@ describe('Bunko Personal Librarian Suite', () => {
     );
 
     assert.ok(saved.lastReadAt);
-    assert.equal(saved.loved, true);
+    assert.ok(saved.lovedByProfileIds?.includes(p1.id));
     const updatedProfile = store.getState().profiles.find((p) => p.id === p1.id);
     assert.ok(updatedProfile?.readHistoryBookIds.includes(saved.id));
   });

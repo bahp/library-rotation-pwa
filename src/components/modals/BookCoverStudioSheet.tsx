@@ -6,6 +6,8 @@ import { CoverGridSkeleton } from '../common/SkeletonLoaders.js';
 import { BookCover } from '../common/BookCover.js';
 import { compressImageFileToDataUrl } from '../../features/catalog/cover-image-utils.js';
 import type { Book, CoverAspectRatio } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface CoverSearchResult {
   title: string;
@@ -41,7 +43,7 @@ interface BookCoverStudioSheetProps {
 export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
   isOpen,
   book,
-  coverAspectRatio = 'square',
+  coverAspectRatio = 'portrait',
   enabledMetadataProviders,
   catalogService,
   onSelectCover,
@@ -156,12 +158,11 @@ export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-cover-studio-sheet="true"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -182,14 +183,10 @@ export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
               Cover Studio
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close cover studio"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <div className="flex items-center gap-3 min-w-0 mt-1">
             <div className="shrink-0 rounded-lg overflow-hidden shadow-md ring-1 ring-hairline">
@@ -279,11 +276,12 @@ export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
                     className="group flex flex-col items-center text-left rounded-xl p-1.5 bg-surface-subtle hover:bg-surface-elevated border border-edge transition-transform active:scale-95 cursor-pointer"
                   >
                     <div className="w-full aspect-[3/4] rounded-lg overflow-hidden bg-surface-elevated shadow-sm">
-                      <img
-                        src={res.coverUrl}
+                      <BookCover
+                        book={{ title: res.title, authors: res.author ? [res.author] : [], coverUrl: res.coverUrl }}
                         alt={res.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        size="fill"
+                        flush
+                        noShadow
                       />
                     </div>
                     <span className="mt-1.5 text-[10px] font-medium text-ink-secondary truncate w-full text-center">
@@ -354,6 +352,6 @@ export const BookCoverStudioSheet: React.FC<BookCoverStudioSheetProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

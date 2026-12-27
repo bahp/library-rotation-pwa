@@ -2,6 +2,8 @@ import React, { useEffect, useMemo } from 'react';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import type { Book, ChildProfile, RotationList } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface BookRotationsSheetProps {
   isOpen: boolean;
@@ -105,12 +107,11 @@ export const BookRotationsSheet: React.FC<BookRotationsSheetProps> = ({
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-backdrop-action="close-book-rotations-sheet"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -131,14 +132,10 @@ export const BookRotationsSheet: React.FC<BookRotationsSheetProps> = ({
               <Icon name="rotations" className="w-3.5 h-3.5" />
               <span>Shelf Rotations</span>
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close rotations sheet"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <h3 className="font-display text-lg sm:text-xl font-semibold text-ink mt-1 leading-tight truncate">
             Assign “{book.title}”
@@ -187,6 +184,6 @@ export const BookRotationsSheet: React.FC<BookRotationsSheetProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

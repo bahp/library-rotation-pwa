@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import { useLibraryData } from '../../context/AppContext.js';
 import { Icon } from '../common/Icon.js';
-import { BookCover } from '../common/BookCover.js';
+import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
 import { ClearableInput } from '../common/ClearableInput.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { AiListSkeleton } from '../common/SkeletonLoaders.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 interface AiCuratorModalProps {
   isOpen: boolean;
@@ -13,7 +15,7 @@ interface AiCuratorModalProps {
 }
 
 export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose }) => {
-  const { state, store, activeProfile } = useApp();
+  const { state, store, activeProfile } = useLibraryData();
 
   const [objective, setObjective] = useState('Bedtime routines, lullabies & calming stories');
   const [bookCount, setBookCount] = useState(5);
@@ -85,14 +87,13 @@ export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose 
   const bookMap = new Map(state.books.map((b) => [b.id, b]));
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-curator-modal-title"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[70] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -116,14 +117,11 @@ export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose 
             </div>
           </div>
 
-          <button
-            type="button"
+          <ModalCloseButton
+            iconClassName="w-5 h-5 sm:w-4 sm:h-4"
             onClick={onClose}
             aria-label="Close"
-            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-subtle flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-          >
-            <Icon name="close" className="w-5 h-5 sm:w-4 sm:h-4" />
-          </button>
+          />
         </div>
 
         {/* Body */}
@@ -200,44 +198,30 @@ export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose 
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="divide-y divide-edge-subtle -mx-4 sm:-mx-5">
                 {curatorPlan.selectedBooks?.map((slot) => {
                   const book = bookMap.get(slot.bookId);
                   if (!book) return null;
                   const isChecked = selectedBookIds.has(book.id);
 
                   return (
-                    <div
+                    <BookListItem
                       key={book.id}
+                      book={book}
+                      as="button"
+                      ariaPressed={isChecked}
+                      coverSize="sm"
+                      aspectRatio={state.settings?.coverAspectRatio || 'portrait'}
+                      metaLine={slot.reason}
+                      metaLineClassName="text-[10px] text-primary mt-0.5 line-clamp-1"
                       onClick={() => handleToggleBook(book.id)}
-                      className={`p-2.5 rounded-lg border flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                      trailing={<ListSelectionTick selected={isChecked} />}
+                      className={`group px-4 sm:px-5 py-2.5 ${
                         isChecked
-                          ? 'border-primary bg-surface-elevated/60'
-                          : 'border-edge opacity-60'
+                          ? 'bg-primary/8 hover:bg-primary/10'
+                          : 'hover:bg-surface-subtle/60 opacity-75'
                       }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <BookCover book={book} size="sm" aspectRatio="portrait" />
-                        <div className="min-w-0">
-                          <h4 className="font-display text-sm font-semibold text-ink truncate">
-                            {book.title}
-                          </h4>
-                          <p className="text-[11px] text-ink-secondary truncate">
-                            {book.authors[0]}
-                          </p>
-                          <p className="text-[10px] text-primary mt-0.5 line-clamp-1">
-                            {slot.reason}
-                          </p>
-                        </div>
-                      </div>
-
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => handleToggleBook(book.id)}
-                        className="w-4 h-4 rounded accent-primary shrink-0"
-                      />
-                    </div>
+                    />
                   );
                 })}
               </div>
@@ -265,6 +249,6 @@ export const AiCuratorModal: React.FC<AiCuratorModalProps> = ({ isOpen, onClose 
           </div>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 };

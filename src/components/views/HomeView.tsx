@@ -4,7 +4,11 @@ import {
   didOnlyProfileReadListsChange,
   didOnlyReadMetadataChange,
   didOnlyRotationReadStateChange,
-  useApp,
+  useCatalogData,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
 } from '../../context/AppContext.js';
 import { useCoverBadgeSettings } from '../../context/CoverBadgeContext.js';
 import { BookCover } from '../common/BookCover.js';
@@ -19,8 +23,6 @@ import { BotanicalIllustration } from '../common/BotanicalIllustration.js';
 import { Icon } from '../common/Icon.js';
 import { RotationShelfCard } from '../cards/RotationShelfCard.js';
 import { RotationEditorModal } from '../modals/RotationEditorModal.js';
-import { FoundBookSheet } from '../modals/FoundBookSheet.js';
-import type { FoundBookIntakeOptions } from '../modals/FoundBookSheet.js';
 import {
   getBedtimeWindDownShelf,
   getDustyGemsShelf,
@@ -59,6 +61,7 @@ import {
   formatCollectionStatus,
   getBookSeriesName,
   getBookTagSlugs,
+  isBookLovedForProfile,
   normalizeCollectionStatus,
 } from '../../types/models.js';
 import type {
@@ -69,6 +72,338 @@ import type {
   RotationShelf,
 } from '../../types/models.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
+
+interface ShelfBookCardItemProps {
+  book: Book;
+  rotationId: string;
+  activeProfile: ReturnType<typeof useLibraryData>['activeProfile'];
+  profiles: ReturnType<typeof useLibraryData>['state']['profiles'];
+  isCarouselItem: boolean;
+  cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
+  isRead: boolean;
+  isPicked: boolean;
+  isReadPreviously: boolean;
+  badgePlacement: string;
+  flushShape: string;
+  showPill: boolean;
+  showBorder: boolean;
+  badgeStyle: string;
+  onTogglePicked: (rotationId: string, bookId: string, e: React.MouseEvent) => void;
+  onInspect: (book: Book) => void;
+  priority: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
+}
+
+const ShelfBookCardItem = React.memo<ShelfBookCardItemProps>(({
+  book,
+  rotationId,
+  activeProfile,
+  profiles,
+  isCarouselItem,
+  cardConfig,
+  isRead,
+  isPicked,
+  isReadPreviously,
+  badgePlacement,
+  flushShape,
+  showPill,
+  showBorder,
+  badgeStyle,
+  onTogglePicked,
+  onInspect,
+  priority,
+  fetchPriority,
+}) => {
+  const isOverlay = cardConfig.infoPlacement === 'overlay';
+  const handleToggle = useCallback(
+    (e: React.MouseEvent) => {
+      onTogglePicked(rotationId, book.id, e);
+    },
+    [rotationId, book.id, onTogglePicked]
+  );
+
+  const pickedButton = useMemo(() => {
+    const badgeAriaLabel = isPicked
+      ? `Unmark ${book.title} as picked in this rotation`
+      : isReadPreviously
+        ? `Read previously · Mark ${book.title} as picked in this rotation`
+        : `Mark ${book.title} as picked and read`;
+    const isFlushBadge = badgePlacement === 'flush';
+    const isFlushTabBadge = isFlushBadge && flushShape === 'tab';
+    const buttonCorner = isOverlay ? 'top-left' : 'bottom-left';
+    const unreadShapeClass = isFlushTabBadge
+      ? isOverlay
+        ? 'rounded-none rounded-br-lg'
+        : 'rounded-none rounded-tr-lg'
+      : 'rounded-full';
+    const unreadBorderClass =
+      showPill && showBorder
+        ? isFlushTabBadge
+          ? isOverlay
+            ? 'border border-t-0 border-l-0 border-edge'
+            : 'border border-b-0 border-l-0 border-edge'
+          : 'border border-edge'
+        : 'border-0';
+    const unreadSurfaceClass = !showPill
+      ? badgeStyle === 'overlay'
+        ? 'bg-transparent drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.82)] drop-shadow-[0_2px_5px_rgba(0,0,0,0.52)] hover:brightness-110'
+        : 'bg-transparent text-ink-muted hover:text-ink drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.82)] drop-shadow-[0_2px_5px_rgba(0,0,0,0.52)]'
+      : badgeStyle === 'white'
+        ? 'bg-white text-slate-600 hover:text-slate-900'
+        : badgeStyle === 'overlay'
+          ? 'hover:brightness-110'
+          : 'bg-surface/95 text-ink-muted hover:text-ink';
+    const unreadSurfaceStyle: React.CSSProperties | undefined =
+      badgeStyle === 'overlay'
+        ? showPill
+          ? {
+              backgroundColor: 'color-mix(in srgb, rgba(255, 252, 246, 0.20) 28%, rgba(16, 14, 12, 0.56))',
+              borderColor: 'color-mix(in srgb, var(--cover-overlay-fg) 38%, transparent)',
+              color: 'var(--cover-overlay-fg)',
+            }
+          : { color: 'var(--cover-overlay-fg)' }
+        : undefined;
+
+    return (
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-pressed={isPicked}
+        aria-label={badgeAriaLabel}
+        title={isReadPreviously && !isRead && !isPicked ? 'Read previously (not picked in this rotation)' : badgeAriaLabel}
+        className={
+          isOverlay
+            ? isFlushBadge
+              ? 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-0 cursor-pointer'
+              : 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-1 cursor-pointer'
+            : isFlushBadge
+              ? 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-0 cursor-pointer'
+              : 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-1 cursor-pointer'
+        }
+      >
+        {isRead ? (
+          <CoverBadgeChip badgeKey="read" corner={buttonCorner} size="sm" />
+        ) : isPicked ? (
+          <CoverBadgeChip badgeKey="picked" corner={buttonCorner} size="sm" />
+        ) : isReadPreviously ? (
+          <CoverBadgeChip badgeKey="read" corner={buttonCorner} size="sm" className="opacity-80" />
+        ) : (
+          <span
+            style={unreadSurfaceStyle}
+            className={`w-5 h-5 ${unreadShapeClass} ${unreadBorderClass} ${unreadSurfaceClass} flex items-center justify-center ${
+              showPill ? 'shadow-xs' : 'shadow-none'
+            } transition-colors`}
+          >
+            <Icon name="check" className="w-3 h-3" strokeWidth={2.25} />
+          </span>
+        )}
+      </button>
+    );
+  }, [isRead, isPicked, isReadPreviously, book.title, badgePlacement, flushShape, isOverlay, showPill, showBorder, badgeStyle, handleToggle]);
+
+  return (
+    <BookCoverCard
+      book={book}
+      activeProfile={activeProfile}
+      profiles={profiles}
+      layout={isCarouselItem ? 'carousel' : 'grid'}
+      size={cardConfig.size}
+      customWidth={cardConfig.customWidth}
+      aspectRatio={cardConfig.aspectRatio}
+      cornerStyle={cardConfig.coverCorners}
+      infoPlacement={cardConfig.infoPlacement}
+      cardFrame={cardConfig.cardFrame}
+      showCoverOverlays={cardConfig.showCoverOverlays}
+      showUsageAdorno={false}
+      hideOwnedBadge={true}
+      fields={cardConfig.fields}
+      ageFormat={cardConfig.ageFormat}
+      textAlign={cardConfig.textAlign}
+      isRead={isRead}
+      isPicked={isPicked}
+      highlightState={isRead ? 'read' : isPicked ? 'picked' : 'none'}
+      onInspect={onInspect}
+      topLeftCoverAction={isOverlay ? pickedButton : undefined}
+      bottomLeftCoverAction={!isOverlay ? pickedButton : undefined}
+      priority={priority}
+      fetchPriority={fetchPriority}
+    />
+  );
+});
+
+interface RecBookCardItemProps {
+  book: Book;
+  dataBookCard: string;
+  activeProfile: ReturnType<typeof useLibraryData>['activeProfile'];
+  profiles: ReturnType<typeof useLibraryData>['state']['profiles'];
+  cardSize: BookCardSize;
+  cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
+  targetRotation: RotationShelf | null;
+  showQuickAdd: boolean;
+  rankNumber?: number;
+  customMetaLine: string | null;
+  onInspect: (book: Book) => void;
+  onQuickAdd: (rotation: RotationShelf, book: Book, e: React.MouseEvent) => void;
+  priority: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
+}
+
+const RecBookCardItem = React.memo<RecBookCardItemProps>(({
+  book,
+  dataBookCard,
+  activeProfile,
+  profiles,
+  cardSize,
+  cardConfig,
+  targetRotation,
+  showQuickAdd,
+  rankNumber,
+  customMetaLine,
+  onInspect,
+  onQuickAdd,
+  priority,
+  fetchPriority,
+}) => {
+  const isOverlay = cardConfig.infoPlacement === 'overlay';
+  const handleAdd = useCallback(
+    (e: React.MouseEvent) => {
+      if (targetRotation) onQuickAdd(targetRotation, book, e);
+    },
+    [targetRotation, book, onQuickAdd]
+  );
+
+  const addAction = useMemo(() => {
+    if (!showQuickAdd || !targetRotation) return undefined;
+    return (
+      <button
+        type="button"
+        onClick={handleAdd}
+        aria-label={`Add ${book.title} to ${targetRotation.title}`}
+        title={`Add to ${targetRotation.title}`}
+        className={
+          isOverlay
+            ? 'min-h-[36px] min-w-[36px] flex items-end justify-end cursor-pointer'
+            : 'absolute -bottom-1 -right-1 z-20 min-h-[40px] min-w-[40px] flex items-end justify-end p-2 cursor-pointer'
+        }
+      >
+        <span className="w-7 h-7 rounded-full bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-ink shadow-xs flex items-center justify-center transition-colors">
+          <Icon name="plus" className="w-3.5 h-3.5" />
+        </span>
+      </button>
+    );
+  }, [showQuickAdd, targetRotation, isOverlay, book.title, handleAdd]);
+
+  return (
+    <BookCoverCard
+      dataBookCard={dataBookCard}
+      book={book}
+      activeProfile={activeProfile}
+      profiles={profiles}
+      layout="carousel"
+      size={cardSize}
+      aspectRatio={cardConfig.aspectRatio}
+      cornerStyle={cardConfig.coverCorners}
+      infoPlacement={cardConfig.infoPlacement}
+      cardFrame={cardConfig.cardFrame}
+      showCoverOverlays={cardConfig.showCoverOverlays}
+      showUsageAdorno={false}
+      fields={cardConfig.fields}
+      ageFormat={cardConfig.ageFormat}
+      textAlign={cardConfig.textAlign}
+      rankNumber={rankNumber}
+      customMetaLine={customMetaLine}
+      onInspect={onInspect}
+      bottomRightCoverAction={addAction}
+      priority={priority}
+      fetchPriority={fetchPriority}
+    />
+  );
+});
+
+interface ExternalDiscoveryCardItemProps {
+  candidate: BookCandidate;
+  savedBook: Book | null;
+  matchedStatus: string | null;
+  keyPrefix: string;
+  activeProfile: ReturnType<typeof useLibraryData>['activeProfile'];
+  profiles: ReturnType<typeof useLibraryData>['state']['profiles'];
+  cardSize: BookCardSize;
+  cardConfig: ReturnType<typeof resolveBookCardDisplayConfig>;
+  rankNumber?: number;
+  customMetaLine: string | null;
+  onInspectSavedBook: (bookId: string) => void;
+  onSelectCandidate: (candidate: BookCandidate) => void;
+  priority: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
+}
+
+const ExternalDiscoveryCardItem = React.memo<ExternalDiscoveryCardItemProps>(({
+  candidate,
+  savedBook,
+  matchedStatus,
+  keyPrefix,
+  activeProfile,
+  profiles,
+  cardSize,
+  cardConfig,
+  rankNumber,
+  customMetaLine,
+  onInspectSavedBook,
+  onSelectCandidate,
+  priority,
+  fetchPriority,
+}) => {
+  const previewBook: Book = useMemo(
+    () =>
+      savedBook || {
+        ...candidate,
+        id: `${keyPrefix}-${candidate.candidateKey}`,
+        addedAt: '',
+        collectionStatus: 'interested',
+        condition: 'good',
+        loved: false,
+        owners: ['shared'],
+        sources: candidate.sources || [],
+        tags: candidate.tags || [],
+      },
+    [savedBook, candidate, keyPrefix]
+  );
+
+  const handleInspect = useCallback(() => {
+    if (savedBook) {
+      onInspectSavedBook(savedBook.id);
+    } else {
+      onSelectCandidate(candidate);
+    }
+  }, [savedBook, candidate, onInspectSavedBook, onSelectCandidate]);
+
+  return (
+    <BookCoverCard
+      dataBookCard={`${keyPrefix}-${candidate.candidateKey}`}
+      book={previewBook}
+      activeProfile={activeProfile}
+      profiles={profiles}
+      layout="carousel"
+      size={cardSize}
+      aspectRatio={cardConfig.aspectRatio}
+      cornerStyle={cardConfig.coverCorners}
+      infoPlacement={cardConfig.infoPlacement}
+      cardFrame={cardConfig.cardFrame}
+      showCoverOverlays={Boolean(savedBook && matchedStatus !== 'interested')}
+      showUsageAdorno={false}
+      fields={cardConfig.fields}
+      ageFormat={cardConfig.ageFormat}
+      textAlign={cardConfig.textAlign}
+      rankNumber={rankNumber}
+      customMetaLine={customMetaLine}
+      priority={priority}
+      fetchPriority={fetchPriority}
+      onInspect={handleInspect}
+    />
+  );
+});
 
 function useIsDesktop(): boolean {
   const [isDesktop, setIsDesktop] = useState(() => {
@@ -175,29 +510,24 @@ interface HomeViewProps {
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
+  const { state, store, catalogService, activeProfile, activeRotation, t } = useLibraryData();
+  const { catalogBooks, clientConfig } = useCatalogData();
   const {
-    state,
-    store,
-    catalogBooks,
-    clientConfig,
-    catalogService,
-    activeProfile,
-    activeRotation,
-    rotationEditor,
-    setRotationEditor,
     navigate,
     getSavedRouteScroll,
     homeVisibleShelfCountRef,
     homeCarouselScrollRef,
     homeScrollAnchorRef,
-    inspectedBookId,
+  } = useNavigation();
+  const {
+    setRotationEditor,
     setInspectedBookId,
+    openBookCandidate,
     setAiRecsModal,
     setIsSearchOpen,
-    openManualAddModal,
     openTasteCalibration,
-    t,
-  } = useApp();
+  } = useUIActions();
+  const { rotationEditor, inspectedBookId } = useUIModals();
 
   // Keep expensive Home discovery shelves frozen while BookInspectorModal covers Home or
   // while Home is kept mounted offscreen during navigation to another route.
@@ -214,7 +544,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
   const homeBooks = stableHomeBooksRef.current;
   const homeRotations = stableHomeRotationsRef.current;
   const homeActiveProfile = stableHomeProfileRef.current;
-  const { badgePlacement, badgeStyle, showBorder } = useCoverBadgeSettings();
+  const { badgePlacement, flushShape, badgeStyle, showPill, showBorder } = useCoverBadgeSettings();
 
   // Keep read-independent references (entity hubs, wishlist, taste count, external
   // discovery dedupe) completely unchanged when only `lastReadAt` / read lists flip.
@@ -318,7 +648,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
   const isDesktop = useIsDesktop();
   const [sheetRotationId, setSheetRotationId] = useState<string | null>(null);
   const [editingShelfId, setEditingShelfId] = useState<string | null>(null);
-  const [foundCandidate, setFoundCandidate] = useState<BookCandidate | null>(null);
   const [visibleShelfCount, setVisibleShelfCount] = useState(() =>
     Math.max(5, homeVisibleShelfCountRef.current || 5)
   );
@@ -350,7 +679,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     if (!isActive) {
       setSheetRotationId(null);
       setEditingShelfId(null);
-      setFoundCandidate(null);
       setDirectoryModal({ isOpen: false, hubKind: null, title: '', items: [] });
     }
   }, [isActive]);
@@ -1189,7 +1517,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
         b.owners.includes(pid) ||
         b.owners.includes('shared');
       const hasRating = Boolean(b.userRatings && typeof b.userRatings[pid] === 'number');
-      const isLoved = Boolean(b.loved && isOwnerOrShared);
+      const isLoved = isBookLovedForProfile(b, pid);
       const isWishlist =
         normalizeCollectionStatus(b.collectionStatus) === 'wishlist' && isOwnerOrShared;
       const isDisliked =
@@ -1230,14 +1558,22 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
   const bottomBarBook = currentReadingBook || lastReadBook;
   const isBottomBarFinished = !currentReadingBook && Boolean(lastReadBook);
 
-  const handleTogglePicked = async (
-    rotationId: string,
-    bookId: string,
-    e?: React.MouseEvent
-  ) => {
-    e?.stopPropagation();
-    await store.toggleRotationBookPicked(rotationId, bookId);
-  };
+  const handleTogglePicked = useCallback(
+    async (rotationId: string, bookId: string, e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      await store.toggleRotationBookPicked(rotationId, bookId);
+    },
+    [store]
+  );
+
+  const handleQuickAddToRotation = useCallback(
+    async (targetRotation: RotationShelf, book: Book, e: React.MouseEvent) => {
+      e.stopPropagation();
+      await store.addBooksToRotationManual(targetRotation.id, [book.id]);
+      store.notify(`Added "${book.title}" to "${targetRotation.title}"!`, 'success');
+    },
+    [store]
+  );
 
   const handleToggleBottomBarRead = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1251,44 +1587,110 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     }
   };
 
-  const handleToggleCurrentBookLoved = async (e: React.MouseEvent) => {
+  const [optimisticBottomBarLoved, setOptimisticBottomBarLoved] = useState<{
+    bookId: string;
+    profileId: string;
+    value: boolean;
+  } | null>(null);
+  const bottomBarLovedTimerRef = useRef<number | null>(null);
+  const pendingBottomBarLovedRef = useRef<{
+    bookId: string;
+    profileId: string;
+    value: boolean;
+  } | null>(null);
+  const activeProfileIdForLove = activeProfile?.id || '';
+  const isBottomBarLovedActual = isBookLovedForProfile(bottomBarBook, activeProfileIdForLove);
+  const isBottomBarLovedDisplay =
+    bottomBarBook &&
+    optimisticBottomBarLoved &&
+    optimisticBottomBarLoved.bookId === bottomBarBook.id &&
+    optimisticBottomBarLoved.profileId === activeProfileIdForLove
+      ? optimisticBottomBarLoved.value
+      : isBottomBarLovedActual;
+
+  useEffect(() => {
+    const pending = pendingBottomBarLovedRef.current;
+    if (
+      pending &&
+      (!bottomBarBook ||
+        pending.bookId !== bottomBarBook.id ||
+        pending.profileId !== activeProfileIdForLove)
+    ) {
+      if (bottomBarLovedTimerRef.current !== null) {
+        window.clearTimeout(bottomBarLovedTimerRef.current);
+        bottomBarLovedTimerRef.current = null;
+      }
+      pendingBottomBarLovedRef.current = null;
+      void store.toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined);
+      setOptimisticBottomBarLoved(null);
+      return;
+    }
+    if (!pending) {
+      setOptimisticBottomBarLoved((prev) =>
+        prev &&
+        (!bottomBarBook ||
+          prev.bookId !== bottomBarBook.id ||
+          prev.profileId !== activeProfileIdForLove ||
+          prev.value === isBottomBarLovedActual)
+          ? null
+          : prev
+      );
+    }
+  }, [bottomBarBook?.id, isBottomBarLovedActual, activeProfileIdForLove, store]);
+
+  useEffect(() => {
+    return () => {
+      if (bottomBarLovedTimerRef.current !== null) {
+        window.clearTimeout(bottomBarLovedTimerRef.current);
+        bottomBarLovedTimerRef.current = null;
+      }
+      const pending = pendingBottomBarLovedRef.current;
+      if (pending) {
+        pendingBottomBarLovedRef.current = null;
+        void store.toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined);
+      }
+    };
+  }, [store]);
+
+  const handleToggleCurrentBookLoved = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!bottomBarBook) return;
-    await store.toggleBookLoved(bottomBarBook.id);
+    const nextLoved = !isBottomBarLovedDisplay;
+    setOptimisticBottomBarLoved({
+      bookId: bottomBarBook.id,
+      profileId: activeProfileIdForLove,
+      value: nextLoved,
+    });
+    pendingBottomBarLovedRef.current = {
+      bookId: bottomBarBook.id,
+      profileId: activeProfileIdForLove,
+      value: nextLoved,
+    };
+    if (bottomBarLovedTimerRef.current !== null) {
+      window.clearTimeout(bottomBarLovedTimerRef.current);
+    }
+    bottomBarLovedTimerRef.current = window.setTimeout(() => {
+      bottomBarLovedTimerRef.current = null;
+      const pending = pendingBottomBarLovedRef.current;
+      if (!pending) return;
+      pendingBottomBarLovedRef.current = null;
+      void store
+        .toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined)
+        .catch((err) => {
+          setOptimisticBottomBarLoved(null);
+          store.notify(err instanceof Error ? err.message : String(err), 'error');
+        });
+    }, 180);
   };
 
-  const handleAddFoundCandidate = async (
-    candidate: BookCandidate,
-    status: 'owned' | 'wishlist' | 'interested',
-    opts?: FoundBookIntakeOptions
-  ) => {
-    try {
-      await store.addBookFromCandidate(candidate, {
-        collectionStatus: status,
-        condition: opts?.condition || 'good',
-        owners: opts?.owners || (activeProfile ? [activeProfile.id, 'shared'] : ['shared']),
-        loved: opts?.loved || false,
-        alreadyRead: status === 'owned' ? Boolean(opts?.alreadyRead) : false,
-        readByProfileId: activeProfile?.id,
-        dominantColor: opts?.dominantColor,
-        dominantColorSwatches: opts?.dominantColorSwatches,
-        dominantColorMode: opts?.dominantColorMode,
+  const handleOpenExternalCandidate = useCallback(
+    (candidate: BookCandidate) => {
+      void openBookCandidate(candidate).catch((err) => {
+        store.notify(err instanceof Error ? err.message : String(err), 'error');
       });
-      setFoundCandidate(null);
-      store.notify(
-        `Added "${candidate.title}" to ${
-          status === 'owned'
-            ? 'Library'
-            : status === 'wishlist'
-              ? 'Wishlist'
-              : 'Discovery'
-        }`,
-        'success'
-      );
-    } catch (err) {
-      store.notify(err instanceof Error ? err.message : String(err), 'error');
-    }
-  };
+    },
+    [openBookCandidate, store]
+  );
 
   const bottomNavStyle = state.settings?.bottomNavStyle === 'full' ? 'full' : 'floating';
   const useRotationCard = (state.settings?.homeActiveRotationStyle || 'card') === 'card';
@@ -1310,107 +1712,29 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     isCarouselItem: boolean,
     priority = true,
     fetchPriority?: 'high' | 'low' | 'auto'
-  ) => {
-    const isRead = (rotation.completedBookIds || []).includes(book.id);
-    const isPicked = (rotation.pickedBookIds || []).includes(book.id);
-    const isReadPreviously = Boolean(
-      activeProfile?.readHistoryBookIds?.includes(book.id)
-    );
-    const isOverlay = shelfCardConfig.infoPlacement === 'overlay';
-
-    const badgeAriaLabel = isPicked
-      ? `Unmark ${book.title} as picked in this rotation`
-      : isReadPreviously
-        ? `Read previously · Mark ${book.title} as picked in this rotation`
-        : `Mark ${book.title} as picked and read`;
-
-    const isFlushBadge = badgePlacement === 'flush';
-    const buttonCorner = isOverlay ? 'top-left' : 'bottom-left';
-    const unreadShapeClass = isFlushBadge
-      ? isOverlay
-        ? 'rounded-none rounded-br-lg'
-        : 'rounded-none rounded-tr-lg'
-      : 'rounded-full';
-    const unreadBorderClass = showBorder
-      ? isFlushBadge
-        ? isOverlay
-          ? 'border border-t-0 border-l-0 border-edge'
-          : 'border border-b-0 border-l-0 border-edge'
-        : 'border border-edge'
-      : 'border-0';
-    const unreadSurfaceClass =
-      badgeStyle === 'white'
-        ? 'bg-white text-slate-600 hover:text-slate-900'
-        : 'bg-surface/95 text-ink-muted hover:text-ink';
-
-    const pickedButton = (
-      <button
-        type="button"
-        onClick={(e) => handleTogglePicked(rotation.id, book.id, e)}
-        aria-pressed={isPicked}
-        aria-label={badgeAriaLabel}
-        title={isReadPreviously && !isRead && !isPicked ? 'Read previously (not picked in this rotation)' : badgeAriaLabel}
-        className={
-          isOverlay
-            ? isFlushBadge
-              ? 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-0 cursor-pointer'
-              : 'absolute top-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-start justify-start p-1.5 cursor-pointer'
-            : isFlushBadge
-              ? 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-0 cursor-pointer'
-              : 'absolute bottom-0 left-0 z-20 min-h-[44px] min-w-[44px] flex items-end justify-start p-1.5 cursor-pointer'
-        }
-      >
-        {isRead ? (
-          <CoverBadgeChip badgeKey="read" corner={buttonCorner} size="sm" />
-        ) : isPicked ? (
-          <CoverBadgeChip badgeKey="picked" corner={buttonCorner} size="sm" />
-        ) : isReadPreviously ? (
-          <CoverBadgeChip
-            badgeKey="read"
-            corner={buttonCorner}
-            size="sm"
-            className="opacity-80"
-          />
-        ) : (
-          <span
-            className={`w-5 h-5 ${unreadShapeClass} ${unreadBorderClass} ${unreadSurfaceClass} flex items-center justify-center shadow-xs transition-colors`}
-          >
-            <Icon name="check" className="w-3 h-3" strokeWidth={2.25} />
-          </span>
-        )}
-      </button>
-    );
-
-    return (
-      <BookCoverCard
-        key={`${rotation.id}-${book.id}`}
-        book={book}
-        activeProfile={activeProfile}
-        profiles={state.profiles}
-        layout={isCarouselItem ? 'carousel' : 'grid'}
-        size={shelfCardConfig.size}
-        customWidth={shelfCardConfig.customWidth}
-        aspectRatio={shelfCardConfig.aspectRatio}
-        cornerStyle={shelfCardConfig.coverCorners}
-        infoPlacement={shelfCardConfig.infoPlacement}
-        cardFrame={shelfCardConfig.cardFrame}
-        showCoverOverlays={shelfCardConfig.showCoverOverlays}
-        showUsageAdorno={false}
-        hideOwnedBadge={true}
-        fields={shelfCardConfig.fields}
-        ageFormat={shelfCardConfig.ageFormat}
-        textAlign={shelfCardConfig.textAlign}
-        isRead={isRead}
-        isPicked={isPicked}
-        highlightState={isRead ? 'read' : isPicked ? 'picked' : 'none'}
-        onInspect={handleInspectBook}
-        topLeftCoverAction={isOverlay ? pickedButton : undefined}
-        bottomLeftCoverAction={!isOverlay ? pickedButton : undefined}
-        priority={priority}
-        fetchPriority={fetchPriority}
-      />
-    );
-  };
+  ) => (
+    <ShelfBookCardItem
+      key={`${rotation.id}-${book.id}`}
+      book={book}
+      rotationId={rotation.id}
+      activeProfile={activeProfile}
+      profiles={state.profiles}
+      isCarouselItem={isCarouselItem}
+      cardConfig={shelfCardConfig}
+      isRead={(rotation.completedBookIds || []).includes(book.id)}
+      isPicked={(rotation.pickedBookIds || []).includes(book.id)}
+      isReadPreviously={Boolean(activeProfile?.readHistoryBookIds?.includes(book.id))}
+      badgePlacement={badgePlacement}
+      flushShape={flushShape}
+      showPill={showPill}
+      showBorder={showBorder}
+      badgeStyle={badgeStyle}
+      onTogglePicked={handleTogglePicked}
+      onInspect={handleInspectBook}
+      priority={priority}
+      fetchPriority={fetchPriority}
+    />
+  );
 
   const buildSuggestionMetaLine = (
     ownershipLabel: string | null,
@@ -1418,9 +1742,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     shelfTitle?: string,
     shelfSubtitle?: string
   ): string | null => {
-    const mode = suggestedCardConfig.suggestionHint || 'off';
-    if (mode === 'off') return null;
-    if (mode === 'ownership') return ownershipLabel;
+    const hints = Array.isArray(suggestedCardConfig.suggestionHint)
+      ? suggestedCardConfig.suggestionHint
+      : [];
+    const showOwnership = hints.includes('ownership');
+    const showReason = hints.includes('reason');
+    if (!showOwnership && !showReason) return null;
+    if (showOwnership && !showReason) return ownershipLabel || null;
 
     const cleanReason = String(rawReason || '').trim();
     const norm = (s: string) =>
@@ -1439,6 +1767,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
       (tNorm && (rNorm === tNorm || tNorm.includes(rNorm) || rNorm.includes(tNorm))) ||
       (sNorm && (rNorm === sNorm || sNorm.includes(rNorm) || rNorm.includes(sNorm)));
     const meaningfulReason = isRedundant ? '' : cleanReason;
+
+    if (!showOwnership) {
+      return meaningfulReason || null;
+    }
     if (ownershipLabel && meaningfulReason) {
       return meaningfulReason.toLowerCase().includes(ownershipLabel.toLowerCase())
         ? meaningfulReason
@@ -1460,30 +1792,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     shelfTitle?: string,
     shelfSubtitle?: string
   ) => {
-    const isOverlay = suggestedCardConfig.infoPlacement === 'overlay';
-    const addAction =
-      showQuickAdd && targetRotation ? (
-        <button
-          type="button"
-          onClick={async (e) => {
-            e.stopPropagation();
-            await store.addBooksToRotationManual(targetRotation.id, [book.id]);
-            store.notify(`Added "${book.title}" to "${targetRotation.title}"!`, 'success');
-          }}
-          aria-label={`Add ${book.title} to ${targetRotation.title}`}
-          title={`Add to ${targetRotation.title}`}
-          className={
-            isOverlay
-              ? 'min-h-[36px] min-w-[36px] flex items-end justify-end cursor-pointer'
-              : 'absolute -bottom-1 -right-1 z-20 min-h-[40px] min-w-[40px] flex items-end justify-end p-2 cursor-pointer'
-          }
-        >
-          <span className="w-7 h-7 rounded-full bg-surface/95 hover:bg-primary hover:text-primary-fg border border-edge text-ink shadow-xs flex items-center justify-center transition-colors">
-            <Icon name="plus" className="w-3.5 h-3.5" />
-          </span>
-        </button>
-      ) : undefined;
-
     const colStatus = normalizeCollectionStatus(book.collectionStatus);
     const ownershipLabel =
       colStatus === 'wishlist'
@@ -1501,27 +1809,20 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     );
 
     return (
-      <BookCoverCard
+      <RecBookCardItem
         key={`${keyPrefix}-${book.id}`}
         dataBookCard={`${keyPrefix}-${book.id}`}
         book={book}
         activeProfile={structuralHomeProfile}
         profiles={structuralProfiles}
-        layout="carousel"
-        size={cardSize}
-        aspectRatio={suggestedCardConfig.aspectRatio}
-        cornerStyle={suggestedCardConfig.coverCorners}
-        infoPlacement={suggestedCardConfig.infoPlacement}
-        cardFrame={suggestedCardConfig.cardFrame}
-        showCoverOverlays={suggestedCardConfig.showCoverOverlays}
-        showUsageAdorno={false}
-        fields={suggestedCardConfig.fields}
-        ageFormat={suggestedCardConfig.ageFormat}
-        textAlign={suggestedCardConfig.textAlign}
+        cardSize={cardSize}
+        cardConfig={suggestedCardConfig}
+        targetRotation={targetRotation}
+        showQuickAdd={showQuickAdd}
         rankNumber={rankNumber}
         customMetaLine={recMetaLine}
         onInspect={handleInspectBook}
-        bottomRightCoverAction={addAction}
+        onQuickAdd={handleQuickAddToRotation}
         priority={priority}
         fetchPriority={fetchPriority}
       />
@@ -1539,23 +1840,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     shelfSubtitle?: string
   ) => {
     const { candidate, matchReasons, savedBook } = entry;
-    // dedupedExternalDiscoveryItems already runs matchCandidateInLibrary and attaches savedBook.
     const matchedBook = savedBook || null;
     const matchedStatus = matchedBook
       ? normalizeCollectionStatus(matchedBook.collectionStatus)
       : null;
-
-    const previewBook: Book = matchedBook || {
-      ...candidate,
-      id: `${keyPrefix}-${candidate.candidateKey}`,
-      addedAt: '',
-      collectionStatus: 'interested',
-      condition: 'good',
-      loved: false,
-      owners: ['shared'],
-      sources: candidate.sources || [],
-      tags: candidate.tags || [],
-    };
 
     const ownershipLabel =
       matchedBook && matchedStatus && matchedStatus !== 'interested'
@@ -1573,34 +1861,22 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
     );
 
     return (
-      <BookCoverCard
+      <ExternalDiscoveryCardItem
         key={`${keyPrefix}-${candidate.candidateKey}`}
-        dataBookCard={`${keyPrefix}-${candidate.candidateKey}`}
-        book={previewBook}
+        candidate={candidate}
+        savedBook={matchedBook}
+        matchedStatus={matchedStatus}
+        keyPrefix={keyPrefix}
         activeProfile={structuralHomeProfile}
         profiles={structuralProfiles}
-        layout="carousel"
-        size={cardSize}
-        aspectRatio={suggestedCardConfig.aspectRatio}
-        cornerStyle={suggestedCardConfig.coverCorners}
-        infoPlacement={suggestedCardConfig.infoPlacement}
-        cardFrame={suggestedCardConfig.cardFrame}
-        showCoverOverlays={Boolean(matchedBook && matchedStatus !== 'interested')}
-        showUsageAdorno={false}
-        fields={suggestedCardConfig.fields}
-        ageFormat={suggestedCardConfig.ageFormat}
-        textAlign={suggestedCardConfig.textAlign}
+        cardSize={cardSize}
+        cardConfig={suggestedCardConfig}
         rankNumber={rankNumber}
         customMetaLine={metaHint}
+        onInspectSavedBook={setInspectedBookId}
+        onSelectCandidate={handleOpenExternalCandidate}
         priority={priority}
         fetchPriority={fetchPriority}
-        onInspect={() => {
-          if (matchedBook && matchedStatus !== 'interested') {
-            setInspectedBookId(matchedBook.id);
-          } else {
-            setFoundCandidate(candidate);
-          }
-        }}
       />
     );
   };
@@ -2382,7 +2658,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
           structuralProfiles,
           deferredPrimaryActiveRotation,
           handleInspectBook,
+          handleQuickAddToRotation,
           setInspectedBookId,
+          handleOpenExternalCandidate,
           setAiRecsModal,
           setSheetRotationId,
         ]
@@ -2545,17 +2823,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
               <button
                 type="button"
                 onClick={handleToggleCurrentBookLoved}
-                aria-pressed={Boolean(bottomBarBook.loved)}
-                aria-label={bottomBarBook.loved ? 'Remove Loved mark' : 'Mark as Loved'}
-                title={bottomBarBook.loved ? 'Loved' : 'Mark as Loved'}
+                aria-pressed={isBottomBarLovedDisplay}
+                aria-label={isBottomBarLovedDisplay ? 'Remove Loved mark' : 'Mark as Loved'}
+                title={isBottomBarLovedDisplay ? 'Loved' : 'Mark as Loved'}
                 className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                  bottomBarBook.loved
+                  isBottomBarLovedDisplay
                     ? 'text-loved hover:bg-surface-elevated'
                     : 'text-ink-secondary hover:text-loved hover:bg-surface-elevated'
                 }`}
               >
                 <Icon
-                  name={bottomBarBook.loved ? 'heartFilled' : 'heart'}
+                  name={isBottomBarLovedDisplay ? 'heartFilled' : 'heart'}
                   className="w-4 h-4"
                 />
               </button>
@@ -2597,13 +2875,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
             : 'bg-success ring-[3px] ring-success/20';
 
         return (
-          <div
+          <ModalShell
             role="dialog"
             aria-modal="true"
             aria-labelledby="home-rotation-sheet-title"
             data-rotation-sheet="true"
             onClick={() => setSheetRotationId(null)}
-            className="sheet-backdrop fixed inset-0 z-[45] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -2652,14 +2929,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                   </p>
                 </div>
 
-                <button
-                  type="button"
+                <ModalCloseButton
                   onClick={() => setSheetRotationId(null)}
                   aria-label="Close rotation details"
-                  className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-                >
-                  <Icon name="close" className="w-5 h-5" />
-                </button>
+                />
               </div>
 
               <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 sm:py-4">
@@ -2703,27 +2976,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ isActive = true }) => {
                 />
               </div>
             </div>
-          </div>
+          </ModalShell>
         );
       })()}
-
-      {/* Found Book Intake Sheet for External Curated Discovery Picks */}
-      <FoundBookSheet
-        candidate={foundCandidate}
-        isOpen={Boolean(foundCandidate)}
-        onAddOwned={(cand, opts) => handleAddFoundCandidate(cand, 'owned', opts)}
-        onAddWishlist={(cand, opts) => handleAddFoundCandidate(cand, 'wishlist', opts)}
-        onAddInterested={(cand, opts) => handleAddFoundCandidate(cand, 'interested', opts)}
-        onEditManual={(cand) => {
-          setFoundCandidate(null);
-          openManualAddModal({
-            title: cand.title,
-            authors: cand.authors.join(', '),
-            isbn: cand.isbn13 || cand.isbn10 || '',
-          });
-        }}
-        onClose={() => setFoundCandidate(null)}
-      />
 
       {/* Searchable Full Directory Modal for Characters / Authors / Illustrators / Series */}
       <EntityHubDirectoryModal

@@ -106,8 +106,9 @@ function buildTitleAuthorKey(title, authors) {
  */
 function isBookDiscarded(book, profileId) {
   if (!book) return false;
-  if (Array.isArray(book.discardedByProfileIds) && profileId) {
-    if (book.discardedByProfileIds.includes(profileId)) return true;
+  const cleanProfileId = typeof profileId === 'string' ? profileId.trim() : '';
+  if (Array.isArray(book.discardedByProfileIds) && book.discardedByProfileIds.length > 0) {
+    return cleanProfileId ? book.discardedByProfileIds.includes(cleanProfileId) : true;
   }
   return Boolean(book.discardedAt);
 }

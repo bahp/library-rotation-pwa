@@ -7,6 +7,7 @@ import {
   type ServiceQuotaStatus,
 } from '../../../features/telemetry/query-logger.js';
 import { useBodyScrollLock } from '../../../hooks/useBodyScrollLock.js';
+import { ModalShell } from '../../common/ModalShell';
 
 interface QueryUsageSubViewProps {
   onBack: () => void;
@@ -519,8 +520,7 @@ export const QueryUsageSubView: React.FC<QueryUsageSubViewProps> = ({ onBack, ba
 
       {/* Confirmation Dialog for Reset Counters */}
       {confirmResetOpen && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        <ModalShell
           onClick={() => setConfirmResetOpen(false)}
         >
           <div
@@ -554,13 +554,12 @@ export const QueryUsageSubView: React.FC<QueryUsageSubViewProps> = ({ onBack, ba
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Confirmation Dialog for Clear History */}
       {confirmClearOpen && (
-        <div
-          className="sheet-backdrop fixed inset-0 z-50 bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        <ModalShell
           onClick={() => setConfirmClearOpen(false)}
         >
           <div
@@ -594,7 +593,7 @@ export const QueryUsageSubView: React.FC<QueryUsageSubViewProps> = ({ onBack, ba
               </button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

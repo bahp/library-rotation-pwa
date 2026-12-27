@@ -1,5 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AppProvider, useApp } from './context/AppContext.js';
+import React, { useEffect, useRef } from 'react';
+import {
+  AppProvider,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from './context/AppContext.js';
 import { AppShell } from './components/navigation/AppShell.js';
 import { HomeView } from './components/views/HomeView.js';
 import { LibraryView } from './components/views/LibraryView.js';
@@ -10,7 +16,6 @@ import { PlayView } from './components/views/PlayView.js';
 import { ProfilesView } from './components/views/ProfilesView.js';
 import { SettingsView } from './components/views/SettingsView.js';
 import { BookInspectorModal } from './components/modals/BookInspectorModal.js';
-import { CoverStudioModal } from './components/modals/CoverStudioModal.js';
 import { ProfileFormSheet } from './components/modals/ProfileFormSheet.js';
 import { WelcomeSetupModal } from './components/modals/WelcomeSetupModal.js';
 import { ManualBookEntryModal } from './components/modals/ManualBookEntryModal.js';
@@ -25,30 +30,30 @@ import { useGlobalSheetSwipeDismiss } from './hooks/useGlobalSheetSwipeDismiss.j
 const AppContent: React.FC = () => {
   useGlobalSheetSwipeDismiss();
 
+  const { needsOnboarding } = useLibraryData();
+  const { currentRoute, routeNavigationType } = useNavigation();
   const {
-    currentRoute,
-    routeNavigationType,
-    needsOnboarding,
     inspectedBookId,
-    popInspectedBook,
-    closeInspectedBook,
     isProfileFormOpen,
-    setIsProfileFormOpen,
     editingProfileId,
     isWelcomeModalOpen,
-    setIsWelcomeModalOpen,
     aiTagModal,
-    setAiTagModal,
     aiCuratorModal,
-    setAiCuratorModal,
     aiRecsModal,
-    setAiRecsModal,
     isTasteCalibrationOpen,
-    setIsTasteCalibrationOpen,
     tasteCalibrationProfileId,
-  } = useApp();
+  } = useUIModals();
+  const {
+    popInspectedBook,
+    closeInspectedBook,
+    setIsProfileFormOpen,
+    setIsWelcomeModalOpen,
+    setAiTagModal,
+    setAiCuratorModal,
+    setAiRecsModal,
+    setIsTasteCalibrationOpen,
+  } = useUIActions();
 
-  const [isCoverStudioOpen, setIsCoverStudioOpen] = useState(false);
   const prevRouteRef = useRef<typeof currentRoute | null>(null);
   const animParityRef = useRef<0 | 1>(0);
   const shouldMountHomeRef = useRef(currentRoute === 'home');
@@ -97,12 +102,6 @@ const AppContent: React.FC = () => {
           bookId={inspectedBookId}
           onBack={popInspectedBook}
           onClose={closeInspectedBook}
-          onOpenCoverStudio={() => setIsCoverStudioOpen(true)}
-        />
-        <CoverStudioModal
-          bookId={inspectedBookId}
-          isOpen={isCoverStudioOpen}
-          onClose={() => setIsCoverStudioOpen(false)}
         />
         <AiTaggingModal
           bookId={aiTagModal.bookId}
@@ -205,14 +204,6 @@ const AppContent: React.FC = () => {
         bookId={inspectedBookId}
         onBack={popInspectedBook}
         onClose={closeInspectedBook}
-        onOpenCoverStudio={() => setIsCoverStudioOpen(true)}
-      />
-
-      {/* Cover Studio Modal */}
-      <CoverStudioModal
-        bookId={inspectedBookId}
-        isOpen={isCoverStudioOpen}
-        onClose={() => setIsCoverStudioOpen(false)}
       />
 
       {/* Profile Form Sheet */}

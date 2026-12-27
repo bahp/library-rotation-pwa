@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
-import { AVATAR_TONES } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 export interface OwnerToggleOption {
   key: string;
@@ -57,12 +59,11 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
   };
 
   return (
-    <div
+    <ModalShell
+      layer="top"
+      isClosing={isClosing}
       data-backdrop-action="close-owners-sheet"
       ref={backdropRef}
-      className={`sheet-backdrop fixed inset-0 z-[75] bg-scrim backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={onClose}
     >
       <div
@@ -84,14 +85,10 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
               <Icon name="profiles" className="w-3.5 h-3.5" />
               <span>Book Owners</span>
             </p>
-            <button
-              type="button"
+            <ModalCloseButton
               onClick={onClose}
               aria-label="Close owners editor"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
           <h3 className="font-display text-xl font-semibold text-ink mt-1 leading-tight truncate">
             Who owns “{bookTitle}”?
@@ -105,7 +102,6 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
               const active = selectedOwners.some(
                 (o) => o.toLowerCase() === opt.key.toLowerCase()
               );
-              const tone = AVATAR_TONES[opt.tone] || AVATAR_TONES.teal;
               return (
                 <button
                   key={opt.key}
@@ -120,11 +116,12 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`w-7 h-7 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${tone}`}
-                    >
-                      {opt.initial}
-                    </span>
+                    <OwnerAvatar
+                      label={opt.label}
+                      initial={opt.initial}
+                      tone={opt.tone}
+                      size="lg"
+                    />
                     <span
                       className={`text-sm truncate ${
                         active ? 'font-semibold text-ink' : 'font-medium text-ink'
@@ -181,6 +178,6 @@ export const BookOwnersSheet: React.FC<BookOwnersSheetProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

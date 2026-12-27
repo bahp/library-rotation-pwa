@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../../context/AppContext.js';
+import {
+  useCatalogData,
+  useLibraryData,
+  useNavigation,
+  useUIActions,
+  useUIModals,
+} from '../../context/AppContext.js';
 import { BookCover } from '../common/BookCover.js';
 import { StarRating } from '../common/StarRating.js';
 import { Icon } from '../common/Icon.js';
@@ -64,6 +70,7 @@ import {
   getBookTagSlugs,
   getBookUserRating,
   humanizeTagSlug,
+  isBookLovedForProfile,
   isBookRotatable,
   normalizeBookCondition,
   normalizeCollectionStatus,
@@ -71,7 +78,8 @@ import {
   normalizeTagSlugValue,
   resolveBookTagSource,
 } from '../../types/models.js';
-import { AVATAR_TONES, DARK_THEME_PRESET_IDS } from '../../config/index.js';
+import { DARK_THEME_PRESET_IDS } from '../../config/index.js';
+import { OwnerAvatar } from '../common/OwnerAvatar.js';
 import { resolveCanonicalBookKey } from '../../core/db/schema.js';
 import type {
   Book,
@@ -85,6 +93,8 @@ import type {
   BookTagSource,
   CollectionStatus,
 } from '../../types/models.js';
+import { ModalShell } from '../common/ModalShell';
+import { ModalCloseButton } from '../common/ModalCloseButton';
 
 const TAG_SOURCE_META: Record<
   BookTagSource,
@@ -139,6 +149,7 @@ interface RelatedShelfItem {
   book: Book;
   titleText: string;
   subtitleText: string;
+  isNotInterested?: boolean;
 }
 
 interface RelatedBooksShelfProps {
@@ -199,29 +210,50 @@ const RelatedBooksShelf: React.FC<RelatedBooksShelfProps> = ({
           useCards ? '' : bleedClass
         } flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 lg:mx-0 lg:px-0 lg:scroll-pl-0 lg:grid lg:grid-cols-3 xl:grid-cols-4 lg:gap-4 lg:overflow-visible`}
       >
-        {items.map((entry) => (
-          <button
-            key={entry.key}
-            type="button"
-            onClick={() => onSelectBook(entry.book.id)}
-            className="group w-[112px] sm:w-[120px] lg:w-full shrink-0 snap-start flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-lg"
-          >
-            <div className="w-full rounded-lg shadow-cover ring-1 ring-hairline overflow-hidden transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-[0.98]">
-              <BookCover
-                book={entry.book}
-                size="grid"
-                aspectRatio={aspectRatio}
-                noShadow
-              />
-            </div>
-            <p className="mt-2 text-xs font-semibold text-ink leading-snug line-clamp-2">
-              {entry.titleText}
-            </p>
-            <p className="mt-0.5 text-[11px] text-ink-muted truncate">
-              {entry.subtitleText}
-            </p>
-          </button>
-        ))}
+        {items.map((entry) => {
+          const dimmed = Boolean(entry.isNotInterested);
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              onClick={() => onSelectBook(entry.book.id)}
+              className="group w-[112px] sm:w-[120px] lg:w-full shrink-0 snap-start flex flex-col text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-lg"
+            >
+              <div
+                className={`relative w-full rounded-lg shadow-cover ring-1 ring-hairline overflow-hidden transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-[0.98] ${
+                  dimmed ? 'grayscale opacity-65' : ''
+                }`}
+              >
+                <BookCover
+                  book={entry.book}
+                  size="grid"
+                  aspectRatio={aspectRatio}
+                  noShadow
+                />
+                {dimmed && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-surface/40 flex items-end justify-center p-1.5"
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-surface/90 border border-edge text-[9.5px] font-semibold tracking-tight text-ink-secondary leading-none">
+                      Not interested
+                    </span>
+                  </div>
+                )}
+              </div>
+              <p
+                className={`mt-2 text-xs font-semibold leading-snug line-clamp-2 ${
+                  dimmed ? 'text-ink-muted' : 'text-ink'
+                }`}
+              >
+                {entry.titleText}
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-muted truncate">
+                {entry.subtitleText}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
       {dotCount > 1 && (
@@ -250,7 +282,6 @@ interface BookInspectorModalProps {
   bookId: string | null;
   onClose: () => void;
   onBack?: () => void;
-  onOpenCoverStudio?: () => void;
 }
 
 export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
@@ -258,22 +289,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   onClose,
   onBack,
 }) => {
+  const { state, store, catalogService, activeProfile } = useLibraryData();
+  const { catalogBooks } = useCatalogData();
+  const { navigate } = useNavigation();
+  const { inspectedBookStack, previousInspectedBookId } = useUIModals();
   const {
-    state,
-    catalogBooks,
-    store,
-    catalogService,
-    activeProfile,
     setAiTagModal,
-    inspectedBookStack,
-    previousInspectedBookId,
     setInspectedBookId,
     replaceInspectedBookId,
     popInspectedBook,
     popInspectedBookTo,
     setIsSearchOpen,
-    navigate,
-  } = useApp();
+  } = useUIActions();
 
   const isNestedBook = inspectedBookStack.length > 1;
   const prevBookNavRef = useRef<{ id: string | null; stackLen: number }>({
@@ -377,16 +404,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         title={entry.title || 'Previous book'}
         className={`${iconSizeClass} rounded-full overflow-hidden shrink-0 ring-1 ring-hairline hover:ring-2 hover:ring-primary bg-surface flex items-center justify-center transition-transform duration-150 active:scale-110 cursor-pointer`}
       >
-        {entry.coverUrl ? (
-          <img
-            src={entry.coverUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <Icon name="bookOpen" className="w-3.5 h-3.5 text-ink-muted" />
-        )}
+        <BookCover
+          book={{ title: entry.title || 'Previous book', coverUrl: entry.coverUrl }}
+          alt=""
+          size="fill"
+          flush
+          noShadow
+          hideFallbackText
+          fallbackIcon="bookOpen"
+          fallbackIconClassName="w-3.5 h-3.5 text-ink-muted"
+        />
       </button>
     );
 
@@ -516,6 +543,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   // Editorial layout interactive states
   const [editorialEditionExpanded, setEditorialEditionExpanded] = useState(true);
   const [activeEditorialField, setActiveEditorialField] = useState<EditorialFieldKey | null>(null);
+  const [authorsExpanded, setAuthorsExpanded] = useState(false);
+  const [expandedCreditRoles, setExpandedCreditRoles] = useState<Record<string, boolean>>({});
 
   // Quotes & Notes slide-up sheet state
   const [quoteSheetState, setQuoteSheetState] = useState<{
@@ -541,11 +570,22 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const [optimisticReadingStatus, setOptimisticReadingStatus] =
     useState<BookReadingStatus | null>(null);
+  const [optimisticLoved, setOptimisticLoved] = useState<{
+    bookId: string;
+    profileId: string;
+    value: boolean;
+  } | null>(null);
   const statusDispatchTimerRef = useRef<number | null>(null);
   const pendingStatusRef = useRef<{
     readerId: string | undefined;
     bookId: string;
     status: BookReadingStatus;
+  } | null>(null);
+  const lovedDispatchTimerRef = useRef<number | null>(null);
+  const pendingLovedRef = useRef<{
+    bookId: string;
+    profileId: string;
+    value: boolean;
   } | null>(null);
 
   const flushPendingReadingStatus = useCallback(() => {
@@ -559,8 +599,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     void store.setProfileBookReadingStatus(pending.readerId, pending.bookId, pending.status);
   }, [store]);
 
+  const flushPendingLoved = useCallback(() => {
+    if (lovedDispatchTimerRef.current !== null) {
+      window.clearTimeout(lovedDispatchTimerRef.current);
+      lovedDispatchTimerRef.current = null;
+    }
+    const pending = pendingLovedRef.current;
+    if (!pending) return;
+    pendingLovedRef.current = null;
+    void store.toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined);
+  }, [store]);
+
   const requestClose = useCallback(() => {
     flushPendingReadingStatus();
+    flushPendingLoved();
     if (closeTimerRef.current !== null) return;
     // Skip waiting if swipe-to-dismiss already animated the sheet & backdrop off-screen
     if (backdropRef.current && backdropRef.current.style.opacity === '0') {
@@ -573,7 +625,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       setIsClosing(false);
       onClose();
     }, 240);
-  }, [onClose, flushPendingReadingStatus]);
+  }, [onClose, flushPendingReadingStatus, flushPendingLoved]);
 
   useEffect(() => {
     return () => {
@@ -581,8 +633,9 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         window.clearTimeout(closeTimerRef.current);
       }
       flushPendingReadingStatus();
+      flushPendingLoved();
     };
-  }, [flushPendingReadingStatus]);
+  }, [flushPendingReadingStatus, flushPendingLoved]);
 
   const existingPublishers = useMemo<PublisherOption[]>(() => {
     if (activeEditorialField !== 'publisher') return [];
@@ -617,6 +670,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     setInspectedTagSlug(null);
     setEditorialEditionExpanded(true);
     setActiveEditorialField(null);
+    setAuthorsExpanded(false);
+    setExpandedCreditRoles({});
     setQuoteSheetState({ isOpen: false, note: null });
     setIsVoiceNoteSheetOpen(false);
     setEditingRecording(null);
@@ -1014,9 +1069,11 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     [activeProfile, activeRot, state.profiles]
   );
 
-  // Keep similarity scoring stable across reading-status/loved/owner clicks that don't alter book identity or tags
+  // Keep similarity scoring stable across edits that don't alter identity, tags, subjects, authors, series, or age
   const latestBooksRef = useRef(state.books);
   latestBooksRef.current = state.books;
+  const latestCatalogBooksRef = useRef(catalogBooks);
+  latestCatalogBooksRef.current = catalogBooks;
   const bookSimilarityKey = book
     ? `${book.id}|${book.title}|${(book.authors || []).join(',')}|${(book.series && (typeof book.series === 'string' ? book.series : book.series.name)) || ''}|${(book.tags || []).map((t) => (typeof t === 'string' ? t : t.slug)).join(',')}|${(book.subjects || []).join(',')}|${book.ageMin ?? ''}|${book.ageMax ?? ''}`
     : '';
@@ -1026,6 +1083,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   const relatedLookupPool = useMemo(() => {
     if (!bookSimilarityKey) return [];
     const books = latestBooksRef.current;
+    const catBooks = latestCatalogBooksRef.current;
     if (!isCatalogPreview && catalogCount === 0) return books;
     const seenKeys = new Set<string>();
     const pool = [...books];
@@ -1035,7 +1093,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       if (b.isbn13) seenKeys.add(b.isbn13);
       if (b.isbn10) seenKeys.add(b.isbn10);
     }
-    for (const rec of catalogBooks) {
+    for (const rec of catBooks) {
       const k = resolveCanonicalBookKey(rec);
       if (
         (k && seenKeys.has(k)) ||
@@ -1047,7 +1105,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       pool.push(catalogBookRecordToBook(rec));
     }
     return pool;
-  }, [bookSimilarityKey, booksCount, catalogCount, catalogBooks, isCatalogPreview]);
+  }, [bookSimilarityKey, booksCount, catalogCount, isCatalogPreview]);
 
   const seriesAndSimilar = useMemo(() => {
     if (!book || !bookSimilarityKey) {
@@ -1144,15 +1202,50 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     }
   }, [computedReadingStatus, book?.id, effectiveReader?.id, flushPendingReadingStatus]);
 
+  const activeLoveProfileId = effectiveReader?.id || activeProfile?.id || '';
+  const isLovedInStore = book ? isBookLovedForProfile(book, activeLoveProfileId) : false;
+
+  useEffect(() => {
+    const pending = pendingLovedRef.current;
+    if (
+      pending &&
+      (!book || pending.bookId !== book.id || pending.profileId !== activeLoveProfileId)
+    ) {
+      flushPendingLoved();
+      setOptimisticLoved(null);
+      return;
+    }
+    if (!pending) {
+      setOptimisticLoved((prev) => {
+        if (!prev) return null;
+        if (!book || prev.bookId !== book.id || prev.profileId !== activeLoveProfileId) {
+          return null;
+        }
+        if (isLovedInStore === prev.value) return null;
+        return prev;
+      });
+    }
+  }, [book?.id, isLovedInStore, activeLoveProfileId, flushPendingLoved]);
+
   useBodyScrollLock(Boolean(book));
 
   if (!book || !usageSummary) return null;
+
+  const isLovedDisplay =
+    optimisticLoved &&
+    optimisticLoved.bookId === book.id &&
+    optimisticLoved.profileId === activeLoveProfileId
+      ? optimisticLoved.value
+      : isLovedInStore;
 
   const handleRatingChange = async (rating: number, targetProfileId?: string) => {
     await store.setUserRating(book.id, rating, targetProfileId || effectiveReader?.id);
   };
 
   const handleToggleLoved = async () => {
+    const nextLoved = !isLovedDisplay;
+    const targetLoveProfileId = activeLoveProfileId;
+    setOptimisticLoved({ bookId: book.id, profileId: targetLoveProfileId, value: nextLoved });
     if (isCatalogPreview && matchedCatalogRecord) {
       try {
         const candidate = catalogBookRecordToCandidate(matchedCatalogRecord);
@@ -1165,11 +1258,31 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
           replaceInspectedBookId(added.id);
         }
       } catch (err) {
+        setOptimisticLoved(null);
         store.notify(err instanceof Error ? err.message : String(err), 'error');
       }
       return;
     }
-    await store.toggleBookLoved(book.id);
+    pendingLovedRef.current = {
+      bookId: book.id,
+      profileId: targetLoveProfileId,
+      value: nextLoved,
+    };
+    if (lovedDispatchTimerRef.current !== null) {
+      window.clearTimeout(lovedDispatchTimerRef.current);
+    }
+    lovedDispatchTimerRef.current = window.setTimeout(() => {
+      lovedDispatchTimerRef.current = null;
+      const pending = pendingLovedRef.current;
+      if (!pending) return;
+      pendingLovedRef.current = null;
+      void store
+        .toggleBookLoved(pending.bookId, pending.value, pending.profileId || undefined)
+        .catch((err) => {
+          setOptimisticLoved(null);
+          store.notify(err instanceof Error ? err.message : String(err), 'error');
+        });
+    }, 180);
   };
 
   const handleToggleEligibility = async () => {
@@ -1388,6 +1501,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   };
 
   const currentStatus = normalizeCollectionStatus(book.collectionStatus);
+  const isDiscoveryOrCatalog = isCatalogPreview || currentStatus === 'interested';
   const currentCondition = normalizeBookCondition(book.condition);
   const isExcluded = Boolean(book.excludeFromRotations);
   const rotatable = isBookRotatable(book);
@@ -1409,6 +1523,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       store.notify(err instanceof Error ? err.message : String(err), 'error');
     }
   };
+
+  const handleAddToLibrary = () =>
+    isCatalogPreview ? void handleAddCatalogBook('owned') : void handleStatusChange('owned');
+
+  const handleAddToWishlist = () =>
+    isCatalogPreview ? void handleAddCatalogBook('wishlist') : void handleStatusChange('wishlist');
 
   const handleDiscardBook = () => {
     if (isCatalogPreview && matchedCatalogRecord) {
@@ -1612,9 +1732,27 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   })();
 
   const dimensionsLabel = formatBookDimensionsLabel(book.dimensions);
-  const nonAuthorCredits = (() => {
-    if (!Array.isArray(book.contributors) || book.contributors.length === 0) return '';
-    const authorSet = new Set(book.authors.map((a) => a.trim().toLowerCase()));
+  const splitCreditNames = (raw: string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const entry of raw) {
+      for (const part of String(entry || '').split(',')) {
+        const name = part.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(name);
+      }
+    }
+    return out;
+  };
+
+  const authorNames = splitCreditNames(Array.isArray(book.authors) ? book.authors : []);
+
+  const nonAuthorCreditGroups = (() => {
+    if (!Array.isArray(book.contributors) || book.contributors.length === 0) return [];
+    const authorSet = new Set(authorNames.map((a) => a.toLowerCase()));
     const extras = book.contributors.filter((c) => {
       const nameLower = String(c.name || '').trim().toLowerCase();
       const roleLower = String(c.role || '').trim().toLowerCase();
@@ -1622,7 +1760,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       if (authorSet.has(nameLower) && (!roleLower || roleLower === 'author')) return false;
       return true;
     });
-    if (extras.length === 0) return '';
+    if (extras.length === 0) return [];
     const byRole = new Map<string, string[]>();
     for (const c of extras) {
       const rawRole = String(c.role || 'Contributor').trim().toLowerCase();
@@ -1635,13 +1773,113 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               ? 'Edited by'
               : `${rawRole.charAt(0).toUpperCase() + rawRole.slice(1)}:`;
       const list = byRole.get(label) || [];
-      if (!list.includes(c.name)) list.push(c.name);
+      list.push(c.name);
       byRole.set(label, list);
     }
     return Array.from(byRole.entries())
-      .map(([label, names]) => `${label} ${names.join(', ')}`)
-      .join(' · ');
+      .map(([label, rawNames]) => ({ label, names: splitCreditNames(rawNames) }))
+      .filter((group) => group.names.length > 0);
   })();
+
+  const renderAuthorsLine = (variant: 'editorial' | 'compact-mobile' | 'compact-desktop') => {
+    const hasOverflow = authorNames.length > 3;
+    const visibleNames = hasOverflow && !authorsExpanded ? authorNames.slice(0, 2) : authorNames;
+    const hiddenCount = authorNames.length - 2;
+    const prefix = variant === 'editorial' ? 'by ' : '';
+    const wrapperClass =
+      variant === 'editorial'
+        ? 'mt-0.5 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5'
+        : 'mt-0.5 flex flex-wrap items-center justify-start gap-x-1 gap-y-0.5';
+    const buttonClass =
+      variant === 'editorial'
+        ? 'inline-flex items-center justify-center rounded-md px-1.5 py-0.5 font-serif-italic italic text-[15px] text-ink-secondary hover:text-ink hover:bg-surface-subtle/60 transition-colors cursor-pointer text-center'
+        : variant === 'compact-mobile'
+          ? 'text-left text-xs sm:text-sm font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer'
+          : 'text-left text-sm font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer';
+    const toggleClass =
+      'inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-semibold not-italic text-primary hover:bg-primary/10 transition-colors cursor-pointer whitespace-nowrap';
+
+    return (
+      <div className={wrapperClass}>
+        <button
+          type="button"
+          data-editorial-field="authors"
+          onClick={() => setActiveEditorialField('authors')}
+          title="Tap to edit authors"
+          className={buttonClass}
+        >
+          <span>
+            {prefix}
+            {visibleNames.join(', ')}
+          </span>
+        </button>
+        {hasOverflow && (
+          <button
+            type="button"
+            data-action="toggle-authors-expand"
+            aria-expanded={authorsExpanded}
+            onClick={(e) => {
+              e.stopPropagation();
+              setAuthorsExpanded((prev) => !prev);
+            }}
+            className={toggleClass}
+          >
+            {authorsExpanded ? 'Show less' : `+${hiddenCount}`}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderNonAuthorCreditsLine = (
+    variant: 'editorial' | 'compact-mobile' | 'compact-desktop'
+  ) => {
+    if (nonAuthorCreditGroups.length === 0) return null;
+    const textClass =
+      variant === 'editorial'
+        ? 'mt-0.5 text-xs text-ink-muted italic flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5'
+        : variant === 'compact-mobile'
+          ? 'mt-0.5 text-[11px] text-ink-muted italic flex flex-wrap items-center gap-x-1.5 gap-y-0.5'
+          : 'mt-0.5 text-xs text-ink-muted italic flex flex-wrap items-center gap-x-1.5 gap-y-0.5';
+    const toggleClass =
+      'inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold not-italic text-primary hover:bg-primary/10 transition-colors cursor-pointer whitespace-nowrap';
+
+    return (
+      <div className={textClass}>
+        {nonAuthorCreditGroups.map((group, idx) => {
+          const isExpanded = Boolean(expandedCreditRoles[group.label]);
+          const hasOverflow = group.names.length > 3;
+          const visible = hasOverflow && !isExpanded ? group.names.slice(0, 2) : group.names;
+          const hiddenCount = group.names.length - 2;
+          return (
+            <span key={group.label} className="inline-flex flex-wrap items-center gap-x-1">
+              {idx > 0 && <span aria-hidden="true">·</span>}
+              <span>
+                {group.label} {visible.join(', ')}
+              </span>
+              {hasOverflow && (
+                <button
+                  type="button"
+                  data-action="toggle-credits-expand"
+                  aria-expanded={isExpanded}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedCreditRoles((prev) => ({
+                      ...prev,
+                      [group.label]: !prev[group.label],
+                    }));
+                  }}
+                  className={toggleClass}
+                >
+                  {isExpanded ? 'Show less' : `+${hiddenCount}`}
+                </button>
+              )}
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
   const displayedNotes: BookNote[] = Array.isArray(book.bookNotes) ? book.bookNotes : [];
   const recordingsList = Array.isArray(book.recordings) ? book.recordings : [];
 
@@ -2152,8 +2390,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
             const authorProf = state.profiles.find((p) => p.id === entry.authorProfileId);
             const forProf = state.profiles.find((p) => p.id === entry.forProfileId);
             const authorName = authorProf?.name || 'Household';
-            const authorTone = AVATAR_TONES[authorProf?.avatarTone || 'teal'] || AVATAR_TONES.teal;
-            const authorInitial = authorProf ? computeOwnerInitials(authorProf.name) : 'H';
             const formattedDate = entry.createdAt ? formatShortShelfDate(entry.createdAt) : '';
             const isLastEntry =
               recordingsList.length === 0 && idx === displayedNotes.length - 1;
@@ -2172,15 +2408,14 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     : 'w-full -mx-2 px-2 py-3 rounded-lg flex items-center gap-3 text-left hover:bg-surface-subtle/60 transition-colors cursor-pointer'
                 }
               >
-                <span
-                  className={`w-8 h-8 rounded-full text-[11px] font-bold inline-flex items-center justify-center shrink-0 ${
-                    authorProf
-                      ? authorTone
-                      : 'bg-surface border border-edge text-ink-secondary'
-                  }`}
-                >
-                  {authorInitial}
-                </span>
+                <OwnerAvatar
+                  profile={authorProf}
+                  label={authorName}
+                  initial={authorProf ? undefined : 'H'}
+                  neutral={!authorProf}
+                  size="xl"
+                  className="text-[11px]"
+                />
                 <span className="flex-1 min-w-0">
                   <span className="block font-serif-italic italic text-sm text-ink leading-snug break-words">
                     {entry.text ? `“${entry.text}”` : 'Photo memory'}
@@ -2429,6 +2664,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 book: sibling,
                 titleText: `${sibling.series?.number != null ? `#${sibling.series.number} · ` : ''}${sibling.title}`,
                 subtitleText: sibling.authors.join(', '),
+                isNotInterested: isBookDiscardedForProfile(sibling, discardProfileId),
               }))}
               bleedClass={bleedClass}
               useCards={false}
@@ -2460,6 +2696,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 book: item.book,
                 titleText: item.book.title,
                 subtitleText: item.matchReasons[0] || item.book.authors[0] || 'Related book',
+                isNotInterested: isBookDiscardedForProfile(item.book, discardProfileId),
               }))}
               bleedClass={bleedClass}
               useCards={false}
@@ -2497,7 +2734,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       data-cover-tint-swatches="true"
       className="flex flex-wrap items-center justify-between gap-2.5 pt-2 text-[11px]"
     >
-      {dynamicCoverTint ? (
+      {!isNonLibraryInspection && dynamicCoverTint ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-ink-muted font-medium">
             <span
@@ -2740,12 +2977,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
     const readingStatus: BookReadingStatus = optimisticReadingStatus ?? computedReadingStatus;
 
     return (
-      <div
+      <ModalShell
+        layer="nested"
+        scrim="dense"
+        align="sheet-fullscreen"
+        isClosing={isClosing}
         ref={backdropRef}
         data-backdrop-action="close-inspect-book"
-        className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim-dense flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-          isClosing ? ' is-closing' : ''
-        }`}
         onClick={requestClose}
       >
         <div
@@ -2804,26 +3042,24 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       tabIndex={showStickyTitle ? 0 : -1}
                       onClick={() => editorialScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
                       aria-label={`Scroll back to top of ${book.title}`}
-                      className={`h-11 min-w-0 max-w-[min(230px,100%)] pl-2 pr-3.5 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge shadow-float flex items-center gap-2 transition-all duration-200 active:scale-[1.06] cursor-pointer lg:hidden ${
+                      className={`h-11 min-w-0 max-w-[min(230px,100%)] pl-1.5 pr-3.5 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated backdrop-blur-sm border border-edge shadow-float flex items-center gap-2 transition-all duration-200 active:scale-[1.06] cursor-pointer lg:hidden ${
                         showStickyTitle
                           ? 'pointer-events-auto opacity-100 translate-y-0 scale-100'
                           : 'pointer-events-none opacity-0 -translate-y-1 scale-95'
                       }`}
                     >
-                      {book.coverUrl ? (
-                        <span className="w-7 h-7 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
-                          <img
-                            src={book.coverUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        </span>
-                      ) : (
-                        <span className="w-7 h-7 rounded-full bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
-                          <Icon name="bookOpen" className="w-3.5 h-3.5" />
-                        </span>
-                      )}
+                      <span className="w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-hairline bg-surface-subtle">
+                        <BookCover
+                          book={book}
+                          alt=""
+                          size="fill"
+                          flush
+                          noShadow
+                          hideFallbackText
+                          fallbackIcon="bookOpen"
+                          fallbackIconClassName="w-3.5 h-3.5 text-ink-muted"
+                        />
+                      </span>
                       <span className="font-display text-xs font-semibold text-ink truncate">
                         {book.title}
                       </span>
@@ -2831,16 +3067,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   </div>
 
                   <div className={rightSlotClass}>
-                    <button
-                      type="button"
+                    <ModalCloseButton
+                      variant="floating"
                       data-action="close-all-inspect-book"
                       onClick={requestClose}
                       aria-label="Close book details"
                       title="Close book details (Esc)"
-                      className="pointer-events-auto w-11 h-11 rounded-full bg-surface-subtle/95 hover:bg-surface-elevated border border-edge shadow-float text-ink-secondary hover:text-ink flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-                    >
-                      <Icon name="close" className="w-5 h-5" />
-                    </button>
+                    />
                   </div>
                 </div>
               );
@@ -2943,18 +3176,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     {book.title}
                   </h2>
                 </button>
-                <button
-                  type="button"
-                  data-editorial-field="authors"
-                  onClick={() => setActiveEditorialField('authors')}
-                  title="Tap to edit authors"
-                  className="mt-0.5 inline-flex items-center justify-center gap-1 rounded-md px-2 py-0.5 font-serif-italic italic text-[15px] text-ink-secondary hover:text-ink hover:bg-surface-subtle/60 transition-colors cursor-pointer"
-                >
-                  <span>by {book.authors.join(', ')}</span>
-                </button>
-                {nonAuthorCredits && (
-                  <p className="mt-0.5 text-xs text-ink-muted italic">{nonAuthorCredits}</p>
-                )}
+                {renderAuthorsLine('editorial')}
+                {renderNonAuthorCreditsLine('editorial')}
                 {!isNonLibraryInspection && (
                   <div
                     data-editorial-active-rating="true"
@@ -2962,13 +3185,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   >
                     {effectiveReader && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                        <span
-                          className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center shrink-0 ${
-                            AVATAR_TONES[effectiveReader.avatarTone || 'teal'] || AVATAR_TONES.teal
-                          }`}
-                        >
-                          {computeOwnerInitials(effectiveReader.name)}
-                        </span>
+                        <OwnerAvatar profile={effectiveReader} size="xs" />
                         <span>{effectiveReader.name}</span>
                       </span>
                     )}
@@ -2985,12 +3202,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {/* Clean Actions Control (Catalog Preview vs Household) */}
               <div className="mt-2.5 flex flex-col items-center gap-2">
-                {isCatalogPreview ? (
+                {isDiscoveryOrCatalog ? (
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
                       data-action="add-catalog-to-owned"
-                      onClick={() => void handleAddCatalogBook('owned')}
+                      onClick={handleAddToLibrary}
                       className="min-h-[38px] px-4 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                     >
                       <Icon name="plus" className="w-3.5 h-3.5" />
@@ -2999,7 +3216,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     <button
                       type="button"
                       data-action="add-catalog-to-wishlist"
-                      onClick={() => void handleAddCatalogBook('wishlist')}
+                      onClick={handleAddToWishlist}
                       className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Icon name="wishlist" className="w-3.5 h-3.5 text-accent" />
@@ -3097,16 +3314,16 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         type="button"
                         data-action="toggle-book-loved"
                         onClick={handleToggleLoved}
-                        aria-pressed={book.loved ? 'true' : 'false'}
-                        aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+                        aria-pressed={isLovedDisplay ? 'true' : 'false'}
+                        aria-label={isLovedDisplay ? 'Remove Loved mark' : 'Mark as Loved'}
                         className={`min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-colors active:scale-95 cursor-pointer ${
-                          book.loved
+                          isLovedDisplay
                             ? 'bg-loved border-loved text-loved-fg'
                             : 'bg-surface-subtle/90 hover:bg-surface-elevated border-edge text-ink-secondary hover:text-ink'
                         }`}
                       >
-                        <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
-                        <span>{book.loved ? 'Loved' : 'Love'}</span>
+                        <Icon name={isLovedDisplay ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+                        <span>{isLovedDisplay ? 'Loved' : 'Love'}</span>
                       </button>
 
                       {activeRot && (inActiveShelf || rotatable) && (
@@ -3175,7 +3392,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                           <span>Restore to Discovery</span>
                         </button>
                       ) : (
-                        (currentStatus === 'interested' || currentStatus === 'wishlist') && (
+                        currentStatus === 'wishlist' && (
                           <button
                             type="button"
                             data-action="discard-suggested-book"
@@ -3749,18 +3966,13 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                         <div className="divide-y divide-edge-subtle/70">
                           {otherProfiles.map((prof) => {
                             const profRating = getBookUserRating(book, prof.id);
-                            const tone = AVATAR_TONES[prof.avatarTone || 'teal'] || AVATAR_TONES.teal;
                             return (
                               <div
                                 key={prof.id}
                                 className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
                               >
                                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                                  <span
-                                    className={`w-6 h-6 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${tone}`}
-                                  >
-                                    {computeOwnerInitials(prof.name)}
-                                  </span>
+                                  <OwnerAvatar profile={prof} size="md" />
                                   <span className="font-medium text-ink truncate text-xs sm:text-[13px]">
                                     {prof.name}
                                   </span>
@@ -3797,22 +4009,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                       </span>
                       <span className="inline-flex items-center justify-end gap-2 min-w-0">
                         <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-ink">
-                          {displayedOwnerChips.map((chip) => {
-                            const tone = AVATAR_TONES[chip.tone] || AVATAR_TONES.teal;
-                            return (
-                              <span
-                                key={chip.key}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
-                              >
-                                <span
-                                  className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${tone}`}
-                                >
-                                  {chip.initial}
-                                </span>
-                                <span>{chip.label}</span>
-                              </span>
-                            );
-                          })}
+                          {displayedOwnerChips.map((chip) => (
+                            <span
+                              key={chip.key}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
+                            >
+                              <OwnerAvatar
+                                label={chip.label}
+                                initial={chip.initial}
+                                tone={chip.tone}
+                                size="xs"
+                              />
+                              <span>{chip.label}</span>
+                            </span>
+                          ))}
                         </span>
                         <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
                       </span>
@@ -3829,7 +4039,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
               {renderRelatedBooksSection('-mx-4 sm:-mx-5 px-4 sm:px-5 scroll-pl-4 sm:scroll-pl-5')}
 
-              {!isNonLibraryInspection && cardTintSwatchesBar}
+              {cardTintSwatchesBar}
 
               {/* Source Provenance, External IDs & Date Added */}
               <div className="pt-2 space-y-2 text-xs">
@@ -3876,7 +4086,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     <span>Restore to Discovery</span>
                   </button>
                 ) : (
-                  (currentStatus === 'interested' || currentStatus === 'wishlist') && (
+                  currentStatus === 'wishlist' && (
                     <button
                       type="button"
                       data-action="discard-suggested-book"
@@ -3932,7 +4142,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
         >
           {sharedOverlaySheets}
         </div>
-      </div>
+      </ModalShell>
     );
   }
 
@@ -3940,12 +4150,12 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
   // COMPACT BOOK DETAIL VIEW (Option A — Preserved Information-Dense View)
   // =========================================================================
   return (
-    <div
+    <ModalShell
+      layer="nested"
+      align="sheet-fullscreen"
+      isClosing={isClosing}
       ref={backdropRef}
       data-backdrop-action="close-inspect-book"
-      className={`sheet-backdrop fixed inset-0 z-[60] bg-scrim flex items-end sm:items-center justify-center p-0 sm:p-4 text-left${
-        isClosing ? ' is-closing' : ''
-      }`}
       onClick={requestClose}
     >
       <div
@@ -4033,27 +4243,23 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               type="button"
               data-action="toggle-book-loved"
               onClick={handleToggleLoved}
-              aria-pressed={book.loved ? 'true' : 'false'}
-              aria-label={book.loved ? 'Remove Loved mark' : 'Mark as Loved'}
+              aria-pressed={isLovedDisplay ? 'true' : 'false'}
+              aria-label={isLovedDisplay ? 'Remove Loved mark' : 'Mark as Loved'}
               className={`h-11 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                book.loved
+                isLovedDisplay
                   ? 'bg-loved text-loved-fg shadow-xs transition-transform duration-150 active:scale-105'
                   : 'bg-surface-subtle hover:bg-surface-elevated border border-edge shadow-xs text-ink-secondary hover:text-ink lr-top-circle-btn'
               }`}
             >
-              <Icon name={book.loved ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
-              <span>{book.loved ? 'Loved' : 'Love'}</span>
+              <Icon name={isLovedDisplay ? 'heartFilled' : 'heart'} className="w-3.5 h-3.5" />
+              <span>{isLovedDisplay ? 'Loved' : 'Love'}</span>
             </button>
 
-            <button
-              type="button"
+            <ModalCloseButton
               data-action="close-inspect-book"
               onClick={requestClose}
               aria-label="Close book details"
-              className="w-11 h-11 rounded-full bg-surface-subtle border border-edge shadow-xs text-ink-secondary hover:text-ink hover:bg-surface-elevated flex items-center justify-center shrink-0 lr-top-circle-btn cursor-pointer"
-            >
-              <Icon name="close" className="w-5 h-5" />
-            </button>
+            />
           </div>
         </div>
 
@@ -4140,17 +4346,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   {book.title}
                 </h2>
               </button>
-              <button
-                type="button"
-                data-editorial-field="authors"
-                onClick={() => setActiveEditorialField('authors')}
-                className="block text-left text-xs sm:text-sm font-medium text-ink-secondary mt-0.5 hover:text-ink transition-colors cursor-pointer"
-              >
-                {book.authors.join(', ')}
-              </button>
-              {nonAuthorCredits && (
-                <p className="mt-0.5 text-[11px] text-ink-muted italic">{nonAuthorCredits}</p>
-              )}
+              {renderAuthorsLine('compact-mobile')}
+              {renderNonAuthorCreditsLine('compact-mobile')}
 
               {/* Slightly Separated 2x2 Metadata Cards */}
               <div ref={compactMetaStripRef} className="mt-2.5 grid grid-cols-2 gap-1.5">
@@ -4260,17 +4457,8 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                   {book.title}
                 </h2>
               </button>
-              <button
-                type="button"
-                data-editorial-field="authors"
-                onClick={() => setActiveEditorialField('authors')}
-                className="block text-left text-sm font-medium text-ink-secondary mt-0.5 hover:text-ink transition-colors cursor-pointer"
-              >
-                {book.authors.join(', ')}
-              </button>
-              {nonAuthorCredits && (
-                <p className="mt-0.5 text-xs text-ink-muted italic">{nonAuthorCredits}</p>
-              )}
+              {renderAuthorsLine('compact-desktop')}
+              {renderNonAuthorCreditsLine('compact-desktop')}
 
               {/* Desktop Slightly Separated Metadata Cards */}
               <div className="mt-3 grid grid-cols-4 gap-2">
@@ -4382,16 +4570,18 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
               )}
             </div>
 
-          {isCatalogPreview ? (
+          {isDiscoveryOrCatalog ? (
             <div className="lr-card rounded-xl bg-surface-subtle border border-edge px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-secondary">
-                Canonical Bunko catalog book (outside your library)
+                {isCatalogPreview
+                  ? 'Canonical Bunko catalog book (outside your library)'
+                  : 'Discovery book (outside your library)'}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   data-action="add-catalog-to-owned"
-                  onClick={() => void handleAddCatalogBook('owned')}
+                  onClick={handleAddToLibrary}
                   className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Icon name="plus" className="w-3.5 h-3.5" />
@@ -4400,7 +4590,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                 <button
                   type="button"
                   data-action="add-catalog-to-wishlist"
-                  onClick={() => void handleAddCatalogBook('wishlist')}
+                  onClick={handleAddToWishlist}
                   className="min-h-[38px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Icon name="wishlist" className="w-3.5 h-3.5 text-accent" />
@@ -4570,22 +4760,20 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
                     </span>
                     <span className="inline-flex items-center justify-end gap-1.5 min-w-0">
                       <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold text-ink">
-                        {displayedOwnerChips.map((chip) => {
-                          const tone = AVATAR_TONES[chip.tone] || AVATAR_TONES.teal;
-                          return (
-                            <span
-                              key={chip.key}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
-                            >
-                              <span
-                                className={`w-4 h-4 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${tone}`}
-                              >
-                                {chip.initial}
-                              </span>
-                              <span>{chip.label}</span>
-                            </span>
-                          );
-                        })}
+                        {displayedOwnerChips.map((chip) => (
+                          <span
+                            key={chip.key}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-edge/80"
+                          >
+                            <OwnerAvatar
+                              label={chip.label}
+                              initial={chip.initial}
+                              tone={chip.tone}
+                              size="xs"
+                            />
+                            <span>{chip.label}</span>
+                          </span>
+                        ))}
                       </span>
                       <Icon name="chevronRight" className="w-4 h-4 text-ink-muted shrink-0" />
                     </span>
@@ -4712,7 +4900,7 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
 
           {renderRelatedBooksSection('-mx-4 sm:-mx-6 px-4 sm:px-6 scroll-pl-4 sm:scroll-pl-6 md:mx-0 md:px-0 md:scroll-pl-0')}
 
-          {!isNonLibraryInspection && cardTintSwatchesBar}
+          {cardTintSwatchesBar}
 
           {/* External Catalog & Review Links in Mobile */}
           {catalogLinksSection}
@@ -4819,6 +5007,6 @@ export const BookInspectorModal: React.FC<BookInspectorModalProps> = ({
       >
         {sharedOverlaySheets}
       </div>
-    </div>
+    </ModalShell>
   );
 };

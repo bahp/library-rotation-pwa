@@ -6,16 +6,31 @@ import { createPwaManager } from '../features/pwa/pwa-manager.js';
 import { createCatalogService } from '../features/catalog/catalog-service.js';
 import { createScannerController } from '../features/scan/scanner-controller.js';
 import { CoverBadgeSettingsProvider } from './CoverBadgeContext.js';
+import { findMatchingLibraryBook } from '../features/catalog/library-match.js';
 import { t } from '../config/i18n.js';
+import type { BookCandidate } from '../features/catalog/normalizer.js';
+import { isBookLovedForProfile } from '../types/models.js';
 import type {
   AppState,
   Book,
+  BookCondition,
   CatalogBookRecord,
   ChildProfile,
   ClientConfig,
+  DynamicCoverTintMode,
   RotationShelf,
   RouteId,
 } from '../types/models.js';
+
+export interface OpenBookCandidateOptions {
+  condition?: BookCondition;
+  owners?: string[];
+  loved?: boolean;
+  dominantColor?: string;
+  dominantColorSwatches?: string[];
+  dominantColorMode?: DynamicCoverTintMode;
+  onBeforeOpen?: () => void;
+}
 
 /**
  * Returns true when two book arrays differ only in `lastReadAt` timestamps
@@ -126,11 +141,27 @@ export interface NavigationReturnTarget {
   label?: string;
 }
 
-export interface AppContextType {
+export interface LibraryDataContextType {
   state: AppState;
+  store: ReturnType<typeof createAppStore>;
+  pwaStatus: ReturnType<typeof pwaManager.getStatus>;
+  scanner: ReturnType<typeof createScannerController>;
+  catalogService: ReturnType<typeof createCatalogService>;
+  activeProfile: ChildProfile | null;
+  activeRotation: RotationShelf | null;
+  needsOnboarding: boolean;
+  isOnboardingPreview: boolean;
+  hasQaSnapshot: boolean;
+  unreadNotificationCount: number;
+  t: (key: string, vars?: Record<string, string | number>) => string;
+}
+
+export interface CatalogContextType {
   catalogBooks: CatalogBookRecord[];
   clientConfig: ClientConfig;
-  store: ReturnType<typeof createAppStore>;
+}
+
+export interface NavigationContextType {
   currentRoute: RouteId;
   routeParams: URLSearchParams;
   routeNavigationType: 'forward' | 'replace' | 'pop';
@@ -152,62 +183,35 @@ export interface AppContextType {
   homeVisibleShelfCountRef: React.MutableRefObject<number>;
   homeCarouselScrollRef: React.MutableRefObject<Record<string, number>>;
   homeScrollAnchorRef: React.MutableRefObject<{ shelfKey: string; offsetTop: number } | null>;
-  pwaStatus: ReturnType<typeof pwaManager.getStatus>;
-  scanner: ReturnType<typeof createScannerController>;
-  catalogService: ReturnType<typeof createCatalogService>;
-  activeProfile: ChildProfile | null;
-  activeRotation: RotationShelf | null;
-  needsOnboarding: boolean;
-  isOnboardingPreview: boolean;
-  hasQaSnapshot: boolean;
-  t: (key: string, vars?: Record<string, string | number>) => string;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
+  toggleSidebarCollapsed: () => void;
+}
 
-  // Global modals and drawers
-  inspectedBookStack: string[];
-  inspectedBookId: string | null;
-  previousInspectedBookId: string | null;
+export interface UIActionsContextType {
   setInspectedBookId: (id: string | null) => void;
+  openBookCandidate: (
+    candidate: BookCandidate,
+    options?: OpenBookCandidateOptions
+  ) => Promise<void>;
   replaceInspectedBookId: (id: string) => void;
   popInspectedBook: () => void;
   popInspectedBookTo: (targetIndex: number) => void;
   closeInspectedBook: () => void;
-  isProfileSwitcherOpen: boolean;
   setIsProfileSwitcherOpen: (open: boolean) => void;
-  isProfileFormOpen: boolean;
   setIsProfileFormOpen: (open: boolean) => void;
-  editingProfileId: string | null;
   setEditingProfileId: (id: string | null) => void;
-  isWelcomeModalOpen: boolean;
   setIsWelcomeModalOpen: (open: boolean) => void;
-  isFilterDrawerOpen: boolean;
   setIsFilterDrawerOpen: (open: boolean) => void;
-  isNotificationCenterOpen: boolean;
   setIsNotificationCenterOpen: (open: boolean) => void;
-  unreadNotificationCount: number;
-  isSearchOpen: boolean;
   setIsSearchOpen: (open: boolean) => void;
-  manualAddModal: { isOpen: boolean; prefill?: ManualAddPrefill };
   openManualAddModal: (prefill?: ManualAddPrefill) => void;
   closeManualAddModal: () => void;
-  isTasteCalibrationOpen: boolean;
   setIsTasteCalibrationOpen: (open: boolean) => void;
-  tasteCalibrationProfileId: string | null;
   openTasteCalibration: (profileId?: string | null) => void;
-
-  // AI Modals
-  aiTagModal: { isOpen: boolean; bookId: string | null };
   setAiTagModal: React.Dispatch<React.SetStateAction<{ isOpen: boolean; bookId: string | null }>>;
-  aiCuratorModal: { isOpen: boolean };
   setAiCuratorModal: React.Dispatch<React.SetStateAction<{ isOpen: boolean }>>;
-  aiRecsModal: { isOpen: boolean };
   setAiRecsModal: React.Dispatch<React.SetStateAction<{ isOpen: boolean }>>;
-
-  // Rotation editor modal
-  rotationEditor: {
-    modalMode: 'replace' | 'add' | null;
-    rotationId: string | null;
-    targetBookId: string | null;
-  };
   setRotationEditor: React.Dispatch<
     React.SetStateAction<{
       modalMode: 'replace' | 'add' | null;
@@ -215,12 +219,37 @@ export interface AppContextType {
       targetBookId: string | null;
     }>
   >;
-
-  // Desktop sidebar collapse state
-  sidebarCollapsed: boolean;
-  setSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
-  toggleSidebarCollapsed: () => void;
 }
+
+export interface UIModalsContextType {
+  inspectedBookStack: string[];
+  inspectedBookId: string | null;
+  previousInspectedBookId: string | null;
+  isProfileSwitcherOpen: boolean;
+  isProfileFormOpen: boolean;
+  editingProfileId: string | null;
+  isWelcomeModalOpen: boolean;
+  isFilterDrawerOpen: boolean;
+  isNotificationCenterOpen: boolean;
+  isSearchOpen: boolean;
+  manualAddModal: { isOpen: boolean; prefill?: ManualAddPrefill };
+  isTasteCalibrationOpen: boolean;
+  tasteCalibrationProfileId: string | null;
+  aiTagModal: { isOpen: boolean; bookId: string | null };
+  aiCuratorModal: { isOpen: boolean };
+  aiRecsModal: { isOpen: boolean };
+  rotationEditor: {
+    modalMode: 'replace' | 'add' | null;
+    rotationId: string | null;
+    targetBookId: string | null;
+  };
+}
+
+export type AppContextType = LibraryDataContextType &
+  CatalogContextType &
+  NavigationContextType &
+  UIActionsContextType &
+  UIModalsContextType;
 
 export interface GlobalSearchContextType {
   globalSearchQuery: string;
@@ -274,13 +303,19 @@ export const useGlobalSearch = (): GlobalSearchContextType => {
   return context;
 };
 
-const AppContext = createContext<AppContextType | null>(null);
+const LibraryDataContext = createContext<LibraryDataContextType | null>(null);
+const CatalogContext = createContext<CatalogContextType | null>(null);
+const NavigationContext = createContext<NavigationContextType | null>(null);
+const UIActionsContext = createContext<UIActionsContextType | null>(null);
+const UIModalsContext = createContext<UIModalsContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [appState, setAppState] = useState<AppState>(() => store.getState());
   const [catalogBooks, setCatalogBooks] = useState<CatalogBookRecord[]>(() =>
     store.getCanonicalCatalogCache()
   );
+  const catalogBooksRef = useRef<CatalogBookRecord[]>(catalogBooks);
+  catalogBooksRef.current = catalogBooks;
   const [clientConfig, setClientConfig] = useState<ClientConfig>(() => store.getClientConfig());
   const [isReady, setIsReady] = useState(false);
   const [routeInfo, setRouteInfo] = useState<{
@@ -494,7 +529,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         b.owners.includes('shared');
       return (
         (b.userRatings && typeof b.userRatings[pid] === 'number') ||
-        Boolean(b.loved && isOwnerOrShared) ||
+        isBookLovedForProfile(b, pid) ||
         (b.collectionStatus === 'wishlist' && isOwnerOrShared) ||
         (Array.isArray(b.discardedByProfileIds) && b.discardedByProfileIds.includes(pid))
       );
@@ -577,6 +612,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     },
     [closeInspectedBook]
+  );
+
+  const openBookCandidate = useCallback(
+    async (candidate: BookCandidate, options?: OpenBookCandidateOptions) => {
+      const currentState = store.getState();
+      const existingBook = findMatchingLibraryBook(candidate, currentState.books);
+      if (existingBook) {
+        options?.onBeforeOpen?.();
+        setInspectedBookId(existingBook.id);
+        return;
+      }
+
+      const catalogSource = candidate.sources?.find(
+        (s) => s?.provider === 'canonical-catalog'
+      );
+      const rawKey = catalogSource?.externalId || candidate.book_key;
+      if (rawKey) {
+        const cleanKey = String(rawKey).replace(/^cat_/, '');
+        const matchedCatalog = catalogBooksRef.current.find(
+          (r) =>
+            r.id === rawKey ||
+            r.id === cleanKey ||
+            r.book_key === rawKey ||
+            r.book_key === cleanKey ||
+            r.canonical_id === rawKey ||
+            r.canonical_id === cleanKey
+        );
+        if (matchedCatalog) {
+          options?.onBeforeOpen?.();
+          setInspectedBookId(
+            matchedCatalog.id.startsWith('cat_') ? matchedCatalog.id : `cat_${matchedCatalog.id}`
+          );
+          return;
+        }
+      }
+
+      const profileId = currentState.activeProfileId;
+      const saved = await store.addBookFromCandidate(candidate, {
+        collectionStatus: 'interested',
+        condition: options?.condition || 'good',
+        owners: options?.owners || (profileId ? [profileId, 'shared'] : ['shared']),
+        loved: options?.loved || false,
+        dominantColor: options?.dominantColor,
+        dominantColorSwatches: options?.dominantColorSwatches,
+        dominantColorMode: options?.dominantColorMode,
+      });
+      options?.onBeforeOpen?.();
+      if (saved?.id) {
+        setInspectedBookId(saved.id);
+      }
+    },
+    [setInspectedBookId]
   );
 
   const replaceInspectedBookId = useCallback((id: string) => {
@@ -749,12 +836,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return list.filter((n) => !n.readAt && !n.dismissed).length;
   }, [appState.notifications]);
 
-  const contextValue: AppContextType = useMemo(
+  const libraryDataValue: LibraryDataContextType = useMemo(
     () => ({
       state: appState,
+      store,
+      pwaStatus,
+      scanner,
+      catalogService,
+      activeProfile,
+      activeRotation,
+      needsOnboarding,
+      isOnboardingPreview,
+      hasQaSnapshot,
+      unreadNotificationCount,
+      t: translate,
+    }),
+    [
+      appState,
+      pwaStatus,
+      scanner,
+      activeProfile,
+      activeRotation,
+      needsOnboarding,
+      isOnboardingPreview,
+      hasQaSnapshot,
+      unreadNotificationCount,
+      translate,
+    ]
+  );
+
+  const catalogValue: CatalogContextType = useMemo(
+    () => ({
       catalogBooks,
       clientConfig,
-      store,
+    }),
+    [catalogBooks, clientConfig]
+  );
+
+  const navigationValue: NavigationContextType = useMemo(
+    () => ({
       currentRoute: routeInfo.route,
       routeParams: routeInfo.params,
       routeNavigationType: routeInfo.navigationType,
@@ -768,61 +888,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       homeVisibleShelfCountRef,
       homeCarouselScrollRef,
       homeScrollAnchorRef,
-      pwaStatus,
-      scanner,
-      catalogService,
-      activeProfile,
-      activeRotation,
-      needsOnboarding,
-      isOnboardingPreview,
-      hasQaSnapshot,
-      t: translate,
-      inspectedBookStack,
-      inspectedBookId,
-      previousInspectedBookId,
-      setInspectedBookId,
-      replaceInspectedBookId,
-      popInspectedBook,
-      popInspectedBookTo,
-      closeInspectedBook,
-      isProfileSwitcherOpen,
-      setIsProfileSwitcherOpen,
-      isProfileFormOpen,
-      setIsProfileFormOpen,
-      editingProfileId,
-      setEditingProfileId,
-      isWelcomeModalOpen,
-      setIsWelcomeModalOpen,
-      isFilterDrawerOpen,
-      setIsFilterDrawerOpen,
-      isNotificationCenterOpen,
-      setIsNotificationCenterOpen,
-      unreadNotificationCount,
-      isSearchOpen,
-      setIsSearchOpen,
-      manualAddModal,
-      openManualAddModal,
-      closeManualAddModal,
-      isTasteCalibrationOpen,
-      setIsTasteCalibrationOpen,
-      tasteCalibrationProfileId,
-      openTasteCalibration,
-      aiTagModal,
-      setAiTagModal,
-      aiCuratorModal,
-      setAiCuratorModal,
-      aiRecsModal,
-      setAiRecsModal,
-      rotationEditor,
-      setRotationEditor,
       sidebarCollapsed,
       setSidebarCollapsed,
       toggleSidebarCollapsed,
     }),
     [
-      appState,
-      catalogBooks,
-      clientConfig,
       routeInfo.route,
       routeInfo.params,
       routeInfo.navigationType,
@@ -833,42 +903,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       desktopSearchRestoreNonce,
       goBackOrNavigate,
       getSavedRouteScroll,
-      pwaStatus,
-      scanner,
-      activeProfile,
-      activeRotation,
-      needsOnboarding,
-      isOnboardingPreview,
-      hasQaSnapshot,
-      translate,
-      inspectedBookStack,
-      inspectedBookId,
-      previousInspectedBookId,
+      sidebarCollapsed,
+      toggleSidebarCollapsed,
+    ]
+  );
+
+  // Every field here is referentially stable for the lifetime of AppProvider
+  const uiActionsValue: UIActionsContextType = useMemo(
+    () => ({
       setInspectedBookId,
+      openBookCandidate,
       replaceInspectedBookId,
       popInspectedBook,
       popInspectedBookTo,
       closeInspectedBook,
+      setIsProfileSwitcherOpen,
+      setIsProfileFormOpen,
+      setEditingProfileId,
+      setIsWelcomeModalOpen,
+      setIsFilterDrawerOpen,
+      setIsNotificationCenterOpen,
+      setIsSearchOpen,
+      openManualAddModal,
+      closeManualAddModal,
+      setIsTasteCalibrationOpen,
+      openTasteCalibration,
+      setAiTagModal,
+      setAiCuratorModal,
+      setAiRecsModal,
+      setRotationEditor,
+    }),
+    [
+      setInspectedBookId,
+      openBookCandidate,
+      replaceInspectedBookId,
+      popInspectedBook,
+      popInspectedBookTo,
+      closeInspectedBook,
+      openManualAddModal,
+      closeManualAddModal,
+      openTasteCalibration,
+    ]
+  );
+
+  const uiModalsValue: UIModalsContextType = useMemo(
+    () => ({
+      inspectedBookStack,
+      inspectedBookId,
+      previousInspectedBookId,
       isProfileSwitcherOpen,
       isProfileFormOpen,
       editingProfileId,
       isWelcomeModalOpen,
       isFilterDrawerOpen,
       isNotificationCenterOpen,
-      unreadNotificationCount,
       isSearchOpen,
       manualAddModal,
-      openManualAddModal,
-      closeManualAddModal,
       isTasteCalibrationOpen,
       tasteCalibrationProfileId,
-      openTasteCalibration,
       aiTagModal,
       aiCuratorModal,
       aiRecsModal,
       rotationEditor,
-      sidebarCollapsed,
-      toggleSidebarCollapsed,
+    }),
+    [
+      inspectedBookStack,
+      inspectedBookId,
+      previousInspectedBookId,
+      isProfileSwitcherOpen,
+      isProfileFormOpen,
+      editingProfileId,
+      isWelcomeModalOpen,
+      isFilterDrawerOpen,
+      isNotificationCenterOpen,
+      isSearchOpen,
+      manualAddModal,
+      isTasteCalibrationOpen,
+      tasteCalibrationProfileId,
+      aiTagModal,
+      aiCuratorModal,
+      aiRecsModal,
+      rotationEditor,
     ]
   );
 
@@ -881,24 +996,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }
 
   return (
-    <AppContext.Provider value={contextValue}>
-      <CoverBadgeSettingsProvider
-        badgeStyle={appState.settings?.coverBadgeStyle}
-        badgePlacement={appState.settings?.coverBadgePlacement}
-        showBorder={appState.settings?.showCoverBadgeBorder !== false}
-        showOwners={Boolean(appState.settings?.showCoverOwners)}
-        badgeConfig={appState.settings?.coverBadgeConfig}
-      >
-        <SearchQueryProvider>{children}</SearchQueryProvider>
-      </CoverBadgeSettingsProvider>
-    </AppContext.Provider>
+    <LibraryDataContext.Provider value={libraryDataValue}>
+      <CatalogContext.Provider value={catalogValue}>
+        <NavigationContext.Provider value={navigationValue}>
+          <UIActionsContext.Provider value={uiActionsValue}>
+            <UIModalsContext.Provider value={uiModalsValue}>
+              <CoverBadgeSettingsProvider
+                badgeStyle={appState.settings?.coverBadgeStyle}
+                topScrim={appState.settings?.coverBadgeTopScrim}
+                badgePlacement={appState.settings?.coverBadgePlacement}
+                flushShape={appState.settings?.coverBadgeFlushShape}
+                showPill={appState.settings?.showCoverBadgePill !== false}
+                showBorder={appState.settings?.showCoverBadgeBorder !== false}
+                keepIconColor={appState.settings?.coverBadgeKeepColor !== false}
+                showOwners={Boolean(appState.settings?.showCoverOwners)}
+                badgeConfig={appState.settings?.coverBadgeConfig}
+              >
+                <SearchQueryProvider>{children}</SearchQueryProvider>
+              </CoverBadgeSettingsProvider>
+            </UIModalsContext.Provider>
+          </UIActionsContext.Provider>
+        </NavigationContext.Provider>
+      </CatalogContext.Provider>
+    </LibraryDataContext.Provider>
   );
 };
 
-export const useApp = (): AppContextType => {
-  const context = useContext(AppContext);
+export const useLibraryData = (): LibraryDataContextType => {
+  const context = useContext(LibraryDataContext);
   if (!context) {
-    throw new Error('useApp must be used within an AppProvider');
+    throw new Error('useLibraryData must be used within an AppProvider');
   }
   return context;
+};
+
+export const useCatalogData = (): CatalogContextType => {
+  const context = useContext(CatalogContext);
+  if (!context) {
+    throw new Error('useCatalogData must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useNavigation = (): NavigationContextType => {
+  const context = useContext(NavigationContext);
+  if (!context) {
+    throw new Error('useNavigation must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useUIActions = (): UIActionsContextType => {
+  const context = useContext(UIActionsContext);
+  if (!context) {
+    throw new Error('useUIActions must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useUIModals = (): UIModalsContextType => {
+  const context = useContext(UIModalsContext);
+  if (!context) {
+    throw new Error('useUIModals must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useApp = (): AppContextType => {
+  const libraryData = useLibraryData();
+  const catalogData = useCatalogData();
+  const navigation = useNavigation();
+  const uiActions = useUIActions();
+  const uiModals = useUIModals();
+  return useMemo(
+    () => ({
+      ...libraryData,
+      ...catalogData,
+      ...navigation,
+      ...uiActions,
+      ...uiModals,
+    }),
+    [libraryData, catalogData, navigation, uiActions, uiModals]
+  );
 };
