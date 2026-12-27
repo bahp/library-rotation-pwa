@@ -1,8 +1,15 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useLibraryData } from '../../context/AppContext.js';
-import { BookListItem, ListSelectionTick } from '../common/BookListItem.js';
+import { BookAgePill, BookListItem, ListSelectionTick, type BookListItemMetaPart } from '../common/BookListItem.js';
+import { extractBookPublicationYear } from '../common/BookCoverCard.js';
 import { Icon } from '../common/Icon.js';
 import { ClearableInput } from '../common/ClearableInput.js';
+import {
+  formatBookAgeLabel,
+  formatBookBinding,
+  getBookTagSlugs,
+  humanizeTagSlug,
+} from '../../types/models.js';
 import type { Book } from '../../types/models.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
@@ -41,7 +48,12 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
 
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
-      const haystack = `${b.title} ${b.authors.join(' ')} ${b.tags.join(' ')}`.toLowerCase();
+      const tagLabels = Array.isArray(b.tags)
+        ? b.tags
+            .map((t) => (typeof t === 'string' ? t : `${t?.label || ''} ${t?.slug || ''}`))
+            .join(' ')
+        : '';
+      const haystack = `${b.title} ${b.authors.join(' ')} ${getBookTagSlugs(b).join(' ')} ${tagLabels}`.toLowerCase();
       return haystack.includes(q);
     });
   }, [state.books, rotation, searchQuery]);
@@ -78,7 +90,7 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
   return (
     <ModalShell
       layer="top"
-      scroll="auto"
+      scroll="hidden"
       isClosing={isClosing}
       role="dialog"
       aria-modal="true"
@@ -89,22 +101,22 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full max-w-xl bg-surface rounded-t-2xl sm:rounded-xl border border-edge shadow-2xl px-5 pt-3 pb-5 sm:p-6 my-auto max-h-[90vh] flex flex-col pb-safe sm:pb-6"
+        className="animate-sheet-up w-full max-w-xl bg-surface rounded-t-3xl sm:rounded-xl border border-edge shadow-2xl px-5 pt-3 pb-5 sm:p-6 max-h-[92dvh] sm:max-h-[85dvh] flex flex-col pb-safe sm:pb-6"
       >
-        <div className="w-10 h-1 bg-edge rounded-full mx-auto mb-3 shrink-0 sm:hidden" aria-hidden="true" />
+        <div className="w-10 h-1.5 bg-edge rounded-full mx-auto mb-3 shrink-0 sm:hidden" aria-hidden="true" />
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-edge-subtle">
-          <div>
+        <div className="flex items-start justify-between gap-3 pb-3 border-b border-edge-subtle">
+          <div className="min-w-0">
             <h2
               id="rotation-picker-modal-title"
-              className="font-display text-lg font-semibold text-ink"
+              className="font-display text-lg font-semibold text-ink truncate"
             >
               {isReplace ? 'Replace Book on Shelf' : 'Add Books to Rotation Shelf'}
             </h2>
-            <p className="text-xs text-ink-secondary mt-0.5">
+            <p className="text-xs text-ink-secondary mt-0.5 truncate">
               {isReplace && targetBook
-                ? `Replacing "${targetBook.title}"`
-                : `Adding to "${activeRotation.title}"`}
+                ? `Replacing "${targetBook.title}" · Tap a book to replace it`
+                : `Adding to "${activeRotation.title}" · Tap books to select`}
             </p>
           </div>
 
@@ -139,6 +151,23 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
           ) : (
             offShelfBooks.map((book) => {
               const isSelected = selectedAddIds.includes(book.id);
+              const ageText = formatBookAgeLabel(book.ageMin, book.ageMax, { withPrefix: false });
+              const yearText = extractBookPublicationYear(book);
+              const formatText = formatBookBinding(book.format);
+              const metaParts: BookListItemMetaPart[] = [
+                ...(yearText ? [{ text: yearText, className: 'font-mono-tabular' }] : []),
+                ...(formatText ? [{ text: formatText }] : []),
+              ];
+              const topicLabels = Array.isArray(book.tags)
+                ? book.tags
+                    .map((t) =>
+                      typeof t === 'string'
+                        ? humanizeTagSlug(t)
+                        : t?.label || humanizeTagSlug(t?.slug || '')
+                    )
+                    .filter(Boolean)
+                    .slice(0, 3)
+                : [];
 
               return (
                 <BookListItem
@@ -148,6 +177,8 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                   ariaPressed={isReplace ? undefined : isSelected}
                   coverSize="sm"
                   aspectRatio="portrait"
+                  metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
+                  metaParts={metaParts}
                   onClick={() => {
                     if (isReplace) {
                       handleSelectReplaceCandidate(book);
@@ -157,8 +188,9 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                   }}
                   trailing={
                     isReplace ? (
-                      <span className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-fg text-xs font-semibold shrink-0">
-                        Select
+                      <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-semibold text-primary bg-primary/8 group-hover:bg-primary/14 transition-colors shrink-0">
+                        <span>Select</span>
+                        <Icon name="chevronRight" className="w-3 h-3" />
                       </span>
                     ) : (
                       <ListSelectionTick selected={isSelected} />
@@ -170,17 +202,10 @@ export const RotationEditorModal: React.FC<RotationEditorModalProps> = ({
                       : 'hover:bg-surface-subtle/60'
                   }`}
                 >
-                  {book.tags.length > 0 && (
-                    <div className="flex gap-1 mt-1 truncate">
-                      {book.tags.slice(0, 3).map((t) => (
-                        <span
-                          key={t.slug}
-                          className="text-[10px] px-1.5 py-0.5 rounded-md bg-surface-elevated border border-edge-subtle text-ink-secondary"
-                        >
-                          #{t.slug}
-                        </span>
-                      ))}
-                    </div>
+                  {topicLabels.length > 0 && (
+                    <p className="text-[11px] text-ink-muted truncate mt-0.5 leading-tight">
+                      {topicLabels.join(' · ')}
+                    </p>
                   )}
                 </BookListItem>
               );

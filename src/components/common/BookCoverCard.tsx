@@ -1,5 +1,6 @@
 import React, { memo, useMemo } from 'react';
 import { BookCover } from './BookCover.js';
+import { BookAgePill } from './BookListItem.js';
 import { HorizontalBookCarousel } from './HorizontalBookCarousel.js';
 import { Icon } from './Icon.js';
 import { OwnerAvatarStack } from './OwnerAvatar.js';
@@ -208,6 +209,7 @@ export interface BookCoverCardProps {
   bottomLeftCoverAction?: React.ReactNode;
   bottomRightCoverAction?: React.ReactNode;
   listTrailingAction?: React.ReactNode;
+  listExtraContent?: React.ReactNode;
   priority?: boolean;
   fetchPriority?: 'high' | 'low' | 'auto';
   className?: string;
@@ -309,11 +311,7 @@ const BookMetadataBlock: React.FC<BookMetadataBlockProps> = ({
       <div className="space-y-0.5 text-[11px] text-ink-muted leading-tight mt-0.5 font-mono-tabular min-w-0">
         {(agePillLabel || inlineSpecs.length > 0 || resolvedUsageText) && (
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
-            {agePillLabel && (
-              <span className="inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0">
-                {agePillLabel}
-              </span>
-            )}
+            {agePillLabel && <BookAgePill label={agePillLabel} />}
             {(inlineSpecs.length > 0 || resolvedUsageText) && (
               <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
                 {inlineSpecs.map((spec, idx) => (
@@ -442,6 +440,7 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
   bottomLeftCoverAction,
   bottomRightCoverAction,
   listTrailingAction,
+  listExtraContent,
   priority = false,
   fetchPriority,
   className = '',
@@ -551,10 +550,10 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
         data-card-frame={cardFrame}
         className={
           isListBorderless
-            ? `group isolate min-w-0 rounded-none border-0 px-1 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+            ? `group isolate min-w-0 rounded-none border-0 ${/\bpx-/.test(className) ? '' : 'px-1 '}py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
                 highlightState === 'read' || highlightState === 'picked'
-                  ? 'bg-primary/6 hover:bg-primary/9'
-                  : 'bg-transparent hover:bg-surface-subtle/50'
+                  ? 'bg-primary/8 hover:bg-primary/10'
+                  : 'bg-transparent hover:bg-surface-subtle/60'
               } ${className}`
             : isListFullBleed
               ? `group isolate min-w-0 ${fullBleedCardCornerClass} overflow-hidden bg-surface border ${
@@ -648,6 +647,8 @@ const BookCoverCardBase: React.FC<BookCoverCardProps> = ({
               isRead={isRead}
               isPicked={isPicked}
             />
+
+            {listExtraContent}
           </div>
         </button>
 

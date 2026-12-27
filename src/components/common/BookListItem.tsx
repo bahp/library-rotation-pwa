@@ -31,6 +31,7 @@ export interface BookListItemProps {
   subtitle?: string | null;
   hideSubtitle?: boolean;
   authorFallback?: string;
+  metaLeading?: React.ReactNode;
   metaParts?: readonly BookListItemMetaPart[];
   metaLine?: string | null;
   metaLineClassName?: string;
@@ -69,6 +70,7 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
   subtitle,
   hideSubtitle = false,
   authorFallback = 'Unknown Author',
+  metaLeading,
   metaParts,
   metaLine,
   metaLineClassName = 'text-[11px] text-ink-muted truncate mt-0.5',
@@ -161,8 +163,9 @@ const BookListItemBase: React.FC<BookListItemProps> = ({
             <p className="text-xs text-ink-secondary truncate mt-0.5">{resolvedSubtitle}</p>
           )}
 
-          {filteredMetaParts.length > 0 && (
+          {(metaLeading || filteredMetaParts.length > 0) && (
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted mt-0.5">
+              {metaLeading}
               {filteredMetaParts.map((part, idx) => (
                 <React.Fragment key={`${part.text}-${idx}`}>
                   {idx > 0 && <span aria-hidden="true">·</span>}
@@ -249,3 +252,20 @@ export const ListSelectionTick: React.FC<ListSelectionTickProps> = ({
     />
   </span>
 );
+
+export interface BookAgePillProps {
+  label: string;
+  className?: string;
+}
+
+/**
+ * Compact numeric age-range pill shared across book lists (e.g. `3–6`).
+ */
+export const BookAgePill: React.FC<BookAgePillProps> = ({ label, className = '' }) => (
+  <span
+    className={`inline-flex items-center px-1.5 py-[1px] rounded-full text-[9.5px] font-semibold leading-tight font-mono-tabular bg-surface-subtle text-ink-secondary border border-edge-subtle shrink-0 ${className}`}
+  >
+    {label}
+  </span>
+);
+
