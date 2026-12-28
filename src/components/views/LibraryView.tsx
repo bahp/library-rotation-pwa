@@ -28,6 +28,7 @@ import { acquireCameraStream } from '../../features/scan/camera-access.js';
 import type { BookCandidate } from '../../features/catalog/normalizer.js';
 import type {
   Book,
+  BookCardMetaField,
   BookCondition,
   CatalogBookRecord,
   HomeEntityHubItem,
@@ -59,6 +60,7 @@ import {
   getBookSubjects,
   getBookTagSlugs,
   getBookUserRating,
+  humanizeTagSlug,
   isBookLovedForProfile,
   isBookRotatable,
   normalizeBookCondition,
@@ -371,6 +373,37 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
     );
   }, [layout, isQuickMarkMode, isDiscarded, isReadByActive, book.title, handleRead]);
 
+  const listFields = useMemo<readonly BookCardMetaField[]>(() => {
+    if (layout !== 'list') return cardConfig.fields;
+    const next = new Set<BookCardMetaField>(cardConfig.fields);
+    next.add('title');
+    next.add('author');
+    next.add('age');
+    next.add('year');
+    next.add('format');
+    return Array.from(next);
+  }, [layout, cardConfig.fields]);
+
+  const listExtraContent = useMemo(() => {
+    if (layout !== 'list' || !Array.isArray(book.tags) || book.tags.length === 0) {
+      return undefined;
+    }
+    const labels = book.tags
+      .map((t) =>
+        typeof t === 'string'
+          ? humanizeTagSlug(t)
+          : t?.label || humanizeTagSlug(t?.slug || '')
+      )
+      .filter(Boolean)
+      .slice(0, 3);
+    if (labels.length === 0) return undefined;
+    return (
+      <p className="text-[11px] text-ink-muted truncate mt-0.5 leading-tight">
+        {labels.join(' · ')}
+      </p>
+    );
+  }, [layout, book.tags]);
+
   return (
     <BookCoverCard
       book={book}
@@ -381,18 +414,19 @@ const LibraryBookCardItem = React.memo<LibraryBookCardItemProps>(({
       customWidth={cardConfig.customWidth}
       aspectRatio={cardConfig.aspectRatio}
       cornerStyle={cardConfig.coverCorners}
-      infoPlacement={cardConfig.infoPlacement}
+      infoPlacement={layout === 'list' ? 'below' : cardConfig.infoPlacement}
       cardFrame={layout === 'list' ? 'borderless' : cardConfig.cardFrame}
       showCoverOverlays={cardConfig.showCoverOverlays}
       showUsageAdorno={showCoverUsageAdornos}
       showRotationHistory={showRotationHistory}
-      fields={cardConfig.fields}
+      fields={listFields}
       ageFormat={layout === 'list' ? 'pill' : cardConfig.ageFormat}
       textAlign={cardConfig.textAlign}
       usage={usage}
       priority={priority}
       fetchPriority={fetchPriority}
       onInspect={onInspect}
+      listExtraContent={listExtraContent}
       listTrailingAction={listTrailingAction}
       topLeftCoverAction={topLeftCoverAction}
       topRightCoverAction={topRightCoverAction}

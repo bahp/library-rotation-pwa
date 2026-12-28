@@ -11,6 +11,8 @@ import type {
 } from '../../types/models.js';
 import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
+import { CoverBadgeChip } from '../common/CoverBadgeChip.js';
+import { useCoverBadgeSettings } from '../../context/CoverBadgeContext.js';
 
 const INITIAL_ACCENT_STYLES: ReadonlyArray<string> = [
   'bg-primary/12 text-primary border-primary/20',
@@ -123,11 +125,11 @@ function getHubVisualClasses(aspect: HomeHubImageAspect): HubVisualClasses {
     case '4:3':
       return {
         shape: 'rounded-2xl',
-        carouselItem: 'w-[120px] sm:w-[160px] shrink-0',
+        carouselItem: 'w-[116px] sm:w-[156px] shrink-0',
         carouselAvatar: 'w-[112px] aspect-[4/3] sm:w-[152px]',
         gridAvatar: 'w-full aspect-[4/3]',
-        gridCols: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4',
-        arrowTop: 'top-[62px]',
+        gridCols: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 sm:gap-2.5',
+        arrowTop: 'top-[59px]',
         dotOffset: 'bottom-1.5 right-1.5',
         useContainFallback: true,
       };
@@ -197,7 +199,8 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
       : [];
 
     const explicitAndLocal = [item.imageUrl, ...localKindCandidates];
-    const fallbacks = item.fallbackCoverUrls || [];
+    const fallbacks =
+      item.kind === 'author' || item.kind === 'illustrator' ? [] : item.fallbackCoverUrls || [];
 
     const seen = new Set<string>();
     const valid: string[] = [];
@@ -231,29 +234,69 @@ export const EntityHubCircleAvatar: React.FC<EntityHubCircleAvatarProps> = ({
   const activeUrl = attemptIdx < candidateUrls.length ? candidateUrls[attemptIdx] : null;
   const isFallbackCoverInCard =
     visual.useContainFallback && Boolean(activeUrl) && !primaryUrls.has(activeUrl!);
+  const isCompactCreator = item.kind === 'author' || item.kind === 'illustrator';
   const isIllustratorArtwork = item.kind === 'illustrator' && !isFallbackCoverInCard;
   const toneClass = INITIAL_ACCENT_STYLES[resolveToneIndex(item.name)];
   const initials = computeEntityInitials(item.name);
+  const creatorNameParts = useMemo(() => {
+    const parts = String(item.name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length <= 1) return parts;
+    return [parts.slice(0, -1).join(' '), parts[parts.length - 1]];
+  }, [item.name]);
 
   return (
     <span
-      className={`relative inline-flex items-center justify-center overflow-hidden shrink-0 border border-edge bg-surface-subtle ${visual.shape} ${resolvedSizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center overflow-hidden shrink-0 border border-edge bg-surface-subtle ${visual.shape} ${resolvedSizeClass} ${
+        isIllustratorArtwork ? '[container-type:inline-size]' : ''
+      } ${className}`}
     >
       {activeUrl ? (
-        <img
-          src={activeUrl}
-          alt=""
-          loading={priority ? 'eager' : 'lazy'}
-          fetchPriority={fetchPriority}
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setAttemptIdx((prev) => prev + 1)}
-          className={
-            isFallbackCoverInCard
-              ? 'w-full h-full object-contain object-center p-1.5 drop-shadow-xs'
-              : `w-full h-full object-cover object-center${isIllustratorArtwork ? ' scale-[1.04]' : ''}`
-          }
-        />
+        <>
+          <img
+            src={activeUrl}
+            alt=""
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={fetchPriority}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setAttemptIdx((prev) => prev + 1)}
+            className={
+              isFallbackCoverInCard
+                ? 'w-full h-full object-contain object-center p-1.5 drop-shadow-xs'
+                : isIllustratorArtwork
+                  ? 'w-full h-full object-cover object-center scale-[1.04] transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] group-hover:scale-[1.09] group-focus-visible:scale-[1.09] motion-reduce:transition-none motion-reduce:group-hover:scale-[1.04]'
+                  : 'w-full h-full object-cover object-center'
+            }
+          />
+          {isIllustratorArtwork && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center pb-[8%] lr-illustrator-overlay-scrim select-none"
+            >
+              <span className="lr-illustrator-card-name font-semibold w-[50%] max-h-[50%] flex flex-col items-center justify-center text-center break-words">
+                {creatorNameParts.map((line, idx) => (
+                  <span key={`${line}-${idx}`} className="block w-full">
+                    {line}
+                  </span>
+                ))}
+              </span>
+            </span>
+          )}
+        </>
+      ) : isCompactCreator ? (
+        <span
+          aria-hidden="true"
+          className="w-full h-full flex flex-col items-center justify-center px-2.5 py-2 text-center bg-surface-subtle text-ink/70 select-none"
+        >
+          {creatorNameParts.map((line, idx) => (
+            <span
+              key={`${line}-${idx}`}
+              className="block w-full font-display font-bold uppercase tracking-[0.04em] leading-[1.08] text-[11.5px] sm:text-[15px] line-clamp-2 break-words"
+            >
+              {line}
+            </span>
+          ))}
+        </span>
       ) : (
         <span
           aria-hidden="true"
@@ -293,39 +336,92 @@ const EntityHubCircleButton: React.FC<EntityHubItemCardProps> = ({
       ? `${item.ownedCount} owned · ${activeCount}`
       : `${activeCount} ${activeCount === 1 ? 'book' : 'books'}`;
 
+  const { badgeStyle, showBorder } = useCoverBadgeSettings();
+  const isCompactCard = item.kind === 'author' || item.kind === 'illustrator';
+  const compactCountText =
+    item.ownedCount > 0 && item.ownedCount < activeCount
+      ? `${item.ownedCount}/${activeCount}`
+      : String(activeCount);
+
   return (
     <button
       type="button"
       data-entity-hub-item={`${item.kind}:${item.id}`}
       onClick={() => onSelect(item)}
+      title={isCompactCard ? `${item.name} · ${countLabel}` : undefined}
       aria-label={`${item.name} (${formatHubKindSingular(item.kind)}, ${countLabel})`}
-      className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-2xl p-1 transition-colors hover:bg-surface-subtle/60 ${
-        variant === 'carousel' ? visual.carouselItem : 'w-full'
-      }`}
+      className={`group min-h-[44px] flex flex-col items-center text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-primary rounded-2xl transition-colors hover:bg-surface-subtle/60 ${
+        isCompactCard ? 'p-0.5' : 'gap-1.5 p-1'
+      } ${variant === 'carousel' ? visual.carouselItem : 'w-full'}`}
     >
-      <div className={variant === 'grid' && effectiveAspect !== 'circle' ? 'relative w-full' : 'relative'}>
+      <div className={variant === 'grid' && effectiveAspect !== 'circle' ? 'relative w-full flex' : 'relative flex'}>
         <EntityHubCircleAvatar
           item={item}
           aspectRatio={effectiveAspect}
           sizeClass={variant === 'grid' ? visual.gridAvatar : visual.carouselAvatar}
-          className="shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all"
+          className={
+            item.kind === 'illustrator'
+              ? 'shadow-xs group-hover:border-primary transition-colors'
+              : 'shadow-xs group-hover:border-primary group-hover:scale-[1.03] transition-all'
+          }
           priority={priority}
           fetchPriority={fetchPriority}
         />
-        {item.ownedCount > 0 && (
-          <span
-            aria-hidden="true"
-            title={`${item.ownedCount} in your library`}
-            className={`absolute w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface ${visual.dotOffset}`}
-          />
+        {isCompactCard ? (
+          item.ownedCount > 0 ? (
+            <CoverBadgeChip
+              badgeKey="owned"
+              textOverride={compactCountText}
+              placementOverride="inset"
+              showPillOverride={true}
+              configOverride={{ enabled: true, display: 'both' }}
+              size="sm"
+              className={`absolute min-w-[20px] h-[18px] justify-center font-mono-tabular ${visual.dotOffset}`}
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              style={
+                badgeStyle === 'overlay'
+                  ? {
+                      backgroundColor:
+                        'color-mix(in srgb, rgba(255, 252, 246, 0.20) 28%, rgba(16, 14, 12, 0.56))',
+                      borderColor: 'color-mix(in srgb, var(--cover-overlay-fg) 38%, transparent)',
+                      color: 'var(--cover-overlay-fg)',
+                    }
+                  : undefined
+              }
+              className={`absolute inline-flex items-center justify-center min-w-[20px] h-[18px] px-1.5 rounded-full text-[9px] font-semibold font-mono-tabular leading-none shadow-xs ${visual.dotOffset} ${
+                showBorder ? 'border' : 'border-0'
+              } ${
+                badgeStyle === 'overlay'
+                  ? ''
+                  : 'bg-surface/92 text-ink-secondary border-edge/80'
+              }`}
+            >
+              {compactCountText}
+            </span>
+          )
+        ) : (
+          item.ownedCount > 0 && (
+            <span
+              aria-hidden="true"
+              title={`${item.ownedCount} in your library`}
+              className={`absolute w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-surface ${visual.dotOffset}`}
+            />
+          )
         )}
       </div>
-      <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight line-clamp-2 group-hover:text-primary transition-colors w-full">
-        {item.name}
-      </span>
-      <span className="text-[10px] sm:text-[11px] text-ink-muted font-mono-tabular leading-tight truncate w-full">
-        {countLabel}
-      </span>
+      {!isCompactCard && (
+        <>
+          <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight line-clamp-2 group-hover:text-primary transition-colors w-full">
+            {item.name}
+          </span>
+          <span className="text-[10px] sm:text-[11px] text-ink-muted font-mono-tabular leading-tight truncate w-full">
+            {countLabel}
+          </span>
+        </>
+      )}
     </button>
   );
 };
@@ -375,6 +471,7 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
   });
   const { canScrollLeft, canScrollRight } = scrollBounds;
 
+  const isCompactHub = hubKind === 'author' || hubKind === 'illustrator';
   const effectiveAspect = aspectRatio || getDefaultHubAspect(hubKind);
   const visual = getHubVisualClasses(effectiveAspect);
   const inlineItems = items.slice(0, maxInline);
@@ -505,7 +602,9 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
           role="region"
           aria-label={title}
           onScroll={handleScroll}
-          className="px-4 sm:px-6 lg:px-8 flex items-start gap-2.5 sm:gap-3.5 overflow-x-auto scroll-smooth pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={`px-4 sm:px-6 lg:px-8 flex items-start overflow-x-auto scroll-smooth pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+            isCompactHub ? 'gap-1.5 sm:gap-2.5 pt-0.5' : 'gap-2.5 sm:gap-3.5'
+          }`}
         >
           {inlineItems.map((item) => (
             <EntityHubCircleButton
@@ -527,16 +626,25 @@ export const EntityHubCarousel: React.FC<EntityHubCarouselProps> = ({
               data-hub-kind={hubKind}
               onClick={() => onOpenDirectory(hubKind, title, items)}
               aria-label={`Explore all in ${title}`}
-              className={`group min-h-[44px] flex flex-col items-center text-center gap-1.5 p-1 rounded-2xl hover:bg-surface-subtle/60 cursor-pointer ${visual.carouselItem}`}
+              className={`group min-h-[44px] flex flex-col items-center text-center rounded-2xl hover:bg-surface-subtle/60 cursor-pointer ${
+                isCompactHub ? 'p-0.5' : 'gap-1.5 p-1'
+              } ${visual.carouselItem}`}
             >
               <span
-                className={`${visual.carouselAvatar} ${visual.shape} border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center text-primary transition-colors`}
+                className={`${visual.carouselAvatar} ${visual.shape} border border-dashed border-edge group-hover:border-primary bg-surface-subtle/80 group-hover:bg-surface-elevated flex flex-col items-center justify-center gap-0.5 text-primary transition-colors`}
               >
-                <Icon name="chevronRight" className="w-6 h-6" />
+                <Icon name="chevronRight" className="w-5 h-5 sm:w-6 sm:h-6" />
+                {isCompactHub && (
+                  <span className="text-[10px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
+                    Explore all
+                  </span>
+                )}
               </span>
-              <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
-                Explore all
-              </span>
+              {!isCompactHub && (
+                <span className="text-[11px] sm:text-xs font-semibold text-ink leading-tight group-hover:text-primary transition-colors">
+                  Explore all
+                </span>
+              )}
             </button>
           )}
         </div>

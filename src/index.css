@@ -65,6 +65,15 @@
   --cover-overlay-fg: #FFFCF6;
   --cover-overlay-muted: rgba(255, 252, 246, 0.82);
 
+  /* Illustrator 4:3 Card Center-Overlay Tokens */
+  --illustrator-overlay-scrim: radial-gradient(
+    circle,
+    rgba(250, 246, 238, 0.75) 0%,
+    rgba(250, 246, 238, 0) 68%
+  );
+  --illustrator-overlay-ink: #2B2623;
+  --illustrator-overlay-shadow: 0 1px 10px rgba(250, 246, 238, 0.9);
+
   /* Elevation & Surface Shadows (Light Mode Defaults) */
   --elevation-card:
     inset 0 1px 0 rgba(255, 255, 255, 0.55),
@@ -2749,6 +2758,36 @@ body {
     rgba(14, 13, 12, 0.02) 76%,
     rgba(14, 13, 12, 0) 100%
   );
+}
+.lr-illustrator-overlay-scrim {
+  background: var(--illustrator-overlay-scrim);
+}
+.lr-illustrator-card-name {
+  font-family: 'Fraunces', Georgia, serif;
+  font-optical-sizing: auto;
+  color: var(--illustrator-overlay-ink);
+  text-shadow: var(--illustrator-overlay-shadow);
+  font-size: clamp(10.5px, 11.2cqw, 20px);
+  line-height: 1.06;
+  letter-spacing: -0.015em;
+  transition:
+    transform 320ms cubic-bezier(0.2, 0, 0, 1),
+    letter-spacing 320ms cubic-bezier(0.2, 0, 0, 1);
+}
+.group:hover .lr-illustrator-card-name,
+.group:focus-visible .lr-illustrator-card-name {
+  transform: translateY(-2px);
+  letter-spacing: 0.02em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-illustrator-card-name {
+    transition: none;
+  }
+  .group:hover .lr-illustrator-card-name,
+  .group:focus-visible .lr-illustrator-card-name {
+    transform: none;
+    letter-spacing: -0.015em;
+  }
 }
 
 /* Theme-driven Reader Profile Pills (solid in light themes, tinted slate in dark themes) */
