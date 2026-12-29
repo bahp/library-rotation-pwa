@@ -26,9 +26,10 @@ import {
   isBookLovedForProfile,
   isBookRotatable,
 } from '../../types/models.js';
-import type { BookFormat, RotationPreset } from '../../types/models.js';
+import type { RotationPreset } from '../../types/models.js';
 import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
+import { ToggleSwitch } from '../common/ToggleSwitch';
 
 export type QuickRuleId =
   | 'random-unread'
@@ -158,7 +159,6 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   const [customBookCount, setCustomBookCount] = useState(activeProfile?.defaultRotationSize || 5);
   const [customSwapDays, setCustomSwapDays] = useState(14);
   const [customCooldownDays, setCustomCooldownDays] = useState(activeProfile?.cooldownDays ?? 14);
-  const [customFormat, setCustomFormat] = useState<BookFormat | 'any'>('any');
   const [customVarietyMix, setCustomVarietyMix] = useState(true);
 
   // AI assistant branch state
@@ -210,18 +210,32 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   }, [rotatableLibraryBooks, manualSearch, manualFilter, activeProfile]);
 
   const topLibraryTags = useMemo(() => {
-    const counts = new Map<string, number>();
+    const counts = new Map<string, { slug: string; label: string; count: number }>();
     for (const book of state.books) {
-      for (const raw of book.tags || []) {
-        const tag = String(raw || '').trim().toLowerCase();
-        if (!tag) continue;
-        counts.set(tag, (counts.get(tag) || 0) + 1);
+      const seenForBook = new Set<string>();
+      for (const raw of (book.tags || []) as Array<string | { slug?: string; label?: string }>) {
+        const slug =
+          typeof raw === 'string'
+            ? raw.trim().toLowerCase()
+            : String(raw?.slug || raw?.label || '').trim().toLowerCase();
+        if (!slug || seenForBook.has(slug)) continue;
+        seenForBook.add(slug);
+
+        const rawLabel = typeof raw === 'string' ? '' : String(raw?.label || '').trim();
+        const label = rawLabel || humanizeTagSlug(slug);
+        const existing = counts.get(slug);
+        if (existing) {
+          existing.count += 1;
+          if (!existing.label && label) existing.label = label;
+        } else {
+          counts.set(slug, { slug, label, count: 1 });
+        }
       }
     }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    return Array.from(counts.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
       .slice(0, 12)
-      .map(([tag]) => tag);
+      .map(({ slug, label }) => ({ slug, label }));
   }, [state.books]);
 
   const selectedTagList = useMemo(
@@ -304,7 +318,6 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setCustomBookCount(defaultSize);
     setCustomSwapDays(14);
     setCustomCooldownDays(activeProfile?.cooldownDays ?? 14);
-    setCustomFormat('any');
     setCustomVarietyMix(true);
 
     setAiObjective(AI_STARTER_PROMPTS[0]);
@@ -669,7 +682,6 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
           count: effectiveCount,
           swapDays: Math.max(1, Math.min(90, Number(customSwapDays) || 14)),
           cooldownDays: Math.max(0, Math.min(90, Number(customCooldownDays) || 0)),
-          requiredFormat: customFormat,
           preferredTags: tagsList,
           varietyMix: customVarietyMix,
           keepOtherActive: true,
@@ -861,7 +873,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   {
                     id: 'custom' as const,
                     title: 'Customize Rule',
-                    desc: 'Define your own name, topics, book limit, cycle, and binding rules.',
+                    desc: 'Define your own name, topics, book limit, and cycle rules.',
                     icon: 'sliders',
                   },
                   {
@@ -1069,52 +1081,60 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="font-semibold text-ink">Book limit</p>
+                      <p id="wizard-quick-limit-label" className="font-semibold text-ink">
+                        Book limit
+                      </p>
                       <p className="text-[11px] text-ink-secondary">
                         Cap how many books are placed on this shelf
                       </p>
                     </div>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={quickRuleUseLimit}
-                        onChange={(e) => setQuickRuleUseLimit(e.target.checked)}
-                        className="w-4 h-4 rounded accent-[var(--primary)]"
-                      />
-                      <span className="font-medium text-ink">Add book limit</span>
-                    </label>
+                    <ToggleSwitch
+                      checked={quickRuleUseLimit}
+                      onChange={() => setQuickRuleUseLimit((prev) => !prev)}
+                      ariaLabelledBy="wizard-quick-limit-label"
+                    />
                   </div>
 
                   {quickRuleUseLimit && (
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      <div>
-                        <label className="block font-semibold text-ink-secondary mb-1">
-                          Books on Shelf
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={20}
-                          value={quickRuleBookCount}
-                          onChange={(e) => setQuickRuleBookCount(Number(e.target.value))}
-                          className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-ink-secondary mb-1">
-                          Swap Cycle (Days)
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={90}
-                          value={quickRuleSwapDays}
-                          onChange={(e) => setQuickRuleSwapDays(Number(e.target.value))}
-                          className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
-                        />
-                      </div>
+                    <div className="pt-1">
+                      <label
+                        htmlFor="wizard-quick-book-count"
+                        className="block font-semibold text-ink-secondary mb-1"
+                      >
+                        Books on Shelf
+                      </label>
+                      <input
+                        id="wizard-quick-book-count"
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={quickRuleBookCount}
+                        onChange={(e) => setQuickRuleBookCount(Number(e.target.value))}
+                        className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                      />
                     </div>
                   )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wizard-quick-swap-days"
+                    className="block font-semibold text-ink mb-1"
+                  >
+                    Swap Cycle (Days)
+                  </label>
+                  <input
+                    id="wizard-quick-swap-days"
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={quickRuleSwapDays}
+                    onChange={(e) => setQuickRuleSwapDays(Number(e.target.value))}
+                    className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                  />
+                  <p className="text-[11px] text-ink-secondary mt-1">
+                    How many days before this shelf is due for a refresh.
+                  </p>
                 </div>
 
                 <div>
@@ -1186,52 +1206,60 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
               <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="font-semibold text-ink">Book limit</p>
+                    <p id="wizard-preset-limit-label" className="font-semibold text-ink">
+                      Book limit
+                    </p>
                     <p className="text-[11px] text-ink-secondary">
                       Cap how many books are placed on this shelf
                     </p>
                   </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={presetUseLimit}
-                      onChange={(e) => setPresetUseLimit(e.target.checked)}
-                      className="w-4 h-4 rounded accent-[var(--primary)]"
-                    />
-                    <span className="font-medium text-ink">Add book limit</span>
-                  </label>
+                  <ToggleSwitch
+                    checked={presetUseLimit}
+                    onChange={() => setPresetUseLimit((prev) => !prev)}
+                    ariaLabelledBy="wizard-preset-limit-label"
+                  />
                 </div>
 
                 {presetUseLimit && (
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <label className="block font-semibold text-ink-secondary mb-1">
-                        Books on Shelf
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={presetBookCount}
-                        onChange={(e) => setPresetBookCount(Number(e.target.value))}
-                        className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-ink-secondary mb-1">
-                        Swap Cycle (Days)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={90}
-                        value={presetSwapDays}
-                        onChange={(e) => setPresetSwapDays(Number(e.target.value))}
-                        className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
-                      />
-                    </div>
+                  <div className="pt-1">
+                    <label
+                      htmlFor="wizard-preset-book-count"
+                      className="block font-semibold text-ink-secondary mb-1"
+                    >
+                      Books on Shelf
+                    </label>
+                    <input
+                      id="wizard-preset-book-count"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={presetBookCount}
+                      onChange={(e) => setPresetBookCount(Number(e.target.value))}
+                      className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                    />
                   </div>
                 )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="wizard-preset-swap-days"
+                  className="block font-semibold text-ink mb-1"
+                >
+                  Swap Cycle (Days)
+                </label>
+                <input
+                  id="wizard-preset-swap-days"
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={presetSwapDays}
+                  onChange={(e) => setPresetSwapDays(Number(e.target.value))}
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                />
+                <p className="text-[11px] text-ink-secondary mt-1">
+                  How many days before this shelf is due for a refresh.
+                </p>
               </div>
 
               <div>
@@ -1437,6 +1465,9 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   onChange={(e) => setManualSwapDays(Number(e.target.value))}
                   className="w-full h-11 px-3 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
                 />
+                <p className="text-[11px] text-ink-secondary mt-1">
+                  How many days before this shelf is due for a refresh.
+                </p>
               </div>
 
               <div>
@@ -1516,12 +1547,12 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   <p className="font-semibold text-ink mb-1.5">Pick Topics from Your Library</p>
                   <div className="flex flex-wrap gap-1.5">
                     {topLibraryTags.map((tag) => {
-                      const active = selectedTagList.includes(tag);
+                      const active = selectedTagList.includes(tag.slug);
                       return (
                         <button
-                          key={tag}
+                          key={tag.slug}
                           type="button"
-                          onClick={() => toggleSuggestedTag(tag)}
+                          onClick={() => toggleSuggestedTag(tag.slug)}
                           aria-pressed={active}
                           className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                             active
@@ -1529,7 +1560,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                               : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
                           }`}
                         >
-                          #{tag}
+                          {tag.label}
                         </button>
                       );
                     })}
@@ -1559,30 +1590,32 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
               <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="font-semibold text-ink">Book limit</p>
+                    <p id="wizard-custom-limit-label" className="font-semibold text-ink">
+                      Book limit
+                    </p>
                     <p className="text-[11px] text-ink-secondary">
                       {customUseLimit
                         ? `Select ${customBookCount} books`
                         : `Use full available match (${Math.min(20, rotatableLibraryCount || 6)} max)`}
                     </p>
                   </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={customUseLimit}
-                      onChange={(e) => setCustomUseLimit(e.target.checked)}
-                      className="w-4 h-4 rounded accent-[var(--primary)]"
-                    />
-                    <span className="font-medium text-ink">Add book limit</span>
-                  </label>
+                  <ToggleSwitch
+                    checked={customUseLimit}
+                    onChange={() => setCustomUseLimit((prev) => !prev)}
+                    ariaLabelledBy="wizard-custom-limit-label"
+                  />
                 </div>
 
                 {customUseLimit && (
                   <div>
-                    <label className="block font-semibold text-ink-secondary mb-1">
+                    <label
+                      htmlFor="wizard-custom-book-count"
+                      className="block font-semibold text-ink-secondary mb-1"
+                    >
                       Number of Books
                     </label>
                     <input
+                      id="wizard-custom-book-count"
                       type="number"
                       min={1}
                       max={20}
@@ -1596,10 +1629,14 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-ink-secondary mb-1">
+                  <label
+                    htmlFor="wizard-custom-swap-days"
+                    className="block font-semibold text-ink-secondary mb-1"
+                  >
                     Swap Cycle (Days)
                   </label>
                   <input
+                    id="wizard-custom-swap-days"
                     type="number"
                     min={1}
                     max={90}
@@ -1607,12 +1644,19 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     onChange={(e) => setCustomSwapDays(Number(e.target.value))}
                     className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
                   />
+                  <p className="text-[11px] text-ink-secondary mt-1">
+                    Days before the shelf refreshes.
+                  </p>
                 </div>
                 <div>
-                  <label className="block font-semibold text-ink-secondary mb-1">
+                  <label
+                    htmlFor="wizard-custom-cooldown-days"
+                    className="block font-semibold text-ink-secondary mb-1"
+                  >
                     Cooldown (Days)
                   </label>
                   <input
+                    id="wizard-custom-cooldown-days"
                     type="number"
                     min={0}
                     max={90}
@@ -1620,36 +1664,27 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     onChange={(e) => setCustomCooldownDays(Number(e.target.value))}
                     className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
                   />
+                  <p className="text-[11px] text-ink-secondary mt-1">
+                    Rest before a book repeats.
+                  </p>
                 </div>
               </div>
 
-              <div>
-                <label className="block font-semibold text-ink-secondary mb-1">
-                  Binding Format
-                </label>
-                <select
-                  value={customFormat}
-                  onChange={(e) => setCustomFormat(e.target.value as BookFormat | 'any')}
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm font-semibold text-ink"
-                >
-                  <option value="any">Any Format</option>
-                  <option value="hardcover">Hardcover Only</option>
-                  <option value="board-book">Board Book Only</option>
-                  <option value="paperback">Paperback Only</option>
-                </select>
-              </div>
-
-              <label className="inline-flex items-center gap-2 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
+              <div className="rounded-xl bg-surface-subtle/70 border border-edge px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <p id="wizard-custom-variety-label" className="font-semibold text-ink">
+                    Enforce author &amp; topic variety mix
+                  </p>
+                  <p className="text-[11px] text-ink-secondary">
+                    Spread picks across different authors and themes
+                  </p>
+                </div>
+                <ToggleSwitch
                   checked={customVarietyMix}
-                  onChange={(e) => setCustomVarietyMix(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[var(--primary)]"
+                  onChange={() => setCustomVarietyMix((prev) => !prev)}
+                  ariaLabelledBy="wizard-custom-variety-label"
                 />
-                <span className="font-semibold text-ink">
-                  Enforce author &amp; topic variety mix
-                </span>
-              </label>
+              </div>
 
               <div>
                 <p className="font-semibold text-ink mb-1.5">Shelf Status</p>
@@ -1729,20 +1764,18 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
               <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="font-semibold text-ink">Book limit</p>
+                    <p id="wizard-ai-limit-label" className="font-semibold text-ink">
+                      Book limit
+                    </p>
                     <p className="text-[11px] text-ink-secondary">
                       Choose how many titles the assistant picks
                     </p>
                   </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={aiUseLimit}
-                      onChange={(e) => setAiUseLimit(e.target.checked)}
-                      className="w-4 h-4 rounded accent-[var(--primary)]"
-                    />
-                    <span className="font-medium text-ink">Add book limit</span>
-                  </label>
+                  <ToggleSwitch
+                    checked={aiUseLimit}
+                    onChange={() => setAiUseLimit((prev) => !prev)}
+                    ariaLabelledBy="wizard-ai-limit-label"
+                  />
                 </div>
 
                 {aiUseLimit && (
