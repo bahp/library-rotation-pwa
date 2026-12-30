@@ -176,11 +176,24 @@ export const RotationsView: React.FC = () => {
     };
   }, [sheetRotationId, editingShelfId, rotationEditor.modalMode]);
 
-  const activeRotations = state.rotations.filter(
-    (r) => r.profileId === activeProfile?.id && r.status === 'active'
+  const activeRotations = useMemo(
+    () =>
+      state.rotations
+        .filter((r) => r.profileId === activeProfile?.id && r.status === 'active')
+        .slice()
+        .sort((a, b) => {
+          const aTime = new Date(a.activatedAt || a.updatedAt || a.createdAt || 0).getTime();
+          const bTime = new Date(b.activatedAt || b.updatedAt || b.createdAt || 0).getTime();
+          return bTime - aTime;
+        }),
+    [state.rotations, activeProfile?.id]
   );
-  const savedRotations = state.rotations.filter(
-    (r) => r.profileId === activeProfile?.id && r.status !== 'active'
+  const savedRotations = useMemo(
+    () =>
+      state.rotations.filter(
+        (r) => r.profileId === activeProfile?.id && r.status !== 'active'
+      ),
+    [state.rotations, activeProfile?.id]
   );
 
   const bookMap = useMemo(
@@ -391,10 +404,10 @@ export const RotationsView: React.FC = () => {
 
           <span
             aria-hidden="true"
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-primary/40 bg-surface-subtle text-primary shrink-0"
+            className="inline-flex items-center gap-1 text-primary shrink-0 pr-0.5"
           >
             <Icon name="bookOpen" className="w-4 h-4" />
-            <Icon name="chevronRight" className="w-3.5 h-3.5" />
+            <Icon name="chevronRight" className="w-4 h-4" />
           </span>
         </button>
       );
@@ -547,10 +560,10 @@ export const RotationsView: React.FC = () => {
               onClick={() => handleRunQuickRule(rule.id)}
               className="min-h-[78px] sm:min-h-[96px] rounded-xl sm:rounded-2xl bg-surface hover:bg-surface-elevated border border-edge hover:border-primary/45 p-2 sm:p-3 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer lr-card"
             >
-              <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-surface-subtle border border-edge-subtle text-primary flex items-center justify-center shrink-0">
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-surface-subtle text-primary flex items-center justify-center shrink-0">
                 <Icon
                   name={rule.icon}
-                  className="w-3.5 h-3.5 sm:w-4.5 sm:h-4.5"
+                  className="w-4 h-4 sm:w-4.5 sm:h-4.5"
                 />
               </span>
               <div className="space-y-0.5 min-w-0 w-full">

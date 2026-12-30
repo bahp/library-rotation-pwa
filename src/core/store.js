@@ -2918,7 +2918,7 @@ export function createAppStore(storage, deps = {}) {
 
   /**
    * Saves or activates a curated rotation plan.
-   * @param {{ title?: string, objective?: string, bookIds: string[], profileId?: string, setActive?: boolean, keepOtherActive?: boolean, swapDays?: number, cooldownDays?: number, preferredTags?: string[] }} params
+   * @param {{ title?: string, objective?: string, bookIds: string[], profileId?: string, setActive?: boolean, keepOtherActive?: boolean, swapDays?: number, cooldownDays?: number, preferredTags?: string[], varietyMix?: boolean, requiredFormat?: import('../types/models.js').BookFormat | 'any' }} params
    */
   async function saveCuratedRotation(params) {
     const profileId = params.profileId || state.activeProfileId;
@@ -2939,6 +2939,12 @@ export function createAppStore(storage, deps = {}) {
     const preferredTags = Array.isArray(params.preferredTags)
       ? params.preferredTags.map((t) => String(t).trim().toLowerCase()).filter(Boolean)
       : [];
+    const requiredFormat =
+      params.requiredFormat === 'hardcover' ||
+      params.requiredFormat === 'board-book' ||
+      params.requiredFormat === 'paperback'
+        ? params.requiredFormat
+        : /** @type {const} */ ('any');
 
     const newRotation = {
       id: newRotationId,
@@ -2950,8 +2956,8 @@ export function createAppStore(storage, deps = {}) {
         preferredTags,
         cooldownDays,
         swapDays,
-        varietyMix: true,
-        requiredFormat: /** @type {const} */ ('any'),
+        varietyMix: params.varietyMix !== false,
+        requiredFormat,
         seed: createId('seed'),
       },
       bookIds,
@@ -4735,7 +4741,8 @@ export function createAppStore(storage, deps = {}) {
    *   requiredFormat?: import('../types/models.js').BookFormat | 'any',
    *   seed?: string,
    *   profileId?: string,
-   *   keepOtherActive?: boolean
+   *   keepOtherActive?: boolean,
+   *   onlyMatches?: boolean
    * }} input
    */
   async function generateRotation(input) {
@@ -4799,6 +4806,7 @@ export function createAppStore(storage, deps = {}) {
       rules,
       rotations: state.rotations,
       weights: state.settings?.matchingWeights,
+      onlyMatches: Boolean(input.onlyMatches),
       nowIso: now,
     });
 
@@ -5762,7 +5770,7 @@ export function createAppStore(storage, deps = {}) {
    * swap cycle, cooldown, binding preference, and deterministic seed.
    *
    * @param {string} presetId
-   * @param {{ profileId?: string, status?: 'active' | 'saved', keepOtherActive?: boolean, title?: string, count?: number, swapDays?: number }} [options]
+   * @param {{ profileId?: string, status?: 'active' | 'saved', keepOtherActive?: boolean, title?: string, count?: number, swapDays?: number, onlyMatches?: boolean }} [options]
    */
   async function generateRotationFromPreset(presetId, options = {}) {
     const allPresets = getAllRotationPresets(state);
@@ -5784,6 +5792,7 @@ export function createAppStore(storage, deps = {}) {
       seed: preset.seed,
       profileId: options.profileId,
       keepOtherActive: options.keepOtherActive,
+      onlyMatches: options.onlyMatches,
     });
   }
 

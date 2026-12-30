@@ -447,7 +447,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
             {hasOffShelfBooks && (
               <div
                 data-rotation-rule-sync="true"
-                className="rounded-xl bg-surface-subtle border border-edge-subtle px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                className="rounded-xl bg-surface-subtle px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
               >
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-ink">
@@ -486,7 +486,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                     disabled={isRefreshingRules}
                     onClick={() => handleRefreshFromRules('redraw-unread')}
                     title="Keep read and picked books, and refresh unread slots from your updated library"
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated border border-edge disabled:opacity-50 text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-elevated disabled:opacity-50 text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Icon name="refresh" className="w-3.5 h-3.5" />
                     <span>Re-draw Unread</span>
@@ -495,7 +495,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <div className="divide-y divide-edge-subtle -mx-4 sm:-mx-5 border-t border-edge-subtle">
               {shelfBooks.map((book: Book) => {
                 const isBookRead = rotation.completedBookIds?.includes(book.id) || false;
                 const isBookPicked = rotation.pickedBookIds?.includes(book.id) || false;
@@ -533,7 +533,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                   <article
                     key={book.id}
                     data-book-card={`${rotation.id}-${book.id}`}
-                    className="rounded-xl bg-surface-subtle border border-edge-subtle p-3 flex flex-col justify-between gap-2.5 min-w-0"
+                    className="px-4 sm:px-5 py-3.5 flex flex-col gap-2.5 min-w-0"
                   >
                     <BookListItem
                       book={book}
@@ -573,8 +573,8 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                       )}
                     </BookListItem>
 
-                    {/* 5-Icon Slot Control Strip spanning the full card width */}
-                    <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-edge-subtle">
+                    {/* Flat 5-Icon Slot Control Strip */}
+                    <div className="grid grid-cols-5 gap-1.5">
                       <button
                         type="button"
                         onClick={() => store.toggleRotationBookPicked(rotation.id, book.id)}
@@ -589,10 +589,10 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                             ? 'Picked in this rotation'
                             : 'Mark Picked (automatically marks read)'
                         }
-                        className={`min-h-[42px] rounded-lg transition-colors flex items-center justify-center ${
+                        className={`min-h-[40px] rounded-lg transition-colors flex items-center justify-center cursor-pointer ${
                           isBookPicked
                             ? 'bg-primary text-primary-fg'
-                            : 'bg-surface hover:bg-surface-elevated text-ink-secondary hover:text-ink border border-edge-subtle'
+                            : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink'
                         }`}
                       >
                         <Icon
@@ -610,10 +610,10 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                           isBookRead ? `Mark ${book.title} unread` : `Mark ${book.title} read`
                         }
                         title={isBookRead ? 'Read' : 'Mark Read'}
-                        className={`min-h-[42px] rounded-lg transition-colors flex items-center justify-center ${
+                        className={`min-h-[40px] rounded-lg transition-colors flex items-center justify-center cursor-pointer ${
                           isBookRead
                             ? 'bg-primary text-primary-fg'
-                            : 'bg-surface hover:bg-surface-elevated text-ink-secondary hover:text-ink border border-edge-subtle'
+                            : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink'
                         }`}
                       >
                         <Icon name="check" className="w-4 h-4" />
@@ -629,7 +629,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                             : 'Swap with random eligible book'
                         }
                         aria-label={`Swap ${book.title} randomly`}
-                        className="min-h-[42px] rounded-lg bg-surface hover:bg-surface-elevated disabled:opacity-40 border border-edge-subtle text-ink transition-colors flex items-center justify-center"
+                        className="min-h-[40px] rounded-lg bg-surface-subtle hover:bg-surface-elevated disabled:opacity-40 text-ink transition-colors flex items-center justify-center cursor-pointer"
                       >
                         <Icon name="shuffle" className="w-4 h-4" />
                       </button>
@@ -644,7 +644,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                             : 'Replace manually from catalog'
                         }
                         aria-label={`Replace ${book.title} manually`}
-                        className="min-h-[42px] rounded-lg bg-surface hover:bg-surface-elevated disabled:opacity-40 border border-edge-subtle text-ink transition-colors flex items-center justify-center"
+                        className="min-h-[40px] rounded-lg bg-surface-subtle hover:bg-surface-elevated disabled:opacity-40 text-ink transition-colors flex items-center justify-center cursor-pointer"
                       >
                         <Icon name="replace" className="w-4 h-4" />
                       </button>
@@ -655,7 +655,7 @@ export const RotationShelfEditorModal: React.FC<RotationShelfEditorModalProps> =
                         disabled={!canRemove}
                         title={!canRemove ? 'At least one book required' : 'Remove from shelf'}
                         aria-label={`Remove ${book.title} from shelf`}
-                        className="min-h-[42px] rounded-lg bg-surface hover:bg-danger/10 disabled:opacity-35 border border-edge-subtle text-ink-secondary hover:text-danger transition-colors flex items-center justify-center"
+                        className="min-h-[40px] rounded-lg bg-surface-subtle hover:bg-danger/10 disabled:opacity-35 text-ink-secondary hover:text-danger transition-colors flex items-center justify-center cursor-pointer"
                       >
                         <Icon name="close" className="w-4 h-4" />
                       </button>

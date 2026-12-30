@@ -16,6 +16,7 @@ import {
   formatMonthDayLabel,
   getAllRotationPresets,
 } from '../../features/rotations/rotation-presets.js';
+import { buildRotationMatchPreview } from '../../features/rotations/rotation-engine.js';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
 import { useSheetExit } from '../../hooks/useSheetExit.js';
 import {
@@ -30,6 +31,7 @@ import type { RotationPreset } from '../../types/models.js';
 import { ModalShell } from '../common/ModalShell';
 import { ModalCloseButton } from '../common/ModalCloseButton';
 import { ToggleSwitch } from '../common/ToggleSwitch';
+import { RotationMatchReviewPanel } from './RotationMatchReviewPanel.js';
 
 export type QuickRuleId =
   | 'random-unread'
@@ -96,11 +98,13 @@ type WizardStep =
   | 'method'
   | 'preset-pick'
   | 'preset-config'
+  | 'preset-review'
   | 'quick-rule-config'
   | 'manual-pick'
   | 'manual-config'
   | 'custom-details'
   | 'custom-rules'
+  | 'custom-review'
   | 'ai-prompt'
   | 'ai-review';
 
@@ -117,6 +121,58 @@ const AI_STARTER_PROMPTS = [
   'Silly read-aloud favorites & big laughs',
   'Kindness, friendship & big feelings',
 ];
+
+const INPUT_CLASS =
+  'w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge/60 text-base sm:text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary';
+
+const NUMBER_INPUT_CLASS =
+  'w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge/60 font-mono-tabular text-base sm:text-sm font-semibold text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary';
+
+function ShelfStatusControl({
+  value,
+  onChange,
+}: {
+  value: 'active' | 'saved';
+  onChange: (next: 'active' | 'saved') => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <p className="font-semibold text-ink">Shelf Status</p>
+      <div
+        role="radiogroup"
+        aria-label="New shelf initial state"
+        className="grid grid-cols-2 p-1 rounded-xl bg-surface-subtle"
+      >
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value === 'active'}
+          onClick={() => onChange('active')}
+          className={`min-h-[40px] rounded-lg font-semibold transition-colors cursor-pointer ${
+            value === 'active'
+              ? 'bg-primary text-primary-fg shadow-2xs'
+              : 'text-ink-secondary hover:text-ink'
+          }`}
+        >
+          Active Shelf
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value === 'saved'}
+          onClick={() => onChange('saved')}
+          className={`min-h-[40px] rounded-lg font-semibold transition-colors cursor-pointer ${
+            value === 'saved'
+              ? 'bg-surface text-ink shadow-2xs'
+              : 'text-ink-secondary hover:text-ink'
+          }`}
+        >
+          Save for Later
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps> = ({
   isOpen,
@@ -150,6 +206,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   const [presetUseLimit, setPresetUseLimit] = useState(true);
   const [presetBookCount, setPresetBookCount] = useState(5);
   const [presetSwapDays, setPresetSwapDays] = useState(14);
+  const [selectedPresetBookIds, setSelectedPresetBookIds] = useState<Set<string>>(new Set());
 
   // Custom rule branch state
   const [customTitle, setCustomTitle] = useState('');
@@ -160,6 +217,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   const [customSwapDays, setCustomSwapDays] = useState(14);
   const [customCooldownDays, setCustomCooldownDays] = useState(activeProfile?.cooldownDays ?? 14);
   const [customVarietyMix, setCustomVarietyMix] = useState(true);
+  const [selectedCustomBookIds, setSelectedCustomBookIds] = useState<Set<string>>(new Set());
 
   // AI assistant branch state
   const [aiObjective, setAiObjective] = useState(AI_STARTER_PROMPTS[0]);
@@ -264,6 +322,77 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     [allPresets, selectedPresetId]
   );
 
+  // Transparent match preview for Custom Rule flow (never blindly adds unrelated books)
+  const customMatchPreview = useMemo(() => {
+    if (!activeProfile) return null;
+    const requestedCount = customUseLimit
+      ? Math.max(1, Math.min(20, Number(customBookCount) || 5))
+      : Math.max(1, Math.min(20, rotatableLibraryCount || activeProfile.defaultRotationSize || 6));
+    return buildRotationMatchPreview({
+      books: state.books,
+      profile: activeProfile,
+      rotations: state.rotations,
+      weights: state.settings?.matchingWeights,
+      useLimit: customUseLimit,
+      rules: {
+        count: requestedCount,
+        objective: customObjective.trim(),
+        preferredTags: selectedTagList,
+        cooldownDays: Math.max(0, Math.min(90, Number(customCooldownDays) || 0)),
+        swapDays: Math.max(1, Math.min(90, Number(customSwapDays) || 14)),
+        varietyMix: customVarietyMix,
+      },
+    });
+  }, [
+    activeProfile,
+    state.books,
+    state.rotations,
+    state.settings?.matchingWeights,
+    customUseLimit,
+    customBookCount,
+    customObjective,
+    selectedTagList,
+    customCooldownDays,
+    customSwapDays,
+    customVarietyMix,
+    rotatableLibraryCount,
+  ]);
+
+  // Transparent match preview for Preset flow (uses preferredTags & requiredFormat so preset prose doesn't cause false matches)
+  const presetMatchPreview = useMemo(() => {
+    if (!activeProfile || !selectedPreset) return null;
+    const requestedCount = presetUseLimit
+      ? Math.max(1, Math.min(20, Number(presetBookCount) || selectedPreset.count || 5))
+      : Math.max(1, Math.min(20, rotatableLibraryCount || selectedPreset.count || 6));
+    const hasTags = Array.isArray(selectedPreset.preferredTags) && selectedPreset.preferredTags.length > 0;
+    return buildRotationMatchPreview({
+      books: state.books,
+      profile: activeProfile,
+      rotations: state.rotations,
+      weights: state.settings?.matchingWeights,
+      useLimit: presetUseLimit,
+      rules: {
+        count: requestedCount,
+        objective: hasTags ? '' : selectedPreset.description || '',
+        preferredTags: selectedPreset.preferredTags || [],
+        cooldownDays: selectedPreset.cooldownDays ?? 14,
+        swapDays: Math.max(1, Math.min(90, Number(presetSwapDays) || 14)),
+        requiredFormat: selectedPreset.requiredFormat,
+        varietyMix: selectedPreset.varietyMix !== false,
+      },
+    });
+  }, [
+    activeProfile,
+    selectedPreset,
+    state.books,
+    state.rotations,
+    state.settings?.matchingWeights,
+    presetUseLimit,
+    presetBookCount,
+    presetSwapDays,
+    rotatableLibraryCount,
+  ]);
+
   // Reset wizard cleanly whenever opened
   useEffect(() => {
     if (!isOpen) return;
@@ -291,6 +420,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setPresetUseLimit(true);
     setPresetBookCount(defaultPreset?.count || defaultSize);
     setPresetSwapDays(defaultPreset?.swapDays || 14);
+    setSelectedPresetBookIds(new Set());
 
     if (initialPresetId && matchedInitialPreset) {
       setStep('preset-config');
@@ -319,6 +449,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setCustomSwapDays(14);
     setCustomCooldownDays(activeProfile?.cooldownDays ?? 14);
     setCustomVarietyMix(true);
+    setSelectedCustomBookIds(new Set());
 
     setAiObjective(AI_STARTER_PROMPTS[0]);
     setAiUseLimit(true);
@@ -334,6 +465,25 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setManualTitle('');
     setManualSwapDays(14);
   }, [isOpen, activeProfile?.id, initialQuickRule, initialPresetId]);
+
+  const aiMatchedRows = useMemo(() => {
+    if (!curatorPlan?.selectedBooks) return [];
+    const byId = new Map(state.books.map((b) => [b.id, b]));
+    return curatorPlan.selectedBooks
+      .map((slot) => {
+        const book = byId.get(slot.bookId);
+        if (!book) return null;
+        return { book, matchLabel: slot.reason };
+      })
+      .filter((row): row is { book: (typeof state.books)[number]; matchLabel: string } =>
+        Boolean(row)
+      );
+  }, [curatorPlan?.selectedBooks, state.books]);
+
+  const aiOtherBooks = useMemo(() => {
+    const aiSet = new Set(aiMatchedRows.map((r) => r.book.id));
+    return rotatableLibraryBooks.filter((b) => !aiSet.has(b.id));
+  }, [rotatableLibraryBooks, aiMatchedRows]);
 
   if (!shouldRender) return null;
 
@@ -353,17 +503,11 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
     setCustomTags(next.join(', '));
   };
 
-  const toggleAiBook = (id: string) => {
-    setSelectedAiBookIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleManualBook = (id: string) => {
-    setSelectedManualBookIds((prev) => {
+  const toggleSetId = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    id: string
+  ) => {
+    setter((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -415,11 +559,17 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
       case 'preset-config':
         setStep('preset-pick');
         return;
+      case 'preset-review':
+        setStep('preset-config');
+        return;
       case 'manual-config':
         setStep('manual-pick');
         return;
       case 'custom-rules':
         setStep('custom-details');
+        return;
+      case 'custom-review':
+        setStep('custom-rules');
         return;
       case 'ai-review':
         setStep('ai-prompt');
@@ -461,30 +611,33 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
       return;
     }
 
-    if (step === 'custom-details') {
-      setStep('custom-rules');
-      return;
-    }
-
-    if (step === 'ai-prompt') {
-      await runAiCuration();
-      return;
-    }
-
     if (step === 'preset-config') {
       if (!selectedPreset) return;
+      const preselected = presetMatchPreview?.preselectedBookIds || [];
+      setSelectedPresetBookIds(new Set(preselected));
+      setStep('preset-review');
+      return;
+    }
+
+    if (step === 'preset-review') {
+      if (!selectedPreset) return;
+      if (selectedPresetBookIds.size === 0) {
+        setError('Select at least one book for this shelf.');
+        return;
+      }
       setIsSubmitting(true);
       try {
-        const effectiveCount = presetUseLimit
-          ? Math.max(1, Math.min(20, Number(presetBookCount) || 5))
-          : Math.max(1, Math.min(20, rotatableLibraryCount || selectedPreset.count || 6));
-
-        await store.generateRotationFromPreset(selectedPreset.id, {
-          status: targetStatus,
-          keepOtherActive: true,
+        await store.saveCuratedRotation({
           title: presetTitle.trim() || selectedPreset.title,
-          count: effectiveCount,
+          objective: selectedPreset.description,
+          bookIds: Array.from(selectedPresetBookIds),
+          preferredTags: selectedPreset.preferredTags || [],
+          cooldownDays: selectedPreset.cooldownDays ?? 14,
           swapDays: Math.max(1, Math.min(90, Number(presetSwapDays) || 14)),
+          varietyMix: selectedPreset.varietyMix !== false,
+          requiredFormat: selectedPreset.requiredFormat,
+          setActive: targetStatus === 'active',
+          keepOtherActive: true,
         });
         onClose();
       } catch (err) {
@@ -492,6 +645,51 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
       } finally {
         setIsSubmitting(false);
       }
+      return;
+    }
+
+    if (step === 'custom-details') {
+      setStep('custom-rules');
+      return;
+    }
+
+    if (step === 'custom-rules') {
+      const preselected = customMatchPreview?.preselectedBookIds || [];
+      setSelectedCustomBookIds(new Set(preselected));
+      setStep('custom-review');
+      return;
+    }
+
+    if (step === 'custom-review') {
+      if (!activeProfile) return;
+      if (selectedCustomBookIds.size === 0) {
+        setError('Select at least one book for this shelf.');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        await store.saveCuratedRotation({
+          title: customTitle.trim() || `${activeProfile.name}’s Custom Rotation`,
+          objective: customObjective.trim() || 'Custom rotation shelf',
+          bookIds: Array.from(selectedCustomBookIds),
+          preferredTags: selectedTagList,
+          cooldownDays: Math.max(0, Math.min(90, Number(customCooldownDays) || 0)),
+          swapDays: Math.max(1, Math.min(90, Number(customSwapDays) || 14)),
+          varietyMix: customVarietyMix,
+          setActive: targetStatus === 'active',
+          keepOtherActive: true,
+        });
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (step === 'ai-prompt') {
+      await runAiCuration();
       return;
     }
 
@@ -536,7 +734,10 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
           return copy;
         };
 
-        const pickWithPoolPriority = (primary: typeof rotatable, fallback: typeof rotatable): string[] => {
+        const pickWithPoolPriority = (
+          primary: typeof rotatable,
+          fallback: typeof rotatable
+        ): string[] => {
           const seen = new Set<string>();
           const out: string[] = [];
           for (const b of [...primary, ...fallback]) {
@@ -631,8 +832,12 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
           );
           const bookIds = pickWithPoolPriority(
             [...lovedPool, ...anyLoved, ...topicMatch],
-            shuffle(rotatable)
+            []
           );
+          if (bookIds.length === 0) {
+            setError('No favorite or topic-matched books yet. Mark a book as Loved or try Quick Variety Mix.');
+            return;
+          }
           await store.saveCuratedRotation({
             title: finalTitle,
             objective: ruleMeta.objective,
@@ -653,39 +858,6 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
             keepOtherActive: true,
           });
         }
-        onClose();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
-    if (step === 'custom-rules') {
-      if (!activeProfile) return;
-      setIsSubmitting(true);
-      try {
-        const effectiveCount = customUseLimit
-          ? Math.max(1, Math.min(20, Number(customBookCount) || 5))
-          : Math.max(1, Math.min(20, rotatableLibraryCount || activeProfile.defaultRotationSize || 6));
-
-        const tagsList = customTags
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean);
-
-        await store.generateRotation({
-          title: customTitle.trim() || `${activeProfile.name}’s Custom Rotation`,
-          objective: customObjective.trim() || undefined,
-          status: targetStatus,
-          count: effectiveCount,
-          swapDays: Math.max(1, Math.min(90, Number(customSwapDays) || 14)),
-          cooldownDays: Math.max(0, Math.min(90, Number(customCooldownDays) || 0)),
-          preferredTags: tagsList,
-          varietyMix: customVarietyMix,
-          keepOtherActive: true,
-        });
         onClose();
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -745,59 +917,119 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
   const stepMeta = (() => {
     switch (step) {
       case 'method':
-        return { title: 'Create New Rotation', subtitle: 'Step 1 of 3 · Choose method' };
+        return { title: 'Create New Rotation', subtitle: 'Choose how to build your shelf' };
       case 'preset-pick':
-        return { title: 'Use a Preset', subtitle: 'Step 2 of 3 · Pick a collection template' };
+        return { title: 'Use a Preset', subtitle: 'Step 2 of 4 · Pick a collection template' };
       case 'preset-config':
-        return { title: 'Use a Preset', subtitle: 'Step 3 of 3 · Name & book limit' };
+        return { title: 'Use a Preset', subtitle: 'Step 3 of 4 · Name & pacing' };
+      case 'preset-review':
+        return {
+          title: 'Review Matches',
+          subtitle: `Step 4 of 4 · ${selectedPresetBookIds.size} selected`,
+        };
       case 'manual-pick':
         return {
           title: 'Pick Manually',
-          subtitle: `Step 2 of 3 · ${selectedManualBookIds.size} selected · Tap books to include`,
+          subtitle: `Step 2 of 3 · ${selectedManualBookIds.size} selected`,
         };
       case 'manual-config':
         return { title: 'Pick Manually', subtitle: 'Step 3 of 3 · Name & shelf pacing' };
       case 'quick-rule-config': {
         const ruleMeta =
           QUICK_RULE_OPTIONS.find((r) => r.id === quickRuleId) || QUICK_RULE_OPTIONS[0];
-        return { title: ruleMeta.label, subtitle: 'Quick Rule · Customize & save shelf' };
+        return { title: ruleMeta.label, subtitle: 'Quick Rule · Customize & create shelf' };
       }
       case 'custom-details':
-        return { title: 'Customize Rule', subtitle: 'Step 2 of 3 · Name & topics' };
+        return { title: 'Customize Rule', subtitle: 'Step 2 of 4 · Name & topics' };
       case 'custom-rules':
-        return { title: 'Customize Rule', subtitle: 'Step 3 of 3 · Book limit & pacing' };
+        return { title: 'Customize Rule', subtitle: 'Step 3 of 4 · Book limit & pacing' };
+      case 'custom-review':
+        return {
+          title: 'Review Matches',
+          subtitle: `Step 4 of 4 · ${selectedCustomBookIds.size} selected`,
+        };
       case 'ai-prompt':
         return { title: 'Ask AI Assistant', subtitle: 'Step 2 of 3 · Describe shelf mood' };
       case 'ai-review':
-        return { title: 'Ask AI Assistant', subtitle: 'Step 3 of 3 · Review & save shelf' };
+        return {
+          title: 'Review Picks',
+          subtitle: `Step 3 of 3 · ${selectedAiBookIds.size} selected`,
+        };
     }
   })();
 
   const isFinalStep =
-    step === 'preset-config' ||
+    step === 'preset-review' ||
     step === 'manual-config' ||
     step === 'quick-rule-config' ||
-    step === 'custom-rules' ||
+    step === 'custom-review' ||
     step === 'ai-review';
 
   const continueDisabled =
     isSubmitting ||
     isCurating ||
     (step === 'preset-pick' && !selectedPreset) ||
+    (step === 'preset-review' && selectedPresetBookIds.size === 0) ||
+    (step === 'custom-review' && selectedCustomBookIds.size === 0) ||
     (step === 'manual-pick' && selectedManualBookIds.size === 0) ||
     (step === 'ai-review' && (!curatorPlan || selectedAiBookIds.size === 0));
 
   const continueLabel = (() => {
     if (isSubmitting) return 'Creating…';
     if (isCurating) return 'Curating…';
+    if (step === 'preset-review') {
+      const n = selectedPresetBookIds.size;
+      const base = targetStatus === 'active' ? 'Create & Activate' : 'Create & Save';
+      return n > 0 ? `${base} (${n})` : base;
+    }
+    if (step === 'custom-review') {
+      const n = selectedCustomBookIds.size;
+      const base = targetStatus === 'active' ? 'Create & Activate' : 'Create & Save';
+      return n > 0 ? `${base} (${n})` : base;
+    }
+    if (step === 'ai-review') {
+      const n = selectedAiBookIds.size;
+      const base = targetStatus === 'active' ? 'Create & Activate' : 'Create & Save';
+      return n > 0 ? `${base} (${n})` : base;
+    }
     if (isFinalStep) {
       return targetStatus === 'active' ? 'Create & Activate' : 'Create & Save';
+    }
+    if (step === 'preset-config') {
+      const count = presetMatchPreview?.matchedCandidates.length ?? 0;
+      return `Review Matches (${count})`;
+    }
+    if (step === 'custom-rules') {
+      const count = customMatchPreview?.matchedCandidates.length ?? 0;
+      return customMatchPreview?.hasExplicitCriteria
+        ? `Review Matches (${count})`
+        : 'Review Books';
     }
     if (step === 'ai-prompt') return 'Find Books';
     return 'Continue';
   })();
 
-  const bookMap = new Map(state.books.map((b) => [b.id, b]));
+  const presetRuleSummary = selectedPreset
+    ? [
+        selectedPreset.preferredTags?.length
+          ? `Topics: ${selectedPreset.preferredTags.join(', ')}`
+          : '',
+        selectedPreset.requiredFormat && selectedPreset.requiredFormat !== 'any'
+          ? `Binding: ${formatBookBinding(selectedPreset.requiredFormat)}`
+          : '',
+        `${presetSwapDays}d cycle`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+
+  const customRuleSummary = [
+    customObjective.trim(),
+    selectedTagList.length > 0 ? `Topics: ${selectedTagList.join(', ')}` : '',
+    `${customSwapDays}d cycle`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <ModalShell
@@ -812,10 +1044,13 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
       <div
         onClick={(e) => e.stopPropagation()}
         data-create-rotation-wizard="true"
-        className="animate-sheet-up w-full sm:max-w-xl h-[92dvh] sm:h-[680px] sm:max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
+        className="animate-sheet-up w-full sm:max-w-xl h-[92dvh] sm:h-[680px] sm:max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-edge shadow-2xl overflow-hidden pb-safe sm:pb-0"
       >
         {/* Mobile Drag Handle */}
-        <div className="w-10 h-1 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden" aria-hidden="true" />
+        <div
+          className="w-10 h-1.5 bg-edge rounded-full mx-auto mt-3 shrink-0 sm:hidden"
+          aria-hidden="true"
+        />
 
         {/* Pinned Header */}
         <div className="px-4 sm:px-5 pt-3 pb-3 border-b border-edge-subtle flex items-center justify-between gap-2 shrink-0">
@@ -836,10 +1071,10 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
           />
         </div>
 
-        {/* Fixed-Height Scrollable Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+        {/* Fixed-Height Scrollable Body (flat surface, hairline dividers — no cards inside cards) */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-5">
           {error && (
-            <div className="rounded-xl bg-danger/10 border border-danger/35 px-3.5 py-2.5 text-xs font-medium text-danger">
+            <div className="rounded-xl bg-danger/10 px-3.5 py-2.5 text-xs font-medium text-danger">
               {error}
             </div>
           )}
@@ -856,7 +1091,11 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 </p>
               </div>
 
-              <div role="radiogroup" aria-label="Rotation creation method" className="space-y-2.5">
+              <div
+                role="radiogroup"
+                aria-label="Rotation creation method"
+                className="divide-y divide-edge-subtle -mx-4 sm:-mx-5 border-y border-edge-subtle"
+              >
                 {[
                   {
                     id: 'preset' as const,
@@ -879,7 +1118,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   {
                     id: 'ai' as const,
                     title: 'Ask AI Assistant',
-                    desc: 'Describe a mood or reading goal and let AI pick books from your catalog.',
+                    desc: 'Describe a mood or reading goal and let AI pick matching books.',
                     icon: 'sparkles',
                   },
                 ].map((opt) => {
@@ -892,17 +1131,17 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                       aria-checked={selected}
                       data-wizard-method={opt.id}
                       onClick={() => setMethod(opt.id)}
-                      className={`w-full text-left rounded-xl p-3.5 sm:p-4 border transition-all flex items-start gap-3.5 cursor-pointer ${
+                      className={`w-full text-left px-4 sm:px-5 py-3.5 transition-colors flex items-center gap-3.5 cursor-pointer ${
                         selected
-                          ? 'bg-primary text-primary-fg border-primary shadow-sm'
-                          : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink'
+                          ? 'bg-primary/10 text-ink'
+                          : 'hover:bg-surface-subtle/70 text-ink'
                       }`}
                     >
                       <span
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                           selected
-                            ? 'bg-primary-fg/15 text-primary-fg'
-                            : 'bg-surface border border-edge text-primary'
+                            ? 'bg-primary text-primary-fg'
+                            : 'bg-surface-subtle text-primary'
                         }`}
                       >
                         <Icon name={opt.icon} className="w-5 h-5" />
@@ -911,41 +1150,22 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                         <p className="font-sans text-sm sm:text-base font-semibold leading-tight">
                           {opt.title}
                         </p>
-                        <p
-                          className={`text-xs mt-1 leading-relaxed ${
-                            selected ? 'text-primary-fg/85' : 'text-ink-secondary'
-                          }`}
-                        >
+                        <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
                           {opt.desc}
                         </p>
                       </div>
-                      <span
-                        aria-hidden="true"
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-1 ${
-                          selected
-                            ? 'border-primary-fg bg-primary-fg text-primary'
-                            : 'border-edge bg-surface'
-                        }`}
-                      >
-                        {selected && <Icon name="check" className="w-3 h-3" strokeWidth={2.5} />}
-                      </span>
+                      <ListSelectionTick selected={selected} />
                     </button>
                   );
                 })}
               </div>
 
-              {/* Manual editing always available notice */}
-              <div className="rounded-xl bg-surface-subtle/80 border border-edge px-3.5 py-3 flex items-start gap-2.5 text-xs text-ink-secondary">
+              <p className="text-xs text-ink-secondary leading-relaxed flex items-start gap-2">
                 <Icon name="info" className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-semibold text-ink">
-                    Manual editing is always available after creation
-                  </p>
-                  <p className="leading-relaxed">
-                    You can include, swap, reorder, or remove any book on the shelf anytime after saving.
-                  </p>
-                </div>
-              </div>
+                <span>
+                  You’ll only see relevant matches for your rules, and you can add, swap, or remove any book anytime.
+                </span>
+              </p>
             </div>
           )}
 
@@ -958,7 +1178,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 onValueChange={setPresetSearch}
                 leadingIcon={<Icon name="search" className="w-4 h-4" />}
                 placeholder="Search presets or topics..."
-                className="h-10 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted"
+                className="h-10 rounded-xl bg-surface-subtle text-base sm:text-sm text-ink placeholder:text-ink-muted"
               />
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -975,10 +1195,10 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                       key={cat.id}
                       type="button"
                       onClick={() => setPresetCategory(cat.id)}
-                      className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         active
                           ? 'bg-primary text-primary-fg'
-                          : 'bg-surface-subtle border border-edge text-ink-secondary hover:text-ink'
+                          : 'bg-surface-subtle text-ink-secondary hover:text-ink'
                       }`}
                     >
                       {cat.label}
@@ -987,7 +1207,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 })}
               </div>
 
-              <div className="space-y-2">
+              <div className="divide-y divide-edge-subtle -mx-4 sm:-mx-5 border-t border-edge-subtle">
                 {filteredPresets.length > 0 ? (
                   filteredPresets.map((preset) => {
                     const selected = preset.id === selectedPresetId;
@@ -1001,18 +1221,18 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                         key={preset.id}
                         type="button"
                         onClick={() => selectPreset(preset)}
-                        className={`w-full text-left rounded-xl p-3 border transition-all flex items-start justify-between gap-3 cursor-pointer ${
+                        className={`w-full text-left px-4 sm:px-5 py-3.5 transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                           selected
-                            ? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-                            : 'border-edge bg-surface-subtle/60 hover:bg-surface-subtle'
+                            ? 'bg-primary/8 hover:bg-primary/10'
+                            : 'hover:bg-surface-subtle/60'
                         }`}
                       >
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
                             <p className="font-sans text-sm font-semibold text-ink truncate">
                               {preset.title}
                             </p>
-                            <span className="text-[10px] font-mono-tabular text-ink-muted shrink-0">
+                            <span className="text-[11px] font-mono-tabular text-ink-muted shrink-0">
                               {dateLabel}
                             </span>
                           </div>
@@ -1020,27 +1240,26 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                             {preset.description}
                           </p>
                           <p className="text-[11px] font-mono-tabular text-ink-muted">
-                            {preset.count} books · {preset.swapDays}d cycle ·{' '}
-                            {matchCounts.thematicMatchCount} library{' '}
-                            {matchCounts.thematicMatchCount === 1 ? 'match' : 'matches'}
+                            {preset.count} target · {preset.swapDays}d cycle ·{' '}
+                            <span
+                              className={
+                                matchCounts.thematicMatchCount > 0
+                                  ? 'text-primary font-semibold'
+                                  : ''
+                              }
+                            >
+                              {matchCounts.thematicMatchCount} library{' '}
+                              {matchCounts.thematicMatchCount === 1 ? 'match' : 'matches'}
+                            </span>
                           </p>
                         </div>
 
-                        <span
-                          aria-hidden="true"
-                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                            selected
-                              ? 'border-primary bg-primary text-primary-fg'
-                              : 'border-edge bg-surface'
-                          }`}
-                        >
-                          {selected && <Icon name="check" className="w-3 h-3" strokeWidth={2.5} />}
-                        </span>
+                        <ListSelectionTick selected={selected} />
                       </button>
                     );
                   })
                 ) : (
-                  <p className="text-xs text-ink-secondary text-center py-8">
+                  <p className="text-xs text-ink-secondary text-center py-8 px-4">
                     No presets match “{presetSearch}”.
                   </p>
                 )}
@@ -1053,19 +1272,16 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
             const ruleMeta =
               QUICK_RULE_OPTIONS.find((r) => r.id === quickRuleId) || QUICK_RULE_OPTIONS[0];
             return (
-              <div className="space-y-4 text-xs">
-                <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-accent">
-                    Quick Rule
-                  </p>
+              <div className="space-y-5 text-xs">
+                <div className="pb-4 border-b border-edge-subtle space-y-1">
                   <p className="font-display text-base font-semibold text-ink">
                     {ruleMeta.label}
                   </p>
-                  <p className="text-ink-secondary leading-snug">{ruleMeta.objective}</p>
+                  <p className="text-ink-secondary leading-relaxed">{ruleMeta.objective}</p>
                 </div>
 
                 <div>
-                  <label htmlFor="wizard-quick-rule-name" className="block font-semibold text-ink mb-1">
+                  <label htmlFor="wizard-quick-rule-name" className="block font-semibold text-ink mb-1.5">
                     Rotation Name
                   </label>
                   <input
@@ -1074,11 +1290,11 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     value={quickRuleTitle}
                     onChange={(e) => setQuickRuleTitle(e.target.value)}
                     placeholder={ruleMeta.label}
-                    className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted"
+                    className={INPUT_CLASS}
                   />
                 </div>
 
-                <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
+                <div className="pt-4 border-t border-edge-subtle space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <p id="wizard-quick-limit-label" className="font-semibold text-ink">
@@ -1096,7 +1312,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   </div>
 
                   {quickRuleUseLimit && (
-                    <div className="pt-1">
+                    <div>
                       <label
                         htmlFor="wizard-quick-book-count"
                         className="block font-semibold text-ink-secondary mb-1"
@@ -1110,16 +1326,16 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                         max={20}
                         value={quickRuleBookCount}
                         onChange={(e) => setQuickRuleBookCount(Number(e.target.value))}
-                        className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                        className={NUMBER_INPUT_CLASS}
                       />
                     </div>
                   )}
                 </div>
 
-                <div>
+                <div className="pt-4 border-t border-edge-subtle">
                   <label
                     htmlFor="wizard-quick-swap-days"
-                    className="block font-semibold text-ink mb-1"
+                    className="block font-semibold text-ink mb-1.5"
                   >
                     Swap Cycle (Days)
                   </label>
@@ -1130,47 +1346,15 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     max={90}
                     value={quickRuleSwapDays}
                     onChange={(e) => setQuickRuleSwapDays(Number(e.target.value))}
-                    className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                    className={NUMBER_INPUT_CLASS}
                   />
                   <p className="text-[11px] text-ink-secondary mt-1">
                     How many days before this shelf is due for a refresh.
                   </p>
                 </div>
 
-                <div>
-                  <p className="font-semibold text-ink mb-1.5">Shelf Status</p>
-                  <div
-                    role="radiogroup"
-                    aria-label="New shelf initial state"
-                    className="grid grid-cols-2 p-1 rounded-xl bg-surface-subtle border border-edge"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={targetStatus === 'active'}
-                      onClick={() => setTargetStatus('active')}
-                      className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                        targetStatus === 'active'
-                          ? 'bg-primary text-primary-fg shadow-2xs'
-                          : 'text-ink-secondary hover:text-ink'
-                      }`}
-                    >
-                      Active Shelf
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={targetStatus === 'saved'}
-                      onClick={() => setTargetStatus('saved')}
-                      className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                        targetStatus === 'saved'
-                          ? 'bg-surface text-ink shadow-2xs'
-                          : 'text-ink-secondary hover:text-ink'
-                      }`}
-                    >
-                      Save for Later
-                    </button>
-                  </div>
+                <div className="pt-4 border-t border-edge-subtle">
+                  <ShelfStatusControl value={targetStatus} onChange={setTargetStatus} />
                 </div>
               </div>
             );
@@ -1178,19 +1362,23 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
 
           {/* BRANCH A · STEP 3: Configure Preset */}
           {step === 'preset-config' && selectedPreset && (
-            <div className="space-y-4 text-xs">
-              <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-1">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-accent">
-                  Selected Preset
-                </p>
+            <div className="space-y-5 text-xs">
+              <div className="pb-4 border-b border-edge-subtle space-y-1">
                 <p className="font-display text-base font-semibold text-ink">
                   {selectedPreset.title}
                 </p>
-                <p className="text-ink-secondary leading-snug">{selectedPreset.description}</p>
+                <p className="text-ink-secondary leading-relaxed">{selectedPreset.description}</p>
+                {presetMatchPreview && (
+                  <p className="text-[11px] font-medium text-primary pt-1">
+                    {presetMatchPreview.matchedCandidates.length}{' '}
+                    {presetMatchPreview.matchedCandidates.length === 1 ? 'book' : 'books'} in your
+                    library match this preset
+                  </p>
+                )}
               </div>
 
               <div>
-                <label htmlFor="wizard-preset-name" className="block font-semibold text-ink mb-1">
+                <label htmlFor="wizard-preset-name" className="block font-semibold text-ink mb-1.5">
                   Rotation Name
                 </label>
                 <input
@@ -1199,18 +1387,18 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   value={presetTitle}
                   onChange={(e) => setPresetTitle(e.target.value)}
                   placeholder={selectedPreset.title}
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted"
+                  className={INPUT_CLASS}
                 />
               </div>
 
-              <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
+              <div className="pt-4 border-t border-edge-subtle space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p id="wizard-preset-limit-label" className="font-semibold text-ink">
                       Book limit
                     </p>
                     <p className="text-[11px] text-ink-secondary">
-                      Cap how many books are placed on this shelf
+                      Maximum matching books to pre-select
                     </p>
                   </div>
                   <ToggleSwitch
@@ -1221,12 +1409,12 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 </div>
 
                 {presetUseLimit && (
-                  <div className="pt-1">
+                  <div>
                     <label
                       htmlFor="wizard-preset-book-count"
                       className="block font-semibold text-ink-secondary mb-1"
                     >
-                      Books on Shelf
+                      Target Books
                     </label>
                     <input
                       id="wizard-preset-book-count"
@@ -1235,16 +1423,16 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                       max={20}
                       value={presetBookCount}
                       onChange={(e) => setPresetBookCount(Number(e.target.value))}
-                      className="w-full h-11 px-3 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                      className={NUMBER_INPUT_CLASS}
                     />
                   </div>
                 )}
               </div>
 
-              <div>
+              <div className="pt-4 border-t border-edge-subtle">
                 <label
                   htmlFor="wizard-preset-swap-days"
-                  className="block font-semibold text-ink mb-1"
+                  className="block font-semibold text-ink mb-1.5"
                 >
                   Swap Cycle (Days)
                 </label>
@@ -1255,50 +1443,51 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   max={90}
                   value={presetSwapDays}
                   onChange={(e) => setPresetSwapDays(Number(e.target.value))}
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                  className={NUMBER_INPUT_CLASS}
                 />
                 <p className="text-[11px] text-ink-secondary mt-1">
                   How many days before this shelf is due for a refresh.
                 </p>
               </div>
 
-              <div>
-                <p className="font-semibold text-ink mb-1.5">Shelf Status</p>
-                <div
-                  role="radiogroup"
-                  aria-label="New shelf initial state"
-                  className="grid grid-cols-2 p-1 rounded-xl bg-surface-subtle border border-edge"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'active'}
-                    onClick={() => setTargetStatus('active')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'active'
-                        ? 'bg-primary text-primary-fg shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Active Shelf
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'saved'}
-                    onClick={() => setTargetStatus('saved')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'saved'
-                        ? 'bg-surface text-ink shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Save for Later
-                  </button>
-                </div>
+              <div className="pt-4 border-t border-edge-subtle">
+                <ShelfStatusControl value={targetStatus} onChange={setTargetStatus} />
               </div>
             </div>
           )}
+
+          {/* BRANCH A · STEP 4: Review Preset Matches */}
+          {step === 'preset-review' &&
+            (selectedPreset && presetMatchPreview ? (
+              <RotationMatchReviewPanel
+                title={presetTitle.trim() || selectedPreset.title}
+                ruleSummary={presetRuleSummary}
+                hasExplicitCriteria={presetMatchPreview.hasExplicitCriteria}
+                targetCount={presetUseLimit ? presetMatchPreview.requestedCount : null}
+                matchedRows={presetMatchPreview.matchedCandidates.map((entry) => ({
+                  book: entry.book,
+                  matchLabel: entry.ruleMatchReasons[0] || entry.matchedReasons[0],
+                  inCooldown: entry.inCooldown,
+                }))}
+                otherBooks={presetMatchPreview.otherCandidates.map((entry) => entry.book)}
+                selectedIds={selectedPresetBookIds}
+                activeProfileId={activeProfile?.id}
+                onToggleBook={(id) => toggleSetId(setSelectedPresetBookIds, id)}
+                onSelectAllMatches={() =>
+                  setSelectedPresetBookIds(
+                    new Set(presetMatchPreview.matchedCandidates.map((c) => c.book.id))
+                  )
+                }
+                onClearSelection={() => setSelectedPresetBookIds(new Set())}
+              />
+            ) : (
+              <div className="py-10 text-center space-y-1.5">
+                <p className="text-sm font-semibold text-ink">Add a reader profile first</p>
+                <p className="text-xs text-ink-secondary">
+                  Create a reader profile so rotations can match books from your library.
+                </p>
+              </div>
+            ))}
 
           {/* BRANCH M · STEP 2: Manual Book Selection */}
           {step === 'manual-pick' && (
@@ -1308,11 +1497,15 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 value={manualSearch}
                 onValueChange={setManualSearch}
                 placeholder="Search owned books by title, author, or topic…"
-                className="px-3.5 py-2.5 rounded-xl bg-surface-subtle border border-edge text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-primary"
+                className="h-10 px-3.5 rounded-xl bg-surface-subtle text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
 
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5" role="group" aria-label="Filter library books">
+                <div
+                  className="flex items-center gap-1.5"
+                  role="group"
+                  aria-label="Filter library books"
+                >
                   {(
                     [
                       { id: 'all', label: 'All' },
@@ -1327,10 +1520,10 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                         type="button"
                         aria-pressed={active}
                         onClick={() => setManualFilter(f.id)}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                           active
-                            ? 'bg-primary text-primary-fg border-primary'
-                            : 'bg-surface-subtle hover:bg-surface-elevated border-edge text-ink-secondary'
+                            ? 'bg-primary text-primary-fg'
+                            : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary'
                         }`}
                       >
                         {f.label}
@@ -1398,7 +1591,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                         }
                         metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
                         metaParts={metaParts}
-                        onClick={() => toggleManualBook(book.id)}
+                        onClick={() => toggleSetId(setSelectedManualBookIds, book.id)}
                         trailing={<ListSelectionTick selected={isChecked} />}
                         className={`group min-h-[60px] px-4 sm:px-5 py-2.5 ${
                           isChecked
@@ -1421,22 +1614,19 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
 
           {/* BRANCH M · STEP 3: Manual Shelf Config */}
           {step === 'manual-config' && (
-            <div className="space-y-4 text-xs">
-              <div className="rounded-xl bg-surface-subtle border border-edge p-3.5 space-y-1">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-accent">
-                  Hand-Picked Shelf
-                </p>
+            <div className="space-y-5 text-xs">
+              <div className="pb-4 border-b border-edge-subtle space-y-1">
                 <p className="font-display text-base font-semibold text-ink font-mono-tabular">
                   {selectedManualBookIds.size}{' '}
                   {selectedManualBookIds.size === 1 ? 'book' : 'books'} selected
                 </p>
-                <p className="text-ink-secondary leading-snug">
+                <p className="text-ink-secondary leading-relaxed">
                   You can always add, swap, or remove books later from the shelf editor.
                 </p>
               </div>
 
               <div>
-                <label htmlFor="wizard-manual-name" className="block font-semibold text-ink mb-1">
+                <label htmlFor="wizard-manual-name" className="block font-semibold text-ink mb-1.5">
                   Rotation Name
                 </label>
                 <input
@@ -1445,14 +1635,14 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   value={manualTitle}
                   onChange={(e) => setManualTitle(e.target.value)}
                   placeholder={`${activeProfile?.name || 'Custom'}’s Shelf`}
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted"
+                  className={INPUT_CLASS}
                 />
               </div>
 
-              <div>
+              <div className="pt-4 border-t border-edge-subtle">
                 <label
                   htmlFor="wizard-manual-swap-days"
-                  className="block font-semibold text-ink-secondary mb-1"
+                  className="block font-semibold text-ink mb-1.5"
                 >
                   Swap Cycle (Days)
                 </label>
@@ -1463,56 +1653,24 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   max={90}
                   value={manualSwapDays}
                   onChange={(e) => setManualSwapDays(Number(e.target.value))}
-                  className="w-full h-11 px-3 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                  className={NUMBER_INPUT_CLASS}
                 />
                 <p className="text-[11px] text-ink-secondary mt-1">
                   How many days before this shelf is due for a refresh.
                 </p>
               </div>
 
-              <div>
-                <p className="font-semibold text-ink mb-1.5">Shelf Status</p>
-                <div
-                  role="radiogroup"
-                  aria-label="New shelf initial state"
-                  className="grid grid-cols-2 p-1 rounded-xl bg-surface-subtle border border-edge"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'active'}
-                    onClick={() => setTargetStatus('active')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'active'
-                        ? 'bg-primary text-primary-fg shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Active Shelf
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'saved'}
-                    onClick={() => setTargetStatus('saved')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'saved'
-                        ? 'bg-surface text-ink shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Save for Later
-                  </button>
-                </div>
+              <div className="pt-4 border-t border-edge-subtle">
+                <ShelfStatusControl value={targetStatus} onChange={setTargetStatus} />
               </div>
             </div>
           )}
 
           {/* BRANCH B · STEP 2: Custom Details & Topics */}
           {step === 'custom-details' && (
-            <div className="space-y-4 text-xs">
+            <div className="space-y-5 text-xs">
               <div>
-                <label htmlFor="wizard-custom-name" className="block font-semibold text-ink mb-1">
+                <label htmlFor="wizard-custom-name" className="block font-semibold text-ink mb-1.5">
                   Name
                 </label>
                 <input
@@ -1520,31 +1678,31 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   type="text"
                   value={customTitle}
                   onChange={(e) => setCustomTitle(e.target.value)}
-                  placeholder={`e.g. ${activeProfile?.name || 'Reader'}’s Cozy Shelf`}
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted"
+                  placeholder={`e.g. ${activeProfile?.name || 'Reader'}’s Animals Shelf`}
+                  className={INPUT_CLASS}
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="wizard-custom-rule"
-                  className="block font-semibold text-ink mb-1"
+                  className="block font-semibold text-ink mb-1.5"
                 >
-                  Rule / Objective (Optional)
+                  Rule / Objective
                 </label>
                 <textarea
                   id="wizard-custom-rule"
                   rows={2}
                   value={customObjective}
                   onChange={(e) => setCustomObjective(e.target.value)}
-                  placeholder="e.g. hardcover + bedtime & winter animal stories"
-                  className="w-full p-3 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted resize-none"
+                  placeholder="e.g. animals, or hardcover + bedtime stories"
+                  className="w-full p-3.5 rounded-xl bg-surface-subtle border border-edge/60 text-base sm:text-sm text-ink placeholder:text-ink-muted resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                 />
               </div>
 
               {topLibraryTags.length > 0 && (
-                <div>
-                  <p className="font-semibold text-ink mb-1.5">Pick Topics from Your Library</p>
+                <div className="pt-4 border-t border-edge-subtle space-y-2">
+                  <p className="font-semibold text-ink">Pick Topics from Your Library</p>
                   <div className="flex flex-wrap gap-1.5">
                     {topLibraryTags.map((tag) => {
                       const active = selectedTagList.includes(tag.slug);
@@ -1554,10 +1712,10 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                           type="button"
                           onClick={() => toggleSuggestedTag(tag.slug)}
                           aria-pressed={active}
-                          className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                          className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                             active
                               ? 'bg-primary text-primary-fg'
-                              : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink'
+                              : 'bg-surface-subtle hover:bg-surface-elevated text-ink'
                           }`}
                         >
                           {tag.label}
@@ -1569,7 +1727,10 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
               )}
 
               <div>
-                <label htmlFor="wizard-custom-tags" className="block font-semibold text-ink-secondary mb-1">
+                <label
+                  htmlFor="wizard-custom-tags"
+                  className="block font-semibold text-ink-secondary mb-1.5"
+                >
                   Additional Topics (comma-separated)
                 </label>
                 <input
@@ -1578,7 +1739,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   value={customTags}
                   onChange={(e) => setCustomTags(e.target.value)}
                   placeholder="animals, space, seasons"
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted"
+                  className={INPUT_CLASS}
                 />
               </div>
             </div>
@@ -1586,8 +1747,25 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
 
           {/* BRANCH B · STEP 3: Custom Rules & Book Limit */}
           {step === 'custom-rules' && (
-            <div className="space-y-4 text-xs">
-              <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
+            <div className="space-y-5 text-xs">
+              {customMatchPreview && (
+                <div className="pb-4 border-b border-edge-subtle space-y-1">
+                  <p className="font-semibold text-ink">
+                    {customMatchPreview.hasExplicitCriteria
+                      ? `${customMatchPreview.matchedCandidates.length} matching ${
+                          customMatchPreview.matchedCandidates.length === 1 ? 'book' : 'books'
+                        } found in your library`
+                      : `${rotatableLibraryCount} eligible books available in your library`}
+                  </p>
+                  <p className="text-[11px] text-ink-secondary leading-relaxed">
+                    {customMatchPreview.hasExplicitCriteria
+                      ? 'Next, you’ll review exact matches only — unrelated books won’t be added automatically.'
+                      : 'Add a topic or objective on the previous step to narrow this shelf.'}
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p id="wizard-custom-limit-label" className="font-semibold text-ink">
@@ -1595,8 +1773,8 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     </p>
                     <p className="text-[11px] text-ink-secondary">
                       {customUseLimit
-                        ? `Select ${customBookCount} books`
-                        : `Use full available match (${Math.min(20, rotatableLibraryCount || 6)} max)`}
+                        ? `Pre-select up to ${customBookCount} matching books`
+                        : `Pre-select all matching books (up to ${Math.min(20, rotatableLibraryCount || 6)})`}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -1612,7 +1790,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                       htmlFor="wizard-custom-book-count"
                       className="block font-semibold text-ink-secondary mb-1"
                     >
-                      Number of Books
+                      Target Number of Books
                     </label>
                     <input
                       id="wizard-custom-book-count"
@@ -1621,13 +1799,13 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                       max={20}
                       value={customBookCount}
                       onChange={(e) => setCustomBookCount(Number(e.target.value))}
-                      className="w-full h-11 px-3.5 rounded-xl bg-surface border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                      className={NUMBER_INPUT_CLASS}
                     />
                   </div>
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="pt-4 border-t border-edge-subtle grid grid-cols-2 gap-3">
                 <div>
                   <label
                     htmlFor="wizard-custom-swap-days"
@@ -1642,7 +1820,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     max={90}
                     value={customSwapDays}
                     onChange={(e) => setCustomSwapDays(Number(e.target.value))}
-                    className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                    className={NUMBER_INPUT_CLASS}
                   />
                   <p className="text-[11px] text-ink-secondary mt-1">
                     Days before the shelf refreshes.
@@ -1662,7 +1840,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                     max={90}
                     value={customCooldownDays}
                     onChange={(e) => setCustomCooldownDays(Number(e.target.value))}
-                    className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge font-mono-tabular text-base sm:text-sm font-semibold text-ink"
+                    className={NUMBER_INPUT_CLASS}
                   />
                   <p className="text-[11px] text-ink-secondary mt-1">
                     Rest before a book repeats.
@@ -1670,7 +1848,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 </div>
               </div>
 
-              <div className="rounded-xl bg-surface-subtle/70 border border-edge px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="pt-4 border-t border-edge-subtle flex items-center justify-between gap-3">
                 <div>
                   <p id="wizard-custom-variety-label" className="font-semibold text-ink">
                     Enforce author &amp; topic variety mix
@@ -1686,49 +1864,53 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 />
               </div>
 
-              <div>
-                <p className="font-semibold text-ink mb-1.5">Shelf Status</p>
-                <div
-                  role="radiogroup"
-                  aria-label="New shelf initial state"
-                  className="grid grid-cols-2 p-1 rounded-xl bg-surface-subtle border border-edge"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'active'}
-                    onClick={() => setTargetStatus('active')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'active'
-                        ? 'bg-primary text-primary-fg shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Active Shelf
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'saved'}
-                    onClick={() => setTargetStatus('saved')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'saved'
-                        ? 'bg-surface text-ink shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Save for Later
-                  </button>
-                </div>
+              <div className="pt-4 border-t border-edge-subtle">
+                <ShelfStatusControl value={targetStatus} onChange={setTargetStatus} />
               </div>
             </div>
           )}
 
+          {/* BRANCH B · STEP 4: Review Custom Rule Matches */}
+          {step === 'custom-review' &&
+            (customMatchPreview ? (
+              <RotationMatchReviewPanel
+                title={customTitle.trim() || `${activeProfile?.name || 'Custom'}’s Custom Rotation`}
+                ruleSummary={customRuleSummary}
+                hasExplicitCriteria={customMatchPreview.hasExplicitCriteria}
+                targetCount={customUseLimit ? customMatchPreview.requestedCount : null}
+                matchedRows={customMatchPreview.matchedCandidates.map((entry) => ({
+                  book: entry.book,
+                  matchLabel: entry.ruleMatchReasons[0] || entry.matchedReasons[0],
+                  inCooldown: entry.inCooldown,
+                }))}
+                otherBooks={customMatchPreview.otherCandidates.map((entry) => entry.book)}
+                selectedIds={selectedCustomBookIds}
+                activeProfileId={activeProfile?.id}
+                onToggleBook={(id) => toggleSetId(setSelectedCustomBookIds, id)}
+                onSelectAllMatches={() =>
+                  setSelectedCustomBookIds(
+                    new Set(customMatchPreview.matchedCandidates.map((c) => c.book.id))
+                  )
+                }
+                onClearSelection={() => setSelectedCustomBookIds(new Set())}
+              />
+            ) : (
+              <div className="py-10 text-center space-y-1.5">
+                <p className="text-sm font-semibold text-ink">Add a reader profile first</p>
+                <p className="text-xs text-ink-secondary">
+                  Create a reader profile so rotations can match books from your library.
+                </p>
+              </div>
+            ))}
+
           {/* BRANCH C · STEP 2: AI Prompt */}
           {step === 'ai-prompt' && (
-            <div className="space-y-4 text-xs">
+            <div className="space-y-5 text-xs">
               <div>
-                <label htmlFor="wizard-ai-objective" className="block font-semibold text-ink mb-1">
+                <label
+                  htmlFor="wizard-ai-objective"
+                  className="block font-semibold text-ink mb-1.5"
+                >
                   What kind of rotation are you looking for?
                 </label>
                 <textarea
@@ -1737,22 +1919,22 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   value={aiObjective}
                   onChange={(e) => setAiObjective(e.target.value)}
                   placeholder="Describe themes, reading mood, or favorite topics..."
-                  className="w-full p-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink placeholder:text-ink-muted resize-none"
+                  className="w-full p-3.5 rounded-xl bg-surface-subtle border border-edge/60 text-base sm:text-sm text-ink placeholder:text-ink-muted resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                 />
               </div>
 
-              <div>
-                <p className="font-semibold text-ink-secondary mb-1.5">Quick Ideas</p>
+              <div className="space-y-2">
+                <p className="font-semibold text-ink-secondary">Quick Ideas</p>
                 <div className="flex flex-wrap gap-1.5">
                   {AI_STARTER_PROMPTS.map((idea) => (
                     <button
                       key={idea}
                       type="button"
                       onClick={() => setAiObjective(idea)}
-                      className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                         aiObjective === idea
                           ? 'bg-primary text-primary-fg'
-                          : 'bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink-secondary hover:text-ink'
+                          : 'bg-surface-subtle hover:bg-surface-elevated text-ink-secondary hover:text-ink'
                       }`}
                     >
                       {idea}
@@ -1761,14 +1943,14 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                 </div>
               </div>
 
-              <div className="rounded-xl bg-surface-subtle/70 border border-edge p-3.5 space-y-3">
+              <div className="pt-4 border-t border-edge-subtle space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p id="wizard-ai-limit-label" className="font-semibold text-ink">
                       Book limit
                     </p>
                     <p className="text-[11px] text-ink-secondary">
-                      Choose how many titles the assistant picks
+                      Maximum matching titles for the assistant to suggest
                     </p>
                   </div>
                   <ToggleSwitch
@@ -1782,51 +1964,19 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   <select
                     value={aiBookCount}
                     onChange={(e) => setAiBookCount(Number(e.target.value))}
-                    className="w-full h-11 px-3 rounded-xl bg-surface border border-edge text-base sm:text-sm font-semibold text-ink"
+                    className={INPUT_CLASS}
                   >
                     {[3, 4, 5, 6, 7, 8, 10].map((n) => (
                       <option key={n} value={n}>
-                        {n} books
+                        Up to {n} books
                       </option>
                     ))}
                   </select>
                 )}
               </div>
 
-              <div>
-                <p className="font-semibold text-ink mb-1.5">Shelf Status</p>
-                <div
-                  role="radiogroup"
-                  aria-label="New shelf initial state"
-                  className="grid grid-cols-2 p-1 rounded-xl bg-surface-subtle border border-edge"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'active'}
-                    onClick={() => setTargetStatus('active')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'active'
-                        ? 'bg-primary text-primary-fg shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Active Shelf
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'saved'}
-                    onClick={() => setTargetStatus('saved')}
-                    className={`min-h-[38px] rounded-lg font-semibold transition-colors cursor-pointer ${
-                      targetStatus === 'saved'
-                        ? 'bg-surface text-ink shadow-2xs'
-                        : 'text-ink-secondary hover:text-ink'
-                    }`}
-                  >
-                    Save for Later
-                  </button>
-                </div>
+              <div className="pt-4 border-t border-edge-subtle">
+                <ShelfStatusControl value={targetStatus} onChange={setTargetStatus} />
               </div>
             </div>
           )}
@@ -1837,15 +1987,18 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
               {isCurating ? (
                 <div className="space-y-3 py-2">
                   <p className="text-xs font-semibold text-ink">
-                    Reading your library and building a tailored shelf for{' '}
+                    Reading your library and finding relevant matches for{' '}
                     {activeProfile?.name || 'your reader'}…
                   </p>
                   <AiListSkeleton rows={Math.min(Math.max(aiBookCount, 3), 5)} />
                 </div>
               ) : curatorPlan ? (
-                <div className="space-y-3.5">
+                <div className="space-y-4">
                   <div>
-                    <label htmlFor="wizard-ai-title" className="block font-semibold text-ink mb-1">
+                    <label
+                      htmlFor="wizard-ai-title"
+                      className="block font-semibold text-ink mb-1.5"
+                    >
                       Rotation Name
                     </label>
                     <input
@@ -1854,66 +2007,26 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                       value={aiTitle}
                       onChange={(e) => setAiTitle(e.target.value)}
                       placeholder={curatorPlan.themeTitle || 'AI Curated Shelf'}
-                      className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-edge text-base sm:text-sm text-ink"
+                      className={INPUT_CLASS}
                     />
                   </div>
 
-                  {curatorPlan.curatorNote && (
-                    <div className="p-3 rounded-xl bg-surface-subtle border border-edge">
-                      <p className="text-ink-secondary leading-relaxed">{curatorPlan.curatorNote}</p>
-                    </div>
-                  )}
-
-                  <div className="space-y-1.5">
-                    <p className="font-semibold text-ink">
-                      Selected Books ({selectedAiBookIds.size}) · Tap to include or remove
-                    </p>
-                    <div className="divide-y divide-edge-subtle -mx-4 sm:-mx-5">
-                      {curatorPlan.selectedBooks?.map((slot) => {
-                        const book = bookMap.get(slot.bookId);
-                        if (!book) return null;
-                        const isChecked = selectedAiBookIds.has(book.id);
-                        const ageText = formatBookAgeLabel(book.ageMin, book.ageMax, {
-                          withPrefix: false,
-                        });
-                        const yearText = extractBookPublicationYear(book);
-                        const formatText = formatBookBinding(book.format);
-                        const metaParts: BookListItemMetaPart[] = [
-                          ...(yearText ? [{ text: yearText, className: 'font-mono-tabular' }] : []),
-                          ...(formatText ? [{ text: formatText }] : []),
-                        ];
-
-                        return (
-                          <BookListItem
-                            key={book.id}
-                            book={book}
-                            coverSize="sm"
-                            aspectRatio="portrait"
-                            titleBadge={
-                              <BookListSignalIcons
-                                book={book}
-                                activeProfileId={activeProfile?.id}
-                                showOwnership={false}
-                              />
-                            }
-                            subtitle={book.authors[0] || 'Unknown Author'}
-                            metaLeading={ageText ? <BookAgePill label={ageText} /> : undefined}
-                            metaParts={metaParts}
-                            metaLine={slot.reason}
-                            metaLineClassName="text-[10px] text-primary mt-0.5 line-clamp-1"
-                            ariaPressed={isChecked}
-                            onClick={() => toggleAiBook(book.id)}
-                            trailing={<ListSelectionTick selected={isChecked} />}
-                            className={`group px-4 sm:px-5 py-2.5 ${
-                              isChecked
-                                ? 'bg-primary/8 hover:bg-primary/10'
-                                : 'hover:bg-surface-subtle/60 opacity-75'
-                            }`}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <RotationMatchReviewPanel
+                    title={aiTitle.trim() || curatorPlan.themeTitle || 'AI Curated Shelf'}
+                    ruleSummary={aiObjective.trim()}
+                    extraNote={curatorPlan.curatorNote}
+                    hasExplicitCriteria
+                    targetCount={aiUseLimit ? aiBookCount : null}
+                    matchedRows={aiMatchedRows}
+                    otherBooks={aiOtherBooks}
+                    selectedIds={selectedAiBookIds}
+                    activeProfileId={activeProfile?.id}
+                    onToggleBook={(id) => toggleSetId(setSelectedAiBookIds, id)}
+                    onSelectAllMatches={() =>
+                      setSelectedAiBookIds(new Set(aiMatchedRows.map((r) => r.book.id)))
+                    }
+                    onClearSelection={() => setSelectedAiBookIds(new Set())}
+                  />
                 </div>
               ) : (
                 <div className="py-8 text-center space-y-3">
@@ -1923,7 +2036,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
                   <button
                     type="button"
                     onClick={runAiCuration}
-                    className="min-h-[40px] px-4 py-2 rounded-lg bg-primary text-primary-fg text-xs font-semibold cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-primary text-primary-fg text-xs font-semibold cursor-pointer"
                   >
                     Try Again
                   </button>
@@ -1934,11 +2047,11 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
         </div>
 
         {/* Pinned Footer: Always Cancel / Back + Continue / Create */}
-        <div className="px-4 sm:px-5 py-3.5 border-t border-edge-subtle bg-surface shrink-0 grid grid-cols-2 gap-3">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-edge-subtle bg-surface shrink-0 flex items-center gap-3">
           <button
             type="button"
             onClick={step === 'method' ? onClose : handleBack}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated border border-edge text-ink font-semibold text-sm transition-colors cursor-pointer"
+            className="min-h-[44px] flex-1 px-4 py-2 rounded-xl bg-surface-subtle hover:bg-surface-elevated text-ink font-semibold text-sm whitespace-nowrap transition-colors cursor-pointer"
           >
             {step === 'method' ? 'Cancel' : 'Back'}
           </button>
@@ -1946,7 +2059,7 @@ export const CreateRotationWizardModal: React.FC<CreateRotationWizardModalProps>
             type="button"
             disabled={continueDisabled}
             onClick={handleContinue}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-fg font-semibold text-sm shadow-xs transition-colors cursor-pointer"
+            className="min-h-[44px] flex-[1.55] px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-primary-fg font-semibold text-sm whitespace-nowrap shadow-xs transition-colors cursor-pointer"
           >
             {continueLabel}
           </button>

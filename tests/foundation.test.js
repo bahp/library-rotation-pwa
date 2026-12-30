@@ -193,7 +193,7 @@ describe('Core Foundation & Storage Suite', () => {
     assert.equal(migrated.activeProfileId, initial.profiles[0].id);
   });
 
-  it('migrateState enforces at most one active rotation per profile', () => {
+  it('migrateState preserves multiple active rotations per profile and normalizes invalid statuses', () => {
     /** @type {any} */
     const stateWithMultiActive = {
       schemaVersion: 1,
@@ -203,6 +203,7 @@ describe('Core Foundation & Storage Suite', () => {
       rotations: [
         { id: 'rot_1', profileId: 'child_1', title: 'Shelf 1', status: 'active', bookIds: [] },
         { id: 'rot_2', profileId: 'child_1', title: 'Shelf 2', status: 'active', bookIds: [] },
+        { id: 'rot_3', profileId: 'child_1', title: 'Shelf 3', status: 'unknown', bookIds: [] },
       ],
       activeProfileId: 'child_1',
       settings: {},
@@ -212,9 +213,11 @@ describe('Core Foundation & Storage Suite', () => {
     const activeForChild = cleaned.rotations.filter(
       (r) => r.profileId === 'child_1' && r.status === 'active'
     );
-    assert.equal(activeForChild.length, 1);
-    assert.equal(activeForChild[0].id, 'rot_1');
-    assert.equal(cleaned.rotations[1].status, 'saved');
+    assert.deepEqual(
+      activeForChild.map((r) => r.id),
+      ['rot_1', 'rot_2']
+    );
+    assert.equal(cleaned.rotations[2].status, 'saved');
   });
 
   it('computes child age automatically from birthDate across boundaries', async () => {

@@ -186,6 +186,8 @@ export const PresetsView: React.FC<PresetsViewProps> = ({ embedded = false, onBa
     try {
       await store.generateRotationFromPreset(preset.id, {
         profileId: activeProfile.id,
+        keepOtherActive: true,
+        onlyMatches: true,
       });
       store.notify(`Generated "${preset.title}" shelf!`, 'success');
       navigate('rotations');

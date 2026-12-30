@@ -18,7 +18,9 @@ import zlib from 'node:zlib';
 import {
   applyBookAdditions,
   applyBookReplacement,
+  buildRotationMatchPreview,
   createSeededRng,
+  evaluateBookRuleMatch,
   findMatchingNewBooksForRotation,
   generateRotationSelection,
   isBookInCooldown,
@@ -769,6 +771,185 @@ describe('Rotation Engine & Shelf Management Suite', () => {
     assert.ok(store.getState().rotations.find((r) => r.id === rotSaved.id)?.bookIds.includes(extraBook.id));
     assert.equal(await store.toggleBookInRotation(rotSaved.id, extraBook.id), 'removed');
     assert.equal(store.getState().rotations.find((r) => r.id === rotSaved.id)?.bookIds.includes(extraBook.id), false);
+  });
+
+  it('toggleRotationActive keeps multiple active rotations persisted through migrateState', async () => {
+    const store = await createTestStore();
+    const profileId = store.getState().activeProfileId;
+
+    const firstActive = store
+      .getState()
+      .rotations.find((r) => r.profileId === profileId && r.status === 'active');
+    assert.ok(firstActive);
+
+    const savedShelf = await store.generateRotation({
+      profileId,
+      title: 'Second Shelf To Activate',
+      status: 'saved',
+      count: 2,
+      cooldownDays: 0,
+    });
+    assert.equal(savedShelf.status, 'saved');
+
+    await store.toggleRotationActive(savedShelf.id);
+
+    const afterActivate = store
+      .getState()
+      .rotations.filter((r) => r.profileId === profileId && r.status === 'active');
+    assert.ok(afterActivate.some((r) => r.id === firstActive.id));
+    assert.ok(afterActivate.some((r) => r.id === savedShelf.id));
+
+    const remigrated = migrateState(store.getState());
+    const afterMigrate = remigrated.rotations.filter(
+      (r) => r.profileId === profileId && r.status === 'active'
+    );
+    assert.ok(afterMigrate.some((r) => r.id === firstActive.id));
+    assert.ok(afterMigrate.some((r) => r.id === savedShelf.id));
+  });
+
+  it('strict match-only selection and preview never pad unrelated books for explicit rules', () => {
+    /** @type {import('../src/types/models.js').ChildProfile} */
+    const profile = {
+      id: 'child_strict',
+      name: 'Leo',
+      age: 4,
+      birthDate: '2022-01-01',
+      avatarTone: 'sky',
+      readingStage: 'picture-book',
+      favoriteTopics: [],
+      defaultRotationSize: 5,
+      cooldownDays: 14,
+      readHistoryBookIds: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    /** @type {import('../src/types/models.js').Book[]} */
+    const books = [
+      {
+        id: 'b_animal_1',
+        isbn13: '9780000000001',
+        title: 'Little Bear Adventures',
+        authors: ['Jane Doe'],
+        tags: [{ slug: 'animals', label: 'Animals', source: 'manual' }],
+        subjects: ['bears'],
+        spineColor: '#4f7a65',
+        addedAt: '2026-01-01T00:00:00.000Z',
+        sources: [{ provider: 'manual', fetchedAt: '2026-01-01T00:00:00.000Z' }],
+        format: 'hardcover',
+        readingStage: 'picture-book',
+        synopsis: 'Forest creatures explore.',
+      },
+      {
+        id: 'b_animal_2',
+        isbn13: '9780000000002',
+        title: 'Busy Pond Frogs',
+        authors: ['Mark Lee'],
+        tags: [
+          { slug: 'animal', label: 'Animal', source: 'manual' },
+          { slug: 'nature', label: 'Nature', source: 'manual' },
+        ],
+        subjects: ['pond'],
+        spineColor: '#5b8291',
+        addedAt: '2026-01-01T00:00:00.000Z',
+        sources: [{ provider: 'manual', fetchedAt: '2026-01-01T00:00:00.000Z' }],
+        format: 'board-book',
+        readingStage: 'board-toddler',
+      },
+      {
+        id: 'b_space_1',
+        isbn13: '9780000000003',
+        title: 'Rocket to Mars',
+        authors: ['Ava Kim'],
+        tags: [
+          { slug: 'space', label: 'Space', source: 'manual' },
+          { slug: 'science', label: 'Science', source: 'manual' },
+        ],
+        subjects: ['rockets'],
+        spineColor: '#3f5175',
+        addedAt: '2026-01-01T00:00:00.000Z',
+        sources: [{ provider: 'manual', fetchedAt: '2026-01-01T00:00:00.000Z' }],
+        format: 'paperback',
+        readingStage: 'picture-book',
+      },
+      {
+        id: 'b_truck_1',
+        isbn13: '9780000000004',
+        title: 'Big Yellow Digger',
+        authors: ['Tom Ray'],
+        tags: [{ slug: 'vehicles', label: 'Vehicles', source: 'manual' }],
+        subjects: ['trucks'],
+        spineColor: '#c9963b',
+        addedAt: '2026-01-01T00:00:00.000Z',
+        sources: [{ provider: 'manual', fetchedAt: '2026-01-01T00:00:00.000Z' }],
+        format: 'board-book',
+        readingStage: 'board-toddler',
+      },
+    ];
+
+    // Singular/plural match check
+    const matchInfo = evaluateBookRuleMatch(books[1], {
+      objective: 'animals',
+      preferredTags: ['animals'],
+    });
+    assert.equal(matchInfo.isMatch, true);
+    assert.ok(matchInfo.matchReasons.length > 0);
+
+    // generateRotationSelection with onlyMatches: true returns only 2 animal books instead of padding to 4
+    const strictResult = generateRotationSelection({
+      books,
+      profile,
+      rotations: [],
+      rules: {
+        objective: 'animals',
+        preferredTags: ['animals'],
+        count: 4,
+        cooldownDays: 0,
+        varietyMix: true,
+      },
+      onlyMatches: true,
+      nowIso: '2026-12-01T00:00:00.000Z',
+    });
+    assert.equal(strictResult.hasExplicitCriteria, true);
+    assert.equal(strictResult.matchedCount, 2);
+    assert.deepEqual(new Set(strictResult.selectedBookIds), new Set(['b_animal_1', 'b_animal_2']));
+    assert.equal(strictResult.selectedBookIds.includes('b_space_1'), false);
+    assert.equal(strictResult.selectedBookIds.includes('b_truck_1'), false);
+
+    // buildRotationMatchPreview separates matched vs other and calculates shortfallCount
+    const preview = buildRotationMatchPreview({
+      books,
+      profile,
+      rotations: [],
+      rules: {
+        objective: 'animals',
+        preferredTags: ['animals'],
+        count: 4,
+        cooldownDays: 0,
+        varietyMix: true,
+      },
+      nowIso: '2026-12-01T00:00:00.000Z',
+    });
+    assert.equal(preview.matchedCandidates.length, 2);
+    assert.equal(preview.otherCandidates.length, 2);
+    assert.equal(preview.preselectedBookIds.length, 2);
+    assert.equal(preview.shortfallCount, 2);
+
+    // Zero-match case produces empty preselection and full shortfall
+    const emptyPreview = buildRotationMatchPreview({
+      books,
+      profile,
+      rotations: [],
+      rules: {
+        objective: 'dinosaurs',
+        preferredTags: ['dinosaurs'],
+        count: 3,
+        cooldownDays: 0,
+      },
+      nowIso: '2026-12-01T00:00:00.000Z',
+    });
+    assert.equal(emptyPreview.matchedCandidates.length, 0);
+    assert.equal(emptyPreview.preselectedBookIds.length, 0);
+    assert.equal(emptyPreview.otherCandidates.length, 4);
+    assert.equal(emptyPreview.shortfallCount, 3);
   });
 });
 

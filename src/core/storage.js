@@ -871,7 +871,7 @@ export function resolveNotificationDedupeKey(item) {
 /**
  * Migrates older or partial state snapshots forward to CURRENT_SCHEMA_VERSION,
  * automatically refreshing each profile's `age` from `birthDate` when present
- * and enforcing single-active-rotation + clean read-history invariants.
+ * and preserving multiple active rotations + clean read-history invariants.
  * @param {import('../types/models.js').AppState} state
  * @param {string | Date} [referenceDate]
  * @returns {import('../types/models.js').AppState}
@@ -908,8 +908,6 @@ export function migrateState(state, referenceDate = new Date()) {
     };
   });
 
-  /** @type {Set<string>} */
-  const seenActiveProfileIds = new Set();
   const normalizedRotations = Array.isArray(state.rotations)
     ? state.rotations.map((rot) => {
         const cleanBookIds = Array.isArray(rot.bookIds)
@@ -956,14 +954,8 @@ export function migrateState(state, referenceDate = new Date()) {
               )
             )
           : [];
-        let cleanStatus = rot.status;
-        if (cleanStatus === 'active') {
-          if (seenActiveProfileIds.has(rot.profileId)) {
-            cleanStatus = 'saved';
-          } else {
-            seenActiveProfileIds.add(rot.profileId);
-          }
-        }
+        /** @type {'active' | 'saved'} */
+        const cleanStatus = rot.status === 'active' ? 'active' : 'saved';
         return {
           ...rot,
           bookIds: cleanBookIds,

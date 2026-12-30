@@ -60,7 +60,165 @@ const OBJECTIVE_STOP_WORDS = new Set([
  * @property {boolean} inCooldown - True if rotated within the active `cooldownDays` window
  * @property {boolean} ageMatched - True if child's age falls within `[ageMin - 1, ageMax + 1]`
  * @property {string[]} matchedReasons - Concise human-readable reasons for selection/ranking
+ * @property {boolean} isRuleMatch - True when the book explicitly matches active rule criteria (or when no explicit criteria are set)
+ * @property {string[]} ruleMatchReasons - Specific rule criteria matched (tag, keyword, stage, format)
  */
+
+/**
+ * Normalizes a simple plural token to its singular stem (`"animals"` -> `"animal"`).
+ * @param {string} value
+ * @returns {string}
+ */
+function normalizeSimpleSingular(value) {
+  const token = String(value || '').toLowerCase().trim();
+  if (token.endsWith('ies') && token.length > 4) {
+    return `${token.slice(0, -3)}y`;
+  }
+  if (token.endsWith('es') && token.length > 4 && /(ch|sh|x|z|s)es$/.test(token)) {
+    return token.slice(0, -2);
+  }
+  if (token.endsWith('s') && token.length > 4 && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+/**
+ * Builds a lowercase searchable text blob covering title, subtitle, tags (slugs + labels),
+ * subjects, authors, and short description for accurate objective/keyword matching.
+ * @param {import('../../types/models.js').Book} book
+ * @returns {string}
+ */
+function buildBookRuleHaystack(book) {
+  const tagSlugs = getBookTagSlugs(book);
+  const tagLabels = Array.isArray(book.tags)
+    ? book.tags
+        .map((t) => (typeof t === 'string' ? t : `${t?.slug || ''} ${t?.label || ''}`))
+        .filter(Boolean)
+    : [];
+  const subjects = Array.isArray(book.subjects) ? book.subjects.filter(Boolean) : [];
+  const authors = Array.isArray(book.authors) ? book.authors.filter(Boolean) : [];
+  return [
+    book.title || '',
+    book.subtitle || '',
+    ...tagSlugs,
+    ...tagLabels,
+    ...subjects,
+    ...authors,
+    book.synopsis || '',
+    book.summaryPitch || '',
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+/**
+ * Evaluates whether a book genuinely satisfies a rotation's explicit criteria
+ * (preferred tags, binding format, objective keywords, or reading stages).
+ * When no explicit criteria are provided, every rotatable book is considered eligible.
+ *
+ * @param {import('../../types/models.js').Book} book
+ * @param {{
+ *   preferredTags?: string[],
+ *   objective?: string,
+ *   requiredFormat?: import('../../types/models.js').BookFormat | 'any'
+ * }} rules
+ * @returns {{ hasExplicitCriteria: boolean, isMatch: boolean, matchReasons: string[] }}
+ */
+export function evaluateBookRuleMatch(book, rules = {}) {
+  const parsedObjective = parseRotationObjective(rules.objective || '');
+  const ruleTagList = Array.from(
+    new Set(
+      (rules.preferredTags || [])
+        .map((t) => String(t || '').toLowerCase().trim())
+        .filter(Boolean)
+    )
+  );
+  const ruleTagSet = new Set(ruleTagList);
+  const ruleTagStems = new Set(ruleTagList.map((t) => normalizeSimpleSingular(t)));
+
+  const explicitFormat =
+    rules.requiredFormat && rules.requiredFormat !== 'any'
+      ? rules.requiredFormat
+      : parsedObjective.formats.length === 1
+        ? parsedObjective.formats[0]
+        : null;
+
+  const hasTopicOrStageRule =
+    ruleTagSet.size > 0 ||
+    parsedObjective.keywords.length > 0 ||
+    parsedObjective.stages.length > 0;
+  const hasExplicitCriteria = Boolean(explicitFormat || hasTopicOrStageRule);
+
+  if (!hasExplicitCriteria) {
+    return { hasExplicitCriteria: false, isMatch: true, matchReasons: [] };
+  }
+
+  /** @type {string[]} */
+  const matchReasons = [];
+
+  // Format requirement acts as a gate when specified
+  if (explicitFormat) {
+    if (book.format !== explicitFormat) {
+      return { hasExplicitCriteria: true, isMatch: false, matchReasons: [] };
+    }
+    matchReasons.push(`Binding: ${explicitFormat}`);
+  }
+
+  if (!hasTopicOrStageRule) {
+    return { hasExplicitCriteria: true, isMatch: true, matchReasons };
+  }
+
+  const bookTagsLower = getBookTagSlugs(book);
+  const bookTagStems = new Set(bookTagsLower.map((t) => normalizeSimpleSingular(t)));
+  const haystack = buildBookRuleHaystack(book);
+
+  const matchedTags = bookTagsLower.filter(
+    (t) => ruleTagSet.has(t) || ruleTagStems.has(normalizeSimpleSingular(t))
+  );
+  if (matchedTags.length > 0) {
+    matchReasons.push(`Tag: ${matchedTags.slice(0, 2).join(', ')}`);
+  }
+
+  // Also check preferredTags against subjects/title/description when a user types a topic not yet on tag slug
+  const missingTagHits =
+    matchedTags.length === 0
+      ? ruleTagList.filter((tag) => {
+          const stem = normalizeSimpleSingular(tag);
+          return haystack.includes(tag) || (stem.length >= 3 && haystack.includes(stem));
+        })
+      : [];
+  if (missingTagHits.length > 0) {
+    matchReasons.push(`Mentions: ${missingTagHits.slice(0, 2).join(', ')}`);
+  }
+
+  const matchedStage =
+    parsedObjective.stages.length > 0 &&
+    Boolean(book.readingStage && parsedObjective.stages.includes(book.readingStage));
+  if (matchedStage && book.readingStage) {
+    matchReasons.push(`Stage: ${book.readingStage}`);
+  }
+
+  const keywordHits = parsedObjective.keywords.filter((kw) => {
+    const stem = normalizeSimpleSingular(kw);
+    return (
+      bookTagStems.has(stem) ||
+      haystack.includes(kw) ||
+      (stem.length >= 3 && haystack.includes(stem))
+    );
+  });
+  if (keywordHits.length > 0 && matchedTags.length === 0 && missingTagHits.length === 0) {
+    matchReasons.push(`Matches "${keywordHits[0]}"`);
+  }
+
+  const isMatch =
+    matchedTags.length > 0 ||
+    missingTagHits.length > 0 ||
+    matchedStage ||
+    keywordHits.length > 0;
+
+  return { hasExplicitCriteria: true, isMatch, matchReasons };
+}
 
 /**
  * Hashes an arbitrary string seed into a 32-bit unsigned integer (`xmur3` avalanche).
@@ -290,7 +448,7 @@ export function scoreEligibleBooks({
       score += w.objectiveStageMatch;
     }
     if (parsedObjective.keywords.length > 0) {
-      const searchableHaystack = `${book.title} ${bookTagsLower.join(' ')} ${book.authors.join(' ')}`.toLowerCase();
+      const searchableHaystack = buildBookRuleHaystack(book);
       const keywordHits = parsedObjective.keywords.filter((kw) => searchableHaystack.includes(kw));
       if (keywordHits.length > 0) {
         score += Math.min(w.objectiveKeywordMax, keywordHits.length * w.objectiveKeywordPerHit);
@@ -338,12 +496,20 @@ export function scoreEligibleBooks({
       reasons.push('Loved favorite');
     }
 
+    const ruleEval = evaluateBookRuleMatch(book, {
+      preferredTags: rules.preferredTags,
+      objective: rules.objective,
+      requiredFormat: rules.requiredFormat,
+    });
+
     scored.push({
       book,
       baseScore: score,
       inCooldown,
       ageMatched: nearAge,
       matchedReasons: reasons,
+      isRuleMatch: ruleEval.isMatch,
+      ruleMatchReasons: ruleEval.matchReasons,
     });
   }
 
@@ -361,13 +527,16 @@ export function scoreEligibleBooks({
  *   rotations?: import('../../types/models.js').RotationList[],
  *   weights?: Partial<import('../../types/models.js').MatchingWeightsConfig>,
  *   excludeBookIds?: Iterable<string>,
+ *   onlyMatches?: boolean,
  *   nowIso?: string
  * }} params
  * @returns {{
  *   selectedBooks: import('../../types/models.js').Book[],
  *   selectedBookIds: string[],
  *   relaxedCooldownCount: number,
- *   parsedObjective: ParsedObjective
+ *   parsedObjective: ParsedObjective,
+ *   hasExplicitCriteria: boolean,
+ *   matchedCount: number
  * }}
  */
 export function generateRotationSelection({
@@ -377,6 +546,7 @@ export function generateRotationSelection({
   rotations = [],
   weights,
   excludeBookIds = [],
+  onlyMatches = false,
   nowIso = new Date().toISOString(),
 }) {
   const w = normalizeMatchingWeights(weights).rotation;
@@ -387,6 +557,13 @@ export function generateRotationSelection({
   const enforceVariety = rules.varietyMix !== false;
   const rng = createSeededRng(rules.seed);
   const parsedObjective = parseRotationObjective(rules.objective || '');
+  const hasExplicitCriteria = Boolean(
+    (Array.isArray(rules.preferredTags) && rules.preferredTags.some((t) => String(t || '').trim())) ||
+      (rules.requiredFormat && rules.requiredFormat !== 'any') ||
+      parsedObjective.formats.length > 0 ||
+      parsedObjective.stages.length > 0 ||
+      parsedObjective.keywords.length > 0
+  );
 
   const scoredPool = scoreEligibleBooks({
     books,
@@ -398,9 +575,15 @@ export function generateRotationSelection({
     nowIso,
   });
 
+  const matchingEntries = scoredPool.filter((item) => item.isRuleMatch);
+  // When onlyMatches is enabled and the user asked for specific criteria,
+  // never blindly pad with unrelated books to hit targetCount.
+  const activePool =
+    onlyMatches && hasExplicitCriteria ? matchingEntries : scoredPool;
+
   // Assign a deterministic per-candidate jitter in [0, 9.5) so books within a similar
   // relevance tier shuffle naturally yet repeat identically for the same seed!
-  const poolWithJitter = scoredPool.map((entry) => ({
+  const poolWithJitter = activePool.map((entry) => ({
     ...entry,
     jitter: rng() * 9.5,
   }));
@@ -474,6 +657,95 @@ export function generateRotationSelection({
     selectedBookIds: selectedBooks.map((b) => b.id),
     relaxedCooldownCount,
     parsedObjective,
+    hasExplicitCriteria,
+    matchedCount: matchingEntries.length,
+  };
+}
+
+/**
+ * Builds a transparent match preview for the Create Rotation Wizard:
+ * separates genuinely matching books from non-matching library books so the UI
+ * never blindly fills a shelf with irrelevant titles, while making it easy to add more.
+ *
+ * @param {{
+ *   books: import('../../types/models.js').Book[],
+ *   profile: import('../../types/models.js').ChildProfile,
+ *   rules: import('../../types/models.js').RotationRuleConfig,
+ *   rotations?: import('../../types/models.js').RotationList[],
+ *   weights?: Partial<import('../../types/models.js').MatchingWeightsConfig>,
+ *   excludeBookIds?: Iterable<string>,
+ *   useLimit?: boolean,
+ *   nowIso?: string
+ * }} params
+ */
+export function buildRotationMatchPreview({
+  books,
+  profile,
+  rules,
+  rotations = [],
+  weights,
+  excludeBookIds = [],
+  useLimit = true,
+  nowIso = new Date().toISOString(),
+}) {
+  const parsedObjective = parseRotationObjective(rules.objective || '');
+  const hasExplicitCriteria = Boolean(
+    (Array.isArray(rules.preferredTags) && rules.preferredTags.some((t) => String(t || '').trim())) ||
+      (rules.requiredFormat && rules.requiredFormat !== 'any') ||
+      parsedObjective.formats.length > 0 ||
+      parsedObjective.stages.length > 0 ||
+      parsedObjective.keywords.length > 0
+  );
+
+  const scoredPool = scoreEligibleBooks({
+    books,
+    profile,
+    rules,
+    rotations,
+    weights,
+    excludeBookIds,
+    nowIso,
+  });
+
+  /**
+   * @param {typeof scoredPool[number]} a
+   * @param {typeof scoredPool[number]} b
+   */
+  const sortCandidates = (a, b) => {
+    if (a.inCooldown !== b.inCooldown) return a.inCooldown ? 1 : -1;
+    if (b.baseScore !== a.baseScore) return b.baseScore - a.baseScore;
+    return a.book.title.localeCompare(b.book.title);
+  };
+
+  const matchedCandidates = scoredPool
+    .filter((entry) => entry.isRuleMatch)
+    .sort(sortCandidates);
+  const otherCandidates = scoredPool
+    .filter((entry) => !entry.isRuleMatch)
+    .sort(sortCandidates);
+
+  const requestedCount = Math.max(
+    1,
+    Math.trunc(Number(rules.count) || profile.defaultRotationSize || 5)
+  );
+  const effectiveCap = useLimit ? requestedCount : Math.min(20, matchedCandidates.length || scoredPool.length);
+
+  const preselectedBookIds = matchedCandidates
+    .slice(0, effectiveCap)
+    .map((entry) => entry.book.id);
+
+  const shortfallCount =
+    useLimit && hasExplicitCriteria
+      ? Math.max(0, requestedCount - preselectedBookIds.length)
+      : 0;
+
+  return {
+    hasExplicitCriteria,
+    requestedCount,
+    matchedCandidates,
+    otherCandidates,
+    preselectedBookIds,
+    shortfallCount,
   };
 }
 

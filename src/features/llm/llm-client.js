@@ -623,7 +623,8 @@ Favorite Topics: ${(profile.favoriteTopics || []).join(', ') || 'general childre
 Target Shelf Count: ${targetCount} books.
 ${settings.llmCustomPromptHint ? `Parenting/Educational Focus: ${settings.llmCustomPromptHint}` : ''}
 
-You MUST select exactly ${targetCount} books strictly from the provided candidate library.
+You MUST select up to ${targetCount} books strictly from the provided candidate library that genuinely match the requested theme/objective.
+Do NOT pad the list with unrelated books just to reach ${targetCount} — if fewer books match, return only the relevant matches and briefly note in "curatorNote" that parents can add more anytime.
 Return a JSON object:
 {
   "themeTitle": "Engaging 2-5 word shelf title",

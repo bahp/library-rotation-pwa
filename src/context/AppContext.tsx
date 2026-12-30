@@ -805,10 +805,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const activeRotation = useMemo(() => {
     if (!activeProfile) return null;
+    const activeList = appState.rotations.filter(
+      (r) => r.profileId === activeProfile.id && r.status === 'active'
+    );
+    if (activeList.length <= 1) return activeList[0] || null;
     return (
-      appState.rotations.find(
-        (r) => r.profileId === activeProfile.id && r.status === 'active'
-      ) || null
+      activeList
+        .slice()
+        .sort((a, b) => {
+          const aTime = new Date(a.activatedAt || a.updatedAt || a.createdAt || 0).getTime();
+          const bTime = new Date(b.activatedAt || b.updatedAt || b.createdAt || 0).getTime();
+          return bTime - aTime;
+        })[0] || null
     );
   }, [appState.rotations, activeProfile]);
 
