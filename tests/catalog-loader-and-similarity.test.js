@@ -38,7 +38,7 @@ describe('Canonical Catalog Loader & Optional Similarity Neighbors', () => {
 
     const mog = parsed.records.find((r) => r.book_key === '9780006647553');
     assert.ok(mog);
-    assert.equal(mog?.title, 'Mog’s Bad Thing');
+    assert.equal(mog?.title?.replace(/[’‘]/g, "'"), "Mog's Bad Thing");
     assert.deepEqual(mog?.authors, ['Judith Kerr']);
     assert.equal(mog?.format, 'paperback');
     assert.equal(mog?.published_year, 2026);

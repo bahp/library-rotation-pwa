@@ -1,0 +1,1176 @@
+
+build
+failed 2 minutes ago in 19s
+Search logs
+1s
+7s
+0s
+2s
+5s
+2s
+Run npm test
+
+> library-rotation@1.0.0 test
+> node --test tests/*.test.js
+
+TAP version 13
+# Subtest: Catalog & Metadata Providers Suite
+    # Subtest: sanitizeCoverUrl upgrades http to https and strips Google Books curl param
+    ok 1 - sanitizeCoverUrl upgrades http to https and strips Google Books curl param
+      ---
+      duration_ms: 1.392203
+      type: 'test'
+      ...
+    # Subtest: normalizer extracts full metadata including language, dimensions, rating, and publisher
+    ok 2 - normalizer extracts full metadata including language, dimensions, rating, and publisher
+      ---
+      duration_ms: 35.227685
+      type: 'test'
+      ...
+    # Subtest: HTTP client caches responses and respects maxRetries and timeout
+    ok 3 - HTTP client caches responses and respects maxRetries and timeout
+      ---
+      duration_ms: 27.160232
+      type: 'test'
+      ...
+    # Subtest: handles Google Books HTTP 429 quota without retry stalls and rejects with quota error
+    ok 4 - handles Google Books HTTP 429 quota without retry stalls and rejects with quota error
+      ---
+      duration_ms: 1.952793
+      type: 'test'
+      ...
+    # Subtest: checkProviderHealth diagnoses provider status cleanly
+    ok 5 - checkProviderHealth diagnoses provider status cleanly
+      ---
+      duration_ms: 3.418525
+      type: 'test'
+      ...
+    # Subtest: requests Google Books with hl=en without langRestrict and extracts retail/list price
+    ok 6 - requests Google Books with hl=en without langRestrict and extracts retail/list price
+      ---
+      duration_ms: 4.166203
+      type: 'test'
+      ...
+    # Subtest: persists sanitized book descriptions from Google Books & Open Library candidates
+    ok 7 - persists sanitized book descriptions from Google Books & Open Library candidates
+      ---
+      duration_ms: 1.043116
+      type: 'test'
+      ...
+    # Subtest: findMatchingLibraryBook detects saved books by ISBN or normalized title + author
+    ok 8 - findMatchingLibraryBook detects saved books by ISBN or normalized title + author
+      ---
+      duration_ms: 0.799094
+      type: 'test'
+      ...
+    # Subtest: filterPersonalLibraryMatches excludes Discovery (interested) books while matchOnlineCatalogEntry preserves Discovery badge with isInPersonalLibrary=false
+    ok 9 - filterPersonalLibraryMatches excludes Discovery (interested) books while matchOnlineCatalogEntry preserves Discovery badge with isInPersonalLibrary=false
+      ---
+      duration_ms: 0.761338
+      type: 'test'
+      ...
+    # Subtest: fetchOpenLibrarySubjectShelf normalizes works and serves repeated calls from cache
+    ok 10 - fetchOpenLibrarySubjectShelf normalizes works and serves repeated calls from cache
+      ---
+      duration_ms: 2.417312
+      type: 'test'
+      ...
+    # Subtest: cleanProviderCategories separates provider categories from curated tags and maps interested to Suggestions
+    ok 11 - cleanProviderCategories separates provider categories from curated tags and maps interested to Suggestions
+      ---
+      duration_ms: 1.21519
+      type: 'test'
+      ...
+    # Subtest: Google Books supports maxResults=40 pagination (>40) and Open Library supports 100/page + editionCount
+    ok 12 - Google Books supports maxResults=40 pagination (>40) and Open Library supports 100/page + editionCount
+      ---
+      duration_ms: 60.927333
+      type: 'test'
+      ...
+    # Subtest: formats multi-paragraph descriptions, extracts highlights/series, and preserves rating provenance
+    ok 13 - formats multi-paragraph descriptions, extracts highlights/series, and preserves rating provenance
+      ---
+      duration_ms: 3.155375
+      type: 'test'
+      ...
+    # Subtest: standardizes book languages, suppresses spurious Open Library french tags, and normalizes multi-language lists
+    ok 14 - standardizes book languages, suppresses spurious Open Library french tags, and normalizes multi-language lists
+      ---
+      duration_ms: 9.337125
+      type: 'test'
+      ...
+    # Subtest: filterNonRedundantHighlights rejects verbatim or close-paraphrase description copies and lookupByIsbn enriches Open Library work ratings
+    ok 15 - filterNonRedundantHighlights rejects verbatim or close-paraphrase description copies and lookupByIsbn enriches Open Library work ratings
+      ---
+      duration_ms: 2.796073
+      type: 'test'
+      ...
+    # Subtest: httpClient.getJson returns cached responses offline and fails fast without retries for uncached URLs
+    ok 16 - httpClient.getJson returns cached responses offline and fails fast without retries for uncached URLs
+      ---
+      duration_ms: 0.534372
+      type: 'test'
+      ...
+    1..16
+ok 1 - Catalog & Metadata Providers Suite
+  ---
+  duration_ms: 158.038378
+  type: 'suite'
+  ...
+# Subtest: Canonical Catalog Loader & Optional Similarity Neighbors
+    # Subtest: parses the bundled public/data/catalog.json cleanly and honors curation.override fields
+    not ok 1 - parses the bundled public/data/catalog.json cleanly and honors curation.override fields
+      ---
+      duration_ms: 1425.574825
+      type: 'test'
+      location: '/home/runner/work/library-rotation-pwa/library-rotation-pwa/tests/catalog-loader-and-similarity.test.js:31:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        + actual - expected
+        
+        + "Mog's Bad Thing"
+        - 'Mog’s Bad Thing'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 'Mog’s Bad Thing'
+      actual: "Mog's Bad Thing"
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (file:///home/runner/work/library-rotation-pwa/library-rotation-pwa/tests/catalog-loader-and-similarity.test.js:41:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:466:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:435:3)
+        node:internal/per_context/primordials:466:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: maps optional neighbors, dimensions, contributors, and audience age months while omitting heavy provenance internals
+    ok 2 - maps optional neighbors, dimensions, contributors, and audience age months while omitting heavy provenance internals
+      ---
+      duration_ms: 1.192407
+      type: 'test'
+      ...
+    # Subtest: caches canonical catalog in repositories, merges overrides at read-time, and supports offline cache fallback
+    ok 3 - caches canonical catalog in repositories, merges overrides at read-time, and supports offline cache fallback
+      ---
+      duration_ms: 37.098307
+      type: 'test'
+      ...
+    # Subtest: uses optional precomputed neighbors when present and falls back cleanly for cold-start or unlinked books
+    ok 4 - uses optional precomputed neighbors when present and falls back cleanly for cold-start or unlinked books
+      ---
+      duration_ms: 4.332128
+      type: 'test'
+      ...
+    # Subtest: preserves Arlo-shaped publisher/language/format/dimensions end-to-end without auto-computing age or stage, and clears removed items on catalog refresh
+    ok 5 - preserves Arlo-shaped publisher/language/format/dimensions end-to-end without auto-computing age or stage, and clears removed items on catalog refresh
+      ---
+      duration_ms: 7.037838
+      type: 'test'
+      ...
+    # Subtest: catalogBookRecordToCandidate & catalogBookRecordToBook memoize per record object
+    ok 6 - catalogBookRecordToCandidate & catalogBookRecordToBook memoize per record object
+      ---
+      duration_ms: 0.675751
+      type: 'test'
+      ...
+    # Subtest: skips re-parsing and DB rewrites when ETag, 304, or payload content hash matches remote catalog.json
+    ok 7 - skips re-parsing and DB rewrites when ETag, 304, or payload content hash matches remote catalog.json
+      ---
+      duration_ms: 3.919989
+      type: 'test'
+      ...
+    1..7
+not ok 2 - Canonical Catalog Loader & Optional Similarity Neighbors
+  ---
+  duration_ms: 1481.057302
+  type: 'suite'
+  location: '/home/runner/work/library-rotation-pwa/library-rotation-pwa/tests/catalog-loader-and-similarity.test.js:30:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: Clean-Slate Two-Tier DB, Tightened Rule Tagger & Metadata Providers
+    # Subtest: scrubs promotional blurbs ("soon to be a major movie star!") and avoids author/idiom false positives
+    ok 1 - scrubs promotional blurbs ("soon to be a major movie star!") and avoids author/idiom false positives
+      ---
+      duration_ms: 27.170598
+      type: 'test'
+      ...
+    # Subtest: weights high-signal subjects/titles higher than synopsis prose and normalizes diacritics
+    ok 2 - weights high-signal subjects/titles higher than synopsis prose and normalizes diacritics
+      ---
+      duration_ms: 2.911574
+      type: 'test'
+      ...
+    # Subtest: archives raw provider payloads in book_payloads while keeping lean books records & index queries
+    ok 3 - archives raw provider payloads in book_payloads while keeping lean books records & index queries
+      ---
+      duration_ms: 26.048686
+      type: 'test'
+      ...
+    # Subtest: recomputeLibraryRulesFromPayloads runs offline, drops stale false-positive rule tags, and preserves manual + gemini tags
+    ok 4 - recomputeLibraryRulesFromPayloads runs offline, drops stale false-positive rule tags, and preserves manual + gemini tags
+      ---
+      duration_ms: 9.202515
+      type: 'test'
+      ...
+    # Subtest: extracts deterministic Open Library / Wikidata / Wikipedia metadata and groups series & similar books
+    ok 5 - extracts deterministic Open Library / Wikidata / Wikipedia metadata and groups series & similar books
+      ---
+      duration_ms: 40.77874
+      type: 'test'
+      ...
+    # Subtest: caches on-demand Gemini enrichment by promptVersion in book_payloads unless forceRefresh is set
+    ok 6 - caches on-demand Gemini enrichment by promptVersion in book_payloads unless forceRefresh is set
+      ---
+      duration_ms: 4.538163
+      type: 'test'
+      ...
+    1..6
+ok 3 - Clean-Slate Two-Tier DB, Tightened Rule Tagger & Metadata Providers
+  ---
+  duration_ms: 111.772759
+  type: 'suite'
+  ...
+# Subtest: Client Config Loader & URL Sanitization
+    # Subtest: sanitizes Wikimedia /wiki/File: HTML pages while preserving valid direct URLs and relative assets
+    ok 1 - sanitizes Wikimedia /wiki/File: HTML pages while preserving valid direct URLs and relative assets
+      ---
+      duration_ms: 1.127881
+      type: 'test'
+      ...
+    # Subtest: parses the bundled public/data/client_config.json without breaking on wiki HTML URLs
+    ok 2 - parses the bundled public/data/client_config.json without breaking on wiki HTML URLs
+      ---
+      duration_ms: 2.171808
+      type: 'test'
+      ...
+    # Subtest: caches and warms clientConfig inside createAppStore
+    ok 3 - caches and warms clientConfig inside createAppStore
+      ---
+      duration_ms: 5.986089
+      type: 'test'
+      ...
+    1..3
+ok 4 - Client Config Loader & URL Sanitization
+  ---
+  duration_ms: 10.336535
+  type: 'suite'
+  ...
+# Subtest: Generic Book Entity Index & Hub Engine (> 1 book, roles, age filter)
+    # Subtest: discovers ALL authors & illustrators from catalog + user books and strictly enforces > 1 book
+    ok 1 - discovers ALL authors & illustrators from catalog + user books and strictly enforces > 1 book
+      ---
+      duration_ms: 7.557798
+      type: 'test'
+      ...
+    # Subtest: keeps author and illustrator role filtering isolated when clicking an Author vs Illustrator hub
+    ok 2 - keeps author and illustrator role filtering isolated when clicking an Author vs Illustrator hub
+      ---
+      duration_ms: 0.501724
+      type: 'test'
+      ...
+    # Subtest: validates real bundled catalog.json + client_config.json integration produces rich valid hubs
+    ok 3 - validates real bundled catalog.json + client_config.json integration produces rich valid hubs
+      ---
+      duration_ms: 1925.501818
+      type: 'test'
+      ...
+    1..3
+ok 5 - Generic Book Entity Index & Hub Engine (> 1 book, roles, age filter)
+  ---
+  duration_ms: 1933.955394
+  type: 'suite'
+  ...
+# Subtest: Client Config Shelves, Schedules & Settings Normalization
+    # Subtest: evaluates overnight time-window schedules accurately (18:30 to 07:00)
+    ok 1 - evaluates overnight time-window schedules accurately (18:30 to 07:00)
+      ---
+      duration_ms: 0.457127
+      type: 'test'
+      ...
+    # Subtest: evaluates spotlight shelves and deduplicates Home shelves cleanly in planHomeDiscoveryShelves
+    ok 2 - evaluates spotlight shelves and deduplicates Home shelves cleanly in planHomeDiscoveryShelves
+      ---
+      duration_ms: 2.434657
+      type: 'test'
+      ...
+    # Subtest: normalizes new filterHomeHubsByAge and homeHubClickScope discovery settings
+    ok 3 - normalizes new filterHomeHubsByAge and homeHubClickScope discovery settings
+      ---
+      duration_ms: 0.264141
+      type: 'test'
+      ...
+    1..3
+ok 6 - Client Config Shelves, Schedules & Settings Normalization
+  ---
+  duration_ms: 3.649727
+  type: 'suite'
+  ...
+# Subtest: Cover Color Extraction, Cover Proxy & Settings Suite
+    # Subtest: extractCoverPaletteFromRgba distinguishes prominent, dominant, and soft extraction modes
+    ok 1 - extractCoverPaletteFromRgba distinguishes prominent, dominant, and soft extraction modes
+      ---
+      duration_ms: 3.48948
+      type: 'test'
+      ...
+    # Subtest: parseAllowedCoverImageUrl blocks unsafe hosts and allows book catalog cover CDNs
+    ok 2 - parseAllowedCoverImageUrl blocks unsafe hosts and allows book catalog cover CDNs
+      ---
+      duration_ms: 0.274617
+      type: 'test'
+      ...
+    # Subtest: proxyBookCoverImage enforces image content-type and returns clean bytes for valid CDN covers
+    ok 3 - proxyBookCoverImage enforces image content-type and returns clean bytes for valid CDN covers
+      ---
+      duration_ms: 30.778574
+      type: 'test'
+      ...
+    # Subtest: createSafeDefaultSettings normalizes and clamps sidebar artwork, divider motifs, and tint gradient controls
+    ok 4 - createSafeDefaultSettings normalizes and clamps sidebar artwork, divider motifs, and tint gradient controls
+      ---
+      duration_ms: 9.29332
+      type: 'test'
+      ...
+    # Subtest: store.setBookDominantColor distinguishes manual vs automatic overrides and clears cleanly
+    ok 5 - store.setBookDominantColor distinguishes manual vs automatic overrides and clears cleanly
+      ---
+      duration_ms: 3.655927
+      type: 'test'
+      ...
+    # Subtest: store persists precomputed cover tints and descriptions on intake and clears tint on cover removal
+    ok 6 - store persists precomputed cover tints and descriptions on intake and clears tint on cover removal
+      ---
+      duration_ms: 24.334976
+      type: 'test'
+      ...
+    # Subtest: normalizes showBookDescription and syncs missing descriptions + forceAll and description-aware re-tagging
+    ok 7 - normalizes showBookDescription and syncs missing descriptions + forceAll and description-aware re-tagging
+      ---
+      duration_ms: 14.293543
+      type: 'test'
+      ...
+    # Subtest: normalizes and persists homeActiveRotationStyle, matchingWeights, and taggingRules
+    ok 8 - normalizes and persists homeActiveRotationStyle, matchingWeights, and taggingRules
+      ---
+      duration_ms: 2.500215
+      type: 'test'
+      ...
+    # Subtest: resolveAccessibleAccentTokens enforces readable contrast and persists dynamicCoverTintAccent & autoInferAgeRange
+    ok 9 - resolveAccessibleAccentTokens enforces readable contrast and persists dynamicCoverTintAccent & autoInferAgeRange
+      ---
+      duration_ms: 3.44221
+      type: 'test'
+      ...
+    1..9
+ok 7 - Cover Color Extraction, Cover Proxy & Settings Suite
+  ---
+  duration_ms: 93.680197
+  type: 'suite'
+  ...
+# Subtest: Structured Local Database Schema v5 & Repositories
+    # Subtest: exposes DB_VERSION = 5 aligned with CURRENT_SCHEMA_VERSION and all structured stores
+    ok 1 - exposes DB_VERSION = 5 aligned with CURRENT_SCHEMA_VERSION and all structured stores
+      ---
+      duration_ms: 0.610645
+      type: 'test'
+      ...
+    # Subtest: creates all structured schema stores and indexes cleanly while preserving existing stores
+    ok 2 - creates all structured schema stores and indexes cleanly while preserving existing stores
+      ---
+      duration_ms: 0.568052
+      type: 'test'
+      ...
+    # Subtest: upgrades v4 to v5 non-destructively while creating staged_books
+    ok 3 - upgrades v4 to v5 non-destructively while creating staged_books
+      ---
+      duration_ms: 0.246525
+      type: 'test'
+      ...
+    # Subtest: normalizes catalog records with optional neighbors and merges overrides at read-time without mutating canonical records
+    ok 4 - normalizes catalog records with optional neighbors and merges overrides at read-time without mutating canonical records
+      ---
+      duration_ms: 8.970251
+      type: 'test'
+      ...
+    # Subtest: computes field-level override diffs, appends immutable events, and manages sync_queue retries & completion
+    ok 5 - computes field-level override diffs, appends immutable events, and manages sync_queue retries & completion
+      ---
+      duration_ms: 2.229343
+      type: 'test'
+      ...
+    1..5
+ok 8 - Structured Local Database Schema v5 & Repositories
+  ---
+  duration_ms: 14.095305
+  type: 'suite'
+  ...
+# Subtest: Push Sync Service & Store Event Hooks
+    # Subtest: validates push endpoint URLs securely
+    ok 1 - validates push endpoint URLs securely
+      ---
+      duration_ms: 0.317981
+      type: 'test'
+      ...
+    # Subtest: batches rapid explicit updates via debounced push-on-change and clears queue on 200 OK
+    ok 2 - batches rapid explicit updates via debounced push-on-change and clears queue on 200 OK
+      ---
+      duration_ms: 81.704317
+      type: 'test'
+      ...
+    # Subtest: retains queue on failure with backoff and runs 24h bulk catch-up when elapsed
+    ok 3 - retains queue on failure with backoff and runs 24h bulk catch-up when elapsed
+      ---
+      duration_ms: 1.874808
+      type: 'test'
+      ...
+    # Subtest: store hooks record overrides, staged books, explicit signals, and implicit book opens
+    ok 4 - store hooks record overrides, staged books, explicit signals, and implicit book opens
+      ---
+      duration_ms: 32.981628
+      type: 'test'
+      ...
+    1..4
+ok 9 - Push Sync Service & Store Event Hooks
+  ---
+  duration_ms: 117.3492
+  type: 'suite'
+  ...
+# Subtest: Phase 6 End-to-End Smoke Journeys & Release Hardening
+    # Subtest: Journey 1: Profile creation -> OCR ISBN extraction -> Dual-provider lookup -> Auto-tagging -> Deterministic rotation -> Post-gen edits -> Read history
+    ok 1 - Journey 1: Profile creation -> OCR ISBN extraction -> Dual-provider lookup -> Auto-tagging -> Deterministic rotation -> Post-gen edits -> Read history
+      ---
+      duration_ms: 72.302948
+      type: 'test'
+      ...
+    # Subtest: Journey 2: Search intake -> Holiday/Winter auto-tagging -> Personalized recommendations -> Lossless JSON backup & restore
+    ok 2 - Journey 2: Search intake -> Holiday/Winter auto-tagging -> Personalized recommendations -> Lossless JSON backup & restore
+      ---
+      duration_ms: 6.02079
+      type: 'test'
+      ...
+    # Subtest: Journey 3: XSS HTML escaping and manual book payload safety
+    ok 3 - Journey 3: XSS HTML escaping and manual book payload safety
+      ---
+      duration_ms: 1.968016
+      type: 'test'
+      ...
+# npm warn EBADENGINE Unsupported engine {
+# npm warn EBADENGINE   package: '@zxing/library@0.23.0',
+# npm warn EBADENGINE   required: { node: '>= 24.0.0' },
+# npm warn EBADENGINE   current: { node: 'v22.24.0', npm: '10.9.9' }
+# npm warn EBADENGINE }
+    # Subtest: Journey 4 (CI Deployment Contract): GitHub Pages workflow succeeds with or without package-lock.json and avoids setup-node v4 punycode cache crash
+    ok 4 - Journey 4 (CI Deployment Contract): GitHub Pages workflow succeeds with or without package-lock.json and avoids setup-node v4 punycode cache crash
+      ---
+      duration_ms: 770.867728
+      type: 'test'
+      ...
+    1..4
+ok 10 - Phase 6 End-to-End Smoke Journeys & Release Hardening
+  ---
+  duration_ms: 852.407351
+  type: 'suite'
+  ...
+# Subtest: Core Foundation & Storage Suite
+    # Subtest: normalizeIsbn validates ISBN-13 and converts valid ISBN-10 to ISBN-13
+    ok 1 - normalizeIsbn validates ISBN-13 and converts valid ISBN-10 to ISBN-13
+      ---
+      duration_ms: 1.063566
+      type: 'test'
+      ...
+    # Subtest: escapeHtml sanitizes special markup characters
+    ok 2 - escapeHtml sanitizes special markup characters
+      ---
+      duration_ms: 0.125246
+      type: 'test'
+      ...
+    # Subtest: parseHashRoute extracts valid routes, query params, and falls back to home
+    ok 3 - parseHashRoute extracts valid routes, query params, and falls back to home
+      ---
+      duration_ms: 0.319113
+      type: 'test'
+      ...
+    # Subtest: createRouter tracks scroll memory, supports replace transitions, and restores fallback scroll
+    ok 4 - createRouter tracks scroll memory, supports replace transitions, and restores fallback scroll
+      ---
+      duration_ms: 0.981945
+      type: 'test'
+      ...
+    # Subtest: storage adapter initializes empty on clean boot and persists fixture updates in memory fallback
+    ok 5 - storage adapter initializes empty on clean boot and persists fixture updates in memory fallback
+      ---
+      duration_ms: 7.615103
+      type: 'test'
+      ...
+    # Subtest: migrateState preserves multiple active rotations per profile and normalizes invalid statuses
+    ok 6 - migrateState preserves multiple active rotations per profile and normalizes invalid statuses
+      ---
+      duration_ms: 0.781327
+      type: 'test'
+      ...
+    # Subtest: computes child age automatically from birthDate across boundaries
+    ok 7 - computes child age automatically from birthDate across boundaries
+      ---
+      duration_ms: 4.788265
+      type: 'test'
+      ...
+    # Subtest: store handles profile lifecycle, duplicate ISBN guard, rotation check-off, and backup restore
+    ok 8 - store handles profile lifecycle, duplicate ISBN guard, rotation check-off, and backup restore
+      ---
+      duration_ms: 27.80724
+      type: 'test'
+      ...
+    # Subtest: createDefaultAppSettings supplies expected settings invariants
+    ok 9 - createDefaultAppSettings supplies expected settings invariants
+      ---
+      duration_ms: 0.277592
+      type: 'test'
+      ...
+    # Subtest: deduplicates repeated preset-upcoming and swap-due notifications across syncs and migrations
+    ok 10 - deduplicates repeated preset-upcoming and swap-due notifications across syncs and migrations
+      ---
+      duration_ms: 3.761193
+      type: 'test'
+      ...
+    # Subtest: getDetailedStorageBreakdown tracks cover photos, note photos, audio blobs, semantic embeddings, and metadata accurately
+    ok 11 - getDetailedStorageBreakdown tracks cover photos, note photos, audio blobs, semantic embeddings, and metadata accurately
+      ---
+      duration_ms: 6.889758
+      type: 'test'
+      ...
+    1..11
+ok 11 - Core Foundation & Storage Suite
+  ---
+  duration_ms: 55.466652
+  type: 'suite'
+  ...
+# Subtest: Bunko Personal Librarian Suite
+    # Subtest: analyzeLibraryForProfile grounds counts, unread, forgotten, formats, themes, gaps, and series
+    ok 1 - analyzeLibraryForProfile grounds counts, unread, forgotten, formats, themes, gaps, and series
+      ---
+      duration_ms: 4.651502
+      type: 'test'
+      ...
+    # Subtest: buildSanitizedLibrarianContext strictly redacts PII (name, birthDate, bookNotes, recordings, householdName)
+    ok 2 - buildSanitizedLibrarianContext strictly redacts PII (name, birthDate, bookNotes, recordings, householdName)
+      ---
+      duration_ms: 0.770131
+      type: 'test'
+      ...
+    # Subtest: capabilities & specials: find-search, discover-similar disambiguation, compareTwoBooks, unexpectedPairing, readingPath, and non-mutating rotation-create
+    ok 3 - capabilities & specials: find-search, discover-similar disambiguation, compareTwoBooks, unexpectedPairing, readingPath, and non-mutating rotation-create
+      ---
+      duration_ms: 28.854267
+      type: 'test'
+      ...
+    # Subtest: store integration: conversation persistence, per-profile memory isolation, pause/reset toggles, and migrateState round-trip
+    ok 4 - store integration: conversation persistence, per-profile memory isolation, pause/reset toggles, and migrateState round-trip
+      ---
+      duration_ms: 17.211382
+      type: 'test'
+      ...
+    # Subtest: offline graceful degradation: wishlist & open-ended queries return calm fallback without throwing
+    ok 5 - offline graceful degradation: wishlist & open-ended queries return calm fallback without throwing
+      ---
+      duration_ms: 4.204469
+      type: 'test'
+      ...
+    # Subtest: read-tonight stays strictly at home, unread vs hidden gems differentiate & expand, forgotten shows restingLabel, pairings & discoveries rotate, and agent status is honest
+    ok 6 - read-tonight stays strictly at home, unread vs hidden gems differentiate & expand, forgotten shows restingLabel, pairings & discoveries rotate, and agent status is honest
+      ---
+      duration_ms: 16.409223
+      type: 'test'
+      ...
+    # Subtest: formatLastReadPillLabel & store intake alreadyRead support
+    ok 7 - formatLastReadPillLabel & store intake alreadyRead support
+      ---
+      duration_ms: 16.545165
+      type: 'test'
+      ...
+    # Subtest: runLibrarianTurn handles focusedBook ("Chat about this book") Q&A turns with grounded metadata and honest agent notices
+    ok 8 - runLibrarianTurn handles focusedBook ("Chat about this book") Q&A turns with grounded metadata and honest agent notices
+      ---
+      duration_ms: 19.022404
+      type: 'test'
+      ...
+    # Subtest: runLibrarianTurn asks clarifying questions with author/mood/topic pills and understands direct follow-up replies
+    ok 9 - runLibrarianTurn asks clarifying questions with author/mood/topic pills and understands direct follow-up replies
+      ---
+      duration_ms: 3.023269
+      type: 'test'
+      ...
+    # Subtest: runLibrarianTurn searches saved offline catalogBooks for search and wishlist queries when offline
+    ok 10 - runLibrarianTurn searches saved offline catalogBooks for search and wishlist queries when offline
+      ---
+      duration_ms: 2.092631
+      type: 'test'
+      ...
+    1..10
+ok 12 - Bunko Personal Librarian Suite
+  ---
+  duration_ms: 114.140882
+  type: 'suite'
+  ...
+# Subtest: LLM Free / BYOK Features Suite
+    # Subtest: extractJsonFromText reliably extracts JSON from raw text and markdown fences
+    ok 1 - extractJsonFromText reliably extracts JSON from raw text and markdown fences
+      ---
+      duration_ms: 2.391453
+      type: 'test'
+      ...
+    # Subtest: formatCompactCandidateBooks prunes and formats library candidates to stay within quota
+    ok 2 - formatCompactCandidateBooks prunes and formats library candidates to stay within quota
+      ---
+      duration_ms: 1.152878
+      type: 'test'
+      ...
+    # Subtest: verifies standardized category sets for interactive formats, themes, and concepts
+    ok 3 - verifies standardized category sets for interactive formats, themes, and concepts
+      ---
+      duration_ms: 0.211544
+      type: 'test'
+      ...
+    # Subtest: store integration: applies LLM categorized tags to book
+    ok 4 - store integration: applies LLM categorized tags to book
+      ---
+      duration_ms: 13.875809
+      type: 'test'
+      ...
+    # Subtest: store integration: saves and activates an AI-curated rotation
+    ok 5 - store integration: saves and activates an AI-curated rotation
+      ---
+      duration_ms: 5.084533
+      type: 'test'
+      ...
+    # Subtest: store integration: 1-tap adds an AI recommended book to wishlist
+    ok 6 - store integration: 1-tap adds an AI recommended book to wishlist
+      ---
+      duration_ms: 5.383416
+      type: 'test'
+      ...
+    # Subtest: AppSettings preserves Gemini 4 model defaults and editable prompt templates
+    ok 7 - AppSettings preserves Gemini 4 model defaults and editable prompt templates
+      ---
+      duration_ms: 0.557075
+      type: 'test'
+      ...
+    1..7
+ok 13 - LLM Free / BYOK Features Suite
+  ---
+  duration_ms: 29.951498
+  type: 'suite'
+  ...
+# Subtest: Onboarding, Household Settings & Dev/QA Store Flows
+    # Subtest: starts fresh in onboarding on clean boot while test fixtures populate store cleanly
+    ok 1 - starts fresh in onboarding on clean boot while test fixtures populate store cleanly
+      ---
+      duration_ms: 9.240421
+      type: 'test'
+      ...
+    # Subtest: normalizes partial settings and validates zero-profile onboarding state invariants
+    ok 2 - normalizes partial settings and validates zero-profile onboarding state invariants
+      ---
+      duration_ms: 1.206047
+      type: 'test'
+      ...
+    # Subtest: persists householdName across updates, provider reset, and JSON backup import
+    ok 3 - persists householdName across updates, provider reset, and JSON backup import
+      ---
+      duration_ms: 3.976482
+      type: 'test'
+      ...
+    # Subtest: adds starter books with owner attribution, deduplicates ISBNs, and creates first rotation
+    ok 4 - adds starter books with owner attribution, deduplicates ISBNs, and creates first rotation
+      ---
+      duration_ms: 36.088521
+      type: 'test'
+      ...
+    # Subtest: supports previewOnboarding, clean-slate QA switch, snapshot restore, and reset flags
+    ok 5 - supports previewOnboarding, clean-slate QA switch, snapshot restore, and reset flags
+      ---
+      duration_ms: 7.352804
+      type: 'test'
+      ...
+    # Subtest: persists showMiniWizards, devModeUnlocked, and supports custom/override presets cleanly
+    ok 6 - persists showMiniWizards, devModeUnlocked, and supports custom/override presets cleanly
+      ---
+      duration_ms: 4.352649
+      type: 'test'
+      ...
+    # Subtest: contains zero window.confirm, window.alert, or window.open calls in React components
+    ok 7 - contains zero window.confirm, window.alert, or window.open calls in React components
+      ---
+      duration_ms: 15.292268
+      type: 'test'
+      ...
+    # Subtest: defaults theme to light and supports extended ages (0-120) and teen/adult reading stages
+    ok 8 - defaults theme to light and supports extended ages (0-120) and teen/adult reading stages
+      ---
+      duration_ms: 6.691836
+      type: 'test'
+      ...
+    # Subtest: persists preferredBookTypes and allows deleting the last reader profile during onboarding
+    ok 9 - persists preferredBookTypes and allows deleting the last reader profile during onboarding
+      ---
+      duration_ms: 2.391984
+      type: 'test'
+      ...
+    # Subtest: resolves theme presets, normalizes view/detail settings, clamps 0..6 onboarding steps, and persists book notes/verification
+    ok 10 - resolves theme presets, normalizes view/detail settings, clamps 0..6 onboarding steps, and persists book notes/verification
+      ---
+      duration_ms: 4.7378
+      type: 'test'
+      ...
+    # Subtest: supports pre-1990 adult birth dates and adding 3+ readers during onboarding
+    ok 11 - supports pre-1990 adult birth dates and adding 3+ readers during onboarding
+      ---
+      duration_ms: 1.388147
+      type: 'test'
+      ...
+    # Subtest: detects device language with device-settings-first, region-second, and English fallback
+    ok 12 - detects device language with device-settings-first, region-second, and English fallback
+      ---
+      duration_ms: 0.25625
+      type: 'test'
+      ...
+    # Subtest: persists editorial metadata, multi-entry bookNotes, and audio recordings with deleteBook blob cleanup
+    ok 13 - persists editorial metadata, multi-entry bookNotes, and audio recordings with deleteBook blob cleanup
+      ---
+      duration_ms: 7.079779
+      type: 'test'
+      ...
+    1..13
+ok 14 - Onboarding, Household Settings & Dev/QA Store Flows
+  ---
+  duration_ms: 101.371938
+  type: 'suite'
+  ...
+# Subtest: Reading Passport & Query Usage Logger Suite
+    # Subtest: queryLogger records API requests, tracks daily counts, and computes quota percentages
+    ok 1 - queryLogger records API requests, tracks daily counts, and computes quota percentages
+      ---
+      duration_ms: 2.701082
+      type: 'test'
+      ...
+    # Subtest: queryLogger computes proactive warnings at 80% and alerts at 100% quota limit
+    ok 2 - queryLogger computes proactive warnings at 80% and alerts at 100% quota limit
+      ---
+      duration_ms: 0.66152
+      type: 'test'
+      ...
+    # Subtest: queryLogger generates valid CSV and JSON exports
+    ok 3 - queryLogger generates valid CSV and JSON exports
+      ---
+      duration_ms: 0.622373
+      type: 'test'
+      ...
+    # Subtest: Play Apps catalog registers reading-passport game with valid config and assets
+    ok 4 - Play Apps catalog registers reading-passport game with valid config and assets
+      ---
+      duration_ms: 0.529976
+      type: 'test'
+      ...
+    # Subtest: Play Apps config allows customizing reading-passport attributes via overrides
+    ok 5 - Play Apps config allows customizing reading-passport attributes via overrides
+      ---
+      duration_ms: 0.567391
+      type: 'test'
+      ...
+    # Subtest: passport presets include Harry Potter, One Minute to Bed, and support custom persistence
+    ok 6 - passport presets include Harry Potter, One Minute to Bed, and support custom persistence
+      ---
+      duration_ms: 22.199272
+      type: 'test'
+      ...
+    1..6
+ok 15 - Reading Passport & Query Usage Logger Suite
+  ---
+  duration_ms: 28.666554
+  type: 'suite'
+  ...
+# Subtest: Rotation Engine & Shelf Management Suite
+    # Subtest: seeded PRNG produces 100% repeatable selections regardless of catalog order
+    ok 1 - seeded PRNG produces 100% repeatable selections regardless of catalog order
+      ---
+      duration_ms: 15.228353
+      type: 'test'
+      ...
+    # Subtest: parseRotationObjective extracts binding formats, reading stages, and normalized keywords
+    ok 2 - parseRotationObjective extracts binding formats, reading stages, and normalized keywords
+      ---
+      duration_ms: 0.340975
+      type: 'test'
+      ...
+    # Subtest: cooldown window prioritizes fresh books and relaxes when needed to fill shelf
+    ok 3 - cooldown window prioritizes fresh books and relaxes when needed to fill shelf
+      ---
+      duration_ms: 2.657077
+      type: 'test'
+      ...
+    # Subtest: replacement and addition helpers preserve shelf order and prevent duplicates
+    ok 4 - replacement and addition helpers preserve shelf order and prevent duplicates
+      ---
+      duration_ms: 1.091217
+      type: 'test'
+      ...
+    # Subtest: allows books to be excluded from rotations via excludeFromRotations flag
+    ok 5 - allows books to be excluded from rotations via excludeFromRotations flag
+      ---
+      duration_ms: 7.425432
+      type: 'test'
+      ...
+    # Subtest: store executes full rotation lifecycle: generation, random swap, and read tracking
+    ok 6 - store executes full rotation lifecycle: generation, random swap, and read tracking
+      ---
+      duration_ms: 6.354255
+      type: 'test'
+      ...
+    # Subtest: tracks per-rotation picked/read status independently of prior reading history
+    ok 7 - tracks per-rotation picked/read status independently of prior reading history
+      ---
+      duration_ms: 4.186473
+      type: 'test'
+      ...
+    # Subtest: shelf placement checklist helper tracks placedBookIds without mutating read/picked state
+    ok 8 - shelf placement checklist helper tracks placedBookIds without mutating read/picked state
+      ---
+      duration_ms: 2.951693
+      type: 'test'
+      ...
+    # Subtest: supports creating/editing rotations as saved vs active, pausing presets, and notification lifecycle
+    ok 9 - supports creating/editing rotations as saved vs active, pausing presets, and notification lifecycle
+      ---
+      duration_ms: 11.754025
+      type: 'test'
+      ...
+    # Subtest: maps every starter preset to a verified transparent 4:3 PNG and preserves legacy artwork
+    ok 10 - maps every starter preset to a verified transparent 4:3 PNG and preserves legacy artwork
+      ---
+      duration_ms: 147.139289
+      type: 'test'
+      ...
+    # Subtest: supports decoupled illustrationId reuse, topic suggestions, portable paths, and built-in resets
+    ok 11 - supports decoupled illustrationId reuse, topic suggestions, portable paths, and built-in resets
+      ---
+      duration_ms: 7.32346
+      type: 'test'
+      ...
+    # Subtest: includes 15 verified 640x480 transparent PNG sidebar/library illustrations across 4 categories
+    ok 12 - includes 15 verified 640x480 transparent PNG sidebar/library illustrations across 4 categories
+      ---
+      duration_ms: 39.207181
+      type: 'test'
+      ...
+    # Subtest: tracks lastActiveAt on deactivated rotations and refreshes shelves when new matching books are added
+    ok 13 - tracks lastActiveAt on deactivated rotations and refreshes shelves when new matching books are added
+      ---
+      duration_ms: 26.137737
+      type: 'test'
+      ...
+    # Subtest: suppresses Never rotated status and labels for wishlist and excluded books
+    ok 14 - suppresses Never rotated status and labels for wishlist and excluded books
+      ---
+      duration_ms: 1.070827
+      type: 'test'
+      ...
+    # Subtest: store.toggleBookInRotation assigns and removes books cleanly across active and saved rotations
+    ok 15 - store.toggleBookInRotation assigns and removes books cleanly across active and saved rotations
+      ---
+      duration_ms: 14.42303
+      type: 'test'
+      ...
+    # Subtest: toggleRotationActive keeps multiple active rotations persisted through migrateState
+    ok 16 - toggleRotationActive keeps multiple active rotations persisted through migrateState
+      ---
+      duration_ms: 4.281574
+      type: 'test'
+      ...
+    # Subtest: strict match-only selection and preview never pad unrelated books for explicit rules
+    ok 17 - strict match-only selection and preview never pad unrelated books for explicit rules
+      ---
+      duration_ms: 0.812424
+      type: 'test'
+      ...
+    1..17
+ok 16 - Rotation Engine & Shelf Management Suite
+  ---
+  duration_ms: 293.947107
+  type: 'suite'
+  ...
+# Subtest: Scanner, OCR & Intake Suite
+    # Subtest: extractIsbnsFromText recovers clean, hyphenated, and OCR-corrupted ISBNs
+    ok 1 - extractIsbnsFromText recovers clean, hyphenated, and OCR-corrupted ISBNs
+      ---
+      duration_ms: 1.754971
+      type: 'test'
+      ...
+    # Subtest: repairOcrIsbnToken repairs common character confusions and rejects words
+    ok 2 - repairOcrIsbnToken repairs common character confusions and rejects words
+      ---
+      duration_ms: 0.19582
+      type: 'test'
+      ...
+    # Subtest: validateBarcodeAsIsbn accepts Bookland 978/979 and rejects retail barcodes
+    ok 3 - validateBarcodeAsIsbn accepts Bookland 978/979 and rejects retail barcodes
+      ---
+      duration_ms: 0.493492
+      type: 'test'
+      ...
+    # Subtest: extractCoverTitleQuery strips publisher and medal boilerplate
+    ok 4 - extractCoverTitleQuery strips publisher and medal boilerplate
+      ---
+      duration_ms: 0.484077
+      type: 'test'
+      ...
+    # Subtest: parseScannedCodePayload extracts ISBNs from QR URLs and library identifiers
+    ok 5 - parseScannedCodePayload extracts ISBNs from QR URLs and library identifiers
+      ---
+      duration_ms: 0.539739
+      type: 'test'
+      ...
+    # Subtest: computeModeCropBox and getModeNormalizedRoi compute valid scan targets
+    ok 6 - computeModeCropBox and getModeNormalizedRoi compute valid scan targets
+      ---
+      duration_ms: 0.352953
+      type: 'test'
+      ...
+    # Subtest: describeCameraError and probeBrowserScanSupport handle media constraints and permission errors
+    ok 7 - describeCameraError and probeBrowserScanSupport handle media constraints and permission errors
+      ---
+      duration_ms: 0.525499
+      type: 'test'
+      ...
+    1..7
+ok 17 - Scanner, OCR & Intake Suite
+  ---
+  duration_ms: 5.461182
+  type: 'suite'
+  ...
+# Subtest: Tagging, Taxonomy & Recommendations Suite
+    # Subtest: rule-tagger extracts topics and filters noise
+    ok 1 - rule-tagger extracts topics and filters noise
+      ---
+      duration_ms: 14.945404
+      type: 'test'
+      ...
+    # Subtest: preserves Spanish and Italian accented words during tag sanitization
+    ok 2 - preserves Spanish and Italian accented words during tag sanitization
+      ---
+      duration_ms: 0.203321
+      type: 'test'
+      ...
+    # Subtest: infers age bands only when opted in or explicitly cued and builds reading level hints when stage is present
+    ok 3 - infers age bands only when opted in or explicitly cued and builds reading level hints when stage is present
+      ---
+      duration_ms: 3.145431
+      type: 'test'
+      ...
+    # Subtest: validateProxyEndpointUrl enforces HTTPS/localhost and rejects URL-embedded secrets
+    ok 4 - validateProxyEndpointUrl enforces HTTPS/localhost and rejects URL-embedded secrets
+      ---
+      duration_ms: 0.603615
+      type: 'test'
+      ...
+    # Subtest: TaggingService strictly respects safe opt-in gate
+    ok 5 - TaggingService strictly respects safe opt-in gate
+      ---
+      duration_ms: 2.767631
+      type: 'test'
+      ...
+    # Subtest: recommendations engine ranks off-shelf books by profile fit and flags topic gaps
+    ok 6 - recommendations engine ranks off-shelf books by profile fit and flags topic gaps
+      ---
+      duration_ms: 17.1498
+      type: 'test'
+      ...
+    # Subtest: home discovery builders strictly suggest owned rotatable books and build loved/genre shelves
+    ok 7 - home discovery builders strictly suggest owned rotatable books and build loved/genre shelves
+      ---
+      duration_ms: 6.024577
+      type: 'test'
+      ...
+    # Subtest: applyLlmTagsToBook preserves existing manual and rules tags
+    ok 8 - applyLlmTagsToBook preserves existing manual and rules tags
+      ---
+      duration_ms: 10.921112
+      type: 'test'
+      ...
+    # Subtest: builds mood, dusty gems, re-read, author, language, seasonal, and wishlist shelves for Home discovery
+    ok 9 - builds mood, dusty gems, re-read, author, language, seasonal, and wishlist shelves for Home discovery
+      ---
+      duration_ms: 2.847238
+      type: 'test'
+      ...
+    # Subtest: supports customizable tagging rules (disable built-in, extra keywords, custom rules, noise words) and live explanations
+    ok 10 - supports customizable tagging rules (disable built-in, extra keywords, custom rules, noise words) and live explanations
+      ---
+      duration_ms: 2.454246
+      type: 'test'
+      ...
+    # Subtest: applies custom matchingWeights to profile recommendations and similarity scoring
+    ok 11 - applies custom matchingWeights to profile recommendations and similarity scoring
+      ---
+      duration_ms: 0.386662
+      type: 'test'
+      ...
+    # Subtest: respects autoInferAgeRange: false, parses explicit 0+/3+ cues, and recommends safely when ageMin/ageMax are unset
+    ok 12 - respects autoInferAgeRange: false, parses explicit 0+/3+ cues, and recommends safely when ageMin/ageMax are unset
+      ---
+      duration_ms: 0.31699
+      type: 'test'
+      ...
+    # Subtest: vector-store builds local embeddings, caches vectors, and contrasts positive vs negative discard tastes
+    ok 13 - vector-store builds local embeddings, caches vectors, and contrasts positive vs negative discard tastes
+      ---
+      duration_ms: 2.802673
+      type: 'test'
+      ...
+    # Subtest: discovery-engine filters archaic price catalogs, expands queries locally, and reranks modern candidates (>50 pool)
+    ok 14 - discovery-engine filters archaic price catalogs, expands queries locally, and reranks modern candidates (>50 pool)
+      ---
+      duration_ms: 20.552302
+      type: 'test'
+      ...
+    # Subtest: store.saveQueriedBookSuggestions persists Suggestions without downgrading owned books, and discard/restore exclude discarded titles cleanly
+    ok 15 - store.saveQueriedBookSuggestions persists Suggestions without downgrading owned books, and discard/restore exclude discarded titles cleanly
+      ---
+      duration_ms: 6.146788
+      type: 'test'
+      ...
+    # Subtest: planHomeDiscoveryShelves prioritizes bedtime shelves at night and honors pinnedShelfKeys & disabledShelfKeys
+    ok 16 - planHomeDiscoveryShelves prioritizes bedtime shelves at night and honors pinnedShelfKeys & disabledShelfKeys
+      ---
+      duration_ms: 1.142182
+      type: 'test'
+      ...
+    # Subtest: selectClusterDiverseStarterBooks selects diverse books across clusters and honors exclusions
+    ok 17 - selectClusterDiverseStarterBooks selects diverse books across clusters and honors exclusions
+      ---
+      duration_ms: 1.732807
+      type: 'test'
+      ...
+    # Subtest: ranks stored Suggestions locally for series/author/taste shelves and tracks per-profile cooldown & calibration votes
+    ok 18 - ranks stored Suggestions locally for series/author/taste shelves and tracks per-profile cooldown & calibration votes
+      ---
+      duration_ms: 8.784466
+      type: 'test'
+      ...
+    # Subtest: getSeriesAndAuthorTargets detects unrated owned series books and prioritizes series completion shelf on Home
+    ok 19 - getSeriesAndAuthorTargets detects unrated owned series books and prioritizes series completion shelf on Home
+      ---
+      duration_ms: 0.495534
+      type: 'test'
+      ...
+    1..19
+ok 18 - Tagging, Taxonomy & Recommendations Suite
+  ---
+  duration_ms: 104.944942
+  type: 'suite'
+  ...
+# Subtest: UI & Components Suite
+    # Subtest: Query parser & help copy utilities handle ISBN vs text queries cleanly
+    ok 1 - Query parser & help copy utilities handle ISBN vs text queries cleanly
+      ---
+      duration_ms: 1.654721
+      type: 'test'
+      ...
+    # Subtest: Play activities support storytime rotation scoping
+    ok 2 - Play activities support storytime rotation scoping
+      ---
+      duration_ms: 7.597667
+      type: 'test'
+      ...
+    # Subtest: Per-reader star ratings isolate each reader profile
+    ok 3 - Per-reader star ratings isolate each reader profile
+      ---
+      duration_ms: 5.093466
+      type: 'test'
+      ...
+    # Subtest: Tag provenance distinguishes rule, openlibrary, gemini, and manual sources
+    ok 4 - Tag provenance distinguishes rule, openlibrary, gemini, and manual sources
+      ---
+      duration_ms: 19.331923
+      type: 'test'
+      ...
+    # Subtest: Settings Force Refresh i18n keys resolve in en, es, and it
+    ok 5 - Settings Force Refresh i18n keys resolve in en, es, and it
+      ---
+      duration_ms: 4.145572
+      type: 'test'
+      ...
+    # Subtest: Settings Hub groups, rows, switches, and language flags resolve cleanly in en, es, and it
+    ok 6 - Settings Hub groups, rows, switches, and language flags resolve cleanly in en, es, and it
+      ---
+      duration_ms: 0.338621
+      type: 'test'
+      ...
+    # Subtest: addBookNote, updateBookNote, and deleteBookNote manage attributed notes and clear attribution cleanly
+    ok 7 - addBookNote, updateBookNote, and deleteBookNote manage attributed notes and clear attribution cleanly
+      ---
+      duration_ms: 3.614806
+      type: 'test'
+      ...
+    # Subtest: updateBookRecording edits clip title and clears or updates profile attribution
+    ok 8 - updateBookRecording edits clip title and clears or updates profile attribution
+      ---
+      duration_ms: 2.170516
+      type: 'test'
+      ...
+    # Subtest: setProfileBookReadingStatus transitions sync currentlyReadingBookIds, readHistoryBookIds, active rotation, and lastReadAt
+    ok 9 - setProfileBookReadingStatus transitions sync currentlyReadingBookIds, readHistoryBookIds, active rotation, and lastReadAt
+      ---
+      duration_ms: 2.008926
+      type: 'test'
+      ...
+    # Subtest: createSafeDefaultSettings normalizes gift bookstore preferences including empty arrays and regional domains
+    ok 10 - createSafeDefaultSettings normalizes gift bookstore preferences including empty arrays and regional domains
+      ---
+      duration_ms: 0.669271
+      type: 'test'
+      ...
+    # Subtest: Library filter helpers match comments, voice notes, attached photos, descriptions, series, interactive categories, and star rating sources
+    ok 11 - Library filter helpers match comments, voice notes, attached photos, descriptions, series, interactive categories, and star rating sources
+      ---
+      duration_ms: 2.020293
+      type: 'test'
+      ...
+    # Subtest: syncNotifications queues taste-calibration alert when profile has <3 signals, auto-dismisses at >=3, and respects dismissal
+    ok 12 - syncNotifications queues taste-calibration alert when profile has <3 signals, auto-dismisses at >=3, and respects dismissal
+      ---
+      duration_ms: 11.685103
+      type: 'test'
+      ...
+    # Subtest: createPwaInstallController tracks online/offline transitions, swReady, and keeps init idempotent
+    ok 13 - createPwaInstallController tracks online/offline transitions, swReady, and keeps init idempotent
+      ---
+      duration_ms: 0.529855
+      type: 'test'
+      ...
+    # Subtest: warmAppShellRuntimeCache populates uncached same-origin modules and manifest while skipping API and SW scripts
+    ok 14 - warmAppShellRuntimeCache populates uncached same-origin modules and manifest while skipping API and SW scripts
+      ---
+      duration_ms: 0.658756
+      type: 'test'
+      ...
+    1..14
+ok 19 - UI & Components Suite
+  ---
+  duration_ms: 62.714601
+  type: 'suite'
+  ...
+1..19
+# tests 164
+# suites 19
+# pass 163
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2487.28436
